@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose, and it's safe for documents that anyone may have written: no JavaScript in documents, no `eval`, no network.
 
-**Status:** 0.13.1 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0).
+**Status:** 0.14.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0).
 
 ## Example
 
@@ -35,13 +35,13 @@ Defaults remain in calc. Use package version 0.6.0 or later for these forms.
 
 A slider shows its own number. Add `output=none` to hide it and show the value
 your own way (`:value[rate]{format=fixed:1}%`), or `format=` to format it with
-the `:value` specs: `:slider{input=share format=percent:0}` (next release, #142).
+the `:value` specs: `:slider{input=share format=percent:0}` (0.14.0, #142).
 
 Existing `:input[principal]` and `:input[rate]{widget=slider}` remain supported
 with identical behavior, including the legacy visible `label` attribute. No
 migration or source rewriting is required. See [the readable controls example](examples/readable-controls.md).
 
-## Pie charts (next release, #143)
+## Pie charts (0.14.0, #143)
 
 ````markdown
 :::pie[Portfolio]

@@ -465,7 +465,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 ### Pie charts (#143)
 
 ```markdown
-:::pie[Title]{labels=percent digits=0 format=auto}
+:::pie[Title]{labels=both digits=0 format=auto}
 ::slice[Label]{value=expression}
 :::
 ```

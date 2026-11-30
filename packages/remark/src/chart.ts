@@ -27,9 +27,12 @@ export function pieState(results: readonly Result[]): PieState {
     if (r.value < 0) return { kind: 'error', index, message: `a slice value can't be negative (got ${r.value})` };
     values.push(r.value);
   }
-  const total = values.reduce((a, b) => a + b, 0);
-  if (!(total > 0) || !Number.isFinite(total)) return { kind: 'empty' };
-  return { kind: 'ok', values, shares: values.map(v => v / total) };
+  // Scale by the largest weight before summing, so finite weights near the numeric limit can't overflow.
+  const max = Math.max(0, ...values);
+  if (max === 0) return { kind: 'empty' };
+  const scaled = values.map(v => v / max);
+  const total = scaled.reduce((a, b) => a + b, 0);
+  return { kind: 'ok', values, shares: scaled.map(v => v / total) };
 }
 
 export type PieText = { texts: string[]; status: string };
@@ -68,13 +71,14 @@ export function pieShapes(shares: readonly number[]): PieShape[] {
     if (share >= 1 - 1e-9) { shapes.push({ index, color, full: true }); start += share; continue; }
     if (share <= 0) continue;
     const end = start + share;
-    const a0 = 2 * Math.PI * start - Math.PI / 2;
-    const a1 = 2 * Math.PI * end - Math.PI / 2;
-    const large = share > 0.5 ? 1 : 0;
-    shapes.push({
-      index, color,
-      d: `M0 0L${round(Math.cos(a0))} ${round(Math.sin(a0))}A1 1 0 ${large} 1 ${round(Math.cos(a1))} ${round(Math.sin(a1))}Z`,
-    });
+    const point = (t: number) => {
+      const a = 2 * Math.PI * t - Math.PI / 2;
+      return `${round(Math.cos(a))} ${round(Math.sin(a))}`;
+    };
+    // More than half the circle is drawn as two arcs through the middle: a single arc whose
+    // endpoints round to the same point (a slice of nearly 100%) would not be drawn at all.
+    const arcs = share > 0.5 ? `A1 1 0 0 1 ${point(start + share / 2)}A1 1 0 0 1 ${point(end)}` : `A1 1 0 0 1 ${point(end)}`;
+    shapes.push({ index, color, d: `M0 0L${point(start)}${arcs}Z` });
     start = end;
   }
   return shapes;

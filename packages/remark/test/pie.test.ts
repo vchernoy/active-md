@@ -27,11 +27,26 @@ it('reports negative, error and all-zero slices', () => {
   expect(pieTexts({ kind: 'empty' }, 2, 'percent', 0, { kind: 'auto' }).status).toContain('Nothing to show');
 });
 
+it('normalizes weights near the numeric limit without overflowing', () => {
+  const state = pieState([{ kind: 'value', value: 1e308 }, { kind: 'value', value: 1e308 }]);
+  expect(state).toMatchObject({ kind: 'ok', shares: [0.5, 0.5] });
+});
+
+it('keeps a nearly full slice visible: two arcs whose endpoints differ', () => {
+  const state = pieState([{ kind: 'value', value: 1_000_000 }, { kind: 'value', value: 1 }]);
+  if (state.kind !== 'ok') throw new Error('expected ok');
+  const [big] = pieShapes(state.shares);
+  const arcs = [...big!.d!.matchAll(/A1 1 0 0 1 (-?[\d.]+ -?[\d.]+)/g)].map(m => m[1]);
+  expect(arcs).toHaveLength(2);
+  expect(arcs[0]).toBe('0 1');
+  expect(big!.d!.startsWith('M0 0L0 -1')).toBe(true);
+});
+
 it('draws slices clockwise from the top, a full disc for one slice, nothing for zero slices', () => {
   const shapes = pieShapes([0.25, 0, 0.75]);
   expect(shapes.map(s => s.index)).toEqual([0, 2]);
   expect(shapes[0]!.d).toBe('M0 0L0 -1A1 1 0 0 1 1 0Z');
-  expect(shapes[1]!.d).toBe('M0 0L1 0A1 1 0 1 1 0 -1Z');
+  expect(shapes[1]!.d).toBe('M0 0L1 0A1 1 0 0 1 -0.7071 0.7071A1 1 0 0 1 0 -1Z');
   expect(pieShapes([0, 1])).toEqual([{ index: 1, color: 2, full: true }]);
   expect(pieShapes(Array.from({ length: 10 }, () => 0.1)).map(s => s.color)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 1, 2]);
   expect(pieSvg([1])).toBe('<svg class="active-pie-svg" viewBox="-1 -1 2 2" aria-hidden="true" focusable="false"><circle class="active-chart-slice active-chart-c1" r="1"></circle></svg>');

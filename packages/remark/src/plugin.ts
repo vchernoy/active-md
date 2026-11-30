@@ -268,7 +268,13 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (node.type === 'textDirective' && node.name === 'input') { input(node, attrs); return undefined; }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
         if (!attrs.input?.trim()) showError(node, `${node.name} needs input= naming a declared calc input`);
-        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step'].includes(key))) showError(node, `${node.name} accepts only input, min, max and step; labels go in brackets and defaults in calc`);
+        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', ...(node.name === 'slider' ? ['output', 'format'] : [])].includes(key)))
+          showError(node, node.name === 'slider'
+            ? 'slider accepts only input, min, max, step, output and format; labels go in brackets and defaults in calc'
+            : 'edit accepts only input, min, max and step; labels go in brackets and defaults in calc');
+        else if (attrs.output !== undefined && attrs.output !== 'none') showError(node, `unknown output "${attrs.output ?? ''}" (use output=none to hide the slider's number)`);
+        else if (attrs.output === 'none' && attrs.format !== undefined) showError(node, 'format has no effect with output=none; show the number with :value[…]{format=…} instead');
+        else if (attrs.format !== undefined && typeof parseFormat(attrs.format ?? undefined) === 'string') showError(node, parseFormat(attrs.format ?? undefined) as string);
         else {
           const label = controlLabel(node).trim();
           input(node, { ...attrs, widget: node.name === 'slider' ? 'slider' : 'number' }, label || controlName(node),
@@ -463,8 +469,13 @@ export function remarkActive(options: ActiveOptions = {}) {
       const children: ElementContent[] = [];
       if (label) children.push({ type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: label }] });
       children.push({ type: 'element', tagName: 'input', properties: props, children: [] });
-      if (widget === 'slider') {
-        children.push({ type: 'element', tagName: 'output', properties: { className: ['active-value'], dataActiveValue: name, ariaLive: 'polite' }, children: [{ type: 'text', value: formatNumber(shown, undefined, options.locale) }] });
+      // The slider's own live number, unless the author hides it (output=none) to show it their own way.
+      // Only the readable :slider accepts output/format (validated by its caller); legacy :input keeps its readout.
+      const readable = node.name === 'slider';
+      if (widget === 'slider' && !(readable && attrs.output === 'none')) {
+        const spec = readable ? attrs.format ?? undefined : undefined;
+        const format = parseFormat(spec);
+        children.push({ type: 'element', tagName: 'output', properties: { className: ['active-value'], dataActiveValue: name, ...(spec ? { dataActiveFormat: spec } : {}), ariaLive: 'polite' }, children: [{ type: 'text', value: formatNumber(shown, typeof format === 'string' ? undefined : format, options.locale) }] });
       }
       if (!first) controlled.set(name, { lo, hi, line: node.position?.start.line });
       node.data = { hName: 'label', hProperties: { className: ['active-input', `active-input-${widget}`] }, hChildren: children };

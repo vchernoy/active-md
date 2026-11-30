@@ -33,6 +33,10 @@ without inserting a visible label into prose. Standalone `::edit` and
 `::slider` display their explicit bracket labels. Omission uses the input name.
 Defaults remain in calc. Use package version 0.6.0 or later for these forms.
 
+A slider shows its own number. Add `output=none` to hide it and show the value
+your own way (`:value[rate]{format=fixed:1}%`), or `format=` to format it with
+the `:value` specs: `:slider{input=share format=percent:0}` (next release, #142).
+
 Existing `:input[principal]` and `:input[rate]{widget=slider}` remain supported
 with identical behavior, including the legacy visible `label` attribute. No
 migration or source rewriting is required. See [the readable controls example](examples/readable-controls.md).

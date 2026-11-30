@@ -15,6 +15,7 @@ Real documents that show what active-md is for. Each one is plain Markdown: open
 | [What an appliance costs to run](electricity-cost.md) | Power, hours a day and price per kWh |
 | [Powers and roots](powers-and-roots.md) | Zero and negative bases, radio opt-in, lazy formulas and retained hidden inputs |
 | [Generous container fences](generous-fences.md) | Combined conditions and a callout inside a generous outer fence |
+| [Portfolio split](portfolio-split.md) | US and international shares from one slider without a built-in number; the author formats the values |
 | [Right triangle](right-triangle.md) | The two short sides: hypotenuse, area and perimeter |
 
 Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and must have no errors or warnings.

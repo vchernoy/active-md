@@ -9,14 +9,15 @@ import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import { unified } from 'unified';
 import { remarkActive, type ActiveOptions } from './plugin.js';
-import { rehypeActiveImages, rehypeActiveKatex, rehypeActiveWrap, type ImageOptions, type KatexOptions } from './rehype.js';
+import { rehypeActiveImages, rehypeActiveKatex, rehypeActivePies, rehypeActiveWrap, type ImageOptions, type KatexOptions } from './rehype.js';
 import { activeSchema, rehypeActiveFootnoteLinks } from './sanitize.js';
 import { rehypeActiveHeadings } from './headings.js';
 
 export { remarkActive, type ActiveData, type ActiveOptions, type CalcBlock } from './plugin.js';
-export { rehypeActiveKatex, rehypeActiveWrap, renderTex, type KatexOptions } from './rehype.js';
+export { rehypeActiveKatex, rehypeActivePies, rehypeActiveWrap, renderTex, type KatexOptions } from './rehype.js';
 export type { QuizManifest, QuizGroup, QuizQuestion, QuizChoice, QuizCondition, QuizSource } from './quiz-manifest.js';
 export { activeSchema } from './sanitize.js';
+export { MAX_SLICES, CHART_COLORS, PIE_LABELS, pieState, pieTexts, pieShapes, pieSvg, type PieLabels, type PieState, type PieShape, type PieText } from './chart.js';
 export { mathBinding, formattedTexNumber, type MathBinding, placeholders, substitute, texNumber, katexSettings, PLACEHOLDER, type MathOutput } from './tex.js';
 
 export type RenderOptions = ActiveOptions & KatexOptions & ImageOptions;
@@ -47,6 +48,7 @@ export function createProcessor(options: RenderOptions = {}) {
     .use(rehypeActiveFootnoteLinks)
     .use(rehypeSanitize, activeSchema)
     .use(rehypeActiveKatex, options)
+    .use(rehypeActivePies)
     .use(rehypeStringify, { allowDangerousHtml: true });
 }
 

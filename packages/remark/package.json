@@ -31,6 +31,10 @@
     "./tex": {
       "types": "./dist/tex.d.ts",
       "import": "./dist/tex.js"
+    },
+    "./chart": {
+      "types": "./dist/chart.d.ts",
+      "import": "./dist/chart.js"
     }
   },
   "files": [

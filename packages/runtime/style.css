@@ -199,3 +199,45 @@
   margin: 0;
   font-weight: 600;
 }
+
+/* Pie charts (#143). Slice colors are CSS variables so hosts and styles can restyle them; the
+   default palette is color-blind-friendly (Okabe–Ito based). The legend is the text alternative. */
+.active-doc {
+  --active-chart-1: #0072b2; --active-chart-2: #e69f00; --active-chart-3: #009e73; --active-chart-4: #cc79a7;
+  --active-chart-5: #56b4e9; --active-chart-6: #d55e00; --active-chart-7: #7a6f00; --active-chart-8: #6b7280;
+  --active-chart-gap: Canvas;
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) .active-doc {
+    --active-chart-1: #4fa3e0; --active-chart-7: #c8b84a; --active-chart-8: #9ca3af;
+  }
+}
+:where(:root[data-theme="dark"]) .active-doc {
+  --active-chart-1: #4fa3e0; --active-chart-7: #c8b84a; --active-chart-8: #9ca3af;
+}
+.active-doc .active-pie {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem;
+  margin: 1em 0;
+}
+.active-doc .active-chart-title { flex-basis: 100%; font-weight: 600; }
+.active-doc .active-pie-graphic { width: min(12rem, 100%); aspect-ratio: 1; flex: none; }
+.active-doc .active-pie-graphic:empty { display: none; }
+.active-doc .active-pie-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.active-doc .active-chart-slice { stroke: var(--active-chart-gap); stroke-width: 0.02; stroke-linejoin: round; }
+.active-doc .active-chart-legend { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.active-doc .active-chart-item { display: flex; align-items: baseline; gap: 0.5em; margin: 0.15em 0; overflow-wrap: anywhere; }
+.active-doc .active-chart-swatch { flex: none; width: 0.8em; height: 0.8em; border-radius: 2px; background: var(--active-chart-color); }
+.active-doc .active-chart-share { font-variant-numeric: tabular-nums; font-weight: 600; }
+.active-doc .active-chart-status { flex-basis: 100%; margin: 0; }
+.active-doc .active-chart-c1 { --active-chart-color: var(--active-chart-1); fill: var(--active-chart-1); }
+.active-doc .active-chart-c2 { --active-chart-color: var(--active-chart-2); fill: var(--active-chart-2); }
+.active-doc .active-chart-c3 { --active-chart-color: var(--active-chart-3); fill: var(--active-chart-3); }
+.active-doc .active-chart-c4 { --active-chart-color: var(--active-chart-4); fill: var(--active-chart-4); }
+.active-doc .active-chart-c5 { --active-chart-color: var(--active-chart-5); fill: var(--active-chart-5); }
+.active-doc .active-chart-c6 { --active-chart-color: var(--active-chart-6); fill: var(--active-chart-6); }
+.active-doc .active-chart-c7 { --active-chart-color: var(--active-chart-7); fill: var(--active-chart-7); }
+.active-doc .active-chart-c8 { --active-chart-color: var(--active-chart-8); fill: var(--active-chart-8); }
+@media (forced-colors: active) {
+  .active-doc .active-chart-slice { stroke: CanvasText; }
+  .active-doc .active-chart-swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
+}

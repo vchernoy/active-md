@@ -2,6 +2,7 @@ import type { Element, ElementContent, Root } from 'hast';
 import katex from 'katex';
 import type { VFile } from 'vfile';
 import { katexSettings, type MathOutput } from './tex.js';
+import { pieSvg } from './chart.js';
 
 export type KatexOptions = { output?: MathOutput };
 
@@ -65,6 +66,32 @@ export function rehypeActiveKatex(options: KatexOptions = {}) {
         if (Array.isArray(cls) && cls.includes('active-math')) {
           const tex = child.children.map(c => (c.type === 'text' ? c.value : '')).join('');
           child.children = [{ type: 'raw', value: renderTex(tex, child.properties.dataActiveDisplay === 'true', options.output) } as unknown as ElementContent];
+          continue;
+        }
+        visit(child);
+      }
+    };
+    visit(tree);
+  };
+}
+
+/**
+ * Draw server-rendered pie charts. Runs after sanitizing: the SVG is built only from the shares (numbers,
+ * strictly parsed) and fixed class names, so it is inserted as raw HTML like KaTeX output.
+ */
+export function rehypeActivePies() {
+  return (tree: Root): void => {
+    const visit = (node: Root | Element): void => {
+      for (const child of node.children) {
+        if (child.type !== 'element') continue;
+        if (child.properties.dataActiveWhen !== undefined && child.properties.hidden) continue;
+        if (child.tagName === 'figure' && child.properties.dataActiveChart === 'pie') {
+          const raw = child.properties.dataActivePieShares;
+          const shares = typeof raw === 'string' && raw ? raw.split(',').map(Number) : [];
+          const box = child.children.find((c): c is Element => c.type === 'element' && c.tagName === 'div');
+          if (box && shares.length && shares.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) {
+            box.children = [{ type: 'raw', value: pieSvg(shares) } as unknown as ElementContent];
+          }
           continue;
         }
         visit(child);

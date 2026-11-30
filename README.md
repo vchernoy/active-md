@@ -41,6 +41,23 @@ Existing `:input[principal]` and `:input[rate]{widget=slider}` remain supported
 with identical behavior, including the legacy visible `label` attribute. No
 migration or source rewriting is required. See [the readable controls example](examples/readable-controls.md).
 
+## Pie charts (next release, #143)
+
+````markdown
+:::pie[Portfolio]
+::slice[S&P 500]{value=sp}
+::slice[Bonds]{value=bonds}
+::slice[Cash]{value="100 - sp - bonds"}
+:::
+````
+
+Each `value` is a calc expression (quote it when it has spaces). Values are weights: `150, 300, 250`
+becomes 21% / 43% / 36%, and the chart redraws when an input changes. `labels=percent` (default),
+`value`, `both` or `none`; `digits=N` for percentages; `format=` for values (the `:value` specs). The
+legend is plain text (and the screen-reader alternative); the SVG is drawn from numbers only. Up to
+24 slices; a negative slice is an error, all zeros show "nothing to show". See
+[the portfolio example](examples/portfolio-pie.md).
+
 ## Conditions (0.2)
 
 `if(x != 0, 1/x, 0)` evaluates only the selected branch. Multi-branch `if(c1, a, c2, b, otherwise)`, comparisons, `and`/`or`/`not` and `even`/`odd` all use numeric truth (zero false). Equality is exact; use `abs(a-b) < 1e-9` for tolerance. `%` is JavaScript remainder, so `-3 % 2` is -1; parity tests round first and handle negatives.

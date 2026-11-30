@@ -12,6 +12,7 @@ export default defineConfig({
       '@vchernoy/active-runtime': fileURLToPath(new URL('./packages/runtime/src/index.ts', import.meta.url)),
       '@vchernoy/calc': fileURLToPath(new URL('./packages/calc/src/index.ts', import.meta.url)),
       '@vchernoy/remark-active/tex': fileURLToPath(new URL('./packages/remark/src/tex.ts', import.meta.url)),
+      '@vchernoy/remark-active/chart': fileURLToPath(new URL('./packages/remark/src/chart.ts', import.meta.url)),
       '@vchernoy/remark-active': fileURLToPath(new URL('./packages/remark/src/index.ts', import.meta.url)),
     },
   },

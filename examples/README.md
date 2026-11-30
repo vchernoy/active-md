@@ -16,6 +16,7 @@ Real documents that show what active-md is for. Each one is plain Markdown: open
 | [Powers and roots](powers-and-roots.md) | Zero and negative bases, radio opt-in, lazy formulas and retained hidden inputs |
 | [Generous container fences](generous-fences.md) | Combined conditions and a callout inside a generous outer fence |
 | [Portfolio split](portfolio-split.md) | US and international shares from one slider without a built-in number; the author formats the values |
+| [Portfolio pie](portfolio-pie.md) | Amounts of three holdings; pie charts show their shares, normalized automatically |
 | [Right triangle](right-triangle.md) | The two short sides: hypotenuse, area and perimeter |
 
 Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and must have no errors or warnings.

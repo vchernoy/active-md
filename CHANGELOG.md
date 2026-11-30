@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Pie charts: `:::pie[Title]` with `::slice[Label]{value=expression}` children. Values are weights, normalized to percentages of the total, and the chart redraws when inputs change. `labels=percent|value|both|none`, `digits=`, `format=`. The legend is the text alternative; the SVG is drawn from numbers only, after sanitizing. New `@vchernoy/remark-active/chart` export for hosts (#143).
 - Sliders: `output=none` hides the slider's own number (show it yourself with `:value[…]{format=…}` or an `:edit` on the same input), and `format=` formats it with the `:value` specs, e.g. `:slider{input=share format=percent:0}` (#142). Without either attribute nothing changes.
 
 ## 0.13.1

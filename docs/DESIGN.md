@@ -395,6 +395,7 @@ forward/back target handling. Released in 0.6.2.
 |---|---|---|
 | `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider only: `output=none`, `format` (#142) |
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
+| `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `digits`; `format` |
 | `:value[expr]` | A read-only view | `format` (`number` \| `percent` \| `currency` \| `fixed:2`…); `placeholder` (for missing) |
 | `::table{columns="a, b"}` / `:::table{for="x in list"}` | A table generated from lists (v2) | `columns`; `for`, with a template row; `max` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`, `points`, `feedback` |
@@ -460,6 +461,30 @@ effect). Without either attribute the output is unchanged. Legacy
 
 Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 `:value[expr]` remains an output. No automatic migration or runtime API change.
+
+### Pie charts (#143)
+
+```markdown
+:::pie[Title]{labels=percent digits=0 format=auto}
+::slice[Label]{value=expression}
+:::
+```
+
+- **Structure:** a nonempty bracket title and 1–24 direct `::slice[Label]{value=…}` children, like
+  `select`/`option`. Slice labels accept constant `{{…}}` like option labels. Anything else is a
+  positioned error and the chart is not rendered.
+- **Values are weights.** Each slice is `value / total` of the circle, drawn clockwise from 12 o'clock.
+  A negative or non-finite value, or an evaluation error, is reported at that slice (the legend shows
+  `⚠ message` and no circle is drawn). A total of 0 shows "Nothing to show: every slice is 0."
+- **Labels:** `percent` (default, `digits` 0–15), `value` (`format`, the `:value` specs), `both`
+  ("6,000 (60%)") or `none`. `digits` without percentages and `format` without values are errors.
+- **Output:** `<figure>` with a `<figcaption>`, an `aria-hidden` SVG and a `<ul>` legend (swatch, label,
+  share) that is also the text alternative. The SVG holds only computed numbers and fixed class names:
+  the server adds it after sanitizing (like KaTeX output) and the runtime redraws it with DOM calls.
+  Pies inside a hidden `when` are not evaluated until shown.
+- **Colors:** `--active-chart-1` … `--active-chart-8` (cycled; color-blind-friendly defaults with
+  dark-mode variants, chalk colors in `chalkboard`) and `--active-chart-gap` between slices.
+- **Later:** `:::bars` with the same syntax; line charts need lists (#108, #109).
 
 ### Conditional containers (0.2)
 

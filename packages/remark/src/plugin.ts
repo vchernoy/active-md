@@ -3,6 +3,7 @@ import { validateQuizGroups } from './quiz-groups.js';
 import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { checkWhenControls } from './when-check.js';
+import { CHART_COLORS, MAX_SLICES, PIE_LABELS, pieState, pieTexts, type PieLabels } from './chart.js';
 import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -264,6 +265,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         else conditionErrors.push({ parent, node, error });
         return undefined;
       }
+      if (node.type === 'containerDirective' && node.name === 'pie') { pie(node); return undefined; }
       if (node.type === 'containerDirective' && isChoice(node)) { choice(node); return undefined; }
       if (node.type === 'textDirective' && node.name === 'input') { input(node, attrs); return undefined; }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
@@ -356,6 +358,78 @@ export function remarkActive(options: ActiveOptions = {}) {
         { type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: title }] },
         { type: 'element', tagName: 'select', properties: { dataActiveInput: name, ariaLabel: title }, children },
       ] };
+    }
+
+    /**
+     * :::pie[Title]{labels=… digits=… format=…} with ::slice[Label]{value=expr} children (#143). Values are
+     * weights, normalized to shares of the total. Renders a figure: a caption, an empty graphic box (the
+     * SVG is added after sanitizing, from numbers only) and a legend list that is also the text alternative.
+     */
+    function pie(node: ContainerDirective): void {
+      const attrs = node.attributes ?? {};
+      const fail = (message: string) => { showError(node, message); node.children = []; };
+      if (Object.keys(attrs).some(key => !['labels', 'digits', 'format'].includes(key))) return fail('pie accepts only labels, digits and format');
+      const labels = (attrs.labels ?? 'percent') as PieLabels;
+      if (!PIE_LABELS.includes(labels)) return fail(`unknown labels "${attrs.labels ?? ''}" (use percent, value, both or none)`);
+      let digits = 0;
+      if (attrs.digits !== undefined) {
+        if (labels !== 'percent' && labels !== 'both') return fail('digits sets the percentage digits; it needs labels=percent or labels=both');
+        if (!/^\d{1,2}$/.test(attrs.digits ?? '') || Number(attrs.digits) > 15) return fail('digits must be a whole number from 0 to 15');
+        digits = Number(attrs.digits);
+      }
+      let format: Format = { kind: 'auto' };
+      if (attrs.format !== undefined) {
+        if (labels !== 'value' && labels !== 'both') return fail('format sets how values are shown; it needs labels=value or labels=both');
+        const parsed = parseFormat(attrs.format ?? undefined);
+        if (typeof parsed === 'string') return fail(parsed);
+        format = parsed;
+      }
+      const label = node.children[0];
+      const hasTitle = label?.type === 'paragraph' && label.data?.directiveLabel;
+      const title = hasTitle ? controlLabel(label).trim() : '';
+      if (!title) return fail('pie needs a nonempty bracket title, e.g. :::pie[Portfolio]');
+      const slices = node.children.slice(1);
+      if (!slices.length || slices.length > MAX_SLICES) return fail(`pie needs 1 to ${MAX_SLICES} slices`);
+      const shown = isVisible(node);
+      const items: { label: string; expression: string; result: Result }[] = [];
+      for (const slice of slices) {
+        if (slice.type !== 'leafDirective' || slice.name !== 'slice') return fail('pie children must be ::slice[label]{value=expression}');
+        const raw = slice.attributes?.value;
+        if (!raw?.trim() || Object.keys(slice.attributes ?? {}).some(key => key !== 'value')) return fail('each slice needs value= with a calc expression, and nothing else');
+        const name = controlLabel(slice).trim();
+        if (!name) return fail('each slice needs a nonempty bracket label');
+        const compiled = session.compile(raw.trim(), 'value');
+        const diagnostic = compiled.diagnostics[0];
+        if (diagnostic && shown) return fail(`slice "${name}": ${diagnostic.message}`);
+        items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 } });
+      }
+      const state = shown ? pieState(items.map(item => item.result)) : { kind: 'empty' as const };
+      const text = shown ? pieTexts(state, items.length, labels, digits, format, options.locale) : { texts: items.map(() => ''), status: '' };
+      if (state.kind === 'error') report({ message: `slice "${items[state.index]!.label}": ${state.message}`, severity: 'error' }, at(slices[state.index]!));
+      node.children = [];
+      const legend: ElementContent[] = items.map((item, i) => ({
+        type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveSlice: item.expression }, children: [
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${(i % CHART_COLORS) + 1}`] }, children: [] },
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(state.kind === 'error' && state.index === i ? ['active-error'] : [])] }, children: [{ type: 'text', value: text.texts[i]! }] },
+        ],
+      }));
+      node.data = {
+        hName: 'figure',
+        hProperties: {
+          className: ['active-chart', 'active-pie'], dataActiveChart: 'pie', dataActivePieLabels: labels,
+          ...(attrs.digits !== undefined ? { dataActivePieDigits: String(digits) } : {}),
+          ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
+          // Shares for the server-rendered SVG (added after sanitizing); the runtime recomputes them.
+          ...(state.kind === 'ok' ? { dataActivePieShares: state.shares.join(',') } : {}),
+        },
+        hChildren: [
+          { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
+          { type: 'element', tagName: 'div', properties: { className: ['active-pie-graphic'] }, children: [] },
+          { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend'] }, children: legend },
+          { type: 'element', tagName: 'p', properties: { className: ['active-chart-status'], hidden: !text.status }, children: [{ type: 'text', value: text.status }] },
+        ],
+      };
     }
 
     function controlLabel(node: ControlDirective | Paragraph, optionValue?: number): string {

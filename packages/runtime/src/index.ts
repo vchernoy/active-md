@@ -3,6 +3,7 @@ import { mountQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
 import { createSession, formatNumber, parse, parseFormat, type Format, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { katexSettings, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
+import { PIE_LABELS, pieShapes, pieState, pieTexts, type PieLabels } from '@vchernoy/remark-active/chart';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -155,6 +156,35 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     const compiled = session.compile(el.dataset.activeValue ?? '', 'value');
     const format = parseFormat(el.dataset.activeFormat);
     views.push({ el, deps: compiled.deps, update: () => showResult(el, typeof format === 'string' ? { kind: 'error', message: format } : compiled.evaluate(), typeof format === 'string' ? { kind: 'auto' } : format, options.locale) });
+  }
+
+  // Pie charts (#143): <figure data-active-chart="pie"> with <li data-active-slice="expr"> legend items.
+  for (const fig of doc.querySelectorAll<HTMLElement>('figure[data-active-chart="pie"]')) {
+    const items = [...fig.querySelectorAll<HTMLElement>('li[data-active-slice]')];
+    const compiled = items.map(li => session.compile(li.dataset.activeSlice ?? '', 'value'));
+    const rawLabels = fig.dataset.activePieLabels as PieLabels | undefined;
+    const labels: PieLabels = rawLabels && PIE_LABELS.includes(rawLabels) ? rawLabels : 'percent';
+    const rawDigits = Number(fig.dataset.activePieDigits ?? 0);
+    const digits = Number.isInteger(rawDigits) && rawDigits >= 0 && rawDigits <= 15 ? rawDigits : 0;
+    const parsed = parseFormat(fig.dataset.activeFormat);
+    const format: Format = typeof parsed === 'string' ? { kind: 'auto' } : parsed;
+    const box = fig.querySelector<HTMLElement>('.active-pie-graphic');
+    const status = fig.querySelector<HTMLElement>('.active-chart-status');
+    views.push({
+      el: fig, deps: new Set(compiled.flatMap(c => [...c.deps])),
+      update: () => {
+        const state = pieState(compiled.map(c => c.evaluate()));
+        const text = pieTexts(state, items.length, labels, digits, format, options.locale);
+        items.forEach((li, i) => {
+          const share = li.querySelector<HTMLElement>('.active-chart-share');
+          if (!share) return;
+          if (share.textContent !== text.texts[i]) share.textContent = text.texts[i]!;
+          share.classList.toggle('active-error', state.kind === 'error' && state.index === i);
+        });
+        if (status) { status.hidden = !text.status; status.textContent = text.status; }
+        if (box) drawPie(box, state.kind === 'ok' ? state.shares : []);
+      },
+    });
   }
 
   // Formulas: <span|div data-active-tex="…{{expr}}…">, only those that use values.
@@ -322,6 +352,25 @@ function outsideControl(input: Control, value: number): string | undefined {
   if (value >= min && value <= max) return undefined;
   if (Number.isFinite(min) && Number.isFinite(max)) return `enter a number from ${min} to ${max}`;
   return Number.isFinite(min) ? `enter a number of at least ${min}` : `enter a number of at most ${max}`;
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** Redraw a pie with DOM calls only (no markup strings): slices from the shared geometry, nothing when empty. */
+function drawPie(box: HTMLElement, shares: readonly number[]): void {
+  const svg = box.ownerDocument.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'active-pie-svg');
+  svg.setAttribute('viewBox', '-1 -1 2 2');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const shape of pieShapes(shares)) {
+    const el = box.ownerDocument.createElementNS(SVG, shape.full ? 'circle' : 'path');
+    el.setAttribute('class', `active-chart-slice active-chart-c${shape.color}`);
+    if (shape.full) el.setAttribute('r', '1');
+    else el.setAttribute('d', shape.d!);
+    svg.append(el);
+  }
+  box.replaceChildren(...(shares.length ? [svg] : []));
 }
 
 function showResult(el: HTMLElement, result: Result, format: Format, locale: string | undefined): void {

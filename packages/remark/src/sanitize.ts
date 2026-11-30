@@ -5,6 +5,8 @@ import { visit } from 'unist-util-visit';
 
 const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 'dataActiveWhenDisabled', 'dataActiveWhenError', 'dataActiveInput', 'dataActiveValue', 'dataActiveFormat', 'dataActiveTex', 'dataActiveDisplay', 'dataActiveCalc', 'dataActiveFor', 'dataActiveWidget', 'dataActiveError',
   // Quiz controls (#48): identities only; answers stay in the manifest.
+  // Pie charts (#143): chart kind, slice expressions and label options; the SVG is added after sanitizing.
+  'dataActiveChart', 'dataActiveSlice', 'dataActivePieLabels', 'dataActivePieDigits', 'dataActivePieShares',
   'dataActiveQuestion', 'dataActiveAnswer', 'dataActiveChoice', 'dataActiveQuizGroup', 'dataActiveQuizLabel'];
 
 /**
@@ -14,7 +16,7 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
 export const activeSchema: Schema = {
   ...defaultSchema,
   // <picture>/<source> would fetch images on display; images become links instead (rehypeActiveImages).
-  tagNames: [...(defaultSchema.tagNames ?? []).filter(t => t !== 'picture' && t !== 'source'), 'input', 'output', 'aside', 'label', 'select', 'option', 'fieldset', 'legend', 'button'],
+  tagNames: [...(defaultSchema.tagNames ?? []).filter(t => t !== 'picture' && t !== 'source'), 'input', 'output', 'aside', 'label', 'select', 'option', 'fieldset', 'legend', 'button', 'figure', 'figcaption'],
   attributes: {
     ...defaultSchema.attributes,
     '*': [...(defaultSchema.attributes?.['*'] ?? []), ...ACTIVE, 'hidden', 'className', 'role', 'ariaLive', 'ariaLabel', 'title'],
@@ -25,6 +27,9 @@ export const activeSchema: Schema = {
       'rel',
     ],
     // Task-list checkboxes keep GitHub's rule (disabled checkbox) through remark-gfm; our inputs are number/range/radio.
+    // Pie legends (#143) keep GitHub's task-list classes and add the chart's own.
+    ul: [...(defaultSchema.attributes?.['ul'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), ['className', 'contains-task-list', 'active-chart-legend']],
+    li: [['className', 'task-list-item', 'active-chart-item'], 'dataActiveSlice'],
     select: [],
     option: ['value', 'selected'],
     input: [['disabled', true], ['type', 'checkbox', 'number', 'range', 'radio', 'text'], 'checked', 'value', 'min', 'max', 'step', 'inputMode'],

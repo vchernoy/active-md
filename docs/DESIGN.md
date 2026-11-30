@@ -393,7 +393,7 @@ forward/back target handling. Released in 0.6.2.
 
 | Directive | Kind | Attributes |
 |---|---|---|
-| `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range) |
+| `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider only: `output=none`, `format` (#142) |
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
 | `:value[expr]` | A read-only view | `format` (`number` \| `percent` \| `currency` \| `fixed:2`…); `placeholder` (for missing) |
 | `::table{columns="a, b"}` / `:::table{for="x in list"}` | A table generated from lists (v2) | `columns`; `for`, with a template row; `max` |
@@ -434,12 +434,29 @@ Investment: :edit{input=investment}
 
 `input=` must name a declared calc input. Label expression interpolation is separate (#128).
 
-Both forms accept only `input`, `min`, `max` and `step`. They share the existing
+Both forms accept `input`, `min`, `max` and `step`; a slider also accepts `output=none` and `format` (see below). They share the existing
 range narrowing, matching-control range, default/step alignment and slider-range
 requirements. A widget cannot declare a default via `value=` or override its type
 via `widget=`. Defaults and reset remain owned by calc; restored accepted values
 are preserved without synthetic input/change events at mount. Hidden-control
 reachability and quiz seed-control exclusion include all new forms.
+
+### Slider readout (#142)
+
+A slider shows its own live number after the range input. `output=none` removes
+it, for authors who show the value their own way (`:value[x]{format=…}`, or an
+`:edit` on the same input, which stays in sync). `format=` formats the built-in
+number with the same specs as `:value` and `{{…}}` (`auto`, `int`, `fixed`,
+`fixed:N`, `percent:N`). Both are accepted only on `:slider`/`::slider`; `:edit`
+rejects them, `output` accepts only `none`, an unknown format is a positioned
+error, and `format` together with `output=none` is an error (it would have no
+effect). Without either attribute the output is unchanged. Legacy
+`:input[x]{widget=slider}` keeps its unformatted readout.
+
+```markdown
+:slider[US share]{input=vti step=5 output=none} US :value[vti]{format=int}%
+:slider[Share]{input=share format=percent:0}
+```
 
 Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 `:value[expr]` remains an output. No automatic migration or runtime API change.

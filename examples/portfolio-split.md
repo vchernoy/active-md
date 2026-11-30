@@ -1,0 +1,21 @@
+# Portfolio split
+
+How much of the stock part goes to US stocks and how much abroad? Move the slider; the
+slider shows no number of its own (`output=none`), so the text below formats both shares.
+
+```calc
+input us = 60 in 0..100
+input stocks = 80 in 0..100
+intl = 100 - us
+bonds = 100 - stocks
+```
+
+US share of stocks: :slider[US share of stocks]{input=us step=5 output=none}
+
+US stocks **:value[us]{format=int}%**, international **:value[intl]{format=int}%**.
+
+The slider's own number can also be formatted. Stocks in the whole portfolio:
+:slider[Stocks]{input=stocks step=5 format=int}% (bonds: :value[bonds]{format=int}%).
+
+Of the whole portfolio, US stocks are :value[stocks * us / 10000]{format=percent:1} and
+international stocks :value[stocks * intl / 10000]{format=percent:1}.

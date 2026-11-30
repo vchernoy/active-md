@@ -60,6 +60,10 @@ it('renders a captioned figure with an SVG and a legend that is the text alterna
   expect(fig.querySelector('figcaption')!.textContent).toBe('Portfolio');
   expect(fig.querySelectorAll('svg path')).toHaveLength(3);
   expect(fig.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
+  const graphic = fig.querySelector('.active-pie-graphic')!;
+  expect(graphic.getAttribute('role')).toBe('img');
+  expect(graphic.getAttribute('aria-label')).toBe('Pie chart: Portfolio');
+  expect(graphic.contains(fig.querySelector('ul'))).toBe(false);
   expect([...fig.querySelectorAll('li')].map(li => li.textContent)).toEqual(['S&P 50021%', 'Bonds43%', 'Cash36%']);
   expect(fig.querySelector('ul')!.className).toBe('active-chart-legend');
   expect(fig.querySelector('li')!.getAttribute('data-active-slice')).toBe('sp');

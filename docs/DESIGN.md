@@ -478,8 +478,9 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   `⚠ message` and no circle is drawn). A total of 0 shows "Nothing to show: every slice is 0."
 - **Labels:** `percent` (default, `digits` 0–15), `value` (`format`, the `:value` specs), `both`
   ("6,000 (60%)") or `none`. `digits` without percentages and `format` without values are errors.
-- **Output:** `<figure>` with a `<figcaption>`, an `aria-hidden` SVG and a `<ul>` legend (swatch, label,
-  share) that is also the text alternative. The SVG holds only computed numbers and fixed class names:
+- **Output:** `<figure>` with a `<figcaption>`, a graphic with `role="img"` named "Pie chart: <title>"
+  (its SVG is `aria-hidden`) and, outside it, a `<ul>` legend (swatch, label, share) that carries the data
+  as text. The SVG holds only computed numbers and fixed class names:
   the server adds it after sanitizing (like KaTeX output) and the runtime redraws it with DOM calls.
   Pies inside a hidden `when` are not evaluated until shown.
 - **Colors:** `--active-chart-1` … `--active-chart-8` (cycled; color-blind-friendly defaults with

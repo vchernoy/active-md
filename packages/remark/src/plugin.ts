@@ -425,7 +425,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         },
         hChildren: [
           { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
-          { type: 'element', tagName: 'div', properties: { className: ['active-pie-graphic'] }, children: [] },
+          // A named image; its data is in the legend list beside it, which stays outside the image.
+          { type: 'element', tagName: 'div', properties: { className: ['active-pie-graphic'], role: 'img', ariaLabel: `Pie chart: ${title}` }, children: [] },
           { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend'] }, children: legend },
           { type: 'element', tagName: 'p', properties: { className: ['active-chart-status'], hidden: !text.status }, children: [{ type: 'text', value: text.status }] },
         ],

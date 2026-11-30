@@ -28,6 +28,8 @@ for (const style of ['', 'chalkboard']) {
     }, { paths, source, style });
     const first = page.locator('#pies figure').first();
     await expect(first.locator('figcaption')).toHaveText('Portfolio by share');
+    await expect(first.getByRole('img', { name: 'Pie chart: Portfolio by share' })).toBeVisible();
+    await expect(first.getByRole('listitem')).toHaveCount(3);
     await expect(first.locator('.active-chart-share')).toHaveText(['60%', '30%', '10%']);
     const box = await first.locator('svg').boundingBox();
     expect(box!.width).toBeGreaterThan(100);

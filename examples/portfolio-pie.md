@@ -30,7 +30,9 @@ The same pie with dollar amounts and shares, one decimal:
 
 Expressions with spaces go in quotes, like any attribute: `::slice[Stocks]{value="us + intl"}`.
 
+`color=` keeps a meaning in one color: here Bonds stays green (color 3), as in the pies above.
+
 :::pie[Stocks and bonds]
 ::slice[Stocks]{value="us + intl"}
-::slice[Bonds]{value=bonds}
+::slice[Bonds]{value=bonds color=3}
 :::

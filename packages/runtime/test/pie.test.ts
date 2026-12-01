@@ -43,6 +43,12 @@ it('shows an error on the offending slice and removes the drawing, then recovers
   expect(host.querySelectorAll('svg path')).toHaveLength(3);
 });
 
+it('keeps color= slices on their color after an update', () => {
+  const { host, set } = setup(calc + ':edit{input=sp}\n\n:::pie[P]\n::slice[Stocks]{value=sp color=5}\n::slice[Bonds]{value=bonds color=3}\n:::\n');
+  set('sp', '10');
+  expect([...host.querySelectorAll('svg path')].map(p => p.getAttribute('class'))).toEqual(['active-chart-slice active-chart-c5', 'active-chart-slice active-chart-c3']);
+});
+
 it('switches to the empty state when every slice is 0', () => {
   const { host, set } = setup(calc + ':edit{input=sp} :edit{input=bonds}\n\n:::pie[P]\n::slice[A]{value=sp}\n::slice[B]{value=bonds}\n:::\n');
   set('sp', '0');

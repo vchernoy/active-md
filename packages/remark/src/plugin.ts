@@ -3,7 +3,7 @@ import { validateQuizGroups } from './quiz-groups.js';
 import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { checkWhenControls } from './when-check.js';
-import { CHART_COLORS, MAX_SLICES, PIE_LABELS, pieState, pieTexts, type PieLabels } from './chart.js';
+import { MAX_SLICES, PIE_LABELS, parseSliceColor, pieState, pieTexts, sliceColor, type PieLabels } from './chart.js';
 import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -391,17 +391,20 @@ export function remarkActive(options: ActiveOptions = {}) {
       const slices = node.children.slice(1);
       if (!slices.length || slices.length > MAX_SLICES) return fail(`pie needs 1 to ${MAX_SLICES} slices`);
       const shown = isVisible(node);
-      const items: { label: string; expression: string; result: Result }[] = [];
+      const items: { label: string; expression: string; result: Result; color: number }[] = [];
       for (const slice of slices) {
         if (slice.type !== 'leafDirective' || slice.name !== 'slice') return fail('pie children must be ::slice[label]{value=expression}');
         const raw = slice.attributes?.value;
-        if (!raw?.trim() || Object.keys(slice.attributes ?? {}).some(key => key !== 'value')) return fail('each slice needs value= with a calc expression, and nothing else');
+        if (!raw?.trim() || Object.keys(slice.attributes ?? {}).some(key => key !== 'value' && key !== 'color')) return fail('each slice needs value= with a calc expression, and optionally color=');
+        const rawColor = slice.attributes?.color;
+        const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor);
+        if (typeof explicit === 'string') return fail(explicit);
         const name = controlLabel(slice).trim();
         if (!name) return fail('each slice needs a nonempty bracket label');
         const compiled = session.compile(raw.trim(), 'value');
         const diagnostic = compiled.diagnostics[0];
         if (diagnostic && shown) return fail(`slice "${name}": ${diagnostic.message}`);
-        items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 } });
+        items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, explicit) });
       }
       const state = shown ? pieState(items.map(item => item.result)) : { kind: 'empty' as const };
       const text = shown ? pieTexts(state, items.length, labels, digits, format, options.locale) : { texts: items.map(() => ''), status: '' };
@@ -409,7 +412,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       node.children = [];
       const legend: ElementContent[] = items.map((item, i) => ({
         type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveSlice: item.expression }, children: [
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${(i % CHART_COLORS) + 1}`] }, children: [] },
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${item.color}`] }, children: [] },
           { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
           { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(state.kind === 'error' && state.index === i ? ['active-error'] : [])] }, children: [{ type: 'text', value: text.texts[i]! }] },
         ],
@@ -422,6 +425,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
           // Shares for the server-rendered SVG (added after sanitizing); the runtime recomputes them.
           ...(state.kind === 'ok' ? { dataActivePieShares: state.shares.join(',') } : {}),
+          dataActivePieColors: items.map(item => item.color).join(','),
         },
         hChildren: [
           { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },

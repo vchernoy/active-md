@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Pie slices: optional `color=1`…`8`, so one meaning keeps one color across charts (`::slice[Bonds]{value=bonds color=3}`); without it the slice's position decides, as before (#148).
+
 ## 0.14.0
 
 - Pie charts: `:::pie[Title]` with `::slice[Label]{value=expression}` children. Values are weights, normalized to percentages of the total, and the chart redraws when inputs change. `labels=percent|value|both|none`, `digits=`, `format=`. The legend is the text alternative; the SVG is drawn from numbers only, after sanitizing. New `@vchernoy/remark-active/chart` export for hosts (#143).

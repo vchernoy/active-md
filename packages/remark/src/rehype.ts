@@ -90,7 +90,9 @@ export function rehypeActivePies() {
           const shares = typeof raw === 'string' && raw ? raw.split(',').map(Number) : [];
           const box = child.children.find((c): c is Element => c.type === 'element' && c.tagName === 'div');
           if (box && shares.length && shares.every(n => Number.isFinite(n) && n >= 0 && n <= 1)) {
-            box.children = [{ type: 'raw', value: pieSvg(shares) } as unknown as ElementContent];
+            const rawColors = child.properties.dataActivePieColors;
+            const colors = typeof rawColors === 'string' ? rawColors.split(',').map(Number) : [];
+            box.children = [{ type: 'raw', value: pieSvg(shares, colors) } as unknown as ElementContent];
           }
           continue;
         }

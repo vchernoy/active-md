@@ -54,6 +54,17 @@ export function pieTexts(state: PieState, count: number, labels: PieLabels, digi
   return { texts, status: '' };
 }
 
+/** A slice's color: its own `color=` (1 to CHART_COLORS) or, without one, its position. */
+export function sliceColor(index: number, explicit?: number): number {
+  return explicit !== undefined && Number.isInteger(explicit) && explicit >= 1 && explicit <= CHART_COLORS ? explicit : (index % CHART_COLORS) + 1;
+}
+
+/** Parses a slice's `color=` attribute: a whole number 1–CHART_COLORS, or an error message. */
+export function parseSliceColor(raw: string): number | string {
+  const n = /^\d{1,2}$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  return n >= 1 && n <= CHART_COLORS ? n : `slice color must be a whole number from 1 to ${CHART_COLORS}`;
+}
+
 /** One drawn slice: a path, or the whole disc when one slice has everything. Zero slices are not drawn. */
 export type PieShape = { index: number; color: number; d?: string; full?: true };
 
@@ -63,11 +74,11 @@ const round = (n: number) => {
 };
 
 /** Slice geometry on the unit circle (viewBox -1 -1 2 2), clockwise from 12 o'clock. */
-export function pieShapes(shares: readonly number[]): PieShape[] {
+export function pieShapes(shares: readonly number[], colors: readonly number[] = []): PieShape[] {
   const shapes: PieShape[] = [];
   let start = 0;
   for (const [index, share] of shares.entries()) {
-    const color = (index % CHART_COLORS) + 1;
+    const color = sliceColor(index, colors[index]);
     if (share >= 1 - 1e-9) { shapes.push({ index, color, full: true }); start += share; continue; }
     if (share <= 0) continue;
     const end = start + share;
@@ -85,8 +96,8 @@ export function pieShapes(shares: readonly number[]): PieShape[] {
 }
 
 /** The SVG markup for the server render: only numbers and fixed class names. */
-export function pieSvg(shares: readonly number[]): string {
-  const parts = pieShapes(shares).map(s => s.full
+export function pieSvg(shares: readonly number[], colors: readonly number[] = []): string {
+  const parts = pieShapes(shares, colors).map(s => s.full
     ? `<circle class="active-chart-slice active-chart-c${s.color}" r="1"></circle>`
     : `<path class="active-chart-slice active-chart-c${s.color}" d="${s.d}"></path>`);
   return `<svg class="active-pie-svg" viewBox="-1 -1 2 2" aria-hidden="true" focusable="false">${parts.join('')}</svg>`;

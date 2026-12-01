@@ -78,6 +78,17 @@ it('supports labels, digits and format', () => {
   expect(html).toContain('data-active-format="fixed:0"');
 });
 
+it('colors a slice by color= in the SVG and the legend, and by position without it', () => {
+  const result = renderActive(calc + pie('::slice[Stocks]{value=sp}\n::slice[Bonds]{value=bonds color=3}\n::slice[Cash]{value=250}'), { locale: 'en-US' });
+  expect(result.messages).toEqual([]);
+  const d = doc(result.html);
+  expect([...d.querySelectorAll('svg path')].map(p => p.getAttribute('class'))).toEqual(['active-chart-slice active-chart-c1', 'active-chart-slice active-chart-c3', 'active-chart-slice active-chart-c3']);
+  expect([...d.querySelectorAll('.active-chart-swatch')].map(s => s.className)).toEqual(['active-chart-swatch active-chart-c1', 'active-chart-swatch active-chart-c3', 'active-chart-swatch active-chart-c3']);
+  expect(d.querySelector('figure')!.getAttribute('data-active-pie-colors')).toBe('1,3,3');
+  expect(pieShapes([0.5, 0.5], [8, 2]).map(s => s.color)).toEqual([8, 2]);
+  expect(pieShapes([0.5, 0.5], [99, NaN]).map(s => s.color)).toEqual([1, 2]);
+});
+
 it('accepts constant interpolation in slice labels', () => {
   const html = renderActive('```calc\nyear = 2027\n```\n\n' + pie('::slice[Plan {{year}}]{value=1}\n::slice[Other]{value=1}'), { locale: 'en-US' }).html;
   expect(html).toContain('Plan 2,027');
@@ -111,7 +122,11 @@ it.each([
   [':::pie[T]\n:::\n', '1 to 24'],
   [pie(Array.from({ length: 25 }, (_, i) => `::slice[S${i}]{value=1}`).join('\n')), '1 to 24'],
   [pie('::option[A]{value=1}'), 'children must be'],
-  [pie('::slice[A]{value=1 color=red}'), 'nothing else'],
+  [pie('::slice[A]{value=1 size=2}'), 'optionally color='],
+  [pie('::slice[A]{value=1 color=red}'), 'whole number from 1 to 8'],
+  [pie('::slice[A]{value=1 color=9}'), 'whole number from 1 to 8'],
+  [pie('::slice[A]{value=1 color=0}'), 'whole number from 1 to 8'],
+  [pie('::slice[A]{value=1 color=1.5}'), 'whole number from 1 to 8'],
   [pie('::slice[A]'), 'needs value='],
   [pie('::slice{value=1}'), 'bracket label'],
   [pie('::slice[A]{value=missing}'), 'slice "A"'],

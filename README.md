@@ -54,7 +54,8 @@ migration or source rewriting is required. See [the readable controls example](e
 Each `value` is a calc expression (quote it when it has spaces). Values are weights: `150, 300, 250`
 becomes 21% / 43% / 36%, and the chart redraws when an input changes. `labels=percent` (default),
 `value`, `both` or `none`; `digits=N` for percentages; `format=` for values (the `:value` specs). The
-legend is plain text (and the screen-reader alternative); the SVG is drawn from numbers only. Up to
+legend is plain text (and the screen-reader alternative). Colors follow the slice's position, or
+`color=1`…`8` on a slice keeps one meaning in one color across charts (#148); the SVG is drawn from numbers only. Up to
 24 slices; a negative slice is an error, all zeros show "nothing to show". See
 [the portfolio example](examples/portfolio-pie.md).
 

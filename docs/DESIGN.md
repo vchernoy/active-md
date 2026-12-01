@@ -483,8 +483,11 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   as text. The SVG holds only computed numbers and fixed class names:
   the server adds it after sanitizing (like KaTeX output) and the runtime redraws it with DOM calls.
   Pies inside a hidden `when` are not evaluated until shown.
-- **Colors:** `--active-chart-1` … `--active-chart-8` (cycled; color-blind-friendly defaults with
-  dark-mode variants, chalk colors in `chalkboard`) and `--active-chart-gap` between slices.
+- **Colors:** `--active-chart-1` … `--active-chart-8` (color-blind-friendly defaults with dark-mode
+  variants, chalk colors in `chalkboard`) and `--active-chart-gap` between slices. A slice takes the
+  color of its position (cycled), or its own `color=N` (a whole number 1–8; anything else is a
+  positioned error), so "Bonds" can keep one color across several charts (#148). Slice attributes
+  are `value` and `color` only.
 - **Later:** `:::bars` with the same syntax; line charts need lists (#108, #109).
 
 ### Conditional containers (0.2)

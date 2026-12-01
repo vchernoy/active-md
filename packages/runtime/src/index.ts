@@ -168,6 +168,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     const digits = Number.isInteger(rawDigits) && rawDigits >= 0 && rawDigits <= 15 ? rawDigits : 0;
     const parsed = parseFormat(fig.dataset.activeFormat);
     const format: Format = typeof parsed === 'string' ? { kind: 'auto' } : parsed;
+    const colors = (fig.dataset.activePieColors ?? '').split(',').map(Number);
     const box = fig.querySelector<HTMLElement>('.active-pie-graphic');
     const status = fig.querySelector<HTMLElement>('.active-chart-status');
     views.push({
@@ -182,7 +183,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
           share.classList.toggle('active-error', state.kind === 'error' && state.index === i);
         });
         if (status) { status.hidden = !text.status; status.textContent = text.status; }
-        if (box) drawPie(box, state.kind === 'ok' ? state.shares : []);
+        if (box) drawPie(box, state.kind === 'ok' ? state.shares : [], colors);
       },
     });
   }
@@ -357,13 +358,13 @@ function outsideControl(input: Control, value: number): string | undefined {
 const SVG = 'http://www.w3.org/2000/svg';
 
 /** Redraw a pie with DOM calls only (no markup strings): slices from the shared geometry, nothing when empty. */
-function drawPie(box: HTMLElement, shares: readonly number[]): void {
+function drawPie(box: HTMLElement, shares: readonly number[], colors: readonly number[]): void {
   const svg = box.ownerDocument.createElementNS(SVG, 'svg');
   svg.setAttribute('class', 'active-pie-svg');
   svg.setAttribute('viewBox', '-1 -1 2 2');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
-  for (const shape of pieShapes(shares)) {
+  for (const shape of pieShapes(shares, colors)) {
     const el = box.ownerDocument.createElementNS(SVG, shape.full ? 'circle' : 'path');
     el.setAttribute('class', `active-chart-slice active-chart-c${shape.color}`);
     if (shape.full) el.setAttribute('r', '1');

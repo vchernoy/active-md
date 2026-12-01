@@ -2,7 +2,7 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.15.0
 
 - Pie slices: optional `color=1`…`8`, so one meaning keeps one color across charts (`::slice[Bonds]{value=bonds color=3}`); without it the slice's position decides, as before (#148).
 

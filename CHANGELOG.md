@@ -2,7 +2,7 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.16.0
 
 - Formats: `pct:N` for a number already in percent (`:value[us]{format=pct}` shows 60 as "60%"), next to `percent:N` for a fraction; `percent` and `pct` alone mean N = 0. They work everywhere a number is formatted: `:value`, `{{…}}`, slider readouts and pie labels (#144).
 - Pie: `share=percent:N` sets the percentage format with the same specs as everywhere else; `digits=N` stays as a synonym, and HTML rendered with it keeps working (#151).

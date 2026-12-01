@@ -188,6 +188,36 @@ describe('format', () => {
     expect(parseFormat('fixed:2')).toEqual({ kind: 'fixed', digits: 2 });
     expect(parseFormat(undefined)).toEqual({ kind: 'auto' });
     expect(parseFormat('money')).toMatch(/unknown format/);
+    expect(parseFormat('percent')).toEqual({ kind: 'percent', digits: 0 });
+    expect(parseFormat('pct')).toEqual({ kind: 'pct', digits: 0 });
+    expect(parseFormat('pct:1')).toEqual({ kind: 'pct', digits: 1 });
+    expect(parseFormat('pct:16')).toMatch(/pct:N for a number already in percent/);
+  });
+
+  it('formats a number already in percent with pct (#144)', () => {
+    expect(formatNumber(60, { kind: 'pct', digits: 0 }, 'en-US')).toBe('60%');
+    expect(formatNumber(7.25, { kind: 'pct', digits: 1 }, 'en-US')).toBe('7.3%');
+    expect(formatNumber(0.25, { kind: 'pct', digits: 2 }, 'en-US')).toBe('0.25%');
+    expect(formatNumber(60, { kind: 'pct', digits: 0 }, 'de-DE')).toBe(formatNumber(0.6, { kind: 'percent', digits: 0 }, 'de-DE'));
+    expect(formatNumber(-0.001, { kind: 'pct', digits: 1 }, 'en-US')).toBe('0.0%');
+  });
+
+  it('rounds pct like fixed, on the number as written (#152 review)', () => {
+    for (const [value, digits] of [[8.35, 1], [1.005, 2], [2.675, 2], [0.125, 2], [99.995, 2], [-8.35, 1]] as const) {
+      expect(formatNumber(value, { kind: 'pct', digits }, 'en-US')).toBe(formatNumber(value, { kind: 'fixed', digits }, 'en-US') + '%');
+    }
+    expect(formatNumber(8.35, { kind: 'pct', digits: 1 }, 'en-US')).toBe('8.4%');
+    expect(formatNumber(1.005, { kind: 'pct', digits: 2 }, 'en-US')).toBe('1.01%');
+    expect(formatNumber(1234.5, { kind: 'pct', digits: 1 }, 'en-US')).toBe('1,234.5%');
+  });
+
+  it('places the pct sign the way the locale writes percentages', () => {
+    for (const locale of ['en-US', 'de-DE', 'fr-FR', 'tr-TR', 'ku', 'ar-EG']) {
+      for (const [value, digits] of [[60, 0], [12.5, 1], [-60, 0], [-12.5, 1], [-0.001, 1], [0, 0]] as const) {
+        expect(formatNumber(value, { kind: 'pct', digits }, locale)).toBe(formatNumber(value / 100, { kind: 'percent', digits }, locale));
+      }
+    }
+    expect(formatNumber(-60, { kind: 'pct', digits: 0 }, 'tr-TR')).toBe(new Intl.NumberFormat('tr-TR', { style: 'percent' }).format(-0.6));
   });
 
   it('parses numbers typed by readers', () => {

@@ -28,7 +28,7 @@ it.each([
   ['{{if(0, test, 5)}}', 'depends on a Calc input'],
   ['{{unknown}}', 'unknown name'],
   ['{{1/0}}', 'zero'],
-  ['{{base | money}}', 'use auto, int, fixed, fixed:N or percent:N'],
+  ['{{base | money}}', 'use auto, int, fixed:N, percent:N for a fraction or pct:N'],
   ['{{base | fixed:16}}', 'N from 0 to 15'],
   ['{{base | }}', 'expected expression | format'],
   ['{{base | fixed | auto}}', 'use one | format separator'],

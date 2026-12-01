@@ -6,7 +6,7 @@ import { visit } from 'unist-util-visit';
 const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 'dataActiveWhenDisabled', 'dataActiveWhenError', 'dataActiveInput', 'dataActiveValue', 'dataActiveFormat', 'dataActiveTex', 'dataActiveDisplay', 'dataActiveCalc', 'dataActiveFor', 'dataActiveWidget', 'dataActiveError',
   // Quiz controls (#48): identities only; answers stay in the manifest.
   // Pie charts (#143): chart kind, slice expressions and label options; the SVG is added after sanitizing.
-  'dataActiveChart', 'dataActiveSlice', 'dataActivePieLabels', 'dataActivePieDigits', 'dataActivePieShares', 'dataActivePieColors',
+  'dataActiveChart', 'dataActiveSlice', 'dataActivePieLabels', 'dataActivePieDigits', 'dataActivePieShare', 'dataActivePieShares', 'dataActivePieColors',
   'dataActiveQuestion', 'dataActiveAnswer', 'dataActiveChoice', 'dataActiveQuizGroup', 'dataActiveQuizLabel'];
 
 /**

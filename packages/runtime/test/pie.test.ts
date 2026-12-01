@@ -69,3 +69,18 @@ it('formats values with labels=value and draws a pie revealed by a condition', (
   set('show', '1');
   expect(host.querySelectorAll('svg path')).toHaveLength(2);
 });
+
+it('formats percentages from share= and still reads digits from HTML rendered before 0.16', () => {
+  const { host, set, shares } = setup(calc + ':edit{input=sp}\n\n:::pie[P]{share=percent:1}\n::slice[A]{value=sp}\n::slice[B]{value=bonds}\n:::\n');
+  set('sp', '10');
+  expect(shares()).toEqual(['25.0%', '75.0%']);
+  const old = document.createElement('div');
+  old.innerHTML = renderActive(calc + ':edit{input=sp}\n\n:::pie[P]{share=percent:2}\n::slice[A]{value=sp}\n::slice[B]{value=bonds}\n:::\n', { locale: 'en-US' }).html
+    .replace('data-active-pie-share="percent:2"', 'data-active-pie-digits="2"');
+  document.body.append(old);
+  mount(old, { locale: 'en-US' });
+  const input = old.querySelector<HTMLInputElement>('input[data-active-input="sp"]')!;
+  input.value = '10'; input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect([...old.querySelectorAll('.active-chart-share')].map(s => s.textContent)).toEqual(['25.00%', '75.00%']);
+  void host;
+});

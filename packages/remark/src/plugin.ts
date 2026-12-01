@@ -361,21 +361,32 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /**
-     * :::pie[Title]{labels=… digits=… format=…} with ::slice[Label]{value=expr} children (#143). Values are
+     * :::pie[Title]{labels=… share=… format=…} with ::slice[Label]{value=expr} children (#143). Values are
      * weights, normalized to shares of the total. Renders a figure: a caption, an empty graphic box (the
      * SVG is added after sanitizing, from numbers only) and a legend list that is also the text alternative.
      */
     function pie(node: ContainerDirective): void {
       const attrs = node.attributes ?? {};
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(attrs).some(key => !['labels', 'digits', 'format'].includes(key))) return fail('pie accepts only labels, digits and format');
+      if (Object.keys(attrs).some(key => !['labels', 'share', 'digits', 'format'].includes(key))) return fail('pie accepts only labels, share (or digits), and format');
       const labels = (attrs.labels ?? 'percent') as PieLabels;
       if (!PIE_LABELS.includes(labels)) return fail(`unknown labels "${attrs.labels ?? ''}" (use percent, value, both or none)`);
-      let digits = 0;
+      // The percentages: share=percent:N (#151), or the older digits=N, which means the same.
+      let share: Format = { kind: 'percent', digits: 0 };
+      if (attrs.share !== undefined && attrs.digits !== undefined) return fail('use share=percent:N or digits=N, not both');
+      if (attrs.share !== undefined || attrs.digits !== undefined) {
+        const what = attrs.share !== undefined ? 'share' : 'digits';
+        if (labels !== 'percent' && labels !== 'both') return fail(`${what} sets how percentages are shown; it needs labels=percent or labels=both`);
+      }
+      if (attrs.share !== undefined) {
+        const parsed = parseFormat(attrs.share ?? undefined);
+        if (typeof parsed === 'string') return fail(parsed);
+        if (parsed.kind !== 'percent') return fail('share is a fraction of the total: use share=percent or share=percent:N');
+        share = parsed;
+      }
       if (attrs.digits !== undefined) {
-        if (labels !== 'percent' && labels !== 'both') return fail('digits sets the percentage digits; it needs labels=percent or labels=both');
         if (!/^\d{1,2}$/.test(attrs.digits ?? '') || Number(attrs.digits) > 15) return fail('digits must be a whole number from 0 to 15');
-        digits = Number(attrs.digits);
+        share = { kind: 'percent', digits: Number(attrs.digits) };
       }
       let format: Format = { kind: 'auto' };
       if (attrs.format !== undefined) {
@@ -407,7 +418,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, explicit) });
       }
       const state = shown ? pieState(items.map(item => item.result)) : { kind: 'empty' as const };
-      const text = shown ? pieTexts(state, items.length, labels, digits, format, options.locale) : { texts: items.map(() => ''), status: '' };
+      const text = shown ? pieTexts(state, items.length, labels, share, format, options.locale) : { texts: items.map(() => ''), status: '' };
       if (state.kind === 'error') report({ message: `slice "${items[state.index]!.label}": ${state.message}`, severity: 'error' }, at(slices[state.index]!));
       node.children = [];
       const legend: ElementContent[] = items.map((item, i) => ({
@@ -421,7 +432,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         hName: 'figure',
         hProperties: {
           className: ['active-chart', 'active-pie'], dataActiveChart: 'pie', dataActivePieLabels: labels,
-          ...(attrs.digits !== undefined ? { dataActivePieDigits: String(digits) } : {}),
+          ...(attrs.share !== undefined || attrs.digits !== undefined ? { dataActivePieShare: `percent:${(share as { digits: number }).digits}` } : {}),
           ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
           // Shares for the server-rendered SVG (added after sanitizing); the runtime recomputes them.
           ...(state.kind === 'ok' ? { dataActivePieShares: state.shares.join(',') } : {}),

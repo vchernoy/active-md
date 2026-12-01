@@ -202,6 +202,22 @@ describe('format', () => {
     expect(formatNumber(-0.001, { kind: 'pct', digits: 1 }, 'en-US')).toBe('0.0%');
   });
 
+  it('rounds pct like fixed, on the number as written (#152 review)', () => {
+    for (const [value, digits] of [[8.35, 1], [1.005, 2], [2.675, 2], [0.125, 2], [99.995, 2], [-8.35, 1]] as const) {
+      expect(formatNumber(value, { kind: 'pct', digits }, 'en-US')).toBe(formatNumber(value, { kind: 'fixed', digits }, 'en-US') + '%');
+    }
+    expect(formatNumber(8.35, { kind: 'pct', digits: 1 }, 'en-US')).toBe('8.4%');
+    expect(formatNumber(1.005, { kind: 'pct', digits: 2 }, 'en-US')).toBe('1.01%');
+    expect(formatNumber(1234.5, { kind: 'pct', digits: 1 }, 'en-US')).toBe('1,234.5%');
+  });
+
+  it('places the pct sign the way the locale writes percentages', () => {
+    for (const locale of ['en-US', 'de-DE', 'fr-FR', 'tr-TR']) {
+      expect(formatNumber(60, { kind: 'pct', digits: 0 }, locale)).toBe(formatNumber(0.6, { kind: 'percent', digits: 0 }, locale));
+      expect(formatNumber(12.5, { kind: 'pct', digits: 1 }, locale)).toBe(formatNumber(0.125, { kind: 'percent', digits: 1 }, locale));
+    }
+  });
+
   it('parses numbers typed by readers', () => {
     expect(parseUserNumber('1,234.5', 'en-US')).toBe(1234.5);
     expect(parseUserNumber(' -3 ', 'en-US')).toBe(-3);

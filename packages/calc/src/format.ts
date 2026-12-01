@@ -17,8 +17,21 @@ export function parseFormat(spec: string | undefined): Format | string {
 }
 
 export function formatNumber(value: number, format: Format = { kind: 'auto' }, locale?: string): string {
-  // pct: the number is already in percent (8 means 8%); the locale's percent style expects a fraction.
-  if (format.kind === 'pct') return formatNumber(value / 100, { kind: 'percent', digits: format.digits }, locale);
+  // pct: the number is already in percent (8 means 8%). Dividing by 100 for the locale's percent style
+  // would round a float that is slightly off (8.35 / 100 shows as 8.3%), so the number is rounded as is,
+  // like fixed:N, and only the percent sign and its place come from the locale's percent pattern.
+  if (format.kind === 'pct') {
+    const number = formatNumber(value, { kind: 'fixed', digits: format.digits }, locale);
+    let placed = false;
+    return new Intl.NumberFormat(locale, { style: 'percent' }).formatToParts(1).map(part => {
+      if (part.type === 'integer' || part.type === 'group' || part.type === 'decimal' || part.type === 'fraction') {
+        if (placed) return '';
+        placed = true;
+        return number;
+      }
+      return part.value;
+    }).join('');
+  }
   const opts: Intl.NumberFormatOptions =
     format.kind === 'fixed' ? { minimumFractionDigits: format.digits, maximumFractionDigits: format.digits }
     : format.kind === 'percent' ? { style: 'percent', minimumFractionDigits: format.digits, maximumFractionDigits: format.digits }

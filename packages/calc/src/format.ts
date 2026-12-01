@@ -20,14 +20,18 @@ export function formatNumber(value: number, format: Format = { kind: 'auto' }, l
   // pct: the number is already in percent (8 means 8%). Dividing by 100 for the locale's percent style
   // would round a float that is slightly off (8.35 / 100 shows as 8.3%), so the number is rounded as is,
   // like fixed:N, and only the percent sign and its place come from the locale's percent pattern.
+  // The sign follows the locale's own negative pattern (tr-TR writes -%60), so the pattern is picked by
+  // the rounded value's sign and the number goes in unsigned; a value that rounds to zero is positive.
   if (format.kind === 'pct') {
-    const number = formatNumber(value, { kind: 'fixed', digits: format.digits }, locale);
+    const fixed: Format = { kind: 'fixed', digits: format.digits };
+    const unsigned = formatNumber(Math.abs(value), fixed, locale);
+    const negative = value < 0 && unsigned !== formatNumber(0, fixed, locale);
     let placed = false;
-    return new Intl.NumberFormat(locale, { style: 'percent' }).formatToParts(1).map(part => {
+    return new Intl.NumberFormat(locale, { style: 'percent' }).formatToParts(negative ? -1 : 1).map(part => {
       if (part.type === 'integer' || part.type === 'group' || part.type === 'decimal' || part.type === 'fraction') {
         if (placed) return '';
         placed = true;
-        return number;
+        return unsigned;
       }
       return part.value;
     }).join('');

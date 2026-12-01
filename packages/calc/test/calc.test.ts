@@ -212,10 +212,12 @@ describe('format', () => {
   });
 
   it('places the pct sign the way the locale writes percentages', () => {
-    for (const locale of ['en-US', 'de-DE', 'fr-FR', 'tr-TR']) {
-      expect(formatNumber(60, { kind: 'pct', digits: 0 }, locale)).toBe(formatNumber(0.6, { kind: 'percent', digits: 0 }, locale));
-      expect(formatNumber(12.5, { kind: 'pct', digits: 1 }, locale)).toBe(formatNumber(0.125, { kind: 'percent', digits: 1 }, locale));
+    for (const locale of ['en-US', 'de-DE', 'fr-FR', 'tr-TR', 'ku', 'ar-EG']) {
+      for (const [value, digits] of [[60, 0], [12.5, 1], [-60, 0], [-12.5, 1], [-0.001, 1], [0, 0]] as const) {
+        expect(formatNumber(value, { kind: 'pct', digits }, locale)).toBe(formatNumber(value / 100, { kind: 'percent', digits }, locale));
+      }
     }
+    expect(formatNumber(-60, { kind: 'pct', digits: 0 }, 'tr-TR')).toBe(new Intl.NumberFormat('tr-TR', { style: 'percent' }).format(-0.6));
   });
 
   it('parses numbers typed by readers', () => {

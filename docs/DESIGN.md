@@ -22,7 +22,7 @@ Small, safe and usable as soon as possible in both course-platform and TypeBridg
   - `:edit{input=x}`, a number box (current 0.6.0 spelling);
   - `:slider{input=x min=… max=… step=…}` (current 0.6.0 spelling; original `:input` forms remain compatible);
   - `:value[expr]{format=…}`, read-only;
-  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N`). A single `|` separates the expression and format; pipes are not calc operators. Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
+  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N` for a fraction, `pct:N` for a number already in percent). A single `|` separates the expression and format; pipes are not calc operators. Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
 - **Not in v0:**
   - functions;
   - lists and tables generated from them;
@@ -395,7 +395,7 @@ forward/back target handling. Released in 0.6.2.
 |---|---|---|
 | `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider only: `output=none`, `format` (#142) |
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
-| `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `digits`; `format` |
+| `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format` |
 | `:value[expr]` | A read-only view | `format` (`number` \| `percent` \| `currency` \| `fixed:2`…); `placeholder` (for missing) |
 | `::table{columns="a, b"}` / `:::table{for="x in list"}` | A table generated from lists (v2) | `columns`; `for`, with a template row; `max` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`, `points`, `feedback` |
@@ -448,14 +448,14 @@ A slider shows its own live number after the range input. `output=none` removes
 it, for authors who show the value their own way (`:value[x]{format=…}`, or an
 `:edit` on the same input, which stays in sync). `format=` formats the built-in
 number with the same specs as `:value` and `{{…}}` (`auto`, `int`, `fixed`,
-`fixed:N`, `percent:N`). Both are accepted only on `:slider`/`::slider`; `:edit`
+`fixed:N`, `percent:N`, `pct:N`). Both are accepted only on `:slider`/`::slider`; `:edit`
 rejects them, `output` accepts only `none`, an unknown format is a positioned
 error, and `format` together with `output=none` is an error (it would have no
 effect). Without either attribute the output is unchanged. Legacy
 `:input[x]{widget=slider}` keeps its unformatted readout.
 
 ```markdown
-:slider[US share]{input=vti step=5 output=none} US :value[vti]{format=int}%
+:slider[US share]{input=vti step=5 output=none} US :value[vti]{format=pct}
 :slider[Share]{input=share format=percent:0}
 ```
 
@@ -465,7 +465,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 ### Pie charts (#143)
 
 ```markdown
-:::pie[Title]{labels=both digits=0 format=auto}
+:::pie[Title]{labels=both share=percent:0 format=auto}
 ::slice[Label]{value=expression}
 :::
 ```
@@ -476,8 +476,10 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 - **Values are weights.** Each slice is `value / total` of the circle, drawn clockwise from 12 o'clock.
   A negative or non-finite value, or an evaluation error, is reported at that slice (the legend shows
   `⚠ message` and no circle is drawn). A total of 0 shows "Nothing to show: every slice is 0."
-- **Labels:** `percent` (default, `digits` 0–15), `value` (`format`, the `:value` specs), `both`
-  ("6,000 (60%)") or `none`. `digits` without percentages and `format` without values are errors.
+- **Labels:** `percent` (default; `share=percent:N`, N 0–15), `value` (`format`, the `:value` specs),
+  `both` ("6,000 (60%)") or `none`. `digits=N`, the 0.14 spelling, is a synonym of `share=percent:N`;
+  giving both is an error. `share` must be a `percent` spec, since shares are fractions of the total.
+  `share` or `digits` without percentages, and `format` without values, are errors (#151).
 - **Output:** `<figure>` with a `<figcaption>`, a graphic with `role="img"` named "Pie chart: <title>"
   (its SVG is `aria-hidden`) and, outside it, a `<ul>` legend (swatch, label, share) that carries the data
   as text. The SVG holds only computed numbers and fixed class names:

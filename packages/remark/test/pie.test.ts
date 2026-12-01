@@ -74,7 +74,7 @@ it('supports labels, digits and format', () => {
   const html = renderActive(calc + pie(three, '{labels=both digits=1 format=fixed:0}'), { locale: 'en-US' }).html;
   expect(doc(html).querySelector('li .active-chart-share')!.textContent).toBe('150 (21.4%)');
   expect(html).toContain('data-active-pie-labels="both"');
-  expect(html).toContain('data-active-pie-digits="1"');
+  expect(html).toContain('data-active-pie-share="percent:1"');
   expect(html).toContain('data-active-format="fixed:0"');
 });
 
@@ -87,6 +87,16 @@ it('colors a slice by color= in the SVG and the legend, and by position without 
   expect(d.querySelector('figure')!.getAttribute('data-active-pie-colors')).toBe('1,3,3');
   expect(pieShapes([0.5, 0.5], [8, 2]).map(s => s.color)).toEqual([8, 2]);
   expect(pieShapes([0.5, 0.5], [99, NaN]).map(s => s.color)).toEqual([1, 2]);
+});
+
+it('takes the percentage format as share= (#151), with digits= as a synonym', () => {
+  const viaShare = renderActive(calc + pie(three, '{share=percent:1}'), { locale: 'en-US' });
+  const viaDigits = renderActive(calc + pie(three, '{digits=1}'), { locale: 'en-US' });
+  expect(viaShare.messages).toEqual([]);
+  expect(viaShare.html).toBe(viaDigits.html);
+  expect(doc(viaShare.html).querySelector('.active-chart-share')!.textContent).toBe('21.4%');
+  const plain = renderActive(calc + pie(three, '{share=percent labels=both format=fixed:0}'), { locale: 'en-US' });
+  expect(doc(plain.html).querySelector('.active-chart-share')!.textContent).toBe('150 (21%)');
 });
 
 it('accepts constant interpolation in slice labels', () => {
@@ -116,6 +126,11 @@ it.each([
   [pie(three, '{labels=shares}'), 'unknown labels'],
   [pie(three, '{digits=1 labels=value}'), 'digits sets'],
   [pie(three, '{digits=x}'), 'whole number'],
+  [pie(three, '{share=percent:1 digits=1}'), 'not both'],
+  [pie(three, '{share=pct:1}'), 'fraction of the total'],
+  [pie(three, '{share=fixed:2}'), 'fraction of the total'],
+  [pie(three, '{share=money}'), 'unknown format'],
+  [pie(three, '{labels=value share=percent:1}'), 'share sets how percentages'],
   [pie(three, '{format=fixed:1}'), 'format sets'],
   [pie(three, '{labels=value format=money}'), 'unknown format'],
   [':::pie\n::slice[A]{value=1}\n:::\n', 'bracket title'],

@@ -12,10 +12,10 @@ bonds = 100 - stocks
 
 US share of stocks: :slider[US share of stocks]{input=us step=5 output=none}
 
-US stocks **:value[us]{format=int}%**, international **:value[intl]{format=int}%**.
+US stocks **:value[us]{format=pct}**, international **:value[intl]{format=pct}**.
 
 The slider's own number can also be formatted. Stocks in the whole portfolio:
-:slider[Stocks]{input=stocks step=5 format=int}% (bonds: :value[bonds]{format=int}%).
+:slider[Stocks]{input=stocks step=5 format=pct} (bonds: :value[bonds]{format=pct}).
 
 Of the whole portfolio, US stocks are :value[stocks * us / 10000]{format=percent:1} and
 international stocks :value[stocks * intl / 10000]{format=percent:1}.

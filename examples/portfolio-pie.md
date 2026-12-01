@@ -22,7 +22,7 @@ Total: **:value[total]{format=fixed:0}**.
 
 The same pie with dollar amounts and shares, one decimal:
 
-:::pie[Portfolio in dollars]{labels=both digits=1 format=fixed:0}
+:::pie[Portfolio in dollars]{labels=both share=percent:1 format=fixed:0}
 ::slice[US stocks]{value=us}
 ::slice[International stocks]{value=intl}
 ::slice[Bonds]{value=bonds}

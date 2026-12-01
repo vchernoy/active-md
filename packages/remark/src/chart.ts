@@ -37,8 +37,10 @@ export function pieState(results: readonly Result[]): PieState {
 
 export type PieText = { texts: string[]; status: string };
 
-/** The legend text of each slice and the chart's status line (empty when the chart is drawn). */
-export function pieTexts(state: PieState, count: number, labels: PieLabels, digits: number, format: Format, locale?: string): PieText {
+/** The legend text of each slice and the chart's status line (empty when the chart is drawn).
+ * `share` formats the percentages: a percent format (#151), or a digit count as before 0.16. */
+export function pieTexts(state: PieState, count: number, labels: PieLabels, share: Format | number, format: Format, locale?: string): PieText {
+  const shareFormat: Format = typeof share === 'number' ? { kind: 'percent', digits: share } : share;
   const texts = Array.from({ length: count }, () => '');
   if (state.kind === 'error') {
     texts[state.index] = `⚠ ${state.message}`;
@@ -47,7 +49,7 @@ export function pieTexts(state: PieState, count: number, labels: PieLabels, digi
   if (state.kind === 'empty') return { texts, status: 'Nothing to show: every slice is 0.' };
   if (labels === 'none') return { texts, status: '' };
   for (let i = 0; i < count; i++) {
-    const percent = formatNumber(state.shares[i]!, { kind: 'percent', digits }, locale);
+    const percent = formatNumber(state.shares[i]!, shareFormat, locale);
     const value = formatNumber(state.values[i]!, format, locale);
     texts[i] = labels === 'percent' ? percent : labels === 'value' ? value : `${value} (${percent})`;
   }

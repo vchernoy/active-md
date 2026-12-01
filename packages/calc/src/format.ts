@@ -1,19 +1,24 @@
 /**
  * Number formatting and parsing for bindings.
- * Formats: "auto" (default; up to 6 significant decimals), "fixed" (0 digits), "fixed:N", "percent:N" (0.08 → 8%), "int".
+ * Formats: "auto" (default; up to 6 significant decimals), "fixed" (0 digits), "fixed:N", "int",
+ * "percent:N" for a fraction (0.08 → 8%) and "pct:N" for a number already in percent (8 → 8%).
+ * "percent" and "pct" alone mean N = 0, like "fixed".
  */
-export type Format = { kind: 'auto' } | { kind: 'fixed'; digits: number } | { kind: 'percent'; digits: number } | { kind: 'int' };
+export type Format = { kind: 'auto' } | { kind: 'fixed'; digits: number } | { kind: 'percent'; digits: number } | { kind: 'pct'; digits: number } | { kind: 'int' };
 
 export function parseFormat(spec: string | undefined): Format | string {
   if (!spec || spec === 'auto') return { kind: 'auto' };
   if (spec === 'fixed') return { kind: 'fixed', digits: 0 };
   if (spec === 'int') return { kind: 'int' };
-  const m = /^(fixed|percent):(\d{1,2})$/.exec(spec);
-  if (m && Number(m[2]) <= 15) return { kind: m[1] as 'fixed' | 'percent', digits: Number(m[2]) };
-  return `unknown format "${spec}" (use auto, int, fixed, fixed:N or percent:N, with N from 0 to 15)`;
+  if (spec === 'percent' || spec === 'pct') return { kind: spec, digits: 0 };
+  const m = /^(fixed|percent|pct):(\d{1,2})$/.exec(spec);
+  if (m && Number(m[2]) <= 15) return { kind: m[1] as 'fixed' | 'percent' | 'pct', digits: Number(m[2]) };
+  return `unknown format "${spec}" (use auto, int, fixed:N, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15)`;
 }
 
 export function formatNumber(value: number, format: Format = { kind: 'auto' }, locale?: string): string {
+  // pct: the number is already in percent (8 means 8%); the locale's percent style expects a fraction.
+  if (format.kind === 'pct') return formatNumber(value / 100, { kind: 'percent', digits: format.digits }, locale);
   const opts: Intl.NumberFormatOptions =
     format.kind === 'fixed' ? { minimumFractionDigits: format.digits, maximumFractionDigits: format.digits }
     : format.kind === 'percent' ? { style: 'percent', minimumFractionDigits: format.digits, maximumFractionDigits: format.digits }

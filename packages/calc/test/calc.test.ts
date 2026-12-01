@@ -188,6 +188,18 @@ describe('format', () => {
     expect(parseFormat('fixed:2')).toEqual({ kind: 'fixed', digits: 2 });
     expect(parseFormat(undefined)).toEqual({ kind: 'auto' });
     expect(parseFormat('money')).toMatch(/unknown format/);
+    expect(parseFormat('percent')).toEqual({ kind: 'percent', digits: 0 });
+    expect(parseFormat('pct')).toEqual({ kind: 'pct', digits: 0 });
+    expect(parseFormat('pct:1')).toEqual({ kind: 'pct', digits: 1 });
+    expect(parseFormat('pct:16')).toMatch(/pct:N for a number already in percent/);
+  });
+
+  it('formats a number already in percent with pct (#144)', () => {
+    expect(formatNumber(60, { kind: 'pct', digits: 0 }, 'en-US')).toBe('60%');
+    expect(formatNumber(7.25, { kind: 'pct', digits: 1 }, 'en-US')).toBe('7.3%');
+    expect(formatNumber(0.25, { kind: 'pct', digits: 2 }, 'en-US')).toBe('0.25%');
+    expect(formatNumber(60, { kind: 'pct', digits: 0 }, 'de-DE')).toBe(formatNumber(0.6, { kind: 'percent', digits: 0 }, 'de-DE'));
+    expect(formatNumber(-0.001, { kind: 'pct', digits: 1 }, 'en-US')).toBe('0.0%');
   });
 
   it('parses numbers typed by readers', () => {

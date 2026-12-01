@@ -53,7 +53,7 @@ migration or source rewriting is required. See [the readable controls example](e
 
 Each `value` is a calc expression (quote it when it has spaces). Values are weights: `150, 300, 250`
 becomes 21% / 43% / 36%, and the chart redraws when an input changes. `labels=percent` (default),
-`value`, `both` or `none`; `digits=N` for percentages; `format=` for values (the `:value` specs). The
+`value`, `both` or `none`; `share=percent:N` for percentages (`digits=N` is a synonym); `format=` for values (the `:value` specs). The
 legend is plain text (and the screen-reader alternative). Colors follow the slice's position, or
 `color=1`…`8` on a slice keeps one meaning in one color across charts (#148); the SVG is drawn from numbers only. Up to
 24 slices; a negative slice is an error, all zeros show "nothing to show". See
@@ -124,7 +124,7 @@ Version 0.6.0 includes additional quiz authoring checks and pure quiz helpers. V
 
 MIT
 
-In math, `{{expr}}` retains its original numeric TeX output; `{{expr | fixed:2}}` uses locale-aware formatting, like `:value[expr]{format=fixed:2}`. Supported specs are `auto`, `int`, `fixed` (short for `fixed:0`), `fixed:N` and `percent:N` (N:0–15). Commas and percent signs are TeX-escaped, locale spacing becomes a thin space. Invalid specs show a red `?` with a positioned renderer diagnostic. Only placeholders are live; literal numbers stay as authored.
+In math, `{{expr}}` retains its original numeric TeX output; `{{expr | fixed:2}}` uses locale-aware formatting, like `:value[expr]{format=fixed:2}`. Supported specs are `auto`, `int`, `fixed` (short for `fixed:0`), `fixed:N`, `percent:N` for a fraction (0.08 → 8%) and `pct:N` for a number already in percent (8 → 8%); `percent` and `pct` alone mean N = 0 (N: 0–15). The same specs work in `:value`, `{{…}}`, slider readouts and pie labels. Commas and percent signs are TeX-escaped, locale spacing becomes a thin space. Invalid specs show a red `?` with a positioned renderer diagnostic. Only placeholders are live; literal numbers stay as authored.
 
 ## Numeric select lists (0.6.0)
 

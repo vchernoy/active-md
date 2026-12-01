@@ -164,8 +164,12 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     const compiled = items.map(li => session.compile(li.dataset.activeSlice ?? '', 'value'));
     const rawLabels = fig.dataset.activePieLabels as PieLabels | undefined;
     const labels: PieLabels = rawLabels && PIE_LABELS.includes(rawLabels) ? rawLabels : 'percent';
+    // The percentage format (#151); HTML rendered before 0.16 carries data-active-pie-digits instead.
+    const rawShare = parseFormat(fig.dataset.activePieShare);
     const rawDigits = Number(fig.dataset.activePieDigits ?? 0);
-    const digits = Number.isInteger(rawDigits) && rawDigits >= 0 && rawDigits <= 15 ? rawDigits : 0;
+    const share: Format = typeof rawShare !== 'string' && rawShare.kind === 'percent' && fig.dataset.activePieShare
+      ? rawShare
+      : { kind: 'percent', digits: Number.isInteger(rawDigits) && rawDigits >= 0 && rawDigits <= 15 ? rawDigits : 0 };
     const parsed = parseFormat(fig.dataset.activeFormat);
     const format: Format = typeof parsed === 'string' ? { kind: 'auto' } : parsed;
     const colors = (fig.dataset.activePieColors ?? '').split(',').map(Number);
@@ -175,7 +179,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       el: fig, deps: new Set(compiled.flatMap(c => [...c.deps])),
       update: () => {
         const state = pieState(compiled.map(c => c.evaluate()));
-        const text = pieTexts(state, items.length, labels, digits, format, options.locale);
+        const text = pieTexts(state, items.length, labels, share, format, options.locale);
         items.forEach((li, i) => {
           const share = li.querySelector<HTMLElement>('.active-chart-share');
           if (!share) return;

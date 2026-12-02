@@ -152,3 +152,21 @@ test.describe('playground', () => {
     await expect(page.locator('#doc')).toHaveAttribute('data-active-style', 'sketch');
   });
 });
+
+test('rendered blockquotes have a visible rule in plain and chalkboard styles', async ({ page }) => {
+  const html = renderActive('Normal paragraph.\n\n> It is my quote.').html;
+  await page.setContent(`<div id="wrap">${html}</div>`);
+  await page.addStyleTag({ content: base });
+  await page.addStyleTag({ content: styles });
+
+  const quote = page.locator('blockquote');
+  await expect(quote).toBeVisible();
+  await expect(quote).toHaveText('It is my quote.');
+  for (const style of ['plain', 'chalkboard']) {
+    await setStyle(page, style);
+    await expect(quote).toHaveCSS('border-inline-start-style', 'solid');
+    await expect(quote).toHaveCSS('border-inline-start-width', '3px');
+    await expect(quote).toHaveCSS('border-inline-start-color', await quote.evaluate(el => getComputedStyle(el).color));
+  }
+  await expect(page.getByText('Normal paragraph.')).toHaveCSS('border-inline-start-width', '0px');
+});

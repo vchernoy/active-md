@@ -1,4 +1,11 @@
 /* Optional, theme-neutral layout defaults for rendered active-md documents. */
+.active-doc blockquote {
+  margin-block: 1em;
+  margin-inline: 0;
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 1em;
+}
+
 .active-doc .active-input {
   display: inline-flex;
   align-items: center;

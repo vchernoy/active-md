@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## 0.16.1
+
+- Render Markdown blockquotes with a vertical rule in the shared runtime stylesheet (#154, #155).
+
 ## 0.16.0
 
 - Formats: `pct:N` for a number already in percent (`:value[us]{format=pct}` shows 60 as "60%"), next to `percent:N` for a fraction; `percent` and `pct` alone mean N = 0. They work everywhere a number is formatted: `:value`, `{{…}}`, slider readouts and pie labels (#144).

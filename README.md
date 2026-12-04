@@ -2,7 +2,7 @@
 
 Markdown + LaTeX with **live calculations and form controls**: inputs the reader can change, results that update, and formulas typeset with current values. For courses, it adds questions whose answers are checked.
 
-It's built for authors writing prose, and it's safe for documents that anyone may have written: no JavaScript in documents, no `eval`, no network.
+It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
 **Status:** 0.16.1 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0).
 

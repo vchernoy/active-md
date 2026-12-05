@@ -96,6 +96,25 @@ an edge back to an earlier node is drawn dashed around the side. Labels are plai
 readers get a list of the steps and where each leads. Up to 40 nodes, 80 edges, 12 layers and 8 nodes per
 layer; a wide flow scrolls inside itself on narrow screens. See [the loan example](examples/loan-flow.md).
 
+## Number lines, meters, grids, shapes and tone (#167–#171)
+
+````markdown
+:::numberline[Where is 3/8?]{min=0 max=1 ticks=0.25}
+::point[Your guess]{value=guess}
+::point[3/8]{value=0.375}
+::range[Off by]{from="min(guess, 0.375)" to="max(guess, 0.375)"}
+:::
+
+::meter[Score]{value=score low=0.5 high=0.8 optimum=1 format=percent}
+::grid[Chance of rain]{total=100 filled=rain}
+::triangle[Ladder]{a=wall b=ground}
+Error: :value[guess - 0.375]{good="abs(guess - 0.375) < 0.05" bad="abs(guess - 0.375) > 0.2"}
+````
+
+The axis, ranges and cell counts are constants; the values are live. Every visual has a text version: the list of
+marks, the value next to the meter, "30 of 100", or "a = 3, b = 4, c = 5, angle 90°". See
+[the visuals example](examples/visuals.md) and [docs/CONTROLS.md](docs/CONTROLS.md#visuals).
+
 ## Conditions (0.2)
 
 `if(x != 0, 1/x, 0)` evaluates only the selected branch. Multi-branch `if(c1, a, c2, b, otherwise)`, comparisons, `and`/`or`/`not` and `even`/`odd` all use numeric truth (zero false). Equality is exact; use `abs(a-b) < 1e-9` for tolerance. `%` is JavaScript remainder, so `-3 % 2` is -1; parity tests round first and handle negatives.

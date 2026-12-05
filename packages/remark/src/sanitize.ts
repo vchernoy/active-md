@@ -11,6 +11,10 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
   'dataActiveBar', 'dataActiveBarColor', 'dataActiveBarLabels', 'dataActiveBarMax', 'dataActiveBarValues',
   // Flowcharts (#162): highlight expressions, edge indexes, grid size and edge cells (numbers); the SVG is added after sanitizing.
   'dataActiveFlowOn', 'dataActiveFlowEdge', 'dataActiveFlowSize', 'dataActiveFlowEdges', 'dataActiveFlowDirection',
+  // Number lines, meters, grids, shapes and tone (#167–#171): constant layout, live expressions, and the drawing as
+  // JSON, which rehypeActivePies checks strictly (isDrawing) before turning it into SVG.
+  'dataActiveSvg', 'dataActiveMin', 'dataActiveMax', 'dataActiveTicks', 'dataActivePoint', 'dataActiveFrom', 'dataActiveTo', 'dataActiveColor',
+  'dataActiveMeter', 'dataActiveGrid', 'dataActiveGridTotal', 'dataActiveShape', 'dataActiveArgs', 'dataActiveLabels', 'dataActiveGood', 'dataActiveBad',
   'dataActiveQuestion', 'dataActiveAnswer', 'dataActiveChoice', 'dataActiveQuizGroup', 'dataActiveQuizLabel'];
 
 /**
@@ -20,10 +24,10 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
 export const activeSchema: Schema = {
   ...defaultSchema,
   // <picture>/<source> would fetch images on display; images become links instead (rehypeActiveImages).
-  tagNames: [...(defaultSchema.tagNames ?? []).filter(t => t !== 'picture' && t !== 'source'), 'input', 'output', 'aside', 'label', 'select', 'option', 'fieldset', 'legend', 'button', 'figure', 'figcaption'],
+  tagNames: [...(defaultSchema.tagNames ?? []).filter(t => t !== 'picture' && t !== 'source'), 'input', 'output', 'aside', 'label', 'select', 'option', 'fieldset', 'legend', 'button', 'figure', 'figcaption', 'meter'],
   attributes: {
     ...defaultSchema.attributes,
-    '*': [...(defaultSchema.attributes?.['*'] ?? []), ...ACTIVE, 'hidden', 'className', 'role', 'ariaLive', 'ariaLabel', 'title'],
+    '*': [...(defaultSchema.attributes?.['*'] ?? []), ...ACTIVE, 'hidden', 'className', 'role', 'ariaLive', 'ariaLabel', 'ariaHidden', 'title'],
     // Image links (rehypeActiveImages); GitHub's schema otherwise allows only footnote classes on <a>.
     a: [
       ...(defaultSchema.attributes?.['a'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')),
@@ -32,8 +36,9 @@ export const activeSchema: Schema = {
     ],
     // Task-list checkboxes keep GitHub's rule (disabled checkbox) through remark-gfm; our inputs are number/range/radio.
     // Pie legends (#143) keep GitHub's task-list classes and add the chart's own.
-    ul: [...(defaultSchema.attributes?.['ul'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), ['className', 'contains-task-list', 'active-chart-legend', 'active-bars-list', 'active-flow-steps', 'active-visually-hidden']],
-    li: [['className', 'task-list-item', 'active-chart-item', 'active-flow-step', 'active-flow-on'], 'dataActiveSlice', 'dataActiveBar', 'dataActiveBarColor', 'dataActiveFlowOn'],
+    ul: [...(defaultSchema.attributes?.['ul'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), ['className', 'contains-task-list', 'active-chart-legend', 'active-bars-list', 'active-marks-list', 'active-flow-steps', 'active-visually-hidden']],
+    li: [['className', 'task-list-item', 'active-chart-item', 'active-flow-step', 'active-flow-on'], 'dataActiveSlice', 'dataActiveBar', 'dataActiveBarColor', 'dataActiveFlowOn', 'dataActivePoint', 'dataActiveFrom', 'dataActiveTo', 'dataActiveColor'],
+    meter: ['min', 'max', 'low', 'high', 'optimum', 'value'],
     select: [],
     option: ['value', 'selected'],
     input: [['disabled', true], ['type', 'checkbox', 'number', 'range', 'radio', 'text'], 'checked', 'value', 'min', 'max', 'step', 'inputMode'],

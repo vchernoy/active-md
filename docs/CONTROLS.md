@@ -34,11 +34,13 @@ name = expr
 ## Showing values
 
 ```markdown
-:value[expr]{format=fmt?}
+:value[expr]{format=fmt?  good=expr?  bad=expr?}
 $$ … {{expr | fmt?}} … $$
 ```
 
 `{{…}}` is live inside math (`$…$`, `$$…$$`), including math in callout titles. In prose, use `:value`.
+
+- `good`/`bad` are conditions (nonzero is true) that color the value and add a marker (▲ / ▼, read as "good" / "bad"). When both hold, `bad` wins. Both are always checked: an error in either is reported and gives no tone.
 
 ## Numeric controls
 
@@ -100,6 +102,43 @@ $$ … {{expr | fmt?}} … $$
 - `format` needs `labels=value`.
 
 `color=N` picks one of the eight chart colors, so a meaning can keep one color across charts.
+
+## Visuals
+
+```markdown
+:::numberline[Title {{constexpr}}]{min=constexpr  max=constexpr  ticks=constexpr?  format=fmt?}
+::point[Label {{constexpr}}]{value=expr  color=1..8?}
+::range[Label {{constexpr}}]{from=expr  to=expr  color=1..8?}
+:::
+```
+
+- 1–24 points and ranges. `ticks` is the step between tick numbers (at most 50 ticks); without it, or when no multiple of it lies in `min..max`, only `min` and `max` are numbered.
+- A point outside `min..max` sits at the nearer end, drawn hollow; a range is cut at the ends and drawn hollow. Their text shows the real values. `from` may be greater than `to`.
+- Points take colors 1 to 7 in turn by default; ranges take color 8.
+
+```markdown
+::meter[Label]{value=expr  min=constexpr?  max=constexpr?  low=constexpr?  high=constexpr?  optimum=constexpr?  format=fmt?}
+```
+
+- A native `<meter>` (default range 0..1) with the formatted value beside it. Inline `:meter[Label]{…}` works in a sentence.
+- `low`, `high` and `optimum` lie in `min..max`, with `low` ≤ `high`; the browser colors the bar by them.
+
+```markdown
+::grid[Label {{constexpr}}]{total=constexpr  filled=expr  columns=constexpr?  color=1..8?}
+```
+
+- `total` is a whole number from 1 to 400; `columns` from 1 to 20 (default: 10, or `total` if smaller).
+- `filled` is rounded and clamped to `0..total`. The text "N of M" under the grid is the accessible version.
+
+```markdown
+::triangle[Title]{a=expr  b=expr  angle=expr?  labels="a, b, c"?  format=fmt?}
+::rect[Title]{width=expr  height=expr  labels="width, height"?  format=fmt?}
+::circle[Title]{r=expr  labels="r"?  format=fmt?}
+```
+
+- Drawn to scale in a fixed box. The triangle has sides `a` and `b` with `angle` (degrees, default 90) between them; the third side is computed and shown.
+- Sizes must be greater than 0, and the angle between 0 and 180; otherwise the text shows the problem and nothing is drawn.
+- `labels` names the sides: 1–8 letters, digits or spaces each. A text line under the shape gives every size.
 
 ## Text and containers
 

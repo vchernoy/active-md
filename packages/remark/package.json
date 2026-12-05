@@ -35,6 +35,10 @@
     "./chart": {
       "types": "./dist/chart.d.ts",
       "import": "./dist/chart.js"
+    },
+    "./visuals": {
+      "types": "./dist/visuals.d.ts",
+      "import": "./dist/visuals.js"
     }
   },
   "files": [

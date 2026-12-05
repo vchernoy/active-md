@@ -260,8 +260,67 @@
 .active-doc .active-chart-c6 { --active-chart-color: var(--active-chart-6); fill: var(--active-chart-6); }
 .active-doc .active-chart-c7 { --active-chart-color: var(--active-chart-7); fill: var(--active-chart-7); }
 .active-doc .active-chart-c8 { --active-chart-color: var(--active-chart-8); fill: var(--active-chart-8); }
+/* Number lines and shapes (#167, #171): SVG from numbers, fixed classes and short text; the list or text line is the alternative. */
+.active-doc .active-numberline, .active-doc .active-shape, .active-doc .active-grid { margin: 1em 0; }
+.active-doc .active-visual-graphic:empty { display: none; }
+.active-doc .active-visual-svg { display: block; width: 100%; overflow: visible; }
+.active-doc .active-numberline-svg { max-width: 40rem; }
+.active-doc .active-shape-svg { max-width: 20rem; }
+.active-doc .active-numberline-axis, .active-doc .active-numberline-tick { stroke: currentColor; stroke-width: 0.3; }
+.active-doc .active-numberline-number, .active-doc .active-shape-label { font-size: 2.6px; fill: currentColor; }
+.active-doc .active-shape-label { font-size: 4.5px; }
+.active-doc .active-numberline-range { opacity: 0.55; }
+.active-doc .active-numberline-point { stroke: Canvas; stroke-width: 0.4; }
+.active-doc .active-numberline-outside { fill-opacity: 0.35; opacity: 1; stroke: currentColor; stroke-dasharray: 0.6 0.4; }
+.active-doc .active-chart-swatch-range { height: 0.4em; border-radius: 1px; }
+.active-doc .active-shape-fill { fill: color-mix(in srgb, var(--active-chart-1) 18%, transparent); stroke: var(--active-chart-1); stroke-width: 0.6; }
+.active-doc .active-shape-line, .active-doc .active-shape-mark { stroke: currentColor; stroke-width: 0.4; }
+.active-doc .active-shape-dot { fill: currentColor; }
+.active-doc .active-shape-text { margin: 0.25rem 0 0; font-variant-numeric: tabular-nums; }
+/* Meters (#168): the native <meter>, its label and the value as text. */
+.active-doc .active-meter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin: 0.5em 0; }
+.active-doc span.active-meter { display: inline-flex; margin: 0; vertical-align: middle; }
+.active-doc .active-meter meter { width: min(12rem, 100%); }
+.active-doc .active-meter-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+/* Grids (#169): plain cells, filled ones in the chart color; the "N of M" text is the alternative. */
+.active-doc .active-grid-cells { display: grid; gap: 2px; width: fit-content; max-width: 100%; }
+.active-doc .active-grid-cell { width: 0.9rem; aspect-ratio: 1; border-radius: 2px; border: 1px solid var(--active-chart-color); }
+.active-doc .active-grid-on { background: var(--active-chart-color); }
+.active-doc .active-grid-text { margin: 0.25rem 0 0; font-variant-numeric: tabular-nums; }
+.active-doc .active-grid-cols-1 { grid-template-columns: repeat(1, auto); }
+.active-doc .active-grid-cols-2 { grid-template-columns: repeat(2, auto); }
+.active-doc .active-grid-cols-3 { grid-template-columns: repeat(3, auto); }
+.active-doc .active-grid-cols-4 { grid-template-columns: repeat(4, auto); }
+.active-doc .active-grid-cols-5 { grid-template-columns: repeat(5, auto); }
+.active-doc .active-grid-cols-6 { grid-template-columns: repeat(6, auto); }
+.active-doc .active-grid-cols-7 { grid-template-columns: repeat(7, auto); }
+.active-doc .active-grid-cols-8 { grid-template-columns: repeat(8, auto); }
+.active-doc .active-grid-cols-9 { grid-template-columns: repeat(9, auto); }
+.active-doc .active-grid-cols-10 { grid-template-columns: repeat(10, auto); }
+.active-doc .active-grid-cols-11 { grid-template-columns: repeat(11, auto); }
+.active-doc .active-grid-cols-12 { grid-template-columns: repeat(12, auto); }
+.active-doc .active-grid-cols-13 { grid-template-columns: repeat(13, auto); }
+.active-doc .active-grid-cols-14 { grid-template-columns: repeat(14, auto); }
+.active-doc .active-grid-cols-15 { grid-template-columns: repeat(15, auto); }
+.active-doc .active-grid-cols-16 { grid-template-columns: repeat(16, auto); }
+.active-doc .active-grid-cols-17 { grid-template-columns: repeat(17, auto); }
+.active-doc .active-grid-cols-18 { grid-template-columns: repeat(18, auto); }
+.active-doc .active-grid-cols-19 { grid-template-columns: repeat(19, auto); }
+.active-doc .active-grid-cols-20 { grid-template-columns: repeat(20, auto); }
+/* Tone (#170): color plus a marker, so the meaning doesn't rest on color alone. */
+.active-doc .active-tone-good { color: var(--active-tone-good, #1a7f37); }
+.active-doc .active-tone-bad { color: var(--active-tone-bad, #c62828); }
+/* The plain line first: browsers without alternative text for content (Safari < 17.4, Firefox < 128) keep the marker. */
+.active-doc .active-tone-good::after { content: " ▲"; content: " ▲" / " (good)"; }
+.active-doc .active-tone-bad::after { content: " ▼"; content: " ▼" / " (bad)"; }
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) .active-doc { --active-tone-good: #4ac26b; --active-tone-bad: #ff7b72; }
+}
+:where(:root[data-theme="dark"]) .active-doc { --active-tone-good: #4ac26b; --active-tone-bad: #ff7b72; }
 @media (forced-colors: active) {
   .active-doc .active-chart-slice { stroke: CanvasText; }
   .active-doc .active-chart-bar { stroke: CanvasText; stroke-width: 1px; vector-effect: non-scaling-stroke; }
   .active-doc .active-chart-swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
+  .active-doc .active-grid-cell { forced-color-adjust: none; border-color: CanvasText; }
+  .active-doc .active-grid-on { background: CanvasText; }
 }

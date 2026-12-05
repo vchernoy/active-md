@@ -398,7 +398,11 @@ forward/back target handling. Released in 0.6.2.
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
 | `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format` |
 | `:::bars[Title]` with `::bar[Label]{value=expr}` | Horizontal bars on one scale; negatives go left of zero (#160) | `labels` (`value` \| `none`); `format`; `max` (a constant > 0) |
-| `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N`) |
+| `:::numberline[Title]` with `::point[Label]{value=expr}` / `::range[Label]{from=expr to=expr}` | Points and ranges on a constant axis (#167) | `min`, `max` (constants); `ticks` (a constant step); `format`; per mark `color` |
+| `::meter[Label]{value=expr}` / `:meter[…]` | A native `<meter>` with the value as text (#168) | `min`, `max`, `low`, `high`, `optimum` (constants); `format` |
+| `::grid[Label]{total=n filled=expr}` | N of M as a grid of cells (#169) | `total` (1–400), `columns` (1–20), `color` |
+| `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
+| `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N`); `good`/`bad` conditions for tone (#170) |
 | `::table{columns="a, b"}` / `:::table{for="x in list"}` | Planned (v2): a table generated from lists | `columns`; `for`, with a template row; `max` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
 
@@ -525,6 +529,41 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   Bars inside a hidden `when` are not evaluated until shown.
 - **Colors:** every bar is `--active-chart-1` unless it has its own `color=1`…`8`, to highlight one bar.
 - **Later:** stacked or grouped bars, vertical columns and axis ticks.
+
+### Visuals: number lines, meters, grids, shapes and tone (#167–#171)
+
+These follow the chart rules: the **shape** (axis, range, cell count, labels) is constant, the **values** are live,
+and every visual has a text alternative that carries the same data.
+
+- **Number line** (`:::numberline[Title]{min max ticks format}` with `::point` / `::range` children, 1–24):
+  `min < max` are constants; `ticks` is a constant step giving at most 50 tick numbers (without it, or with no multiple in range, only the ends).
+  Points outside the axis are drawn at the nearer end with a hollow, dashed dot, and ranges are cut at the ends and
+  drawn the same way; their text shows the real value. Points cycle colors 1–7, so none matches a range's 8.
+  Output: a `<figure>` with the SVG (`aria-hidden`) and a `<ul>` named "Number line: <title>" listing each mark's
+  label and value ("0.375 to 0.4" for a range). An evaluation error is reported at its mark, blanks the other
+  values and removes the drawing until fixed.
+- **Meter** (`::meter[Label]{value …}`, inline `:meter`): a native `<meter>` with `min`/`max` (default 0..1) and
+  optional `low`/`high`/`optimum`, all constants inside the range, plus the formatted value as text. The browser
+  draws it; `aria-label` is the label. An error removes the meter's `value` and shows `⚠ message`.
+- **Grid** (`::grid[Label]{total filled columns color}`): plain HTML cells, `aria-hidden`, with the text "N of M"
+  under them. `total` is a whole constant 1–400 and `columns` 1–20 (fixed CSS classes, so no inline styles);
+  `filled` is rounded and clamped to 0..total.
+- **Tone** (`:value[expr]{good=cond bad=cond}`): adds `active-tone-good` / `active-tone-bad`; `bad` wins. CSS colors
+  the value and appends ▲ / ▼ with the alternative text "(good)" / "(bad)", so the meaning isn't color-only. Both
+  conditions are always checked; an error in either is reported and gives no tone. Hosts
+  can override `--active-tone-good` / `--active-tone-bad`.
+- **Shapes** (`::triangle{a b angle}`, `::rect{width height}`, `::circle{r}`): drawn to scale (uniformly into a
+  100 × 70 box, after dividing the sizes by the largest, so 1e-300 and 1e300 draw like 1). The triangle's `angle` (degrees, default 90, a live expression) lies between sides `a` and `b`;
+  the third side follows from the law of cosines, and a right angle gets its mark. `labels` names the sides
+  (1–8 letters, digits or spaces each, checked at render). A text line ("a = 3, b = 4, c = 5, angle 90°") is the
+  text alternative; a size ≤ 0 or an angle outside (0, 180) shows the problem there and draws nothing.
+- **Drawing:** number lines and shapes share one layout format (`visuals.ts`): primitives (`line`, `rect`,
+  `circle`, `polygon`, `text`) with numeric geometry, fixed `active-…` classes and text that is a formatted number
+  or a validated name. The server stores it as JSON in `data-active-svg`; after sanitizing, `rehypeActivePies`
+  parses it, checks it strictly (`isDrawing`: known tags and attributes, finite numbers, class and text patterns,
+  at most 600 shapes), turns it into SVG with escaped text and removes the attribute. A drawing that fails the check
+  is dropped. The runtime recomputes the same layout and draws it with DOM calls.
+- Visuals inside a hidden `when` are not evaluated until shown.
 
 ### Conditional containers (0.2)
 

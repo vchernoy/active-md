@@ -3,6 +3,7 @@ import { mountQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
 import { createSession, formatNumber, parse, parseFormat, type Format, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { katexSettings, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
+import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, PIE_LABELS, barLayout, barState, barTexts, pieShapes, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from '@vchernoy/remark-active/chart';
 import type katex from 'katex';
 
@@ -151,11 +152,135 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   let katexPromise: Promise<Katex> | undefined;
   const loadKatex = () => (katexPromise ??= (options.loadKatex ?? (async () => (await import('katex')).default))());
 
-  // Views: <output data-active-value="expr" data-active-format="…">
+  // Views: <output data-active-value="expr" data-active-format="…" data-active-good="cond" data-active-bad="cond">
   for (const el of doc.querySelectorAll<HTMLElement>('[data-active-value]')) {
     const compiled = session.compile(el.dataset.activeValue ?? '', 'value');
     const format = parseFormat(el.dataset.activeFormat);
-    views.push({ el, deps: compiled.deps, update: () => showResult(el, typeof format === 'string' ? { kind: 'error', message: format } : compiled.evaluate(), typeof format === 'string' ? { kind: 'auto' } : format, options.locale) });
+    // Tone (#170): bad wins over good; an error in either condition gives no tone.
+    const tones = (['bad', 'good'] as const).flatMap(key => {
+      const raw = key === 'bad' ? el.dataset.activeBad : el.dataset.activeGood;
+      return raw ? [{ key, compiled: session.compile(raw, 'value') }] : [];
+    });
+    views.push({
+      el, deps: new Set([...compiled.deps, ...tones.flatMap(t => [...t.compiled.deps])]),
+      update: () => {
+        const result = typeof format === 'string' ? { kind: 'error' as const, message: format } : compiled.evaluate();
+        showResult(el, result, typeof format === 'string' ? { kind: 'auto' } : format, options.locale);
+        const checked = tones.map(t => ({ key: t.key, r: t.compiled.evaluate() }));
+        const tone = result.kind === 'error' || checked.some(c => c.r.kind === 'error') ? undefined : checked.find(c => c.r.kind === 'value' && c.r.value !== 0)?.key;
+        el.classList.toggle('active-tone-good', tone === 'good');
+        el.classList.toggle('active-tone-bad', tone === 'bad');
+      },
+    });
+  }
+
+  const formatOf = (raw: string | undefined): Format => { const parsed = parseFormat(raw); return typeof parsed === 'string' ? { kind: 'auto' } : parsed; };
+  const numberOf = (r: Result): number | string => (r.kind === 'error' ? r.message : Number.isFinite(r.value) ? r.value : 'a value must be a finite number');
+
+  // Number lines (#167): <figure data-active-chart="numberline"> with <li data-active-point|from|to> rows.
+  for (const fig of doc.querySelectorAll<HTMLElement>('figure[data-active-chart="numberline"]')) {
+    const min = Number(fig.dataset.activeMin);
+    const max = Number(fig.dataset.activeMax);
+    const step = fig.dataset.activeTicks === undefined ? undefined : Number(fig.dataset.activeTicks);
+    const ticks = Number.isFinite(min) && Number.isFinite(max) && min < max && (step === undefined || step > 0) ? ticksOf(min, max, step) : null;
+    if (!ticks) continue;
+    const format = formatOf(fig.dataset.activeFormat);
+    const rows = [...fig.querySelectorAll<HTMLElement>('li.active-chart-item')].map(li => {
+      const point = li.dataset.activePoint;
+      const exprs = point !== undefined ? [point] : [li.dataset.activeFrom ?? '', li.dataset.activeTo ?? ''];
+      const color = Number(li.dataset.activeColor);
+      return { li, point: point !== undefined, compiled: exprs.map(e => session.compile(e, 'value')), color: Number.isInteger(color) && color >= 1 && color <= 8 ? color : 1 };
+    });
+    const box = fig.querySelector<HTMLElement>('.active-visual-graphic');
+    views.push({
+      el: fig, deps: new Set(rows.flatMap(r => r.compiled.flatMap(c => [...c.deps]))),
+      update: () => {
+        const values = rows.map(r => r.compiled.map(c => numberOf(c.evaluate())));
+        const failed = values.findIndex(v => v.some(x => typeof x === 'string'));
+        rows.forEach((row, i) => {
+          const text = row.li.querySelector<HTMLElement>('.active-chart-share');
+          if (!text) return;
+          const v = values[i]!;
+          const message = i === failed ? `⚠ ${v.find(x => typeof x === 'string')}` : failed >= 0 ? '' : v.map(x => formatNumber(x as number, format, options.locale)).join(' to ');
+          if (text.textContent !== message) text.textContent = message;
+          text.classList.toggle('active-error', i === failed);
+        });
+        const marks: Mark[] = rows.map((row, i) => {
+          const v = values[i] as number[];
+          return row.point ? { kind: 'point', value: v[0]!, color: row.color } : { kind: 'range', from: v[0]!, to: v[1]!, color: row.color };
+        });
+        if (box) drawDrawing(box, failed >= 0 ? undefined : numberLine(min, max, ticks, marks, format, options.locale), 'active-visual-svg active-numberline-svg');
+      },
+    });
+  }
+
+  // Meters (#168): <div|span data-active-meter="expr"> with a native <meter> and a text value.
+  for (const el of doc.querySelectorAll<HTMLElement>('[data-active-meter]')) {
+    const compiled = session.compile(el.dataset.activeMeter ?? '', 'value');
+    const format = formatOf(el.dataset.activeFormat);
+    const meter = el.querySelector('meter');
+    const text = el.querySelector<HTMLElement>('.active-meter-value');
+    views.push({
+      el, deps: compiled.deps,
+      update: () => {
+        const v = numberOf(compiled.evaluate());
+        if (meter) { if (typeof v === 'number') meter.value = v; else meter.removeAttribute('value'); }
+        if (text) {
+          const message = typeof v === 'number' ? formatNumber(v, format, options.locale) : `⚠ ${v}`;
+          if (text.textContent !== message) text.textContent = message;
+          text.classList.toggle('active-error', typeof v === 'string');
+        }
+      },
+    });
+  }
+
+  // Grids (#169): <figure data-active-chart="grid" data-active-grid="expr"> with fixed cells.
+  for (const fig of doc.querySelectorAll<HTMLElement>('figure[data-active-chart="grid"]')) {
+    const compiled = session.compile(fig.dataset.activeGrid ?? '', 'value');
+    const cells = [...fig.querySelectorAll<HTMLElement>('.active-grid-cell')];
+    const text = fig.querySelector<HTMLElement>('.active-grid-text');
+    views.push({
+      el: fig, deps: compiled.deps,
+      update: () => {
+        const r = compiled.evaluate();
+        const filled = r.kind === 'error' ? r.message : gridFilled(r.value, cells.length);
+        cells.forEach((cell, i) => cell.classList.toggle('active-grid-on', typeof filled === 'number' && i < filled));
+        if (text) {
+          const message = typeof filled === 'number' ? `${filled} of ${cells.length}` : `⚠ ${filled}`;
+          if (text.textContent !== message) text.textContent = message;
+          text.classList.toggle('active-error', typeof filled === 'string');
+        }
+      },
+    });
+  }
+
+  // Shapes (#171): <figure data-active-chart="shape" data-active-shape="triangle" data-active-args='["a","b","90"]'>.
+  for (const fig of doc.querySelectorAll<HTMLElement>('figure[data-active-chart="shape"]')) {
+    const kind = fig.dataset.activeShape as ShapeKind;
+    if (!Object.hasOwn(SHAPE_ARGS, kind)) continue;
+    let exprs: unknown;
+    try { exprs = JSON.parse(fig.dataset.activeArgs ?? ''); } catch { continue; }
+    if (!Array.isArray(exprs) || exprs.length !== SHAPE_ARGS[kind].length || !exprs.every(e => typeof e === 'string')) continue;
+    const compiled = (exprs as string[]).map(e => session.compile(e, 'value'));
+    const names = (fig.dataset.activeLabels ?? '').split(',');
+    const format = formatOf(fig.dataset.activeFormat);
+    const box = fig.querySelector<HTMLElement>('.active-visual-graphic');
+    const text = fig.querySelector<HTMLElement>('.active-shape-text');
+    views.push({
+      el: fig, deps: new Set(compiled.flatMap(c => [...c.deps])),
+      update: () => {
+        const results = compiled.map(c => c.evaluate());
+        const failed = results.findIndex(r => r.kind === 'error');
+        const values = results.map(r => (r.kind === 'value' ? r.value : NaN));
+        const problem = failed >= 0 ? `${SHAPE_ARGS[kind][failed]}: ${(results[failed] as { message: string }).message}` : shapeProblem(kind, values);
+        if (box) drawDrawing(box, problem ? undefined : shapeDrawing(kind, values, names), 'active-visual-svg active-shape-svg');
+        if (text) {
+          const message = problem ? `⚠ ${problem}` : shapeText(kind, values, names, format, options.locale);
+          if (text.textContent !== message) text.textContent = message;
+          text.classList.toggle('active-error', !!problem);
+        }
+      },
+    });
   }
 
   // Pie charts (#143): <figure data-active-chart="pie"> with <li data-active-slice="expr"> legend items.
@@ -409,6 +534,26 @@ function drawPie(box: HTMLElement, shares: readonly number[], colors: readonly n
     svg.append(el);
   }
   box.replaceChildren(...(shares.length ? [svg] : []));
+}
+
+/** Draw a number line or shape (#167, #171) with DOM calls only; nothing when there is no drawing. */
+function drawDrawing(box: HTMLElement, drawing: Drawing | undefined, cls: string): void {
+  if (!drawing) { box.replaceChildren(); return; }
+  const doc = box.ownerDocument;
+  const svg = doc.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', cls);
+  svg.setAttribute('viewBox', `0 0 ${drawing.box[0]} ${drawing.box[1]}`);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const s of drawing.shapes) {
+    const el = doc.createElementNS(SVG, s.tag);
+    el.setAttribute('class', s.cls);
+    for (const [k, v] of Object.entries(s.a)) el.setAttribute(k, String(Math.round(v * 100) / 100));
+    if (s.points) el.setAttribute('points', s.points.map(n => Math.round(n * 100) / 100).join(' '));
+    if (s.tag === 'text') { el.setAttribute('text-anchor', s.anchor ?? 'middle'); el.textContent = s.text ?? ''; }
+    svg.append(el);
+  }
+  box.replaceChildren(svg);
 }
 
 /** Redraw one bar's row with DOM calls only; an empty row when the chart has an error. */

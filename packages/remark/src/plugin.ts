@@ -565,10 +565,18 @@ export function remarkActive(options: ActiveOptions = {}) {
         const parts: Part[] = [];
         let cursor = 0;
         for (let start = source.indexOf('{{'); start >= 0; start = source.indexOf('{{', cursor)) {
+          // \{{ is a literal {{, as in control labels.
+          if (start > cursor && source[start - 1] === '\\') {
+            parts.push(source.slice(cursor, start - 1) + '{{');
+            cursor = start + 2;
+            continue;
+          }
           if (start > cursor) parts.push(source.slice(cursor, start));
           const end = source.indexOf('}}', start + 2);
           if (end < 0) return 'unclosed {{ in a label';
           if (parts.filter(p => typeof p !== 'string').length >= MAX_FLOW_PLACEHOLDERS) return `a label can have at most ${MAX_FLOW_PLACEHOLDERS} {{…}} placeholders`;
+          // Flow placeholders share the document's budget of 256 label expressions.
+          if (++labelExpressions > 256) return 'document exceeds 256 label expressions';
           const inner = source.slice(start + 2, end).trim();
           if (!inner || inner.includes('{') || inner.includes('}')) return 'malformed {{…}} in a label';
           const binding = numericBinding(inner);

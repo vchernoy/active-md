@@ -546,7 +546,8 @@ that keeps the chart invariants: bounded work, sanitized HTML, and an SVG built 
   (`::edge{…}` or `::edge[ ]{…}`). Anything else is an error positioned at the offending child (the flow title
   and attributes at the flow), and the flow is not rendered.
 - **Labels:** plain text, never Markdown or HTML (the bracket's source text is used as is), at most 80
-  characters, with at most 4 live `{{expr | format}}` placeholders (the `:value` format specs). Each placeholder
+  characters, with at most 4 live `{{expr | format}}` placeholders (the `:value` format specs; `\{{` is a literal
+  `{{`, and placeholders count toward the document's 256 label expressions). Each placeholder
   compiles with the session (a compile error is positioned at its child) and renders as the markup `:value` uses,
   `<span class="active-value" data-active-value="expr" data-active-format="…">`, so the runtime's value views
   update it; an evaluation error shows `⚠ message` there, as with `:value`. A node shows at most 3 lines and
@@ -554,7 +555,7 @@ that keeps the chart invariants: bounded work, sanitized HTML, and an SVG built 
 - **`active=expr`:** nonzero adds `active-flow-on` to the node, edge, edge label and text-alternative item;
   the runtime toggles it. An evaluation error leaves it off and is reported at the child.
 - **Limits:** 40 nodes, 80 edges, 12 layers and 8 nodes per layer; going over is an error at the first child
-  over the limit (the 41st node, the first node on layer 13, the 9th node of a layer).
+  over the limit (the 41st node, the node on layer 13, the 9th node of a layer).
 - **Layout** (pure, in `@vchernoy/remark-active/flow`; O(4 sweeps × (nodes + edges) × log nodes)):
   1. Back edges are found by an iterative depth-first search in source order; a self-loop is one.
   2. Layer = longest-path distance from a source over the other edges.

@@ -56,6 +56,9 @@ describe('layout', () => {
     const chain = Array.from({ length: 12 }, (_, i) => ({ from: i, to: i + 1 }));
     expect(flowLayout(13, chain)).toMatchObject({ kind: 'error', node: 12, message: expect.stringContaining('12 layers') });
     expect(flowLayout(12, chain.slice(0, 11)).kind).toBe('ok');
+    // Nodes declared in reverse: the error is at the node on the 13th layer (index 1), not a deeper one.
+    const reversed = Array.from({ length: 13 }, (_, i) => ({ from: 13 - i, to: 12 - i }));
+    expect(flowLayout(14, reversed)).toMatchObject({ kind: 'error', node: 1 });
     expect(flowLayout(9, [])).toMatchObject({ kind: 'error', node: 8, message: expect.stringContaining('8 nodes') });
   });
 });
@@ -235,5 +238,14 @@ describe('errors', () => {
     expect(render(flow([...nodes(13), ...chain])).messages[0]).toMatchObject({ message: expect.stringContaining('12 layers'), line: 14 });
     expect(render(flow(nodes(9))).messages[0]).toMatchObject({ message: expect.stringContaining('8 nodes'), line: 10 });
     expect(render(flow([...nodes(12), ...chain.slice(0, 11), '::edge{from=n11 to=n0}'])).messages).toEqual([]);
+  });
+
+  it('keeps \\{{ literal in labels and counts placeholders in the document budget', () => {
+    const r = render(calc + flow(['::node[Use \\{{x}} and {{score}}]{id=a}']));
+    expect(r.messages).toEqual([]);
+    expect(doc(r.html).querySelector('.active-flow-node')!.textContent).toBe('Use {{x}} and 640');
+    const many = Array.from({ length: 65 }, (_, i) => `::node[{{score}} {{score}} {{score}} {{score}}]{id=n${i}}`);
+    const flows = [many.slice(0, 40), many.slice(40)].map(lines => flow(lines)).join('\n');
+    expect(render(calc + flows).messages).toContainEqual(expect.objectContaining({ message: 'node "n64": document exceeds 256 label expressions' }));
   });
 });

@@ -71,7 +71,8 @@ export function flowLayout(count: number, edges: readonly { from: number; to: nu
       if (--indegree[v]! === 0) queue.push(v);
     }
   }
-  const tooDeep = layer.findIndex(l => l >= MAX_FLOW_LAYERS);
+  // A longest path passes through every lower layer, so some node sits exactly on the first layer too many.
+  const tooDeep = layer.findIndex(l => l === MAX_FLOW_LAYERS);
   if (tooDeep >= 0) return { kind: 'error', node: tooDeep, message: `a flow can have at most ${MAX_FLOW_LAYERS} layers (the longest path is too long)` };
   const layers = Math.max(0, ...layer) + 1;
   const groups: number[][] = Array.from({ length: layers }, () => []);
@@ -158,7 +159,12 @@ export function flowPorts(edges: readonly FlowEdgeCells[], width: number): { out
   const lane = (e: FlowEdgeCells) => (e.fromSlot < width - 1 || e.fromSlot === 0 ? e.fromSlot + 0.9 : e.fromSlot - 0.1);
   const spread = (key: (e: FlowEdgeCells) => string, order: (e: FlowEdgeCells, i: number) => number, into: number[]) => {
     const groups = new Map<string, number[]>();
-    edges.forEach((e, i) => { if (!isBackEdge(e)) groups.set(key(e), [...(groups.get(key(e)) ?? []), i]); });
+    edges.forEach((e, i) => {
+      if (isBackEdge(e)) return;
+      const group = groups.get(key(e));
+      if (group) group.push(i);
+      else groups.set(key(e), [i]);
+    });
     for (const group of groups.values()) {
       group.sort((a, b) => order(edges[a]!, a) - order(edges[b]!, b) || a - b);
       group.forEach((edge, i) => { into[edge] = Math.min(7, Math.max(1, Math.round((8 * (i + 0.5)) / group.length))); });

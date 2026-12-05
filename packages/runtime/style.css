@@ -271,7 +271,7 @@
 .active-doc .active-shape-label { font-size: 4.5px; }
 .active-doc .active-numberline-range { opacity: 0.55; }
 .active-doc .active-numberline-point { stroke: Canvas; stroke-width: 0.4; }
-.active-doc .active-numberline-outside { fill-opacity: 0.35; stroke: currentColor; stroke-dasharray: 0.6 0.4; }
+.active-doc .active-numberline-outside { fill-opacity: 0.35; opacity: 1; stroke: currentColor; stroke-dasharray: 0.6 0.4; }
 .active-doc .active-chart-swatch-range { height: 0.4em; border-radius: 1px; }
 .active-doc .active-shape-fill { fill: color-mix(in srgb, var(--active-chart-1) 18%, transparent); stroke: var(--active-chart-1); stroke-width: 0.6; }
 .active-doc .active-shape-line, .active-doc .active-shape-mark { stroke: currentColor; stroke-width: 0.4; }
@@ -310,8 +310,9 @@
 /* Tone (#170): color plus a marker, so the meaning doesn't rest on color alone. */
 .active-doc .active-tone-good { color: var(--active-tone-good, #1a7f37); }
 .active-doc .active-tone-bad { color: var(--active-tone-bad, #c62828); }
-.active-doc .active-tone-good::after { content: " ▲" / " (good)"; }
-.active-doc .active-tone-bad::after { content: " ▼" / " (bad)"; }
+/* The plain line first: browsers without alternative text for content (Safari < 17.4, Firefox < 128) keep the marker. */
+.active-doc .active-tone-good::after { content: " ▲"; content: " ▲" / " (good)"; }
+.active-doc .active-tone-bad::after { content: " ▼"; content: " ▼" / " (bad)"; }
 @media (prefers-color-scheme: dark) {
   :where(:root:not([data-theme="light"])) .active-doc { --active-tone-good: #4ac26b; --active-tone-bad: #ff7b72; }
 }

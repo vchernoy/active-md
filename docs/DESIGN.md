@@ -536,8 +536,9 @@ These follow the chart rules: the **shape** (axis, range, cell count, labels) is
 and every visual has a text alternative that carries the same data.
 
 - **Number line** (`:::numberline[Title]{min max ticks format}` with `::point` / `::range` children, 1–24):
-  `min < max` are constants; `ticks` is a constant step giving at most 50 tick numbers (without it, only the ends).
-  Points outside the axis are drawn at the nearer end with a hollow, dashed dot; their text shows the real value.
+  `min < max` are constants; `ticks` is a constant step giving at most 50 tick numbers (without it, or with no multiple in range, only the ends).
+  Points outside the axis are drawn at the nearer end with a hollow, dashed dot, and ranges are cut at the ends and
+  drawn the same way; their text shows the real value. Points cycle colors 1–7, so none matches a range's 8.
   Output: a `<figure>` with the SVG (`aria-hidden`) and a `<ul>` named "Number line: <title>" listing each mark's
   label and value ("0.375 to 0.4" for a range). An evaluation error is reported at its mark, blanks the other
   values and removes the drawing until fixed.
@@ -548,10 +549,11 @@ and every visual has a text alternative that carries the same data.
   under them. `total` is a whole constant 1–400 and `columns` 1–20 (fixed CSS classes, so no inline styles);
   `filled` is rounded and clamped to 0..total.
 - **Tone** (`:value[expr]{good=cond bad=cond}`): adds `active-tone-good` / `active-tone-bad`; `bad` wins. CSS colors
-  the value and appends ▲ / ▼ with the alternative text "(good)" / "(bad)", so the meaning isn't color-only. Hosts
+  the value and appends ▲ / ▼ with the alternative text "(good)" / "(bad)", so the meaning isn't color-only. Both
+  conditions are always checked; an error in either is reported and gives no tone. Hosts
   can override `--active-tone-good` / `--active-tone-bad`.
 - **Shapes** (`::triangle{a b angle}`, `::rect{width height}`, `::circle{r}`): drawn to scale (uniformly into a
-  100 × 70 box). The triangle's `angle` (degrees, default 90, a live expression) lies between sides `a` and `b`;
+  100 × 70 box, after dividing the sizes by the largest, so 1e-300 and 1e300 draw like 1). The triangle's `angle` (degrees, default 90, a live expression) lies between sides `a` and `b`;
   the third side follows from the law of cosines, and a right angle gets its mark. `labels` names the sides
   (1–8 letters, digits or spaces each, checked at render). A text line ("a = 3, b = 4, c = 5, angle 90°") is the
   text alternative; a size ≤ 0 or an angle outside (0, 180) shows the problem there and draws nothing.

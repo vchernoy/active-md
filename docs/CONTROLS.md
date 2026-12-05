@@ -40,7 +40,7 @@ $$ … {{expr | fmt?}} … $$
 
 `{{…}}` is live inside math (`$…$`, `$$…$$`), including math in callout titles. In prose, use `:value`.
 
-- `good`/`bad` are conditions (nonzero is true) that color the value and add a marker (▲ / ▼, read as "good" / "bad"). When both hold, `bad` wins. An error in a condition is reported and gives no tone.
+- `good`/`bad` are conditions (nonzero is true) that color the value and add a marker (▲ / ▼, read as "good" / "bad"). When both hold, `bad` wins. Both are always checked: an error in either is reported and gives no tone.
 
 ## Numeric controls
 
@@ -112,9 +112,9 @@ $$ … {{expr | fmt?}} … $$
 :::
 ```
 
-- 1–24 points and ranges. `ticks` is the step between tick numbers (at most 50 ticks); without it only `min` and `max` are numbered.
-- A point outside `min..max` sits at the nearer end, drawn hollow; its text shows the real value. `from` may be greater than `to`.
-- Points take colors 1, 2, 3… by default; ranges take color 8.
+- 1–24 points and ranges. `ticks` is the step between tick numbers (at most 50 ticks); without it, or when no multiple of it lies in `min..max`, only `min` and `max` are numbered.
+- A point outside `min..max` sits at the nearer end, drawn hollow; a range is cut at the ends and drawn hollow. Their text shows the real values. `from` may be greater than `to`.
+- Points take colors 1 to 7 in turn by default; ranges take color 8.
 
 ```markdown
 ::meter[Label]{value=expr  min=constexpr?  max=constexpr?  low=constexpr?  high=constexpr?  optimum=constexpr?  format=fmt?}

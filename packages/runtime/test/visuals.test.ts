@@ -65,6 +65,16 @@ it('switches the tone of a value', () => {
   expect(out.className).toBe('active-value active-tone-bad');
 });
 
+it('gives no tone while a condition fails', () => {
+  const { host, set } = setup(':value[x]{good="1/a > 0" bad="x > 2"}');
+  const out = host.querySelector('output')!;
+  expect(out.className).toBe('active-value active-tone-good');
+  set('a', '0');
+  expect(out.className).toBe('active-value');
+  set('a', '1');
+  expect(out.className).toBe('active-value active-tone-good');
+});
+
 it('redraws shapes and shows a problem instead of the drawing', () => {
   const { host, set, text } = setup('::triangle[T]{a=a b=b}');
   expect(text('.active-shape-text')).toEqual(['a = 3, b = 4, c = 5, angle 90°']);

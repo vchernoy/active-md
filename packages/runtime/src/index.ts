@@ -156,7 +156,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   for (const el of doc.querySelectorAll<HTMLElement>('[data-active-value]')) {
     const compiled = session.compile(el.dataset.activeValue ?? '', 'value');
     const format = parseFormat(el.dataset.activeFormat);
-    // Tone (#170): bad wins over good; a failing condition gives no tone.
+    // Tone (#170): bad wins over good; an error in either condition gives no tone.
     const tones = (['bad', 'good'] as const).flatMap(key => {
       const raw = key === 'bad' ? el.dataset.activeBad : el.dataset.activeGood;
       return raw ? [{ key, compiled: session.compile(raw, 'value') }] : [];
@@ -166,7 +166,8 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       update: () => {
         const result = typeof format === 'string' ? { kind: 'error' as const, message: format } : compiled.evaluate();
         showResult(el, result, typeof format === 'string' ? { kind: 'auto' } : format, options.locale);
-        const tone = result.kind === 'error' ? undefined : tones.find(t => { const r = t.compiled.evaluate(); return r.kind === 'value' && r.value !== 0; })?.key;
+        const checked = tones.map(t => ({ key: t.key, r: t.compiled.evaluate() }));
+        const tone = result.kind === 'error' || checked.some(c => c.r.kind === 'error') ? undefined : checked.find(c => c.r.kind === 'value' && c.r.value !== 0)?.key;
         el.classList.toggle('active-tone-good', tone === 'good');
         el.classList.toggle('active-tone-bad', tone === 'bad');
       },

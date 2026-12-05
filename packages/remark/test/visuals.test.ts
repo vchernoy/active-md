@@ -16,6 +16,10 @@ it('puts ticks on multiples of the step, or only at the ends', () => {
   expect(ticksOf(-1, 1.1, 0.5)).toEqual([-1, -0.5, 0, 0.5, 1]);
   expect(ticksOf(0, 0.3, 0.1)).toEqual([0, 0.1, 0.2, 0.3]);
   expect(ticksOf(0, 100, 1)).toBeNull();
+  expect(ticksOf(0.1, 0.2, 1)).toEqual([0.1, 0.2]);
+  // Near 1e16 an index step of 1 doesn't change a double: the loop must still end.
+  expect(ticksOf(1e16, 10000000000000002, 1)).toEqual([1e16]);
+  expect(ticksOf(0, 1e308, 1e307)).toHaveLength(11);
 });
 
 it('clamps points outside the line to its ends and marks them', () => {
@@ -27,6 +31,8 @@ it('clamps points outside the line to its ends and marks them', () => {
   expect(range.a.x).toBeCloseTo(23);
   expect(range.a.width).toBeCloseTo(54);
   expect(isDrawing(d)).toBe(true);
+  const far = numberLine(0, 10, [0, 10], [{ kind: 'range', from: 20, to: 30, color: 8 }, { kind: 'range', from: 2, to: 3, color: 8 }], { kind: 'auto' });
+  expect(far.shapes.filter(s => s.tag === 'rect').map(s => s.cls.includes('active-numberline-outside'))).toEqual([true, false]);
 });
 
 it('computes the third side of a triangle and checks sizes', () => {
@@ -47,6 +53,15 @@ it('fits every shape into its box, even very thin ones', () => {
   }
 });
 
+it('draws the same shape at any scale', () => {
+  const at = (r: number) => shapeDrawing('circle', [r], ['r']).shapes[0]!.a.r;
+  expect(at(1e-13)).toBe(at(1));
+  expect(at(1e300)).toBe(at(1));
+  const tri = shapeDrawing('triangle', [1e308, 1e308, 150], ['a', 'b', 'c']);
+  expect(isDrawing(tri)).toBe(true);
+  expect(tri.shapes[0]!.points).toEqual(shapeDrawing('triangle', [1, 1, 150], ['a', 'b', 'c']).shapes[0]!.points);
+});
+
 it('rounds and clamps grid counts', () => {
   expect(gridFilled(29.6, 100)).toBe(30);
   expect(gridFilled(-3, 100)).toBe(0);
@@ -61,10 +76,21 @@ it('rejects drawings with unknown tags, attributes, classes or text', () => {
   expect(isDrawing({ ...ok, shapes: [{ tag: 'rect', cls: 'active-x', a: { onclick: 1 } }] })).toBe(false);
   expect(isDrawing({ ...ok, shapes: [{ tag: 'rect', cls: 'evil', a: {} }] })).toBe(false);
   expect(isDrawing({ ...ok, shapes: [{ tag: 'rect', cls: 'active-x" onload="x', a: {} }] })).toBe(false);
-  expect(isDrawing({ ...ok, shapes: [{ tag: 'text', cls: 'active-x', a: { x: 1, y: 1 }, text: '<b>' }] })).toBe(false);
   expect(isDrawing({ ...ok, shapes: [{ tag: 'rect', cls: 'active-x', a: { x: Infinity } }] })).toBe(false);
   expect(isDrawing({ box: [10, 10], shapes: Array.from({ length: 601 }, () => ({ tag: 'rect', cls: 'active-x', a: {} })) })).toBe(false);
   expect(drawingSvg(ok as never, 'active-svg')).toBe('<svg class="active-svg" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><text class="active-x" x="1" y="1" text-anchor="middle">0.5</text></svg>');
+});
+
+it('keeps number lines with locale separators', () => {
+  for (const locale of ['ar-EG', 'fa-IR', 'de-DE', 'en-IN']) {
+    const d = numberLine(0, 1, [0, 0.5, 1], [{ kind: 'point', value: 0.5, color: 1 }], { kind: 'fixed', digits: 1 }, locale);
+    expect(isDrawing(d), locale).toBe(true);
+  }
+  expect(doc(renderActive(calc + ':::numberline[N]{min=0 max=1 ticks=0.5}\n::point[x]{value=guess}\n:::\n', { locale: 'ar-EG' }).html).querySelector('svg')).not.toBeNull();
+  // Text is still escaped and bounded.
+  expect(isDrawing({ box: [1, 1], shapes: [{ tag: 'text', cls: 'active-x', a: {}, text: 'a\u0000' }] })).toBe(false);
+  expect(isDrawing({ box: [1, 1], shapes: [{ tag: 'text', cls: 'active-x', a: {}, text: 'x'.repeat(401) }] })).toBe(false);
+  expect(drawingSvg({ box: [1, 1], shapes: [{ tag: 'text', cls: 'active-x', a: {}, text: '<b>&"' }] }, 'active-svg')).toContain('&lt;b&gt;&amp;&quot;');
 });
 
 /* Number lines (#167) */
@@ -84,6 +110,8 @@ it('renders a number line with an SVG and a list of the marks', () => {
   expect(list.getAttribute('aria-label')).toBe('Number line: Fractions');
   expect([...list.querySelectorAll('li')].map(li => li.textContent)).toEqual(['Your guess0.4', '3/80.375', 'Off by0.375 to 0.4']);
   expect([...list.querySelectorAll('li')].map(li => li.getAttribute('data-active-color'))).toEqual(['1', '6', '8']);
+  const eight = Array.from({ length: 8 }, (_, i) => `::point[P${i}]{value=${i / 10}}`).join('\n');
+  expect([...doc(render(`:::numberline[N]{min=0 max=1}\n${eight}\n:::\n`).html).querySelectorAll('li')].map(li => li.getAttribute('data-active-color'))).toEqual(['1', '2', '3', '4', '5', '6', '7', '1']);
   expect(fig.querySelectorAll('circle.active-numberline-point')).toHaveLength(2);
 });
 
@@ -170,12 +198,16 @@ it('adds a tone class from good and bad conditions; bad wins', () => {
   expect(tone('bad="guess < 0.5"')).toBe('active-value active-tone-bad');
   expect(tone('good="guess < 0.5" bad="guess > 0.3"')).toBe('active-value active-tone-bad');
   expect(tone('good="guess > 0.5" bad="guess > 0.9"')).toBe('active-value');
+  // An error in either condition gives no tone, even when the other holds.
+  expect(tone('good="1/(a-a) > 0" bad="guess < 0.5"')).toBe('active-value');
+  expect(tone('good="guess < 0.5" bad="nope"')).toBe('active-value');
   const out = doc(render(':value[guess]{good="guess < 0.5"}', true).html).querySelector('output')!;
   expect([out.className, out.getAttribute('data-active-good')]).toEqual(['active-value active-tone-good', 'guess < 0.5']);
 });
 
 it('reports tone condition errors without a tone', () => {
   expect(errors(':value[guess]{good="nope > 1"}')).toEqual(['value good: unknown name "nope"']);
+  expect(errors(':value[guess]{good="1/(a-a) > 0" bad="guess < 0.5"}')).toEqual(['value good: division by zero']);
   const r = render(':value[guess]{bad="1/(a-a) > 0"}');
   expect(r.messages.map(m => m.message)).toEqual(['value bad: division by zero']);
   expect(doc(r.html).querySelector('output')!.className).toBe('active-value');

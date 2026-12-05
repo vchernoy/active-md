@@ -26,8 +26,11 @@ const ATTRS: Record<Shape['tag'], readonly string[]> = {
   text: ['x', 'y'],
 };
 const CLASS = /^active-[a-z0-9-]+( active-[a-z0-9-]+)*$/;
-/** Shape text: formatted numbers and validated names only (digits, letters, spaces, signs and separators). */
-const TEXT = /^[\p{L}\p{N} .,'’  %°+\-−−()×]{0,40}$/u;
+/**
+ * Shape text: formatted numbers (in any locale, so any separators and direction marks) and names validated at
+ * render. It is always escaped when drawn; this only bounds its length and keeps control characters out.
+ */
+const TEXT = /^[^\p{Cc}]{0,400}$/u;
 const MAX_SHAPES = 600;
 
 const round = (n: number) => {
@@ -81,10 +84,15 @@ export function ticksOf(min: number, max: number, step?: number): number[] | nul
   if (step === undefined) return [min, max];
   const first = Math.ceil(min / step - 1e-9);
   const last = Math.floor(max / step + 1e-9);
-  if (last - first + 1 > MAX_TICKS || !Number.isFinite(first) || !Number.isFinite(last)) return null;
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last - first + 1 > MAX_TICKS) return null;
+  // Count with a separate integer: near 1e16, first + 1 can equal first, so k++ might never reach last.
   const ticks: number[] = [];
-  for (let k = first; k <= last; k++) ticks.push(Number((k * step).toPrecision(12)));
-  return ticks;
+  for (let i = 0; i <= last - first && i < MAX_TICKS; i++) {
+    const t = Number(((first + i) * step).toPrecision(12));
+    if (ticks.at(-1) !== t) ticks.push(t);
+  }
+  // No multiple of the step in min..max: number the ends instead of drawing a bare axis.
+  return ticks.length ? ticks : [min, max];
 }
 
 /** A number line 100 wide: the axis, ticks with formatted numbers, ranges as bands and points as dots. */
@@ -102,7 +110,8 @@ export function numberLine(min: number, max: number, ticks: readonly number[], m
     if (m.kind !== 'range') continue;
     const lo = Math.min(m.from, m.to);
     const hi = Math.max(m.from, m.to);
-    shapes.push({ tag: 'rect', cls: `active-numberline-range active-chart-c${m.color}`, a: { x: at(lo), y: axis - 1.2, width: Math.max(at(hi) - at(lo), 0.4), height: 2.4 } });
+    const clipped = lo < min || hi > max;
+    shapes.push({ tag: 'rect', cls: `active-numberline-range active-chart-c${m.color}${clipped ? ' active-numberline-outside' : ''}`, a: { x: at(lo), y: axis - 1.2, width: Math.max(at(hi) - at(lo), 0.4), height: 2.4 } });
   }
   for (const m of marks) {
     if (m.kind !== 'point') continue;
@@ -140,7 +149,11 @@ export function thirdSide(a: number, b: number, angle: number): number {
 }
 
 /** A shape scaled uniformly into a 100 × 70 box, with its names beside the sides (or the radius). */
-export function shapeDrawing(kind: ShapeKind, args: readonly number[], names: readonly string[]): Drawing {
+export function shapeDrawing(kind: ShapeKind, raw: readonly number[], names: readonly string[]): Drawing {
+  // Only proportions matter: divide the lengths by the largest, so tiny and huge sizes neither underflow nor overflow.
+  const lengths = kind === 'triangle' ? raw.slice(0, 2) : raw;
+  const unit = Math.max(...lengths);
+  const args = raw.map((v, i) => (kind === 'triangle' && i === 2 ? v : v / unit));
   const W = 100;
   const H = 70;
   const pad = 10;
@@ -149,7 +162,7 @@ export function shapeDrawing(kind: ShapeKind, args: readonly number[], names: re
     const xs = pts.map(p => p[0]);
     const ys = pts.map(p => p[1]);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-    const s = Math.min((W - 2 * pad) / Math.max(maxX - minX, 1e-12), (H - 2 * pad) / Math.max(maxY - minY, 1e-12));
+    const s = Math.min((W - 2 * pad) / Math.max(maxX - minX, 1e-9), (H - 2 * pad) / Math.max(maxY - minY, 1e-9));
     const ox = (W - s * (maxX - minX)) / 2 - s * minX;
     const oy = (H + s * (maxY - minY)) / 2 + s * minY;
     return { map: (p: [number, number]): [number, number] => [ox + s * p[0], oy - s * p[1]], s };

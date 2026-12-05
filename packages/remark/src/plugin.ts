@@ -610,7 +610,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           exprs.push(rowAttrs[key]!.trim());
           results.push(shown ? compiled.evaluate() : { kind: 'value', value: 0 });
         }
-        const color = explicit ?? (row.name === 'point' ? (points % 8) + 1 : 8);
+        const color = explicit ?? (row.name === 'point' ? (points % 7) + 1 : 8);
         if (row.name === 'point') points++;
         items.push({ label: name, kind: row.name, exprs, color, results });
       }
@@ -915,17 +915,20 @@ export function remarkActive(options: ActiveOptions = {}) {
       const problem = typeof format === 'string' ? format : compiled.diagnostics[0]?.message;
       if (problem && isVisible(node)) return showError(node, problem);
       const result: Result = isVisible(node) ? compiled.evaluate() : { kind: 'value', value: 0 };
-      // Tone (#170): good= and bad= conditions; bad wins. An error in a condition is reported, without tone.
-      let tone: 'good' | 'bad' | undefined;
+      // Tone (#170): good= and bad= conditions; bad wins. Both are checked, and an error in either is reported
+      // and gives no tone, as in the runtime.
+      const holds: Partial<Record<'good' | 'bad', boolean>> = {};
+      let toneError = false;
       for (const key of ['bad', 'good'] as const) {
         if (attrs[key] === undefined) continue;
         const condition = liveAttribute(attrs[key], `value ${key}`);
-        if (typeof condition === 'string') { if (isVisible(node)) report({ message: condition, severity: 'error' }, at(node)); continue; }
-        if (!isVisible(node) || tone) continue;
+        if (typeof condition === 'string') { toneError = true; if (isVisible(node)) report({ message: condition, severity: 'error' }, at(node)); continue; }
+        if (!isVisible(node)) continue;
         const r = condition.evaluate();
-        if (r.kind === 'error') report({ message: `value ${key}: ${r.message}`, severity: 'error' }, at(node));
-        else if (r.value !== 0) tone = key;
+        if (r.kind === 'error') { toneError = true; report({ message: `value ${key}: ${r.message}`, severity: 'error' }, at(node)); }
+        else holds[key] = r.value !== 0;
       }
+      const tone = toneError ? undefined : holds.bad ? 'bad' : holds.good ? 'good' : undefined;
       node.data = {
         hName: 'output',
         hProperties: {

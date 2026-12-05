@@ -1,3 +1,4 @@
+import { drawingSvg, isDrawing } from './visuals.js';
 import type { Element, ElementContent, Root } from 'hast';
 import katex from 'katex';
 import type { VFile } from 'vfile';
@@ -93,6 +94,18 @@ function drawBars(figure: Element): void {
   });
 }
 
+/** Number lines and shapes (#167, #171): SVG from the drawing JSON, used only if it passes the strict check. */
+function drawJson(figure: Element): void {
+  const box = figure.children.find((c): c is Element => c.type === 'element' && c.tagName === 'div' && Array.isArray(c.properties.className) && c.properties.className.includes('active-visual-graphic'));
+  if (!box) return;
+  const raw = box.properties.dataActiveSvg;
+  delete box.properties.dataActiveSvg;
+  if (typeof raw !== 'string' || raw.length > 200_000) return;
+  let drawing: unknown;
+  try { drawing = JSON.parse(raw); } catch { return; }
+  if (isDrawing(drawing)) box.children = [{ type: 'raw', value: drawingSvg(drawing, `active-visual-svg active-${String(figure.properties.dataActiveChart)}-svg`) } as unknown as ElementContent];
+}
+
 /**
  * Draw server-rendered pie and bar charts. Runs after sanitizing: the SVG is built only from the shares or values
  * (numbers, strictly parsed) and fixed class names, so it is inserted as raw HTML like KaTeX output.
@@ -116,6 +129,10 @@ export function rehypeActivePies() {
         }
         if (child.tagName === 'figure' && child.properties.dataActiveChart === 'bars') {
           drawBars(child);
+          continue;
+        }
+        if (child.tagName === 'figure' && (child.properties.dataActiveChart === 'numberline' || child.properties.dataActiveChart === 'shape')) {
+          drawJson(child);
           continue;
         }
         visit(child);

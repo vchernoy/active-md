@@ -2,6 +2,14 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Number lines: `:::numberline[Title]{min max ticks}` with `::point[Label]{value=…}` and `::range[Label]{from=… to=…}` marks on a constant axis, listed as text beside the drawing (#167).
+- Meters: `::meter[Label]{value=… low high optimum}` (and inline `:meter`), a native `<meter>` with the value as text (#168).
+- Grids: `::grid[Label]{total=100 filled=…}` shows N of M as cells, with "N of M" as text (#169).
+- Tone: `:value[x]{good=… bad=…}` colors a value and adds ▲ / ▼ when a condition holds (#170).
+- Shapes: `::triangle{a b angle}`, `::rect{width height}` and `::circle{r}` drawn to scale from live sizes, with the sizes (and a triangle's third side) as text (#171).
+
 ## 0.17.0
 
 - An unquoted attribute value with spaces, such as `::bar[X]{value=min(a, b)}`, now gets a positioned error at the attribute with the fix (`value="min(a, b)"`), instead of a misleading error or silently becoming text (#163).

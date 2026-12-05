@@ -59,6 +59,22 @@ legend is plain text (and the screen-reader alternative). Colors follow the slic
 24 slices; a negative slice is an error, all zeros show "nothing to show". See
 [the portfolio example](examples/portfolio-pie.md).
 
+## Bar charts (#160)
+
+````markdown
+:::bars[Monthly budget]{format=fixed:0}
+::bar[Rent]{value=rent}
+::bar[Food]{value=food}
+::bar[Left over]{value="income - rent - food" color=3}
+:::
+````
+
+Horizontal bars on one scale, one row per bar: label, bar, value. Values may be negative (they go left
+of a zero line). `max=100` fixes the scale for "out of" charts. `labels=value` (default) or `none`;
+`format=` for values. Every bar uses the first chart color unless it has `color=1`…`8`. The rows are
+plain text, so screen readers read the numbers; the SVG is drawn from numbers only. Up to 24 bars. See
+[the budget example](examples/budget-bars.md).
+
 ## Conditions (0.2)
 
 `if(x != 0, 1/x, 0)` evaluates only the selected branch. Multi-branch `if(c1, a, c2, b, otherwise)`, comparisons, `and`/`or`/`not` and `even`/`odd` all use numeric truth (zero false). Equality is exact; use `abs(a-b) < 1e-9` for tolerance. `%` is JavaScript remainder, so `-3 % 2` is -1; parity tests round first and handle negatives.

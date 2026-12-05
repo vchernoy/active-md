@@ -3,7 +3,7 @@ import { mountQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
 import { createSession, formatNumber, parse, parseFormat, type Format, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { katexSettings, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
-import { PIE_LABELS, pieShapes, pieState, pieTexts, type PieLabels } from '@vchernoy/remark-active/chart';
+import { BAR_LABELS, PIE_LABELS, barLayout, barState, barTexts, pieShapes, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from '@vchernoy/remark-active/chart';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -192,6 +192,36 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     });
   }
 
+  // Bar charts (#160): <figure data-active-chart="bars"> with <li data-active-bar="expr"> rows.
+  for (const fig of doc.querySelectorAll<HTMLElement>('figure[data-active-chart="bars"]')) {
+    const rows = [...fig.querySelectorAll<HTMLElement>('li[data-active-bar]')];
+    const compiled = rows.map(li => session.compile(li.dataset.activeBar ?? '', 'value'));
+    const rawLabels = fig.dataset.activeBarLabels as BarLabels | undefined;
+    const labels: BarLabels = rawLabels && BAR_LABELS.includes(rawLabels) ? rawLabels : 'value';
+    const parsed = parseFormat(fig.dataset.activeFormat);
+    const format: Format = typeof parsed === 'string' ? { kind: 'auto' } : parsed;
+    const rawMax = Number(fig.dataset.activeBarMax);
+    const max = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : undefined;
+    const colors = rows.map(li => sliceColor(0, Number(li.dataset.activeBarColor)));
+    views.push({
+      el: fig, deps: new Set(compiled.flatMap(c => [...c.deps])),
+      update: () => {
+        const state = barState(compiled.map(c => c.evaluate()));
+        const texts = barTexts(state, rows.length, labels, format, options.locale);
+        const layout = state.kind === 'ok' ? barLayout(state.values, max) : undefined;
+        rows.forEach((li, i) => {
+          const value = li.querySelector<HTMLElement>('.active-chart-share');
+          if (value) {
+            if (value.textContent !== texts[i]) value.textContent = texts[i]!;
+            value.classList.toggle('active-error', state.kind === 'error' && state.index === i);
+          }
+          const track = li.querySelector<HTMLElement>('.active-bar-track');
+          if (track) drawBar(track, layout?.bars[i], colors[i]!, layout?.zero);
+        });
+      },
+    });
+  }
+
   // Formulas: <span|div data-active-tex="…{{expr}}…">, only those that use values.
   for (const el of doc.querySelectorAll<HTMLElement>('[data-active-tex]')) {
     const tex = el.dataset.activeTex ?? '';
@@ -376,6 +406,30 @@ function drawPie(box: HTMLElement, shares: readonly number[], colors: readonly n
     svg.append(el);
   }
   box.replaceChildren(...(shares.length ? [svg] : []));
+}
+
+/** Redraw one bar's row with DOM calls only; an empty row when the chart has an error. */
+function drawBar(track: HTMLElement, bar: { x: number; width: number } | undefined, color: number, zero: number | undefined): void {
+  if (!bar) { track.replaceChildren(); return; }
+  const svg = track.ownerDocument.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'active-bar-svg');
+  svg.setAttribute('viewBox', '0 0 1 1');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  if (bar.width > 0) {
+    const rect = track.ownerDocument.createElementNS(SVG, 'rect');
+    rect.setAttribute('class', `active-chart-bar active-chart-c${color}`);
+    for (const [name, value] of [['x', bar.x], ['y', 0.15], ['width', bar.width], ['height', 0.7]] as const) rect.setAttribute(name, String(value));
+    svg.append(rect);
+  }
+  if (zero !== undefined) {
+    const line = track.ownerDocument.createElementNS(SVG, 'line');
+    line.setAttribute('class', 'active-bar-zero');
+    for (const [name, value] of [['x1', zero], ['x2', zero], ['y1', 0], ['y2', 1]] as const) line.setAttribute(name, String(value));
+    svg.append(line);
+  }
+  track.replaceChildren(svg);
 }
 
 function showResult(el: HTMLElement, result: Result, format: Format, locale: string | undefined): void {

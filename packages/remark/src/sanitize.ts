@@ -7,6 +7,8 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
   // Quiz controls (#48): identities only; answers stay in the manifest.
   // Pie charts (#143): chart kind, slice expressions and label options; the SVG is added after sanitizing.
   'dataActiveChart', 'dataActiveSlice', 'dataActivePieLabels', 'dataActivePieDigits', 'dataActivePieShare', 'dataActivePieShares', 'dataActivePieColors',
+  // Bar charts (#160): bar expressions and colors, label options, scale and values; the SVG is added after sanitizing.
+  'dataActiveBar', 'dataActiveBarColor', 'dataActiveBarLabels', 'dataActiveBarMax', 'dataActiveBarValues',
   'dataActiveQuestion', 'dataActiveAnswer', 'dataActiveChoice', 'dataActiveQuizGroup', 'dataActiveQuizLabel'];
 
 /**
@@ -28,8 +30,8 @@ export const activeSchema: Schema = {
     ],
     // Task-list checkboxes keep GitHub's rule (disabled checkbox) through remark-gfm; our inputs are number/range/radio.
     // Pie legends (#143) keep GitHub's task-list classes and add the chart's own.
-    ul: [...(defaultSchema.attributes?.['ul'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), ['className', 'contains-task-list', 'active-chart-legend']],
-    li: [['className', 'task-list-item', 'active-chart-item'], 'dataActiveSlice'],
+    ul: [...(defaultSchema.attributes?.['ul'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), ['className', 'contains-task-list', 'active-chart-legend', 'active-bars-list']],
+    li: [['className', 'task-list-item', 'active-chart-item'], 'dataActiveSlice', 'dataActiveBar', 'dataActiveBarColor'],
     select: [],
     option: ['value', 'selected'],
     input: [['disabled', true], ['type', 'checkbox', 'number', 'range', 'radio', 'text'], 'checked', 'value', 'min', 'max', 'step', 'inputMode'],

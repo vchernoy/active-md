@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Bar charts: `:::bars[Title]` with `::bar[Label]{value=expression}` children. Horizontal bars on one scale, negatives left of a zero line, `max=` for a fixed scale, `labels=value|none`, `format=`, and `color=1`…`8` per bar. The rows are a text list; the SVG is drawn from numbers only, after sanitizing (#160).
+
 ## 0.16.1
 
 - Render Markdown blockquotes with a vertical rule in the shared runtime stylesheet (#154, #155).

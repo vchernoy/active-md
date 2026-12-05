@@ -2,7 +2,7 @@ import type { Element, ElementContent, Root } from 'hast';
 import katex from 'katex';
 import type { VFile } from 'vfile';
 import { katexSettings, type MathOutput } from './tex.js';
-import { pieSvg } from './chart.js';
+import { barLayout, barSvg, pieSvg, sliceColor } from './chart.js';
 
 export type KatexOptions = { output?: MathOutput };
 
@@ -68,6 +68,10 @@ export function rehypeActiveKatex(options: KatexOptions = {}) {
           child.children = [{ type: 'raw', value: renderTex(tex, child.properties.dataActiveDisplay === 'true', options.output) } as unknown as ElementContent];
           continue;
         }
+        if (child.tagName === 'figure' && child.properties.dataActiveChart === 'bars') {
+          drawBars(child);
+          continue;
+        }
         visit(child);
       }
     };
@@ -75,8 +79,26 @@ export function rehypeActiveKatex(options: KatexOptions = {}) {
   };
 }
 
+/** Bar charts (#160): one SVG per row, from the strictly parsed values and max only. */
+function drawBars(figure: Element): void {
+  const raw = figure.properties.dataActiveBarValues;
+  const values = typeof raw === 'string' && raw ? raw.split(',').map(Number) : [];
+  const rawMax = figure.properties.dataActiveBarMax;
+  const max = typeof rawMax === 'string' && rawMax ? Number(rawMax) : undefined;
+  if (!values.length || !values.every(Number.isFinite) || (max !== undefined && !(Number.isFinite(max) && max > 0))) return;
+  const list = figure.children.find((c): c is Element => c.type === 'element' && c.tagName === 'ul');
+  const rows = list?.children.filter((c): c is Element => c.type === 'element' && c.tagName === 'li') ?? [];
+  if (rows.length !== values.length) return;
+  const layout = barLayout(values, max);
+  rows.forEach((row, i) => {
+    const track = row.children.find((c): c is Element => c.type === 'element' && Array.isArray(c.properties.className) && c.properties.className.includes('active-bar-track'));
+    const color = Number(row.properties.dataActiveBarColor);
+    if (track) track.children = [{ type: 'raw', value: barSvg(layout.bars[i]!, sliceColor(0, color), layout.zero) } as unknown as ElementContent];
+  });
+}
+
 /**
- * Draw server-rendered pie charts. Runs after sanitizing: the SVG is built only from the shares (numbers,
+ * Draw server-rendered pie and bar charts. Runs after sanitizing: the SVG is built only from the shares (numbers,
  * strictly parsed) and fixed class names, so it is inserted as raw HTML like KaTeX output.
  */
 export function rehypeActivePies() {

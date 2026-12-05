@@ -61,10 +61,10 @@ export function sliceColor(index: number, explicit?: number): number {
   return explicit !== undefined && Number.isInteger(explicit) && explicit >= 1 && explicit <= CHART_COLORS ? explicit : (index % CHART_COLORS) + 1;
 }
 
-/** Parses a slice's `color=` attribute: a whole number 1–CHART_COLORS, or an error message. */
-export function parseSliceColor(raw: string): number | string {
+/** Parses a slice's (or bar's) `color=` attribute: a whole number 1–CHART_COLORS, or an error message. */
+export function parseSliceColor(raw: string, what: 'slice' | 'bar' = 'slice'): number | string {
   const n = /^\d{1,2}$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
-  return n >= 1 && n <= CHART_COLORS ? n : `slice color must be a whole number from 1 to ${CHART_COLORS}`;
+  return n >= 1 && n <= CHART_COLORS ? n : `${what} color must be a whole number from 1 to ${CHART_COLORS}`;
 }
 
 /** One drawn slice: a path, or the whole disc when one slice has everything. Zero slices are not drawn. */
@@ -103,4 +103,68 @@ export function pieSvg(shares: readonly number[], colors: readonly number[] = []
     ? `<circle class="active-chart-slice active-chart-c${s.color}" r="1"></circle>`
     : `<path class="active-chart-slice active-chart-c${s.color}" d="${s.d}"></path>`);
   return `<svg class="active-pie-svg" viewBox="-1 -1 2 2" aria-hidden="true" focusable="false">${parts.join('')}</svg>`;
+}
+
+/* Bar charts (#160): horizontal bars on one shared scale, one row per bar. */
+
+export const MAX_BARS = 24;
+
+export type BarLabels = 'value' | 'none';
+export const BAR_LABELS: readonly BarLabels[] = ['value', 'none'];
+
+export type BarState =
+  | { kind: 'ok'; values: number[] }
+  | { kind: 'error'; index: number; message: string };
+
+/** Every bar needs a finite number; negative values are allowed (they extend left of zero). */
+export function barState(results: readonly Result[]): BarState {
+  const values: number[] = [];
+  for (const [index, r] of results.entries()) {
+    if (r.kind === 'error') return { kind: 'error', index, message: r.message };
+    if (!Number.isFinite(r.value)) return { kind: 'error', index, message: 'a bar value must be a finite number' };
+    values.push(r.value);
+  }
+  return { kind: 'ok', values };
+}
+
+/** The value text of each bar: the formatted value, `⚠ message` on the failing bar, or nothing with labels=none. */
+export function barTexts(state: BarState, count: number, labels: BarLabels, format: Format, locale?: string): string[] {
+  const texts = Array.from({ length: count }, () => '');
+  if (state.kind === 'error') {
+    texts[state.index] = `⚠ ${state.message}`;
+    return texts;
+  }
+  if (labels === 'none') return texts;
+  return state.values.map(v => formatNumber(v, format, locale));
+}
+
+/** One bar on the row's unit width: it starts at `x` and is `width` long. `zero` is where 0 is, when some value is below it. */
+export type BarLayout = { bars: { x: number; width: number }[]; zero?: number };
+
+/**
+ * Places the bars on a scale from min(0, smallest) to `max` (or the largest value, at least 0). Values
+ * beyond `max` are clamped to it. All zero (and no `max`) gives empty bars.
+ */
+export function barLayout(values: readonly number[], max?: number): BarLayout {
+  // Scale by the largest magnitude first, so values near the numeric limit can't overflow the span.
+  const m = Math.max(0, ...values.map(Math.abs), max !== undefined && max > 0 ? max : 0);
+  if (m === 0 || !Number.isFinite(m)) return { bars: values.map(() => ({ x: 0, width: 0 })) };
+  const scaled = values.map(v => v / m);
+  const lo = Math.min(0, ...scaled);
+  const hi = max !== undefined && max > 0 ? max / m : Math.max(0, ...scaled);
+  const span = hi - lo;
+  if (span <= 0) return { bars: values.map(() => ({ x: 0, width: 0 })) };
+  const at = (v: number) => (Math.min(Math.max(v, lo), hi) - lo) / span;
+  const bars = scaled.map(v => {
+    const start = at(Math.min(v, 0));
+    return { x: round(start), width: round(at(Math.max(v, 0)) - start) };
+  });
+  return lo < 0 ? { bars, zero: round(at(0)) } : { bars };
+}
+
+/** The SVG for one bar's row (server render): only numbers and fixed class names. */
+export function barSvg(bar: { x: number; width: number }, color: number, zero?: number): string {
+  const rect = bar.width > 0 ? `<rect class="active-chart-bar active-chart-c${color}" x="${bar.x}" y="0.15" width="${bar.width}" height="0.7"></rect>` : '';
+  const axis = zero !== undefined ? `<line class="active-bar-zero" x1="${zero}" x2="${zero}" y1="0" y2="1"></line>` : '';
+  return `<svg class="active-bar-svg" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">${rect}${axis}</svg>`;
 }

@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+import { renderActive } from '@vchernoy/remark-active';
+import { expect, it } from 'vitest';
+import { mount } from '../src/index.js';
+
+function setup(md: string) {
+  const host = document.createElement('div');
+  host.innerHTML = renderActive(md, { locale: 'en-US' }).html;
+  document.body.append(host);
+  const m = mount(host, { locale: 'en-US' });
+  const set = (name: string, value: string) => {
+    const el = host.querySelector<HTMLInputElement>(`input[data-active-input="${name}"]`)!;
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const values = () => [...host.querySelectorAll('.active-chart-share')].map(s => s.textContent);
+  const widths = () => [...host.querySelectorAll('.active-bar-track')].map(t => t.querySelector('rect')?.getAttribute('width') ?? null);
+  return { host, m, set, values, widths };
+}
+
+const calc = '```calc\ninput rent = 1000 in -5000..5000\ninput food = 500 in 0..5000\ninput on = 1 in 0..1\n```\n\n';
+const BARS = ':::bars[Costs]{format=fixed:0}\n::bar[Rent]{value=rent}\n::bar[Food]{value=food color=4}\n::bar[Left]{value="2000 - rent - food"}\n:::\n';
+
+it('updates values and bars when an input changes', () => {
+  const { host, set, values, widths } = setup(calc + ':edit{input=rent}\n\n' + BARS);
+  expect(values()).toEqual(['1,000', '500', '500']);
+  expect(widths()).toEqual(['1', '0.5', '0.5']);
+  set('rent', '500');
+  expect(values()).toEqual(['500', '500', '1,000']);
+  expect(widths()).toEqual(['0.5', '0.5', '1']);
+  expect(host.querySelectorAll('rect')[1]!.getAttribute('class')).toBe('active-chart-bar active-chart-c4');
+  expect(host.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
+});
+
+it('draws a zero line when a value goes negative, and removes it again', () => {
+  const { host, set, widths } = setup(calc + ':edit{input=rent}\n\n' + BARS);
+  set('rent', '2500');
+  expect(host.querySelectorAll('line.active-bar-zero')).toHaveLength(3);
+  expect(widths()).toEqual(['0.7143', '0.1429', '0.2857']);
+  set('rent', '1000');
+  expect(host.querySelector('line')).toBeNull();
+});
+
+it('shows an error on the failing bar and removes the bars, then recovers', () => {
+  const md = calc + ':edit{input=food}\n\n:::bars[R]\n::bar[Rent]{value=rent}\n::bar[Ratio]{value="rent / food"}\n:::\n';
+  const { host, set, values } = setup(md);
+  set('food', '0');
+  expect(values()[1]).toMatch(/^⚠ /);
+  expect(host.querySelector('.active-chart-share.active-error')).not.toBeNull();
+  expect(host.querySelector('svg')).toBeNull();
+  set('food', '500');
+  expect(values()).toEqual(['1,000', '2']);
+  expect(host.querySelector('.active-error')).toBeNull();
+  expect(host.querySelectorAll('rect')).toHaveLength(2);
+});
+
+it('draws bars inside a when once it is shown', () => {
+  const md = '```calc\ninput on = 0 in 0..1\n```\n\n:edit{input=on}\n\n::::when[on]\n:::bars[T]{max=10}\n::bar[A]{value=5}\n:::\n::::\n';
+  const { host, set, widths } = setup(md);
+  expect(host.querySelector('svg')).toBeNull();
+  set('on', '1');
+  expect(widths()).toEqual(['0.5']);
+});

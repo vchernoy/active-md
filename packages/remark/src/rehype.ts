@@ -3,6 +3,7 @@ import katex from 'katex';
 import type { VFile } from 'vfile';
 import { katexSettings, type MathOutput } from './tex.js';
 import { barLayout, barSvg, pieSvg, sliceColor } from './chart.js';
+import { flowSvg, parseFlowEdges, parseFlowSize } from './flow.js';
 
 export type KatexOptions = { output?: MathOutput };
 
@@ -93,16 +94,34 @@ function drawBars(figure: Element): void {
   });
 }
 
+/** Flowcharts (#162): the edges' SVG, from the strictly parsed grid size and edge cells only. */
+function drawFlow(figure: Element): void {
+  const size = parseFlowSize(figure.properties.dataActiveFlowSize);
+  const edges = size && parseFlowEdges(figure.properties.dataActiveFlowEdges, size);
+  if (!size || !edges) return;
+  const scroll = figure.children.find((c): c is Element => c.type === 'element' && c.tagName === 'div');
+  const grid = scroll?.children.find((c): c is Element => c.type === 'element' && c.tagName === 'div');
+  if (!grid) return;
+  const direction = figure.properties.dataActiveFlowDirection === 'right' ? 'right' : 'down';
+  grid.children.unshift({ type: 'raw', value: flowSvg(size, edges, direction) } as unknown as ElementContent);
+}
+
 /**
- * Draw server-rendered pie and bar charts. Runs after sanitizing: the SVG is built only from the shares or values
+ * Draw server-rendered pie and bar charts, and the edges of flowcharts. Runs after sanitizing: the SVG is built only from the shares or values
  * (numbers, strictly parsed) and fixed class names, so it is inserted as raw HTML like KaTeX output.
  */
 export function rehypeActivePies() {
   return (tree: Root): void => {
-    const visit = (node: Root | Element): void => {
+    const visit = (node: Root | Element, hidden: boolean): void => {
       for (const child of node.children) {
         if (child.type !== 'element') continue;
-        if (child.properties.dataActiveWhen !== undefined && child.properties.hidden) continue;
+        // A flow's layout doesn't depend on values, so it is drawn even inside a hidden when; charts there are not.
+        if (child.tagName === 'figure' && child.properties.dataActiveChart === 'flow') {
+          drawFlow(child);
+          continue;
+        }
+        const inHidden = hidden || (child.properties.dataActiveWhen !== undefined && Boolean(child.properties.hidden));
+        if (inHidden) { visit(child, true); continue; }
         if (child.tagName === 'figure' && child.properties.dataActiveChart === 'pie') {
           const raw = child.properties.dataActivePieShares;
           const shares = typeof raw === 'string' && raw ? raw.split(',').map(Number) : [];
@@ -118,9 +137,9 @@ export function rehypeActivePies() {
           drawBars(child);
           continue;
         }
-        visit(child);
+        visit(child, false);
       }
     };
-    visit(tree);
+    visit(tree, false);
   };
 }

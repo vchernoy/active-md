@@ -75,6 +75,27 @@ of a zero line). `max=100` fixes the scale for "out of" charts. `labels=value` (
 plain text, so screen readers read the numbers; the SVG is drawn from numbers only. Up to 24 bars. See
 [the budget example](examples/budget-bars.md).
 
+## Flowcharts (#162)
+
+````markdown
+:::flow[Loan decision]{direction=down}
+::node[Apply]{id=apply shape=round}
+::node[Credit score {{score}} > 700?]{id=check shape=diamond}
+::node[Approved]{id=yes shape=round active=approved}
+::node[Rejected]{id=no shape=round active="not approved"}
+::edge{from=apply to=check}
+::edge[yes]{from=check to=yes active=approved}
+::edge[no]{from=check to=no active="not approved"}
+:::
+````
+
+A small built-in flowchart or decision tree, with no third-party script. Nodes (`shape=box|round|diamond`)
+are laid out in layers along the flow (`direction=down` or `right`) by a fixed, deterministic algorithm;
+an edge back to an earlier node is drawn dashed around the side. Labels are plain text with live
+`{{expr | format}}` values, and `active=expr` highlights the nodes and edges of the current path. Screen
+readers get a list of the steps and where each leads. Up to 40 nodes, 80 edges, 12 layers and 8 nodes per
+layer; a wide flow scrolls inside itself on narrow screens. See [the loan example](examples/loan-flow.md).
+
 ## Conditions (0.2)
 
 `if(x != 0, 1/x, 0)` evaluates only the selected branch. Multi-branch `if(c1, a, c2, b, otherwise)`, comparisons, `and`/`or`/`not` and `even`/`odd` all use numeric truth (zero false). Equality is exact; use `abs(a-b) < 1e-9` for tolerance. `%` is JavaScript remainder, so `-3 % 2` is -1; parity tests round first and handle negatives.

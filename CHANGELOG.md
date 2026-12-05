@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Flowcharts: `:::flow[Title]{direction=down|right}` with `::node[Label]{id=… shape=box|round|diamond active=expr}` and `::edge[Label]{from=… to=… active=expr}` children. A deterministic layered layout on a CSS grid, edges as one SVG drawn from numbers only after sanitizing, live `{{…}}` values in labels, `active=` highlights for the current path, and a visually hidden list of steps as the text alternative. Limits: 40 nodes, 80 edges, 12 layers, 8 nodes per layer. New `@vchernoy/remark-active/flow` export (#162).
 - An unquoted attribute value with spaces, such as `::bar[X]{value=min(a, b)}`, now gets a positioned error at the attribute with the fix (`value="min(a, b)"`), instead of a misleading error or silently becoming text (#163).
 - Bar charts: `:::bars[Title]` with `::bar[Label]{value=expression}` children. Horizontal bars on one scale, negatives left of a zero line, `max=` for a fixed scale, `labels=value|none`, `format=`, and `color=1`…`8` per bar. The rows are a text list; the SVG is drawn from numbers only, after sanitizing (#160).
 

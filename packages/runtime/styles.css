@@ -150,6 +150,9 @@
   --active-chart-1: #8fb8ff; --active-chart-2: #ffd479; --active-chart-3: #8ee6a5; --active-chart-4: #f5a8d4;
   --active-chart-5: #7fdfee; --active-chart-6: #ffab7a; --active-chart-7: #e6e08a; --active-chart-8: #c7ccd1;
   --active-chart-gap: #23392f;
+  /* Flowcharts: chalk lines; the highlighted path in yellow chalk. */
+  --active-flow-line: #eef2eabf;
+  --active-flow-on: #ffd479;
 }
 :is([data-active-style="notebook"], [data-active-style="chalkboard"]) .active-doc :is(h1, h2, h3, h4) {
   font-family: var(--as-font);

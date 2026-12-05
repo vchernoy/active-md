@@ -398,6 +398,7 @@ forward/back target handling. Released in 0.6.2.
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
 | `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format` |
 | `:::bars[Title]` with `::bar[Label]{value=expr}` | Horizontal bars on one scale; negatives go left of zero (#160) | `labels` (`value` \| `none`); `format`; `max` (a constant > 0) |
+| `:::flow[Title]` with `::node[Label]{id=…}` and `::edge[Label]{from=… to=…}` | A flowchart or decision tree with a highlighted path (#162) | `direction` (`down` \| `right`); node: `id`, `shape` (`box` \| `round` \| `diamond`), `active`; edge: `from`, `to`, `active` |
 | `:value[expr]` | A read-only view | `format` (`number` \| `percent` \| `currency` \| `fixed:2`…); `placeholder` (for missing) |
 | `::table{columns="a, b"}` / `:::table{for="x in list"}` | A table generated from lists (v2) | `columns`; `for`, with a template row; `max` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`, `points`, `feedback` |
@@ -525,6 +526,75 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   Bars inside a hidden `when` are not evaluated until shown.
 - **Colors:** every bar is `--active-chart-1` unless it has its own `color=1`…`8`, to highlight one bar.
 - **Later:** stacked or grouped bars, vertical columns and axis ticks.
+
+### Flowcharts (#162)
+
+```markdown
+:::flow[Title]{direction=down}
+::node[Label {{expr | format}}]{id=check shape=diamond active=expr}
+::edge[Label]{from=check to=other active=expr}
+:::
+```
+
+Markdown has no diagrams, and Mermaid needs a third-party script, so active-md has a small built-in flowchart
+that keeps the chart invariants: bounded work, sanitized HTML, and an SVG built only from numbers.
+
+- **Structure:** a nonempty bracket title (constant `{{…}}` allowed, as for charts) and direct `::node` and
+  `::edge` children only. `direction` is `down` (default) or `right`. Node attributes are `id` (required,
+  unique, `[a-z][a-z0-9_-]{0,31}`), `shape` (`box` default, `round`, `diamond`) and `active`; edge attributes
+  are `from`, `to` (declared node ids, in any order of declaration) and `active`. An edge label is optional
+  (`::edge{…}` or `::edge[ ]{…}`). Anything else is an error positioned at the offending child (the flow title
+  and attributes at the flow), and the flow is not rendered.
+- **Labels:** plain text, never Markdown or HTML (the bracket's source text is used as is), at most 80
+  characters, with at most 4 live `{{expr | format}}` placeholders (the `:value` format specs). Each placeholder
+  compiles with the session (a compile error is positioned at its child) and renders as the markup `:value` uses,
+  `<span class="active-value" data-active-value="expr" data-active-format="…">`, so the runtime's value views
+  update it; an evaluation error shows `⚠ message` there, as with `:value`. A node shows at most 3 lines and
+  clips the rest; an edge label is one line, clipped with an ellipsis. Full text is in the text alternative.
+- **`active=expr`:** nonzero adds `active-flow-on` to the node, edge, edge label and text-alternative item;
+  the runtime toggles it. An evaluation error leaves it off and is reported at the child.
+- **Limits:** 40 nodes, 80 edges, 12 layers and 8 nodes per layer; going over is an error at the first child
+  over the limit (the 41st node, the first node on layer 13, the 9th node of a layer).
+- **Layout** (pure, in `@vchernoy/remark-active/flow`; O(4 sweeps × (nodes + edges) × log nodes)):
+  1. Back edges are found by an iterative depth-first search in source order; a self-loop is one.
+  2. Layer = longest-path distance from a source over the other edges.
+  3. Order within a layer: source order, then 4 barycenter sweeps (down, up, down, up) over the forward
+     neighbors in any earlier (later) layer; ties keep source order.
+  4. Slot: as near the mean of a node's predecessors' slots as the order allows (a node without predecessors
+     is centered), so a chain stays in one column.
+- **Grid:** nodes are HTML `<div class="active-flow-node active-flow-r{layer} active-flow-c{slot} active-flow-{shape}">`
+  placed by fixed CSS classes, no inline styles. Node tracks alternate with gap tracks (`grid-auto-rows` and
+  `grid-auto-columns` take two sizes), so layer r is track 2r−1 and the gap after it 2r. Cells are 10em × 4em
+  with 3em gaps; with `direction=right` the figure gets `active-flow-right` and CSS swaps rows and columns
+  (layer gaps are 5em there, slot gaps 2em). A margin after the last slot holds back edges. The figure scrolls
+  sideways inside itself (`overflow-x: auto`), never the page.
+- **Edges:** one `aria-hidden` SVG over the grid, whose viewBox is the grid in em with `width`/`height` in em,
+  so the scale is uniform and arrowheads keep their shape. Lines start at the source's center (under the opaque
+  node) and end at the target's border, computed for each shape. Outgoing edges leave at ports spread along the
+  node's side in eighths, ordered by where they head; incoming edges likewise by where they come from.
+  An edge to the next layer is straight or bends in the gap; an edge that skips layers runs in the gap beside
+  its source's slot; a back edge leaves the node's end side, runs dashed around the margin and enters the
+  target's end side. The figure keeps only numbers for it: `data-active-flow-size="layers width"` and
+  `data-active-flow-edges` (per edge: source layer and slot, target layer and slot, target shape code, on).
+  `rehypeActivePies` parses them strictly and adds the SVG after sanitizing; the runtime draws the same SVG with
+  DOM calls if a host's pipeline left it out. The structure never changes after render: the runtime only
+  toggles `active-flow-on` (SVG edges by their index, `data-active-flow-edge`).
+- **Edge labels** (a simplification of #162, which put them at the path's midpoint): HTML spans in the gap after
+  the source's layer, beside the edge where it leaves its source (`active-flow-g{layer} active-flow-c{slot}
+  active-flow-p{port}`); a back edge's label sits beside the source in the slot gap (`active-flow-s{slot}`).
+  Long labels are clipped; they can overlap when many edges leave one node.
+- **Text alternative:** the grid is `role="img"` named "Flowchart: <title>"; after it a visually hidden list
+  named "Flowchart steps: <title>" has one item per node with its outgoing edges ("Credit score 640 > 700? →
+  yes: Income ≥ 3,000?; no: Rejected"). Highlighted nodes and edges read "(current)".
+- **Hidden `when`:** a flow inside a hidden `when` is laid out and drawn, but its values and highlights are not
+  evaluated until it is shown.
+- **Colors:** `--active-flow-line` (lines and outlines, from `currentColor`), `--active-flow-on` (the highlight,
+  `--active-chart-1` by default, yellow chalk in `chalkboard`) and `--active-flow-bg` (node fill,
+  `--active-chart-gap`), with dark-mode and forced-colors (`CanvasText`, `Highlight`) variants.
+- **Simplified from #162:** edge labels as above; skip and back edges are not routed around other nodes (a back
+  edge's horizontal run passes behind nodes in the same layer), and overlapping runs in one gap are possible in
+  dense graphs. Diamonds are drawn with CSS clip-path, so their outline is about 2px wide.
+- **Later:** subgraphs, other diagram types, a Mermaid subset importer.
 
 ### Conditional containers (0.2)
 

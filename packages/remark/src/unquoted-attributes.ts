@@ -4,8 +4,8 @@ import type { VFile } from 'vfile';
 /**
  * Unquoted attribute values end at the first space, so `{value=min(a, b)}` turns a directive into text or
  * splits its attributes, and the resulting error names the wrong cause (#163). This finds directive-shaped
- * source in literal text and reports each unquoted value that continues past a
- * space, with the quoted spelling.
+ * source in literal text and reports unquoted values that continue past a space or contain
+ * characters micromark forbids unquoted (#172), with the quoted spelling.
  */
 export function warnUnquotedAttributes(tree: Root, file: VFile): void {
   const source = String(file.value);
@@ -26,8 +26,12 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
     for (const problem of unquoted(body)) {
       if (budget-- <= 0) return;
       const quote = problem.value.includes('"') ? "'" : '"';
+      const quoted = problem.value.replaceAll('&', '&amp;').replaceAll(quote, quote === '"' ? '&quot;' : '&#39;');
+      const reason = /[<>="'`]/.test(problem.value)
+        ? 'contains a character that is not allowed in an unquoted attribute'
+        : 'has a space, so the attribute ends early';
       const message = file.message(
-        `\`${problem.key}=${problem.value}\` has a space, so the attribute ends early. Put it in quotes: \`${problem.key}=${quote}${problem.value}${quote}\``,
+        `\`${problem.key}=${problem.value}\` ${reason}. Put it in quotes: \`${problem.key}=${quote}${quoted}${quote}\``,
         { place: position(base + bodyOffset + problem.at) },
       );
       message.source = 'active-md';
@@ -121,7 +125,7 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
 type Problem = { key: string; value: string; at: number };
 
 /**
- * Unquoted `key=value` pairs whose value runs on past a space into more expression. Bare words that start
+ * Unquoted `key=value` pairs with forbidden characters or whose value runs past a space. Bare words that start
  * with a letter stay valid: they are boolean attributes (`{tolerance=1e-3 relative}`), which each directive
  * validates itself. Anything else after the value (`- b`, `+ 1`, `2`, `(a, b)`) is the rest of an expression.
  */
@@ -167,7 +171,8 @@ export function unquoted(body: string): Problem[] {
     const rest = body.slice(i, end).trim().split(/\s+/).filter(Boolean);
     // A word starting with a letter can be a boolean attribute (`relative`); anything else (`-`, `-1`, `+`,
     // `2`, `(a,`) is the rest of an expression.
-    if (end > i && rest.some(word => !/^[A-Za-z_][\w:.-]*$/.test(word))) problems.push({ key, value: body.slice(valueStart, end), at });
+    const value = body.slice(valueStart, end);
+    if (/[<>="'`]/.test(value) || (end > i && rest.some(word => !/^[A-Za-z_][\w:.-]*$/.test(word)))) problems.push({ key, value, at });
     i = end;
   }
   return problems;

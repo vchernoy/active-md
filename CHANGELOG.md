@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Explain forbidden characters such as `<` and `>=` in unquoted directive attributes with a positioned quoting hint (#172).
+
 ## 0.18.0
 
 - Flowcharts: `:::flow[Title]{direction=down|right}` with `::node[Label]{id=… shape=box|round|diamond active=expr}` and `::edge[Label]{from=… to=… active=expr}` children. A deterministic layered layout on a CSS grid, edges as one SVG drawn from numbers only after sanitizing, live `{{…}}` values in labels, `active=` highlights for the current path, and a visually hidden list of steps as the text alternative. Limits: 40 nodes, 80 edges, 12 layers, 8 nodes per layer. New `@vchernoy/remark-active/flow` export (#162).

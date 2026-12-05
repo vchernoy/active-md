@@ -8,7 +8,7 @@ import { VFile } from 'vfile';
 
 const calc = '```calc\ninput a = 3 in 0..10\ninput b = 5 in 0..10\ninput x = 1 in 0..10\n```\n\n';
 const hints = (md: string) => renderActive(calc + md, { locale: 'en-US' }).messages
-  .filter(m => m.message.includes('has a space'))
+  .filter(m => m.message.includes('Put it in quotes:'))
   .map(m => [m.line, m.column, m.message]);
 
 it.each([
@@ -97,4 +97,24 @@ it('positions hints in blockquotes, lists and with CRLF line endings', () => {
 
 it('reports a directive inside another directive\'s label once', () => {
   expect(hints(':::bars[Total :value[x]{format=a - b}]\n::bar[X]{value=a}\n:::\n').map(f => f.slice(0, 2))).toEqual([[7, 25]]);
+});
+
+it.each(['if(a<b,1,2)', 'a>b', 'a>=b', 'a=b', 'a"b', "a'b", 'a`b'])('explains forbidden characters in unquoted %s', (value) => {
+  const found = hints(`:::bars[T]\n::bar[X]{value=${value}}\n:::\n`);
+  expect(found).toHaveLength(1);
+  expect(found[0]!.slice(0, 2)).toEqual([8, 10]);
+  expect(found[0]![2]).toContain('contains a character that is not allowed in an unquoted attribute');
+  const quote = value.includes('"') ? "'" : '"';
+  expect(found[0]![2]).toContain(`value=${quote}${value}${quote}`);
+});
+
+it('keeps quoted operators valid and literal contexts excluded', () => {
+  expect(hints(':::bars[T]\n::bar[X]{value="if(a<b,1,2)"}\n::bar[Y]{value="a>=b"}\n:::\n')).toEqual([]);
+  expect(hints('`::bar[X]{value=a>=b}` and [Help](https://example.org ":bar[X]{value=a>=b}")')).toEqual([]);
+  expect(hints('v :value[x]{format=a>=b}\n').map(f => f.slice(0, 2))).toEqual([[7, 13]]);
+  expect(unquoted('value=a>=b color=2')).toEqual([{ key: 'value', value: 'a>=b', at: 0 }]);
+});
+
+it('quotes a value containing both quote characters without ending the suggested attribute', () => {
+  expect(hints('::bar[X]{value=a"b\'c}\n')[0]![2]).toContain("value='a\"b&#39;c'");
 });

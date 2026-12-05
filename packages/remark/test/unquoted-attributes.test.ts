@@ -118,3 +118,12 @@ it('keeps quoted operators valid and literal contexts excluded', () => {
 it('quotes a value containing both quote characters without ending the suggested attribute', () => {
   expect(hints('::bar[X]{value=a"b\'c}\n')[0]![2]).toContain("value='a\"b&#39;c'");
 });
+
+it('preserves character references when applying the suggested quoted attribute', () => {
+  const source = ':::bars[T]\n::bar[X]{value=if(a&lt;b,1,2)>0}\n:::\n';
+  const message = hints(source)[0]![2] as string;
+  const suggested = message.match(/Put it in quotes: `([^`]+)`/)![1]!;
+  expect(suggested).toBe('value="if(a&lt;b,1,2)>0"');
+  const fixed = source.replace('value=if(a&lt;b,1,2)>0', suggested);
+  expect(renderActive(calc + fixed, { locale: 'en-US' }).messages).toEqual([]);
+});

@@ -26,7 +26,8 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
     for (const problem of unquoted(body)) {
       if (budget-- <= 0) return;
       const quote = problem.value.includes('"') ? "'" : '"';
-      const quoted = problem.value.replaceAll('&', '&amp;').replaceAll(quote, quote === '"' ? '&quot;' : '&#39;');
+      // This is source text: keep existing character references for the parser to decode once.
+      const quoted = problem.value.replaceAll(quote, quote === '"' ? '&quot;' : '&#39;');
       const reason = /[<>="'`]/.test(problem.value)
         ? 'contains a character that is not allowed in an unquoted attribute'
         : 'has a space, so the attribute ends early';

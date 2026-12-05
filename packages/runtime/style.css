@@ -239,7 +239,7 @@
 /* Bar charts (#160): rows of label, bar and value, with the bars on one column so they share a scale. */
 .active-doc .active-bars { margin: 1em 0; }
 .active-doc .active-bars .active-chart-title { margin-bottom: 0.5rem; }
-.active-doc .active-bars-list { display: grid; grid-template-columns: minmax(0, max-content) minmax(4rem, 1fr) max-content; gap: 0.25rem 0.75rem; }
+.active-doc .active-bars-list { display: grid; grid-template-columns: minmax(0, max-content) minmax(4rem, 1fr) minmax(0, max-content); gap: 0.25rem 0.75rem; }
 .active-doc .active-bars-list > .active-chart-item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; margin: 0; }
 .active-doc .active-bar-track { display: block; height: 1.2em; min-width: 0; }
 .active-doc .active-bar-svg { display: block; width: 100%; height: 100%; overflow: visible; }

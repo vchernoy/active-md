@@ -47,3 +47,26 @@ for (const style of ['', 'chalkboard']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+test('a long error on a bar wraps instead of widening the page at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  await page.goto(server.resolvedUrls!.local[0]!);
+  const source = '```calc\ninput x = -8 in -10..10\n```\n\n:::bars[Powers]\n::bar[Cube root of a negative number]{value="x ^ (1/3)"}\n::bar[Square]{value="x ^ 2"}\n:::\n';
+  const paths = {
+    remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
+    runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname,
+  };
+  await page.evaluate(async ({ paths, source }) => {
+    const { renderActive } = await import(paths.remark) as typeof import('../packages/remark/src/index.js');
+    const { mount } = await import(paths.runtime) as typeof import('../packages/runtime/src/index.js');
+    const root = document.createElement('div');
+    root.innerHTML = renderActive(source, { locale: 'en-US' }).html;
+    document.body.replaceChildren(root);
+    mount(root, { locale: 'en-US' });
+  }, { paths, source });
+  const error = page.locator('.active-chart-share.active-error');
+  await expect(error).toHaveText(/^⚠ .{20,}/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const box = await error.boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+});

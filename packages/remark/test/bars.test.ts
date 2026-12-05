@@ -21,6 +21,8 @@ it('puts negative values left of a zero line', () => {
 it('fixes the scale with max and clamps values beyond it', () => {
   expect(barLayout([50, 150], 100)).toEqual({ bars: [{ x: 0, width: 0.5 }, { x: 0, width: 1 }] });
   expect(barLayout([0], 100)).toEqual({ bars: [{ x: 0, width: 0 }] });
+  // A huge value with a tiny max still fills its row (no underflow of the scale).
+  expect(barLayout([1e308, 5e-101], 1e-100)).toEqual({ bars: [{ x: 0, width: 1 }, { x: 0, width: 0.5 }] });
 });
 
 it('keeps values near the numeric limit finite', () => {

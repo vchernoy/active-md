@@ -145,13 +145,16 @@ export type BarLayout = { bars: { x: number; width: number }[]; zero?: number };
  * Places the bars on a scale from min(0, smallest) to `max` (or the largest value, at least 0). Values
  * beyond `max` are clamped to it. All zero (and no `max`) gives empty bars.
  */
-export function barLayout(values: readonly number[], max?: number): BarLayout {
+export function barLayout(input: readonly number[], max?: number): BarLayout {
+  const fixed = max !== undefined && max > 0;
+  // Clamp to max first: a huge value must not shrink a tiny max to 0 when everything is scaled below.
+  const values = fixed ? input.map(v => Math.min(v, max)) : input;
   // Scale by the largest magnitude first, so values near the numeric limit can't overflow the span.
-  const m = Math.max(0, ...values.map(Math.abs), max !== undefined && max > 0 ? max : 0);
+  const m = Math.max(0, ...values.map(Math.abs), fixed ? max : 0);
   if (m === 0 || !Number.isFinite(m)) return { bars: values.map(() => ({ x: 0, width: 0 })) };
   const scaled = values.map(v => v / m);
   const lo = Math.min(0, ...scaled);
-  const hi = max !== undefined && max > 0 ? max / m : Math.max(0, ...scaled);
+  const hi = fixed ? max / m : Math.max(0, ...scaled);
   const span = hi - lo;
   if (span <= 0) return { bars: values.map(() => ({ x: 0, width: 0 })) };
   const at = (v: number) => (Math.min(Math.max(v, lo), hi) - lo) / span;

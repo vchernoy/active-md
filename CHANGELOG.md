@@ -2,7 +2,9 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.17.0
+
+- Docs: [docs/CONTROLS.md](docs/CONTROLS.md), a syntax reference for every directive with each attribute's kind (live expression, constant expression, literal, input name) (#165).
 
 - An unquoted attribute value with spaces, such as `::bar[X]{value=min(a, b)}`, now gets a positioned error at the attribute with the fix (`value="min(a, b)"`), instead of a misleading error or silently becoming text (#163).
 - Bar charts: `:::bars[Title]` with `::bar[Label]{value=expression}` children. Horizontal bars on one scale, negatives left of a zero line, `max=` for a fixed scale, `labels=value|none`, `format=`, and `color=1`…`8` per bar. The rows are a text list; the SVG is drawn from numbers only, after sanitizing (#160).

@@ -3,7 +3,7 @@ import { validateQuizGroups } from './quiz-groups.js';
 import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { checkWhenControls } from './when-check.js';
-import { MAX_SLICES, PIE_LABELS, parseSliceColor, pieState, pieTexts, sliceColor, type PieLabels } from './chart.js';
+import { BAR_LABELS, MAX_BARS, MAX_SLICES, PIE_LABELS, barLayout, barState, barTexts, parseSliceColor, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from './chart.js';
 import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -266,6 +266,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         return undefined;
       }
       if (node.type === 'containerDirective' && node.name === 'pie') { pie(node); return undefined; }
+      if (node.type === 'containerDirective' && node.name === 'bars') { bars(node); return undefined; }
       if (node.type === 'containerDirective' && isChoice(node)) { choice(node); return undefined; }
       if (node.type === 'textDirective' && node.name === 'input') { input(node, attrs); return undefined; }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
@@ -444,6 +445,84 @@ export function remarkActive(options: ActiveOptions = {}) {
           { type: 'element', tagName: 'div', properties: { className: ['active-pie-graphic'], role: 'img', ariaLabel: `Pie chart: ${title}` }, children: [] },
           { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend'] }, children: legend },
           { type: 'element', tagName: 'p', properties: { className: ['active-chart-status'], hidden: !text.status }, children: [{ type: 'text', value: text.status }] },
+        ],
+      };
+    }
+
+    /**
+     * :::bars[Title]{labels=… format=… max=…} with ::bar[Label]{value=expr color=N} children (#160).
+     * Horizontal bars on one scale, one list row per bar (label, bar, value): the list is the text
+     * alternative, and each row's SVG is added after sanitizing, from numbers only.
+     */
+    function bars(node: ContainerDirective): void {
+      const attrs = node.attributes ?? {};
+      const fail = (message: string) => { showError(node, message); node.children = []; };
+      if (Object.keys(attrs).some(key => !['labels', 'format', 'max'].includes(key))) return fail('bars accepts only labels, format and max');
+      const labels = (attrs.labels ?? 'value') as BarLabels;
+      if (!BAR_LABELS.includes(labels)) return fail(`unknown labels "${attrs.labels ?? ''}" (use value or none)`);
+      let format: Format = { kind: 'auto' };
+      if (attrs.format !== undefined) {
+        if (labels !== 'value') return fail('format sets how values are shown; it needs labels=value');
+        const parsed = parseFormat(attrs.format ?? undefined);
+        if (typeof parsed === 'string') return fail(parsed);
+        format = parsed;
+      }
+      let max: number | undefined;
+      if (attrs.max !== undefined) {
+        const parsed = constantControlValue((attrs.max ?? '').trim(), 'max');
+        if (typeof parsed === 'string') return fail(parsed);
+        if (!(parsed > 0)) return fail('max must be greater than 0');
+        max = parsed;
+      }
+      const label = node.children[0];
+      const hasTitle = label?.type === 'paragraph' && label.data?.directiveLabel;
+      const title = hasTitle ? controlLabel(label).trim() : '';
+      if (!title) return fail('bars needs a nonempty bracket title, e.g. :::bars[Monthly costs]');
+      const rows = node.children.slice(1);
+      if (!rows.length || rows.length > MAX_BARS) return fail(`bars needs 1 to ${MAX_BARS} bars`);
+      const shown = isVisible(node);
+      const items: { label: string; expression: string; result: Result; color: number }[] = [];
+      for (const row of rows) {
+        if (row.type !== 'leafDirective' || row.name !== 'bar') return fail('bars children must be ::bar[label]{value=expression}');
+        const raw = row.attributes?.value;
+        if (!raw?.trim() || Object.keys(row.attributes ?? {}).some(key => key !== 'value' && key !== 'color')) return fail('each bar needs value= with a calc expression, and optionally color=');
+        const rawColor = row.attributes?.color;
+        const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor, 'bar');
+        if (typeof explicit === 'string') return fail(explicit);
+        const name = controlLabel(row).trim();
+        if (!name) return fail('each bar needs a nonempty bracket label');
+        const compiled = session.compile(raw.trim(), 'value');
+        const diagnostic = compiled.diagnostics[0];
+        if (diagnostic && shown) return fail(`bar "${name}": ${diagnostic.message}`);
+        items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: explicit ?? 1 });
+      }
+      const state = shown ? barState(items.map(item => item.result)) : undefined;
+      const texts = state ? barTexts(state, items.length, format, options.locale) : items.map(() => '');
+      if (state?.kind === 'error') report({ message: `bar "${items[state.index]!.label}": ${state.message}`, severity: 'error' }, at(rows[state.index]!));
+      node.children = [];
+      const list: ElementContent[] = items.map((item, i) => ({
+        type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveBar: item.expression, dataActiveBarColor: String(item.color) }, children: [
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
+          // The row's bar; its SVG is added after sanitizing (server) or drawn by the runtime.
+          { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
+          // With labels=none the value stays in the row for screen readers, visually hidden; an error stays visible.
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(state?.kind === 'error' && state.index === i ? ['active-error'] : labels === 'none' ? ['active-visually-hidden'] : [])] }, children: [{ type: 'text', value: texts[i]! }] },
+        ],
+      }));
+      node.data = {
+        hName: 'figure',
+        hProperties: {
+          className: ['active-chart', 'active-bars'], dataActiveChart: 'bars',
+          ...(attrs.labels !== undefined ? { dataActiveBarLabels: labels } : {}),
+          ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
+          ...(max !== undefined ? { dataActiveBarMax: String(max) } : {}),
+          // Values for the server-rendered bars (added after sanitizing); the runtime recomputes them.
+          ...(state?.kind === 'ok' ? { dataActiveBarValues: state.values.join(',') } : {}),
+        },
+        hChildren: [
+          { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
+          // role=list: WebKit drops list semantics (and with them this name) from lists styled without bullets.
+          { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}` }, children: list },
         ],
       };
     }

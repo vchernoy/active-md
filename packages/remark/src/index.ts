@@ -17,7 +17,7 @@ export { remarkActive, type ActiveData, type ActiveOptions, type CalcBlock } fro
 export { rehypeActiveKatex, rehypeActivePies, rehypeActiveWrap, renderTex, type KatexOptions } from './rehype.js';
 export type { QuizManifest, QuizGroup, QuizQuestion, QuizChoice, QuizCondition, QuizSource } from './quiz-manifest.js';
 export { activeSchema } from './sanitize.js';
-export { MAX_SLICES, CHART_COLORS, PIE_LABELS, parseSliceColor, sliceColor, pieState, pieTexts, pieShapes, pieSvg, type PieLabels, type PieState, type PieShape, type PieText } from './chart.js';
+export { MAX_SLICES, CHART_COLORS, PIE_LABELS, parseSliceColor, sliceColor, pieState, pieTexts, pieShapes, pieSvg, MAX_BARS, BAR_LABELS, barState, barTexts, barLayout, barSvg, type PieLabels, type PieState, type PieShape, type PieText, type BarLabels, type BarState, type BarLayout } from './chart.js';
 export { mathBinding, formattedTexNumber, type MathBinding, placeholders, substitute, texNumber, katexSettings, PLACEHOLDER, type MathOutput } from './tex.js';
 
 export type RenderOptions = ActiveOptions & KatexOptions & ImageOptions;

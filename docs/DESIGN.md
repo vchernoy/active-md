@@ -397,6 +397,7 @@ forward/back target handling. Released in 0.6.2.
 | `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider only: `output=none`, `format` (#142) |
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
 | `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format` |
+| `:::bars[Title]` with `::bar[Label]{value=expr}` | Horizontal bars on one scale; negatives go left of zero (#160) | `labels` (`value` \| `none`); `format`; `max` (a constant > 0) |
 | `:value[expr]` | A read-only view | `format` (`number` \| `percent` \| `currency` \| `fixed:2`…); `placeholder` (for missing) |
 | `::table{columns="a, b"}` / `:::table{for="x in list"}` | A table generated from lists (v2) | `columns`; `for`, with a template row; `max` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`, `points`, `feedback` |
@@ -491,7 +492,39 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   color of its position (cycled), or its own `color=N` (a whole number 1–8; anything else is a
   positioned error), so "Bonds" can keep one color across several charts (#148). Slice attributes
   are `value` and `color` only.
-- **Later:** `:::bars` with the same syntax; line charts need lists (#108, #109).
+- **Later:** line charts need lists (#108, #109).
+
+### Bar charts (#160)
+
+```markdown
+:::bars[Title]{labels=value format=auto max=100}
+::bar[Label]{value=expression color=N}
+:::
+```
+
+- **Structure:** as for pies: a nonempty bracket title and 1–24 direct `::bar[Label]{value=…}` children (labels
+  accept constant `{{…}}`). Bar attributes are `value` and `color` only; anything else is a positioned error and
+  the chart is not rendered.
+- **Scale:** one scale for every bar, from min(0, smallest value) to the largest value (at least 0). Negative values
+  are allowed: they go left of a zero line, drawn only when some value is below 0. `max=` (a finite constant
+  greater than 0, a number or a constant calc expression) fixes the right end, for "out of" charts; a value
+  above it fills its row while its text shows the real number. All zeros draw empty rows, which is not an error.
+- **Errors:** an evaluation error or a non-finite value is reported at that bar (its value shows `⚠ message`) and
+  no bars are drawn until it is fixed, as with pies.
+- **Labels:** `value` (default; `format` takes the `:value` specs) or `none`. With `none` the values stay in the rows,
+  visually hidden, so screen readers still get the data; an error stays visible. `format` with `labels=none` is an error.
+  A nonzero value is drawn at least 0.5% of the row wide, so it never looks like 0.
+- **Output:** `<figure>` with a `<figcaption>` and a `<ul>` named "Bar chart: <title>", one `<li>` per bar with the
+  label, a track and the value, so the data is text. Each track holds an `aria-hidden` SVG built only from computed
+  numbers and fixed class names: the server adds it after sanitizing from the figure's `data-active-bar-values`
+  (and `data-active-bar-max`), and the runtime redraws it with DOM calls. The list is a CSS grid with subgrid rows,
+  so every track starts at the same x and has the same width; the label column takes at most 40% of the width.
+  Without subgrid (before Chrome 117 / Safari 16) each row is its own grid with fixed fractions, which keeps the
+  tracks aligned. The list has `role="list"`, since WebKit drops list semantics from unbulleted lists. Errors in a
+  bar's attributes are reported at the chart, like pies; evaluation errors at the bar.
+  Bars inside a hidden `when` are not evaluated until shown.
+- **Colors:** every bar is `--active-chart-1` unless it has its own `color=1`…`8`, to highlight one bar.
+- **Later:** stacked or grouped bars, vertical columns and axis ticks.
 
 ### Conditional containers (0.2)
 

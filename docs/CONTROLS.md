@@ -7,15 +7,15 @@ Every directive ActiveMD accepts, with each attribute's kind. [DESIGN.md](DESIGN
 | Kind | Meaning |
 |---|---|
 | `expr` | A **live** calc expression: recomputed when an input it depends on changes. |
-| `constexpr` | A calc expression computed **once**, at render. It can't depend on an input, even through a definition. A plain number is a `constexpr` too. |
-| `literal` | A plain number only (`0.5`, `1e-3`), not an expression. |
+| `constexpr` | A calc expression computed **once**, at render; calc must prove it constant. An input, or a definition that still depends on one after simplification, is rejected (labels reject any input reference). A plain number is a `constexpr` too. |
+| `literal` | A finite number (`0.5`, `1e-3`), not an expression. |
 | `inputname` | The name of an `input` declared in a calc block. |
 | `fmt` | A number format: `auto`, `int`, `fixed` (= `fixed:0`), `fixed:N`, `percent:N` (a fraction: 0.08 → 8%), `pct:N` (already in percent: 8 → 8%), with N from 0 to 15. `percent` and `pct` alone mean N = 0. |
 | `[Label {{constexpr \| fmt}}]` | A bracket label. `{{…}}` inside it is a constant, optionally formatted. |
 | `?` | Optional. |
 | `a\|b` | One of the listed words. |
 
-**Quotes.** An unquoted attribute value ends at the first space, so put an expression with spaces in quotes: `value="a + b"` or `value='a + b'`. `value=min(a,b)` needs none. An unquoted value with spaces gets a positioned error that shows the quoted spelling.
+**Quotes.** Quote any expression that contains a space or one of `< > = " ' \``: `value="a + b"`, `value='x >= y'`. `value=min(a,b)` needs none. An unquoted value ends at the first space, and one of those characters makes the whole attribute block invalid. An unquoted value with spaces gets a positioned error that shows the quoted spelling.
 
 **Constant or live.** Whatever defines the page's shape is a `constexpr`: control ranges and steps, option values, labels, chart scales. Whatever shows a result is an `expr`: values, conditions, chart data. Controls and axes never move while the reader works, and saved reader values keep fitting.
 
@@ -43,12 +43,12 @@ $$ … {{expr | fmt?}} … $$
 ## Numeric controls
 
 ```markdown
-:edit[Accessible name?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?}
-:slider[Accessible name?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  output=none?  format=fmt?}
+:edit[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?}
+:slider[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  output=none?  format=fmt?}
 ```
 
-- Inline as `:edit`/`:slider`; standalone (its own block) as `::edit`/`::slider`. The bracket name is for screen readers only.
-- `min`/`max` may only narrow the range declared in calc. `step` must be positive.
+- Inline `:edit`/`:slider`: the bracket text is the accessible name only. Standalone `::edit`/`::slider` (its own block): it is a visible label.
+- `min`/`max` may only narrow the range declared in calc. `step` must be positive, and stepping from `min` must reach the input's starting value.
 - Slider: `output=none` hides its own number; `format` formats it. `format` with `output=none` is an error.
 - Several controls may edit one input; they stay in sync and must agree on the range.
 - Legacy, still supported: `:input[inputname]{widget=number|slider? min=constexpr? max=constexpr? step=constexpr? label=text?}`.
@@ -86,7 +86,8 @@ $$ … {{expr | fmt?}} … $$
 ```
 
 - 1–24 slices. Values are weights, normalized to shares; negative values are errors.
-- `share` formats the percentages (`digits=N` is an older synonym); `format` formats values (needs `labels=value|both`).
+- `share` formats the percentages and needs `labels=percent|both`. It must be a `percent` spec. `digits=N` is an older synonym; giving both is an error.
+- `format` formats values and needs `labels=value|both`.
 
 ```markdown
 :::bars[Title {{constexpr}}]{labels=value|none?  format=fmt?  max=constexpr?}
@@ -96,6 +97,7 @@ $$ … {{expr | fmt?}} … $$
 
 - 1–24 bars on one scale from min(0, smallest) to the largest value, or to `max` (> 0). Values above `max` fill the row.
 - Negative values go left of a zero line. With `labels=none` the values stay in the rows for screen readers.
+- `format` needs `labels=value`.
 
 `color=N` picks one of the eight chart colors, so a meaning can keep one color across charts.
 
@@ -123,10 +125,11 @@ Rendered as controls only when the host passes `quizManifest: true` and the docu
 ::choice[Label]{correct?}
 :::
 
-::quiz-submit[Label]{seed=inputname?}
+::quiz-submit[Label?]{seed=inputname?}
 ```
 
-- `type=number` needs exactly one `:answer` and no choices; `single`/`multiple` need at least one `::choice`.
+- `type=number` needs exactly one `:answer` and no choices. `single`/`multiple` need at least one `::choice` and no `:answer`; `single` also needs at least one `correct` choice.
+- The submit button says "Check" unless it has a label.
 - `:answer`'s expected value is computed from the current inputs when the reader checks.
 - `relative` and `correct` are flags: bare or `true` turns them on, `false` off.
 - `points` defaults to 1; the older `:answer[…]{points=literal}` is an alias for the question's points.

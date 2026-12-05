@@ -10,6 +10,7 @@ Every directive ActiveMD accepts, with each attribute's kind. [DESIGN.md](DESIGN
 | `constexpr` | A calc expression computed **once**, at render; calc must prove it constant. An input, or a definition that still depends on one after simplification, is rejected (labels reject any input reference). A plain number is a `constexpr` too. |
 | `literal` | A finite number (`0.5`, `1e-3`), not an expression. |
 | `inputname` | The name of an `input` declared in a calc block. |
+| `id` | A flowchart node id: a lowercase letter, then up to 31 lowercase letters, digits, `_` or `-`. |
 | `fmt` | A number format: `auto`, `int`, `fixed` (= `fixed:0`), `fixed:N`, `percent:N` (a fraction: 0.08 → 8%), `pct:N` (already in percent: 8 → 8%), with N from 0 to 15. `percent` and `pct` alone mean N = 0. |
 | `[Label {{constexpr \| fmt}}]` | A bracket label. `{{…}}` inside it is a constant, optionally formatted. |
 | `?` | Optional. |
@@ -144,14 +145,14 @@ $$ … {{expr | fmt?}} … $$
 
 ```markdown
 :::flow[Title {{constexpr}}]{direction=down|right?}
-::node[Label {{expr | fmt}}]{id=literal  shape=box|round|diamond?  active=expr?}
-::edge[Label {{expr | fmt}}?]{from=id  to=id  active=expr?}
+::node[Label {{expr | fmt?}}]{id=id  shape=box|round|diamond?  active=expr?}
+::edge[Label {{expr | fmt?}}?]{from=id  to=id  active=expr?}
 :::
 ```
 
-- `id` is a lowercase letter, then up to 31 lowercase letters, digits, `_` or `-`. Edges may name nodes declared later.
-- Node and edge labels are plain text, up to 80 characters, with up to 4 **live** `{{expr | fmt}}` values; `\{{` is a literal `{{`. They count toward the document's 256 label expressions.
-- `active` highlights the node or edge (nonzero is on); an error leaves it off and is reported.
+- Node ids are unique. Edges may name nodes declared later.
+- Node and edge labels are plain text, up to 80 characters, with up to 4 **live** `{{expr | fmt?}}` values; `\{{` is a literal `{{`. They count toward the document's 256 label expressions.
+- `active` highlights the node or edge (nonzero is on). An evaluation error (such as division by zero) leaves it off and is reported there; an invalid expression is an error for the whole flow.
 - Up to 40 nodes, 80 edges, 12 layers and 8 nodes per layer. An edge back to an earlier node is drawn dashed.
 - Screen readers get a list of the steps and where each leads; highlighted items read "(current)".
 

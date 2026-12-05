@@ -9,7 +9,7 @@ All three packages share one version.
 - Meters: `::meter[Label]{value=… low high optimum}` (and inline `:meter`), a native `<meter>` with the value as text (#168).
 - Grids: `::grid[Label]{total=100 filled=…}` shows N of M as cells, with "N of M" as text (#169).
 - Tone: `:value[x]{good=… bad=…}` colors a value and adds ▲ / ▼ when a condition holds (#170).
-- Shapes: `::triangle{a b angle}`, `::rect{width height}` and `::circle{r}` drawn to scale from live sizes, with the sizes (and a triangle's third side) as text (#171).
+- Shapes: `::triangle{a b angle}`, `::rect{width height}` and `::circle{r}` drawn to scale from live sizes, with the sizes (and a triangle's third side) as text (#171). New `@vchernoy/remark-active/visuals` export (#173).
 - Docs: flowcharts in [docs/CONTROLS.md](docs/CONTROLS.md) (#175).
 
 ## 0.17.0

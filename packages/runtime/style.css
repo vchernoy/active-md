@@ -239,12 +239,19 @@
 /* Bar charts (#160): rows of label, bar and value, with the bars on one column so they share a scale. */
 .active-doc .active-bars { margin: 1em 0; }
 .active-doc .active-bars .active-chart-title { margin-bottom: 0.5rem; }
-.active-doc .active-bars-list { display: grid; grid-template-columns: minmax(0, max-content) minmax(4rem, 1fr) minmax(0, max-content); gap: 0.25rem 0.75rem; }
+.active-doc .active-bars-list { display: grid; grid-template-columns: fit-content(40%) minmax(4rem, 1fr) minmax(0, max-content); gap: 0.25rem 0.75rem; }
 .active-doc .active-bars-list > .active-chart-item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; margin: 0; }
 .active-doc .active-bar-track { display: block; height: 1.2em; min-width: 0; }
 .active-doc .active-bar-svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .active-doc .active-bar-zero { stroke: currentColor; stroke-width: 1px; vector-effect: non-scaling-stroke; opacity: 0.6; }
 .active-doc .active-bars-list .active-chart-share { text-align: end; }
+/* Without subgrid (before Chrome 117 / Safari 16) each row is its own grid; fixed fractions keep the tracks aligned. */
+@supports not (grid-template-columns: subgrid) {
+  .active-doc .active-bars-list { display: block; }
+  .active-doc .active-bars-list > .active-chart-item { grid-template-columns: minmax(0, 30%) minmax(4rem, 1fr) minmax(0, 25%); column-gap: 0.75rem; margin: 0.25rem 0; }
+}
+/* Text for screen readers only (bar values with labels=none). */
+.active-doc .active-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .active-doc .active-chart-c1 { --active-chart-color: var(--active-chart-1); fill: var(--active-chart-1); }
 .active-doc .active-chart-c2 { --active-chart-color: var(--active-chart-2); fill: var(--active-chart-2); }
 .active-doc .active-chart-c3 { --active-chart-color: var(--active-chart-3); fill: var(--active-chart-3); }

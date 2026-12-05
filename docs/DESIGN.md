@@ -511,12 +511,18 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   above it fills its row while its text shows the real number. All zeros draw empty rows, which is not an error.
 - **Errors:** an evaluation error or a non-finite value is reported at that bar (its value shows `⚠ message`) and
   no bars are drawn until it is fixed, as with pies.
-- **Labels:** `value` (default; `format` takes the `:value` specs) or `none`. `format` with `labels=none` is an error.
+- **Labels:** `value` (default; `format` takes the `:value` specs) or `none`. With `none` the values stay in the rows,
+  visually hidden, so screen readers still get the data; an error stays visible. `format` with `labels=none` is an error.
+  A nonzero value is drawn at least 0.5% of the row wide, so it never looks like 0.
 - **Output:** `<figure>` with a `<figcaption>` and a `<ul>` named "Bar chart: <title>", one `<li>` per bar with the
   label, a track and the value, so the data is text. Each track holds an `aria-hidden` SVG built only from computed
   numbers and fixed class names: the server adds it after sanitizing from the figure's `data-active-bar-values`
   (and `data-active-bar-max`), and the runtime redraws it with DOM calls. The list is a CSS grid with subgrid rows,
-  so every track starts at the same x and has the same width. Bars inside a hidden `when` are not evaluated until shown.
+  so every track starts at the same x and has the same width; the label column takes at most 40% of the width.
+  Without subgrid (before Chrome 117 / Safari 16) each row is its own grid with fixed fractions, which keeps the
+  tracks aligned. The list has `role="list"`, since WebKit drops list semantics from unbulleted lists. Errors in a
+  bar's attributes are reported at the chart, like pies; evaluation errors at the bar.
+  Bars inside a hidden `when` are not evaluated until shown.
 - **Colors:** every bar is `--active-chart-1` unless it has its own `color=1`…`8`, to highlight one bar.
 - **Later:** stacked or grouped bars, vertical columns and axis ticks.
 

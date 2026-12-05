@@ -207,13 +207,16 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       el: fig, deps: new Set(compiled.flatMap(c => [...c.deps])),
       update: () => {
         const state = barState(compiled.map(c => c.evaluate()));
-        const texts = barTexts(state, rows.length, labels, format, options.locale);
+        const texts = barTexts(state, rows.length, format, options.locale);
         const layout = state.kind === 'ok' ? barLayout(state.values, max) : undefined;
         rows.forEach((li, i) => {
           const value = li.querySelector<HTMLElement>('.active-chart-share');
           if (value) {
             if (value.textContent !== texts[i]) value.textContent = texts[i]!;
-            value.classList.toggle('active-error', state.kind === 'error' && state.index === i);
+            const failed = state.kind === 'error' && state.index === i;
+            value.classList.toggle('active-error', failed);
+            // labels=none hides the value from sight, not from screen readers; an error stays visible.
+            value.classList.toggle('active-visually-hidden', labels === 'none' && !failed);
           }
           const track = li.querySelector<HTMLElement>('.active-bar-track');
           if (track) drawBar(track, layout?.bars[i], colors[i]!, layout?.zero);

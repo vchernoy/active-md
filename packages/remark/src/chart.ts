@@ -127,16 +127,19 @@ export function barState(results: readonly Result[]): BarState {
   return { kind: 'ok', values };
 }
 
-/** The value text of each bar: the formatted value, `⚠ message` on the failing bar, or nothing with labels=none. */
-export function barTexts(state: BarState, count: number, labels: BarLabels, format: Format, locale?: string): string[] {
+/** The value text of each bar: the formatted value, or `⚠ message` on the failing bar. With labels=none the
+ * text is still there, visually hidden, so the list stays the text alternative. */
+export function barTexts(state: BarState, count: number, format: Format, locale?: string): string[] {
   const texts = Array.from({ length: count }, () => '');
   if (state.kind === 'error') {
     texts[state.index] = `⚠ ${state.message}`;
     return texts;
   }
-  if (labels === 'none') return texts;
   return state.values.map(v => formatNumber(v, format, locale));
 }
+
+/** A nonzero value is drawn at least this wide (of the row), so it doesn't look like 0. */
+export const MIN_BAR_WIDTH = 0.005;
 
 /** One bar on the row's unit width: it starts at `x` and is `width` long. `zero` is where 0 is, when some value is below it. */
 export type BarLayout = { bars: { x: number; width: number }[]; zero?: number };
@@ -159,8 +162,14 @@ export function barLayout(input: readonly number[], max?: number): BarLayout {
   if (span <= 0) return { bars: values.map(() => ({ x: 0, width: 0 })) };
   const at = (v: number) => (Math.min(Math.max(v, lo), hi) - lo) / span;
   const bars = scaled.map(v => {
-    const start = at(Math.min(v, 0));
-    return { x: round(start), width: round(at(Math.max(v, 0)) - start) };
+    let start = at(Math.min(v, 0));
+    let end = at(Math.max(v, 0));
+    // A tiny nonzero value still shows a sliver, grown away from zero and kept inside the row.
+    if (v !== 0 && end - start < MIN_BAR_WIDTH) {
+      if (v > 0) { end = Math.min(1, start + MIN_BAR_WIDTH); start = end - MIN_BAR_WIDTH; }
+      else { start = Math.max(0, end - MIN_BAR_WIDTH); end = start + MIN_BAR_WIDTH; }
+    }
+    return { x: round(start), width: round(end - start) };
   });
   return lo < 0 ? { bars, zero: round(at(0)) } : { bars };
 }

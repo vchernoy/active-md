@@ -61,3 +61,28 @@ it('draws bars inside a when once it is shown', () => {
   set('on', '1');
   expect(widths()).toEqual(['0.5']);
 });
+
+it('keeps labels=none values hidden from sight after an update, but shows an error', () => {
+  const md = calc + ':edit{input=food}\n\n:::bars[R]{labels=none}\n::bar[Rent]{value=rent}\n::bar[Ratio]{value="rent / food"}\n:::\n';
+  const { host, set, values } = setup(md);
+  const hidden = () => [...host.querySelectorAll('.active-chart-share')].map(s => s.classList.contains('active-visually-hidden'));
+  set('food', '250');
+  expect(values()).toEqual(['1,000', '4']);
+  expect(hidden()).toEqual([true, true]);
+  set('food', '0');
+  expect(hidden()).toEqual([true, false]);
+  expect(values()[1]).toMatch(/^⚠ /);
+});
+
+it('clamps to max after an update, and redraws the same SVG as the server', () => {
+  const md = calc + ':edit{input=rent}\n\n:::bars[Out of 2000]{max=2000}\n::bar[Rent]{value=rent color=6}\n:::\n';
+  const server = document.createElement('div');
+  server.innerHTML = renderActive(md.replace('rent = 1000', 'rent = 3000'), { locale: 'en-US' }).html;
+  const { host, set, widths } = setup(md);
+  expect(widths()).toEqual(['0.5']);
+  set('rent', '3000');
+  expect(widths()).toEqual(['1']);
+  expect(host.querySelector('.active-chart-share')!.textContent).toBe('3,000');
+  const shape = (root: Element) => { const r = root.querySelector('rect')!; return ['class', 'x', 'y', 'width', 'height'].map(a => r.getAttribute(a)); };
+  expect(shape(host)).toEqual(shape(server));
+});

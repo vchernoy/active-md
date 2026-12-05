@@ -54,7 +54,7 @@ export function rehypeActiveWrap() {
 
 /**
  * Typeset math marked by remarkActive. Runs after sanitizing: KaTeX output (with trust: false) is
- * inserted as raw HTML, so rehype-stringify needs allowDangerousHtml; nothing else produces raw nodes.
+ * inserted as raw HTML, so rehype-stringify needs allowDangerousHtml. rehypeActivePies also adds raw chart SVG.
  */
 export function rehypeActiveKatex(options: KatexOptions = {}) {
   return (tree: Root): void => {
@@ -66,10 +66,6 @@ export function rehypeActiveKatex(options: KatexOptions = {}) {
         if (Array.isArray(cls) && cls.includes('active-math')) {
           const tex = child.children.map(c => (c.type === 'text' ? c.value : '')).join('');
           child.children = [{ type: 'raw', value: renderTex(tex, child.properties.dataActiveDisplay === 'true', options.output) } as unknown as ElementContent];
-          continue;
-        }
-        if (child.tagName === 'figure' && child.properties.dataActiveChart === 'bars') {
-          drawBars(child);
           continue;
         }
         visit(child);
@@ -98,8 +94,8 @@ function drawBars(figure: Element): void {
 }
 
 /**
- * Draw server-rendered pie and bar charts. Runs after sanitizing: the SVG is built only from the shares (numbers,
- * strictly parsed) and fixed class names, so it is inserted as raw HTML like KaTeX output.
+ * Draw server-rendered pie and bar charts. Runs after sanitizing: the SVG is built only from the shares or values
+ * (numbers, strictly parsed) and fixed class names, so it is inserted as raw HTML like KaTeX output.
  */
 export function rehypeActivePies() {
   return (tree: Root): void => {
@@ -116,6 +112,10 @@ export function rehypeActivePies() {
             const colors = typeof rawColors === 'string' ? rawColors.split(',').map(Number) : [];
             box.children = [{ type: 'raw', value: pieSvg(shares, colors) } as unknown as ElementContent];
           }
+          continue;
+        }
+        if (child.tagName === 'figure' && child.properties.dataActiveChart === 'bars') {
+          drawBars(child);
           continue;
         }
         visit(child);

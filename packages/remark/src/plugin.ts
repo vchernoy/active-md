@@ -497,7 +497,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: explicit ?? 1 });
       }
       const state = shown ? barState(items.map(item => item.result)) : undefined;
-      const texts = state ? barTexts(state, items.length, labels, format, options.locale) : items.map(() => '');
+      const texts = state ? barTexts(state, items.length, format, options.locale) : items.map(() => '');
       if (state?.kind === 'error') report({ message: `bar "${items[state.index]!.label}": ${state.message}`, severity: 'error' }, at(rows[state.index]!));
       node.children = [];
       const list: ElementContent[] = items.map((item, i) => ({
@@ -505,7 +505,8 @@ export function remarkActive(options: ActiveOptions = {}) {
           { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
           // The row's bar; its SVG is added after sanitizing (server) or drawn by the runtime.
           { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(state?.kind === 'error' && state.index === i ? ['active-error'] : [])] }, children: [{ type: 'text', value: texts[i]! }] },
+          // With labels=none the value stays in the row for screen readers, visually hidden; an error stays visible.
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(state?.kind === 'error' && state.index === i ? ['active-error'] : labels === 'none' ? ['active-visually-hidden'] : [])] }, children: [{ type: 'text', value: texts[i]! }] },
         ],
       }));
       node.data = {
@@ -520,7 +521,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         },
         hChildren: [
           { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
-          { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], ariaLabel: `Bar chart: ${title}` }, children: list },
+          // role=list: WebKit drops list semantics (and with them this name) from lists styled without bullets.
+          { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}` }, children: list },
         ],
       };
     }

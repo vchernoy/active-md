@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { barLayout, barState, barSvg, barTexts } from '../src/chart.js';
-import { renderActive } from '../src/index.js';
+import { rehypeActiveKatex, rehypeActivePies, renderActive } from '../src/index.js';
+import type { Element, Root } from 'hast';
 
 const calc = '```calc\ninput rent = 1200 in 0..5000\ninput food = 600 in 0..5000\n```\n\n';
 const bars = (body: string, attrs = '') => `:::bars[Monthly costs]${attrs}\n${body}\n:::\n`;
@@ -25,6 +26,13 @@ it('fixes the scale with max and clamps values beyond it', () => {
   expect(barLayout([1e308, 5e-101], 1e-100)).toEqual({ bars: [{ x: 0, width: 1 }, { x: 0, width: 0.5 }] });
 });
 
+it('draws a tiny nonzero value as a sliver, inside the row, and 0 as nothing', () => {
+  expect(barLayout([1e6, 1, 0])).toEqual({ bars: [{ x: 0, width: 1 }, { x: 0, width: 0.005 }, { x: 0, width: 0 }] });
+  expect(barLayout([1e6, -1])).toEqual({ bars: [{ x: 0, width: 1 }, { x: 0, width: 0.005 }], zero: 0 });
+  // At the very right of a fixed scale the sliver moves left to stay inside.
+  expect(barLayout([1e-9], 1e-9).bars[0]).toEqual({ x: 0, width: 1 });
+});
+
 it('keeps values near the numeric limit finite', () => {
   const layout = barLayout([1e308, -1e308]);
   expect(layout).toEqual({ bars: [{ x: 0.5, width: 0.5 }, { x: 0, width: 0.5 }], zero: 0.5 });
@@ -33,9 +41,9 @@ it('keeps values near the numeric limit finite', () => {
 it('reports evaluation errors and non-finite values at their bar', () => {
   expect(barState([{ kind: 'value', value: 1 }, { kind: 'error', message: 'division by zero' }])).toEqual({ kind: 'error', index: 1, message: 'division by zero' });
   expect(barState([{ kind: 'value', value: Infinity }])).toMatchObject({ kind: 'error', index: 0 });
-  const texts = barTexts({ kind: 'error', index: 1, message: 'oops' }, 2, 'value', { kind: 'auto' });
+  const texts = barTexts({ kind: 'error', index: 1, message: 'oops' }, 2, { kind: 'auto' });
   expect(texts).toEqual(['', '⚠ oops']);
-  expect(barTexts({ kind: 'ok', values: [1, 2] }, 2, 'none', { kind: 'auto' })).toEqual(['', '']);
+  expect(barTexts({ kind: 'ok', values: [1, 2] }, 2, { kind: 'fixed', digits: 1 }, 'en-US')).toEqual(['1.0', '2.0']);
 });
 
 it('builds row SVG from numbers and fixed class names only', () => {
@@ -51,6 +59,7 @@ it('renders a captioned figure: a named list of label, bar and value rows', () =
   const list = fig.querySelector('ul')!;
   expect(list.className).toBe('active-chart-legend active-bars-list');
   expect(list.getAttribute('aria-label')).toBe('Bar chart: Monthly costs');
+  expect(list.getAttribute('role')).toBe('list');
   expect([...fig.querySelectorAll('li')].map(li => li.textContent)).toEqual(['Rent1,200', 'Food600', 'Fun300']);
   expect([...fig.querySelectorAll('rect')].map(r => [r.getAttribute('class'), r.getAttribute('width')])).toEqual([
     ['active-chart-bar active-chart-c1', '1'], ['active-chart-bar active-chart-c1', '0.5'], ['active-chart-bar active-chart-c3', '0.25'],
@@ -63,7 +72,10 @@ it('renders a captioned figure: a named list of label, bar and value rows', () =
 it('supports labels=none, max and negative values', () => {
   const html = renderActive(calc + bars('::bar[Score]{value=80}\n::bar[Change]{value=-20}', '{labels=none max=100}'), { locale: 'en-US' }).html;
   const fig = doc(html).querySelector('figure')!;
-  expect([...fig.querySelectorAll('.active-chart-share')].map(s => s.textContent)).toEqual(['', '']);
+  // labels=none hides the values visually; they stay in the list for screen readers.
+  expect([...fig.querySelectorAll('.active-chart-share')].map(s => [s.textContent, s.className])).toEqual([
+    ['80', 'active-chart-share active-visually-hidden'], ['-20', 'active-chart-share active-visually-hidden'],
+  ]);
   expect(fig.getAttribute('data-active-bar-max')).toBe('100');
   expect(fig.getAttribute('data-active-bar-labels')).toBe('none');
   expect(fig.querySelectorAll('line.active-bar-zero')).toHaveLength(2);
@@ -129,4 +141,32 @@ it('keeps label text out of the SVG and survives sanitizing', () => {
   expect(result.html).not.toContain('<img');
   const svg = doc(result.html).querySelector('svg')!.outerHTML;
   expect(svg).not.toContain('img');
+});
+
+it('draws server bars in rehypeActivePies, not in the math plugin', () => {
+  const tree = (): Root => {
+    const row = (expr: string): Element => ({ type: 'element', tagName: 'li', properties: { dataActiveBar: expr, dataActiveBarColor: '2' }, children: [
+      { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
+    ] });
+    return { type: 'root', children: [{ type: 'element', tagName: 'figure', properties: { dataActiveChart: 'bars', dataActiveBarValues: '2,1' }, children: [
+      { type: 'element', tagName: 'ul', properties: {}, children: [row('a'), row('b')] },
+    ] }] };
+  };
+  const track = (t: Root) => (((t.children[0] as Element).children[0] as Element).children[0] as Element).children[0] as Element;
+  const math = tree();
+  rehypeActiveKatex()(math);
+  expect(track(math).children).toEqual([]);
+  const charts = tree();
+  rehypeActivePies()(charts);
+  expect((track(charts).children[0] as unknown as { value: string }).value).toContain('active-chart-c2');
+});
+
+it('draws nothing on the server when the rows and values disagree', () => {
+  const t: Root = { type: 'root', children: [{ type: 'element', tagName: 'figure', properties: { dataActiveChart: 'bars', dataActiveBarValues: '1,2' }, children: [
+    { type: 'element', tagName: 'ul', properties: {}, children: [{ type: 'element', tagName: 'li', properties: {}, children: [
+      { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
+    ] }] },
+  ] }] };
+  rehypeActivePies()(t);
+  expect(JSON.stringify(t)).not.toContain('raw');
 });

@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- An unquoted attribute value with spaces, such as `::bar[X]{value=min(a, b)}`, now gets a positioned error at the attribute with the fix (`value="min(a, b)"`), instead of a misleading error or silently becoming text (#163).
 - Bar charts: `:::bars[Title]` with `::bar[Label]{value=expression}` children. Horizontal bars on one scale, negatives left of a zero line, `max=` for a fixed scale, `labels=value|none`, `format=`, and `color=1`…`8` per bar. The rows are a text list; the SVG is drawn from numbers only, after sanitizing (#160).
 
 ## 0.16.1

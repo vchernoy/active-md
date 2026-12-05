@@ -2,6 +2,7 @@ import { captureQuizManifest, type QuizManifest } from './quiz-manifest.js';
 import { validateQuizGroups } from './quiz-groups.js';
 import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
+import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
 import { BAR_LABELS, MAX_BARS, MAX_SLICES, PIE_LABELS, barLayout, barState, barTexts, parseSliceColor, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from './chart.js';
 import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
@@ -54,6 +55,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     // Quiz directives stay in the tree until validation decides between controls and source text.
     const quizNodes = quiz && 'nodes' in quiz ? quiz.nodes : undefined;
     warnStrayFences(tree, file);
+    warnUnquotedAttributes(tree, file);
     const blocks: CalcBlock[] = [];
     const blockStart = new Map<string, number>();
     /** Per block, the number of source characters (indentation, "> ") Markdown removed before each line. */

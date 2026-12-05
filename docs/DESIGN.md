@@ -398,9 +398,9 @@ forward/back target handling. Released in 0.6.2.
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
 | `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format` |
 | `:::bars[Title]` with `::bar[Label]{value=expr}` | Horizontal bars on one scale; negatives go left of zero (#160) | `labels` (`value` \| `none`); `format`; `max` (a constant > 0) |
-| `:value[expr]` | A read-only view | `format` (`number` \| `percent` \| `currency` \| `fixed:2`…); `placeholder` (for missing) |
-| `::table{columns="a, b"}` / `:::table{for="x in list"}` | A table generated from lists (v2) | `columns`; `for`, with a template row; `max` |
-| `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`, `points`, `feedback` |
+| `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N`) |
+| `::table{columns="a, b"}` / `:::table{for="x in list"}` | Planned (v2): a table generated from lists | `columns`; `for`, with a template row; `max` |
+| `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
 
 Callout labels and `details` summaries preserve Markdown phrasing: emphasis, code and
 inline `$…$` math use the same sanitized rendering path as paragraph content. Calc

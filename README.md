@@ -75,6 +75,27 @@ of a zero line). `max=100` fixes the scale for "out of" charts. `labels=value` (
 plain text, so screen readers read the numbers; the SVG is drawn from numbers only. Up to 24 bars. See
 [the budget example](examples/budget-bars.md).
 
+## Flowcharts (#162)
+
+````markdown
+:::flow[Loan decision]{direction=down}
+::node[Apply]{id=apply shape=round}
+::node[Credit score {{score}} > 700?]{id=check shape=diamond}
+::node[Approved]{id=yes shape=round active=approved}
+::node[Rejected]{id=no shape=round active="not approved"}
+::edge{from=apply to=check}
+::edge[yes]{from=check to=yes active=approved}
+::edge[no]{from=check to=no active="not approved"}
+:::
+````
+
+A small built-in flowchart or decision tree, with no third-party script. Nodes (`shape=box|round|diamond`)
+are laid out in layers along the flow (`direction=down` or `right`) by a fixed, deterministic algorithm;
+an edge back to an earlier node is drawn dashed around the side. Labels are plain text with live
+`{{expr | format}}` values, and `active=expr` highlights the nodes and edges of the current path. Screen
+readers get a list of the steps and where each leads. Up to 40 nodes, 80 edges, 12 layers and 8 nodes per
+layer; a wide flow scrolls inside itself on narrow screens. See [the loan example](examples/loan-flow.md).
+
 ## Number lines, meters, grids, shapes and tone (#167–#171)
 
 ````markdown

@@ -250,6 +250,159 @@
   .active-doc .active-bars-list { display: block; }
   .active-doc .active-bars-list > .active-chart-item { grid-template-columns: minmax(0, 30%) minmax(4rem, 1fr) minmax(0, 25%); column-gap: 0.75rem; margin: 0.25rem 0; }
 }
+/* Flowcharts (#162). Nodes are HTML on a grid of fixed cells: node tracks alternate with gap tracks, so layer
+   r is track 2r-1 and the gap after it 2r (likewise for slots). direction=right swaps rows and columns. The edges
+   are one aria-hidden SVG over the grid, in em, drawn from numbers only. The figure scrolls inside itself. */
+.active-doc {
+  --active-flow-line: color-mix(in srgb, currentColor 60%, transparent);
+  --active-flow-on: var(--active-chart-1);
+  --active-flow-bg: var(--active-chart-gap);
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) .active-doc { --active-flow-line: color-mix(in srgb, currentColor 70%, transparent); }
+}
+:where(:root[data-theme="dark"]) .active-doc { --active-flow-line: color-mix(in srgb, currentColor 70%, transparent); }
+.active-doc .active-flow { margin: 1em 0; min-width: 0; }
+.active-doc .active-flow .active-chart-title { margin-bottom: 0.5rem; }
+.active-doc .active-flow-scroll { overflow-x: auto; max-width: 100%; padding-block: 0.25em; }
+.active-doc .active-flow-grid {
+  position: relative; isolation: isolate; display: grid; width: max-content; margin-inline: auto;
+  grid-auto-rows: 4em 3em; grid-auto-columns: 10em 3em; padding-inline-end: 3em;
+}
+.active-doc .active-flow-right .active-flow-grid { grid-auto-columns: 10em 5em; grid-auto-rows: 4em 2em; padding-inline-end: 0; padding-block-end: 3em; }
+.active-doc .active-flow-svg { position: absolute; top: 0; left: 0; z-index: 0; overflow: visible; pointer-events: none; }
+.active-doc .active-flow-line { fill: none; stroke: var(--active-flow-line); stroke-width: 0.09; stroke-linejoin: round; }
+.active-doc .active-flow-head { fill: var(--active-flow-line); }
+.active-doc .active-flow-back .active-flow-line { stroke-dasharray: 0.35 0.25; }
+.active-doc .active-flow-edge.active-flow-on .active-flow-line { stroke: var(--active-flow-on); stroke-width: 0.18; }
+.active-doc .active-flow-edge.active-flow-on .active-flow-head { fill: var(--active-flow-on); }
+.active-doc .active-flow-node {
+  position: relative; z-index: 1; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  min-width: 0; padding: 0.2em 0.6em; text-align: center; font-size: 0.9em; line-height: 1.2;
+  border: 1.5px solid var(--active-flow-line); border-radius: 4px; background: var(--active-flow-bg);
+}
+.active-doc .active-flow-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.active-doc .active-flow-round { border-radius: 999px; padding-inline: 1em; }
+/* A diamond: an outline polygon (::before) under a filled one (::after), both behind the text. */
+.active-doc .active-flow-diamond { border: 0; background: none; padding: 0.4em 2.4em; font-size: 0.8em; line-height: 1.15; }
+.active-doc .active-flow-diamond::before, .active-doc .active-flow-diamond::after { content: ""; position: absolute; inset: 0; z-index: -1; }
+.active-doc .active-flow-diamond::before { background: var(--active-flow-line); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.active-doc .active-flow-diamond::after { background: var(--active-flow-bg); clip-path: polygon(50% 2px, calc(100% - 5px) 50%, 50% calc(100% - 2px), 5px 50%); }
+.active-doc .active-flow-node.active-flow-on { border: 3px solid var(--active-flow-on); background: color-mix(in srgb, var(--active-flow-on) 14%, var(--active-flow-bg)); font-weight: 600; }
+.active-doc .active-flow-diamond.active-flow-on { border: 0; background: none; }
+.active-doc .active-flow-diamond.active-flow-on::before { background: var(--active-flow-on); }
+.active-doc .active-flow-diamond.active-flow-on::after { background: color-mix(in srgb, var(--active-flow-on) 14%, var(--active-flow-bg)); clip-path: polygon(50% 3.5px, calc(100% - 9px) 50%, 50% calc(100% - 3.5px), 9px 50%); }
+/* Edge labels: beside the edge where it leaves its source (port p of 8 along the source's side). */
+.active-doc .active-flow-label {
+  --active-flow-p: 4;
+  position: relative; z-index: 1; font-size: 0.85em; line-height: 1.15; white-space: nowrap;
+  max-width: 8em; overflow: hidden; text-overflow: ellipsis;
+  align-self: start; justify-self: start; margin-top: 0.15em;
+  margin-inline-start: calc(var(--active-flow-p) * 1.25em / 0.85 + 0.3em);
+}
+.active-doc .active-flow-label.active-flow-on { color: var(--active-flow-on); font-weight: 600; }
+.active-doc :is(.active-flow-p5, .active-flow-p6, .active-flow-p7).active-flow-label {
+  justify-self: end; margin-inline-start: 0; margin-inline-end: calc((8 - var(--active-flow-p)) * 1.25em / 0.85 + 0.3em);
+}
+.active-doc .active-flow-label.active-flow-back-label { justify-self: start; margin-inline: 0.3em 0; max-width: 3em; }
+.active-doc .active-flow-right .active-flow-label {
+  justify-self: start; margin-inline: 0.3em 0; max-width: calc(5em / 0.85 - 0.6em);
+  margin-top: calc(var(--active-flow-p) * 0.5em / 0.85 - 1.25em);
+}
+.active-doc .active-flow-right .active-flow-label.active-flow-back-label { margin-top: 1.1em; max-width: calc(10em / 0.85); }
+/* The text alternative marks highlighted steps "(current)". */
+.active-doc .active-flow-step:not(.active-flow-on) > .active-flow-current { display: none; }
+.active-doc .active-flow-r1 { grid-row: 1; }
+.active-doc .active-flow-r2 { grid-row: 3; }
+.active-doc .active-flow-r3 { grid-row: 5; }
+.active-doc .active-flow-r4 { grid-row: 7; }
+.active-doc .active-flow-r5 { grid-row: 9; }
+.active-doc .active-flow-r6 { grid-row: 11; }
+.active-doc .active-flow-r7 { grid-row: 13; }
+.active-doc .active-flow-r8 { grid-row: 15; }
+.active-doc .active-flow-r9 { grid-row: 17; }
+.active-doc .active-flow-r10 { grid-row: 19; }
+.active-doc .active-flow-r11 { grid-row: 21; }
+.active-doc .active-flow-r12 { grid-row: 23; }
+.active-doc .active-flow-g1 { grid-row: 2; }
+.active-doc .active-flow-g2 { grid-row: 4; }
+.active-doc .active-flow-g3 { grid-row: 6; }
+.active-doc .active-flow-g4 { grid-row: 8; }
+.active-doc .active-flow-g5 { grid-row: 10; }
+.active-doc .active-flow-g6 { grid-row: 12; }
+.active-doc .active-flow-g7 { grid-row: 14; }
+.active-doc .active-flow-g8 { grid-row: 16; }
+.active-doc .active-flow-g9 { grid-row: 18; }
+.active-doc .active-flow-g10 { grid-row: 20; }
+.active-doc .active-flow-g11 { grid-row: 22; }
+.active-doc .active-flow-c1 { grid-column: 1; }
+.active-doc .active-flow-c2 { grid-column: 3; }
+.active-doc .active-flow-c3 { grid-column: 5; }
+.active-doc .active-flow-c4 { grid-column: 7; }
+.active-doc .active-flow-c5 { grid-column: 9; }
+.active-doc .active-flow-c6 { grid-column: 11; }
+.active-doc .active-flow-c7 { grid-column: 13; }
+.active-doc .active-flow-c8 { grid-column: 15; }
+.active-doc .active-flow-s1 { grid-column: 2; }
+.active-doc .active-flow-s2 { grid-column: 4; }
+.active-doc .active-flow-s3 { grid-column: 6; }
+.active-doc .active-flow-s4 { grid-column: 8; }
+.active-doc .active-flow-s5 { grid-column: 10; }
+.active-doc .active-flow-s6 { grid-column: 12; }
+.active-doc .active-flow-s7 { grid-column: 14; }
+.active-doc .active-flow-s8 { grid-column: 16; }
+.active-doc .active-flow-right .active-flow-r1 { grid-column: 1; }
+.active-doc .active-flow-right .active-flow-r2 { grid-column: 3; }
+.active-doc .active-flow-right .active-flow-r3 { grid-column: 5; }
+.active-doc .active-flow-right .active-flow-r4 { grid-column: 7; }
+.active-doc .active-flow-right .active-flow-r5 { grid-column: 9; }
+.active-doc .active-flow-right .active-flow-r6 { grid-column: 11; }
+.active-doc .active-flow-right .active-flow-r7 { grid-column: 13; }
+.active-doc .active-flow-right .active-flow-r8 { grid-column: 15; }
+.active-doc .active-flow-right .active-flow-r9 { grid-column: 17; }
+.active-doc .active-flow-right .active-flow-r10 { grid-column: 19; }
+.active-doc .active-flow-right .active-flow-r11 { grid-column: 21; }
+.active-doc .active-flow-right .active-flow-r12 { grid-column: 23; }
+.active-doc .active-flow-right .active-flow-g1 { grid-column: 2; }
+.active-doc .active-flow-right .active-flow-g2 { grid-column: 4; }
+.active-doc .active-flow-right .active-flow-g3 { grid-column: 6; }
+.active-doc .active-flow-right .active-flow-g4 { grid-column: 8; }
+.active-doc .active-flow-right .active-flow-g5 { grid-column: 10; }
+.active-doc .active-flow-right .active-flow-g6 { grid-column: 12; }
+.active-doc .active-flow-right .active-flow-g7 { grid-column: 14; }
+.active-doc .active-flow-right .active-flow-g8 { grid-column: 16; }
+.active-doc .active-flow-right .active-flow-g9 { grid-column: 18; }
+.active-doc .active-flow-right .active-flow-g10 { grid-column: 20; }
+.active-doc .active-flow-right .active-flow-g11 { grid-column: 22; }
+.active-doc .active-flow-right .active-flow-c1 { grid-row: 1; }
+.active-doc .active-flow-right .active-flow-c2 { grid-row: 3; }
+.active-doc .active-flow-right .active-flow-c3 { grid-row: 5; }
+.active-doc .active-flow-right .active-flow-c4 { grid-row: 7; }
+.active-doc .active-flow-right .active-flow-c5 { grid-row: 9; }
+.active-doc .active-flow-right .active-flow-c6 { grid-row: 11; }
+.active-doc .active-flow-right .active-flow-c7 { grid-row: 13; }
+.active-doc .active-flow-right .active-flow-c8 { grid-row: 15; }
+.active-doc .active-flow-right .active-flow-s1 { grid-row: 2; }
+.active-doc .active-flow-right .active-flow-s2 { grid-row: 4; }
+.active-doc .active-flow-right .active-flow-s3 { grid-row: 6; }
+.active-doc .active-flow-right .active-flow-s4 { grid-row: 8; }
+.active-doc .active-flow-right .active-flow-s5 { grid-row: 10; }
+.active-doc .active-flow-right .active-flow-s6 { grid-row: 12; }
+.active-doc .active-flow-right .active-flow-s7 { grid-row: 14; }
+.active-doc .active-flow-right .active-flow-s8 { grid-row: 16; }
+.active-doc .active-flow-p1 { --active-flow-p: 1; }
+.active-doc .active-flow-p2 { --active-flow-p: 2; }
+.active-doc .active-flow-p3 { --active-flow-p: 3; }
+.active-doc .active-flow-p4 { --active-flow-p: 4; }
+.active-doc .active-flow-p5 { --active-flow-p: 5; }
+.active-doc .active-flow-p6 { --active-flow-p: 6; }
+.active-doc .active-flow-p7 { --active-flow-p: 7; }
+@media (forced-colors: active) {
+  .active-doc .active-flow { --active-flow-line: CanvasText; --active-flow-on: Highlight; --active-flow-bg: Canvas; }
+  .active-doc :is(.active-flow-svg, .active-flow-diamond, .active-flow-node.active-flow-on) { forced-color-adjust: none; color: CanvasText; }
+  .active-doc .active-flow-node.active-flow-on { background: Canvas; }
+  .active-doc .active-flow-diamond.active-flow-on::after { background: Canvas; }
+}
 /* Text for screen readers only (bar values with labels=none). */
 .active-doc .active-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .active-doc .active-chart-c1 { --active-chart-color: var(--active-chart-1); fill: var(--active-chart-1); }

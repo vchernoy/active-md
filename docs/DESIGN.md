@@ -1075,7 +1075,9 @@ mounts. Accepted changes synchronize other controls through the session.
 
 Radio and select option `value`, and the `min`, `max` and `step` attributes
 of numeric controls, accept finite literals or expressions that Calc proves
-constant under its limits. Quote expressions containing spaces. A live input,
+constant under its limits. Quote expressions containing spaces: an unquoted value ends at the
+first space, and `{value=min(a, b)}` gets a positioned error naming the attribute and its quoted
+spelling (#163), wherever a directive takes attributes. A live input,
 or a definition that still depends on one, cannot determine these attributes.
 The resolved numbers follow the same range, default, positive-step and
 unique-option rules as literals. Input declaration defaults and both range endpoints

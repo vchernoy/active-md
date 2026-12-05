@@ -2,7 +2,7 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.18.0
 
 - Flowcharts: `:::flow[Title]{direction=down|right}` with `::node[Label]{id=… shape=box|round|diamond active=expr}` and `::edge[Label]{from=… to=… active=expr}` children. A deterministic layered layout on a CSS grid, edges as one SVG drawn from numbers only after sanitizing, live `{{…}}` values in labels, `active=` highlights for the current path, and a visually hidden list of steps as the text alternative. Limits: 40 nodes, 80 edges, 12 layers, 8 nodes per layer. New `@vchernoy/remark-active/flow` export (#162).
 - Number lines: `:::numberline[Title]{min max ticks}` with `::point[Label]{value=…}` and `::range[Label]{from=… to=…}` marks on a constant axis, listed as text beside the drawing (#167).
@@ -10,6 +10,7 @@ All three packages share one version.
 - Grids: `::grid[Label]{total=100 filled=…}` shows N of M as cells, with "N of M" as text (#169).
 - Tone: `:value[x]{good=… bad=…}` colors a value and adds ▲ / ▼ when a condition holds (#170).
 - Shapes: `::triangle{a b angle}`, `::rect{width height}` and `::circle{r}` drawn to scale from live sizes, with the sizes (and a triangle's third side) as text (#171).
+- Docs: flowcharts in [docs/CONTROLS.md](docs/CONTROLS.md) (#175).
 
 ## 0.17.0
 

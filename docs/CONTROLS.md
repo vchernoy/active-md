@@ -140,6 +140,21 @@ $$ … {{expr | fmt?}} … $$
 - Sizes must be greater than 0, and the angle between 0 and 180; otherwise the text shows the problem and nothing is drawn.
 - `labels` names the sides: 1–8 letters, digits or spaces each. A text line under the shape gives every size.
 
+## Flowcharts
+
+```markdown
+:::flow[Title {{constexpr}}]{direction=down|right?}
+::node[Label {{expr | fmt}}]{id=literal  shape=box|round|diamond?  active=expr?}
+::edge[Label {{expr | fmt}}?]{from=id  to=id  active=expr?}
+:::
+```
+
+- `id` is a lowercase letter, then up to 31 lowercase letters, digits, `_` or `-`. Edges may name nodes declared later.
+- Node and edge labels are plain text, up to 80 characters, with up to 4 **live** `{{expr | fmt}}` values; `\{{` is a literal `{{`. They count toward the document's 256 label expressions.
+- `active` highlights the node or edge (nonzero is on); an error leaves it off and is reported.
+- Up to 40 nodes, 80 edges, 12 layers and 8 nodes per layer. An edge back to an earlier node is drawn dashed.
+- Screen readers get a list of the steps and where each leads; highlighted items read "(current)".
+
 ## Text and containers
 
 ```markdown

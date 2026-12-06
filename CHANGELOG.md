@@ -2,7 +2,7 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.18.3
 
 - Formatted number boxes (`:edit{format=…}`) get step buttons like native number boxes: a press steps, holding repeats, and the button at a bound is disabled. They stay out of the Tab order and the accessibility tree (#197).
 

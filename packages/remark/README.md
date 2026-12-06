@@ -19,8 +19,16 @@ const { html, messages } = renderActive(markdown, { locale: 'en-US' });
 - Legacy `:input[name]` is a number box. Add `{widget=slider}` for a slider, with `min`, `max` and `step` (they may only narrow the input's range) and `label="…"`. An input may have several controls (say a number box and a slider): they stay in sync and must use the same range.
 - `:value[expr]{format=fixed:2|percent:1|int}`: a read-only view of a value or expression.
 - `{{expr}}` inside `$…$` and `$$…$$` inserts the value; formulas are typeset by KaTeX as MathML (`output: 'htmlAndMathml'` if the page loads KaTeX's CSS). `$$…$$` written inside a line is display math.
+- `:value[expr]{good=… bad=…}` colors a value and adds ▲ / ▼ when a condition holds; `:mark[text]{color=…}` colors prose.
+- `:::when[expr]` shows its content only while the condition is nonzero (nesting up to 8).
+- Charts: `:::pie[Title]` with `::slice[Label]{value=…}`, and `:::bars[Title]` with `::bar[Label]{value=…}`.
+- Flowcharts: `:::flow[Title]` with `::node[Label]{id=…}` and `::edge[Label]{from=… to=…}`.
+- Visuals: `:::numberline[Title]` with `::point` / `::range`, `::meter`, `::grid`, and `::triangle` / `::rect` / `::circle`.
+- Quizzes: `:::question` with `:answer[expr]` or `::choice[Label]`, closed by `::quiz-submit`; rendered as controls only with `quizManifest: true` (see below).
 - GFM, plus callouts `:::note|tip|warning|danger|important|exercise` (optional `[Title]`) and `:::details[Summary]`.
 - Unknown directives (`Note:this`, `:span[x]`) are put back as the text they came from.
+
+Every directive and attribute is listed in [docs/CONTROLS.md](../../docs/CONTROLS.md).
 
 Errors appear inline (`⚠ message`) and as `messages` with document line and column.
 
@@ -30,12 +38,13 @@ Use `## Later` with `[Jump](#later)`. Headings get unique GitHub-style slugs, an
 known local fragments are matched to sanitizer-prefixed IDs. Duplicate headings
 use numbered suffixes; Unicode works in literal or percent-encoded fragments.
 Raw HTML IDs remain disallowed. Slugs use initial rendered text and stay fixed
-when live values change. Unknown/external links are unchanged. This is current
-source behavior, requiring a future published version for consumers.
+when live values change. Unknown/external links are unchanged (0.6.2 and later).
 
 ## Safety
 
 Raw HTML in the Markdown is dropped. Output goes through `rehype-sanitize` (GitHub's schema plus the elements and `data-active-*` attributes this plugin emits) before KaTeX runs with `trust: false`. Calc has no access to anything but numbers.
+
+`activeSchema` is designed for this default pipeline, where the only HTML is what the plugin generated. It allows `className` and every `data-active-*` attribute on all elements, and the steps after the sanitizer (math typesetting, chart and flow drawing) act on them. Don't combine it with `rehype-raw` or other author-supplied HTML: a host that allows raw HTML should use its own, narrower schema.
 
 ## Output for the runtime
 
@@ -43,7 +52,15 @@ The document is wrapped in `<div class="active-doc" data-active-calc="[…calc s
 
 ## Using the plugin in your own pipeline
 
-`remarkActive(options)` goes after `remark-directive` and `remark-math`; add `rehypeActiveWrap` after `remark-rehype`, then your sanitizer (extend `activeSchema`), then `rehypeActiveKatex`. See `createProcessor` in `src/index.ts`.
+Use `createProcessor(options)`: it returns the full unified pipeline that `renderActive` runs, so you can add your own plugins to it or call `process`/`processSync` yourself. The order is `remark-parse`, `remark-gfm`, `remark-directive`, `remark-math`, `remarkActive`, `remark-rehype`, then `rehypeActiveWrap`, image links, heading ids, footnote links, `rehype-sanitize` with `activeSchema`, `rehypeActiveKatex`, `rehypeActivePies` and `rehype-stringify` with `allowDangerousHtml`.
+
+A hand-built pipeline from the exported pieces (`remarkActive` after `remark-directive` and `remark-math`; `rehypeActiveWrap` after `remark-rehype`, then the sanitizer, `rehypeActiveKatex` and `rehypeActivePies`) is partial. The image, heading and footnote steps are not exported, so it loses:
+
+- image links: Markdown images stay `<img>` and load as soon as the page is shown;
+- heading ids, and `#fragment` links that resolve to them;
+- footnote links that point at the sanitized targets.
+
+Without `rehypeActivePies`, pie and bar charts, flowchart edges, number lines and shapes have no SVG.
 
 ## Quiz metadata preparation (0.6.0)
 
@@ -51,6 +68,6 @@ The document is wrapped in `<div class="active-doc" data-active-calc="[…calc s
 only for an error-free render. It preserves source-order/hidden groups, generated
 identities, original locations, conditions, seed names, normalized weights and numeric
 answer options or stable choice IDs/correct flags. Choice `labelSource` is untrusted
-Markdown, not HTML. The manifest is not embedded in HTML and does not enable runtime
-quiz controls or initialize seeds. Default callers have no quiz property; invalid or
+Markdown, not HTML. The manifest is not embedded in HTML. With `quizManifest: true`, quiz
+directives render as controls (0.7.0); passing the manifest to `mount(root, { quiz })` enables Check / Retry. Default callers have no quiz property; invalid or
 oversized metadata is omitted atomically. See the [normalized quiz metadata contract](../../docs/DESIGN.md) for limits and identity/visibility scope.

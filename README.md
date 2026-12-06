@@ -143,7 +143,6 @@ Outer fences may be longer than required. Start with five or six colons (`::::::
 | `@vchernoy/calc` | The calc language: parse, evaluate, sessions. Pure TypeScript, no dependencies, no DOM. |
 | `@vchernoy/remark-active` | A remark plugin: calc blocks, `:input`, `:value`, `{{…}}` in math |
 | `@vchernoy/active-runtime` | A browser runtime that makes the rendered page live |
-| `@vchernoy/active-react` | A React/MDX wrapper (later) |
 
 `apps/playground` is the GitHub Pages app: `npm run dev -w apps/playground`.
 
@@ -172,7 +171,7 @@ Publishing uses **npm trusted publishing** (OIDC). No npm token or secret is sto
 ## Integrations
 
 - [TypeBridge](https://github.com/vchernoy/typebridge): uses ActiveMD for rendered Markdown documents and shareable pages with live calculations and controls. See its [current package pins](https://github.com/vchernoy/typebridge/blob/main/package.json).
-- [course-platform](https://github.com/vchernoy/course-platform): integration for websites, blogs, lessons and tests remains planned; tracked in [#1](https://github.com/vchernoy/active-md/issues/1).
+- [course-platform](https://github.com/vchernoy/course-platform): renders ActiveMD in lessons, site pages and admin previews (`renderActive` on the server, `mount` in the browser). See its [current package pins](https://github.com/vchernoy/course-platform/blob/main/package.json).
 
 Version 0.6.0 includes additional quiz authoring checks and pure quiz helpers. Version 0.7.0 renders quizzes with Check / Retry (opt-in `quizManifest`), and 0.8.0 adds seeded variants drawn on each attempt with seed-ordered choices. Version 0.9.0 adds an `onQuizAttempt` completed self-check notification; draft/checked-attempt restore remains planned in [#48](https://github.com/vchernoy/active-md/issues/48).
 
@@ -216,5 +215,5 @@ Use `:::radio[Delivery]{input=delivery}` with the same options for native radio
 buttons under a visible legend. Both choice controls use calc defaults for reset
 and for saved values no longer offered. Version 0.9.0 accepts proven constant expressions in input defaults, range endpoints, option values and numeric control attributes. Version 0.10.0 also accepts constant `{{expression}}` in bracket labels. Control labels also accept the same optional format suffix as math, for example `{{base | fixed:2}}`. Inside an option label, `{{value}}` refers to that option’s declared number. See the [radio example](examples/radio-control.md) and [trip budget](examples/trip-budget.md).
 
-Checkbox collections and button assignment actions remain proposals. Complete quiz submission/Retry
-UI also remains future work (#48); pure self-check helpers do not provide it.
+Checkbox collections and button assignment actions remain proposals. Quizzes have Check / Retry
+since 0.7.0; draft/checked-attempt restore remains future work (#48).

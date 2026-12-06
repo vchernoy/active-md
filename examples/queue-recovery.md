@@ -19,11 +19,11 @@ When the worker restarts, **:value[backlog]{format=int} messages** are waiting.
 
 $$
 \begin{aligned}
-B &= \lambda \cdot t \cdot 60 \\
-     &= {{arrivals}} \times {{outage}} \times 60 \\
+B &= \lambda \cdot t \cdot 60 \text{ s/min} \\
+     &= {{arrivals}} \text{ messages/s} \times {{outage}} \text{ min} \times 60 \text{ s/min} \\
      &= {{backlog | int}} \text{ messages} \\
 s &= \mu - \lambda \\
-     &= {{capacity}} - {{arrivals}} \\
+     &= {{capacity}} \text{ messages/s} - {{arrivals}} \text{ messages/s} \\
      &= {{spare | int}} \text{ messages/s}
 \end{aligned}
 $$
@@ -34,7 +34,7 @@ The queue drains in about **:value[minutes]{format=fixed:1} minutes after restar
 $$
 \begin{aligned}
 T &= \frac{B}{s} \\
-     &= \frac{ {{backlog | int}} }{ {{spare | int}} } \\
+     &= \frac{ {{backlog | int}} \text{ messages} }{ {{spare | int}} \text{ messages/s} } \\
      &= {{minutes * 60 | fixed:1}} \text{ s} \\
      &= {{minutes | fixed:1}} \text{ min}
 \end{aligned}

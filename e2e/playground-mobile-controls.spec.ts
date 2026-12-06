@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { createPlaygroundServer } from './playground-server';
-import { SAMPLE } from '../apps/playground/src/sample';
+import { readFileSync } from 'node:fs';
+const example = (name: string) => readFileSync(new URL(`../examples/${name}.md`, import.meta.url), 'utf8');
 let server: ViteDevServer;
 let url: string;
 test.beforeAll(async () => {
@@ -17,9 +18,11 @@ test('legacy visible labels, units, inputs and slider values stay together on ph
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
-  await page.locator('#source').fill(SAMPLE
-    .replace('Deposit :edit[Deposit (starts at {{starting_deposit | fixed:2}})]{input=principal}, at :slider[Rate (%/year)]{input=rate step=0.5}% per year\nfor :edit[Term (years)]{input=years step=1} years.',
-      ':input[principal]{label="Deposit"} :input[rate]{label="Rate (%/year)" widget=slider step=0.5}\n:input[years]{label="Term (years)" step=1}'));
+  const controlsLine = 'Deposit :edit{input=principal format=int}, at :slider[Rate (%/year)]{input=rate step=0.5 output=none} :value[rate]{format=pct:2} per year\nfor :edit[Term (years)]{input=years step=1} years.';
+  const compound = example('compound-interest');
+  expect(compound).toContain(controlsLine);
+  await page.locator('#source').fill(compound.replace(controlsLine,
+    ':input[principal]{label="Deposit"} :input[rate]{label="Rate (%/year)" widget=slider step=0.5}\n:input[years]{label="Term (years)" step=1}'));
   await page.locator('#mode-view').click();
   const controls = page.locator('#doc p:not(.active-control) > .active-input').filter({ has: page.locator('.active-input-label') });
   await expect(controls).toHaveCount(3);

@@ -3,25 +3,21 @@ import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { watchMathScroll } from './math-scroll';
-import { SAMPLE } from './sample';
-import DEMO from '../../../examples/api-throughput.md?raw';
-import QUEUE from '../../../examples/queue-recovery.md?raw';
+import { defaultExample, EXAMPLES, findExample } from './examples';
 import { decodeDocument, DocumentTooLarge, MAX_DOCUMENT_BYTES, shareLink } from './share';
 import '@vchernoy/active-runtime/style.css';
 import '@vchernoy/active-runtime/styles.css';
 import './style.css';
 
-// A demo visit never reads or replaces the regular Playground draft. Demo edits are tab-local.
-// Resolve only bundled IDs; unknown names never become fetch paths. Keep the shipped route as an alias.
-const EXAMPLES = { sample: SAMPLE, 'api-rate-limit': DEMO, 'queue-recovery': QUEUE } as const;
-type ExampleId = keyof typeof EXAMPLES;
-const isExampleId = (id: string | null): id is ExampleId => id !== null && Object.hasOwn(EXAMPLES, id);
-const requested = new URLSearchParams(location.search).get('example');
+// A named example (?example=id, or the /demo/ alias) never reads or replaces the regular Playground
+// draft; its edits are tab-local. Only bundled examples resolve, so unknown names never become fetch
+// paths. Earlier names (sample, api-rate-limit) keep working.
 const demoAlias = /\/demo\/(?:index\.html)?$/.test(location.pathname);
 /** The named example this page shows, or undefined for the regular Playground (the draft). */
-const exampleId: ExampleId | undefined = isExampleId(requested) ? requested : demoAlias ? 'api-rate-limit' : undefined;
-const isDemo = exampleId !== undefined;
-const example = EXAMPLES[exampleId ?? 'sample'];
+const named = findExample(new URLSearchParams(location.search).get('example')) ?? (demoAlias ? findExample('api-rate-limit') : undefined);
+const exampleId = named?.id;
+const isDemo = named !== undefined;
+const example = (named ?? defaultExample).text;
 /** The Playground's own address, without the /demo/ alias, query or hash. */
 const home = location.pathname.replace(/demo\/(?:index\.html)?$/, '');
 
@@ -216,16 +212,19 @@ try {
 setStyle(savedStyle, false);
 styleSelect.addEventListener('change', () => setStyle(activeStyle(styleSelect.value)));
 
-// Examples picker (#203). The sample replaces the regular draft (after confirmation), as Example
-// always did; a named example opens at its own address, so the draft is kept. Choosing the example
-// already shown resets it to the authored text.
+// Examples picker (#203): every file in examples/, labelled and ordered by examples/README.md. On the
+// regular Playground the default example replaces the draft (after confirmation), as Example always
+// did; any other example opens at its own ?example= address, so the draft is kept. Choosing the
+// example already shown resets it to the authored text.
 const picker = $<HTMLSelectElement>('examples');
+for (const { id, label } of EXAMPLES) picker.add(new Option(label, id));
+picker.value = '';
 picker.addEventListener('change', () => {
-  const id = picker.value;
+  const chosen = findExample(picker.value);
   picker.value = '';
-  if (!isExampleId(id)) return;
-  const text = EXAMPLES[id];
-  const here = id === (exampleId ?? 'sample');
+  if (!chosen) return;
+  const { id, text } = chosen;
+  const here = id === (exampleId ?? defaultExample.id);
   // In place, the text is replaced. Leaving a named example loses its tab-local edits; leaving the
   // regular Playground keeps the saved draft.
   const edited = source.value !== text && source.value.trim() !== '';

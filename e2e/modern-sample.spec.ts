@@ -5,21 +5,27 @@ let server: ViteDevServer;
 test.beforeAll(async () => { server = await createPlaygroundServer(); await server.listen(); });
 test.afterAll(async () => { await server?.close(); });
 
-test('current playground sample uses readable controls and live travel/lodging choices', async ({ page }) => {
+test('default example opens with readable controls; the trip example has live travel/lodging choices', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto(server.resolvedUrls!.local[0]!);
+  const home = server.resolvedUrls!.local[0]!;
+  await page.goto(home);
   await page.locator('#mode-view').click();
-  await expect(page.getByRole('spinbutton', { name: 'Deposit (starts at 10,000.00)', exact: true })).toHaveValue('10000');
+  await expect(page.locator('#doc h1')).toHaveText('Compound interest');
+  await expect(page.locator('[data-active-input="principal"]')).toHaveValue('10,000');
   const rate = page.getByRole('slider', { name: 'Rate (%/year)', exact: true });
   await rate.focus(); await rate.press('ArrowRight');
   await expect(rate).toHaveValue('8.5');
-  await page.getByRole('radio', { name: 'Train — 800', exact: true }).check();
-  await expect(page.locator('output[data-active-value="share"]')).toHaveText('8,600');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.goto(home + '?example=splitting-trip');
+  const share = page.locator('output[data-active-value="share"]');
+  const price = page.getByRole('spinbutton', { name: 'Room price', exact: true });
+  await page.getByRole('radio', { name: 'Train — $800', exact: true }).check();
+  await expect(share).toHaveText('8,600.00');
   await page.getByRole('combobox', { name: 'Room rate per night' }).selectOption('8000');
-  await expect(page.getByRole('spinbutton', { name: 'Room price', exact: true })).toHaveValue('8000');
-  await expect(page.locator('output[data-active-value="share"]')).toHaveText('12,800');
-  await page.getByRole('spinbutton', { name: 'Room price', exact: true }).fill('3500');
+  await expect(price).toHaveValue('8,000');
+  await expect(share).toHaveText('12,800.00');
+  await price.fill('3500'); await price.press('Enter');
   await expect(page.getByRole('combobox', { name: 'Room rate per night' })).toHaveValue('3500');
-  await expect(page.locator('output[data-active-value="share"]')).toHaveText('6,050');
+  await expect(share).toHaveText('6,050.00');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

@@ -10,6 +10,8 @@ It's built for authors writing prose. Many interactive-document tools run the do
 
 Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8, it stays at 8.3 minutes because the API rate limit is binding. The live demo and its formulas come from the linked Markdown source.
 
+**[Queue recovery demo](https://vchernoy.xyz/active-md/?example=queue-recovery)** · **[View source](examples/queue-recovery.md)** — change worker capacity and watch the recovery equation and explanation update.
+
 ## Example
 
 ````markdown

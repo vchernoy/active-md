@@ -87,3 +87,32 @@ test('a self-contained share fragment takes precedence over the named example', 
   await page.locator('#mode-edit').click();
   await expect(page.locator('#source')).toHaveValue('# Shared document\n\nExact shared content');
 });
+
+
+test('queue recovery updates equations and hides drain time when capacity cannot catch up', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('active-md.playground.source.v1', 'Kept queue-demo draft'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(address + '?example=queue-recovery');
+  const positive = page.locator('[data-active-when="spare > 0"]');
+  const flat = page.locator('[data-active-when="spare == 0"]');
+  const growing = page.locator('[data-active-when="spare < 0"]');
+  await expect(page.locator('[data-active-value="backlog"]')).toHaveText('60,000');
+  await expect(positive.locator('[data-active-value="minutes"]')).toHaveText('20.0');
+  await expect(positive.locator('math')).toContainText('1,200.0');
+  await expect(flat).toBeHidden(); await expect(growing).toBeHidden();
+  const capacity = page.getByRole('slider', { name: 'Processing capacity', exact: true });
+  await capacity.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  await expect(positive.locator('[data-active-value="minutes"]')).toHaveText('100.0');
+  await expect(positive.locator('math')).toContainText('6,000.0');
+  await page.keyboard.press('ArrowLeft');
+  await expect(positive).toBeHidden(); await expect(flat).toBeVisible(); await expect(growing).toBeHidden();
+  await page.keyboard.press('ArrowLeft');
+  await expect(positive).toBeHidden(); await expect(flat).toBeHidden(); await expect(growing).toBeVisible();
+  await expect(growing.locator('output')).toHaveText('10');
+  await expect(page.locator('.active-error, .katex-error')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => localStorage.getItem('active-md.playground.source.v1'))).toBe('Kept queue-demo draft');
+  await page.locator('#mode-edit').click();
+  expect(await page.locator('#source').inputValue()).toContain('minutes = backlog / max(spare, 1) / 60');
+});

@@ -4,10 +4,15 @@ import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { watchMathScroll } from './math-scroll';
 import { SAMPLE } from './sample';
+import DEMO from '../../../examples/api-throughput.md?raw';
 import { decodeDocument, DocumentTooLarge, MAX_DOCUMENT_BYTES, shareLink } from './share';
 import '@vchernoy/active-runtime/style.css';
 import '@vchernoy/active-runtime/styles.css';
 import './style.css';
+
+// A demo visit never reads or replaces the regular Playground draft. Demo edits are tab-local.
+const isDemo = /\/demo\/(?:index\.html)?$/.test(location.pathname);
+const example = isDemo ? DEMO : SAMPLE;
 
 const STORE_KEY = 'active-md.playground.source.v1';
 const STYLE_KEY = 'active-md.playground.style.v1';
@@ -37,6 +42,7 @@ function say(text: string): void {
 }
 
 function save(): void {
+  if (isDemo) return;
   try { localStorage.setItem(STORE_KEY, source.value); } catch { /* storage may be blocked; editing still works */ }
 }
 
@@ -153,9 +159,9 @@ setStyle(savedStyle, false);
 styleSelect.addEventListener('change', () => setStyle(activeStyle(styleSelect.value)));
 
 $('sample').addEventListener('click', () => {
-  if (source.value !== SAMPLE && source.value.trim() && !confirm('Replace your text with the example?')) return;
+  if (source.value !== example && source.value.trim() && !confirm('Replace your text with the example?')) return;
   stopView(false);
-  source.value = SAMPLE;
+  source.value = example;
   dropShareHash();
   save();
   setMode(mode, false);
@@ -192,14 +198,16 @@ $('share').addEventListener('click', async () => {
 
 async function start(): Promise<void> {
   // Show the saved document at once; a shared link (decoded asynchronously) replaces it below.
-  const saved = stored();
-  source.value = saved ?? SAMPLE;
+  const saved = isDemo ? null : stored();
+  source.value = saved ?? example;
   const before = revision;
   let fromLink: string | undefined;
+  let damagedLink = false;
   try {
     fromLink = await decodeDocument(location.hash);
   } catch {
-    say('That share link is damaged; showing your last document instead.');
+    damagedLink = true;
+    say(isDemo ? 'That share link is damaged; showing the demo example instead. Your regular Playground draft is kept.' : 'That share link is damaged; showing your last document instead.');
   }
   // If the reader typed or loaded the example meanwhile, their text wins (their edit already dropped the hash).
   if (revision !== before) return;
@@ -207,7 +215,8 @@ async function start(): Promise<void> {
   // A shared link and a first visit (the example) open as a page, so newcomers see the
   // document working before its source; a document you saved in this browser opens for editing.
   setMode(fromLink !== undefined || saved === null ? 'view' : 'edit', false);
-  if (fromLink !== undefined) say('Opened a shared document. Editing it replaces the document saved in this browser.');
+  if (isDemo && !damagedLink) say('Demo edits stay in this tab. Your regular Playground draft is kept. Use Share link to keep a copy.');
+  else if (fromLink !== undefined) say('Opened a shared document. Editing it replaces the document saved in this browser.');
 }
 
 void start();

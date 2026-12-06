@@ -20,5 +20,14 @@ export default defineConfig({
       '@vchernoy/active-runtime': src('runtime/src/index.ts'),
     },
   },
+  // Emit the same Playground shell at a directly bookmarkable Pages path, without duplicating HTML.
+  plugins: [{
+    name: 'playground-demo-entry',
+    enforce: 'post',
+    generateBundle(_, bundle) {
+      const page = bundle['index.html'];
+      if (page?.type === 'asset') this.emitFile({ type: 'asset', fileName: 'demo/index.html', source: page.source });
+    },
+  }],
   build: { target: 'es2022' },
 });

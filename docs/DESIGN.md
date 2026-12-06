@@ -1315,3 +1315,7 @@ interpolations in a document use the normal Calc evaluation limits.
 Inline numeric bracket labels still supply only the accessible name.
 Standalone edit and slider bracket labels are visible as well. Selection and
 reset do not change any interpolated label.
+
+### Playground demo entry (#181)
+
+`/demo/` serves the same Playground shell with `examples/api-throughput.md` preloaded in View. It ignores the regular saved draft and keeps demo source edits in memory only, including Example and shared-link edits on this route. Returning to the regular Playground restores its saved draft. Share link can retain a demo edit explicitly. Visiting or reloading the demo always starts from the canonical example (unless a share fragment supplies a document).

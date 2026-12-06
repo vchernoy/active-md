@@ -1,0 +1,64 @@
+import { expect, test } from '@playwright/test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build, preview, type PreviewServer } from 'vite';
+
+let server: PreviewServer;
+let directory: string;
+let address: string;
+test.beforeAll(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'active-demo-'));
+  const root = new URL('../apps/playground', import.meta.url).pathname;
+  const config = { root, configFile: join(root, 'vite.config.ts'), base: '/active-md/', build: { outDir: directory, emptyOutDir: true } };
+  await build(config);
+  server = await preview({ ...config, preview: { host: '127.0.0.1', port: 0 } });
+  const port = server.httpServer.address();
+  if (!port || typeof port === 'string') throw new Error('No preview port');
+  address = `http://127.0.0.1:${port.port}/active-md/`;
+});
+test.afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));
+  await rm(directory, { recursive: true, force: true });
+});
+
+for (const saved of [false, true]) {
+  test(`demo is directly bookmarkable, reactive and draft-safe (saved draft: ${saved})`, async ({ page }) => {
+    if (saved) await page.addInitScript(() => {
+      if (localStorage.getItem('active-md.playground.source.v1') === null) localStorage.setItem('active-md.playground.source.v1', 'My existing draft');
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(address + 'demo/');
+    await expect(page.locator('#mode-view')).toHaveAttribute('aria-pressed', 'true');
+    const minutes = page.locator('[data-active-value="minutes"]');
+    await expect(minutes).toHaveText('33.3');
+    const slider = page.getByRole('slider', { name: 'Concurrent requests' });
+    await slider.focus(); await page.keyboard.press('ArrowRight');
+    await expect(minutes).toHaveText('16.7');
+    await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+    await expect(minutes).toHaveText('8.3');
+    await expect(page.locator('[data-active-when="parallelThroughput == rateLimit"]')).toBeVisible();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    await expect(minutes).toHaveText('8.3');
+    await expect(page.locator('[data-active-when="parallelThroughput > rateLimit"]')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.locator('#mode-edit').click();
+    const editor = page.locator('#source');
+    await editor.fill((await editor.inputValue()).replace('minutes = seconds / 60', 'minutes = seconds / 30'));
+    await page.locator('#mode-view').click();
+    await expect(minutes).toHaveText('66.7');
+    expect(await page.evaluate(() => localStorage.getItem('active-md.playground.source.v1'))).toBe(saved ? 'My existing draft' : null);
+    await page.reload(); await expect(minutes).toHaveText('33.3');
+    await page.goto(address);
+    if (saved) await expect(editor).toHaveValue('My existing draft');
+    else await expect(page.locator('#doc')).not.toContainText('How long will it take to fetch');
+  });
+}
+
+
+test('a damaged demo share warns instead of silently presenting the canonical example', async ({ page }) => {
+  await page.goto(address + 'demo/#doc=1.bad!');
+  await expect(page.locator('[data-active-value="minutes"]')).toHaveText('33.3');
+  await expect(page.locator('#status')).toContainText('That share link is damaged; showing the demo example instead.');
+  await expect(page.locator('#status')).toContainText('Your regular Playground draft is kept.');
+});

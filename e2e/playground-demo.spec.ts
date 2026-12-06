@@ -111,6 +111,19 @@ test('queue recovery updates equations and hides drain time when capacity cannot
   await page.keyboard.press('ArrowLeft');
   await expect(positive).toBeHidden(); await expect(flat).toBeHidden(); await expect(growing).toBeVisible();
   await expect(growing.locator('output')).toHaveText('10');
+  // Short drains read in seconds; from one minute on, in minutes (#207). Formulas are unchanged.
+  const seconds = page.locator('[data-active-when="spare > 0 and minutes < 1"]');
+  await page.getByRole('slider', { name: 'Outage duration in minutes', exact: true }).fill('1');
+  await capacity.fill('200');
+  const arrivals = page.getByRole('slider', { name: 'Incoming messages per second', exact: true });
+  await arrivals.fill('99');
+  await expect(seconds).toBeVisible();
+  await expect(seconds).toContainText('58.81 seconds');
+  await expect(drain).toBeHidden();
+  await arrivals.fill('100');
+  await expect(drain).toBeVisible();
+  await expect(drain).toContainText('1.0 minutes');
+  await expect(seconds).toBeHidden();
   await expect(page.locator('.active-error, .katex-error')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(await page.evaluate(() => localStorage.getItem('active-md.playground.source.v1'))).toBe('Kept queue-demo draft');

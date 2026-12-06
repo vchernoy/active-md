@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Radio groups look like the other controls: no fieldset frame, a plain legend above evenly spaced options, and standalone-control spacing (#191).
 - A run of two or more standalone controls is wrapped in `<div class="active-control-group">` and laid out as one grid: labels in a column (long ones wrap), every box starting at the same x, slider readouts after their range. Below 36em, and in browsers without subgrid, each label sits above its box instead (#189).
 
 ## 0.18.1

@@ -63,3 +63,10 @@ it.each([true, false])('rejects options outside a numeric peer range independent
   expect(result.messages.some(m => m.message.includes('range of numeric controls'))).toBe(true);
   expect(result.html).not.toContain('<select');
 });
+
+it('wraps a :::select in its own paragraph (#184)', () => {
+  const doc = new JSDOM(renderActive(calc + choices + '\n' + choices).html).window.document;
+  const blocks = [...doc.querySelectorAll('p.active-control')];
+  expect(blocks).toHaveLength(2);
+  for (const block of blocks) expect(block.firstElementChild?.matches('label.active-input-select')).toBe(true);
+});

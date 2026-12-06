@@ -43,7 +43,7 @@ q
   &= {{throughput}} \text{ requests/s} \\
 T 
   &= \frac{ {{requestsNeeded | int}} \text{ requests} }{ {{throughput}} \text{ requests/s} } \\
-  &\approx {{seconds | fixed:3}} \text{ s} \\
+  &\approx {{seconds | fixed}} \text{ s} \\
   &\approx {{minutes | fixed:1}} \text{ min}
 \end{aligned}
 $$

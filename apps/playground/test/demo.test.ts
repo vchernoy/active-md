@@ -22,3 +22,21 @@ it('renders the canonical throughput demo and reaches the rate-limit plateau', (
   for (const [name, number] of [['latencyMs', 5000], ['rateLimit', 1], ['pageSize', 1]] as const) session.set(name, number);
   expect(Number.isFinite(value('minutes'))).toBe(true);
 });
+
+it('queue recovery uses spare capacity and keeps every accepted capacity finite', () => {
+  const markdown = readFileSync(new URL('../../../examples/queue-recovery.md', import.meta.url), 'utf8');
+  expect(renderActive(markdown).messages).toEqual([]);
+  const text = /```calc\n([\s\S]*?)```/.exec(markdown)![1]!;
+  const program = parse([{ id: 'queue', text }]);
+  expect(program.diagnostics).toEqual([]);
+  const session = createSession(program);
+  expect(session.get('backlog')).toEqual({ kind: 'value', value: 60000 });
+  for (const [capacity, spare, minutes] of [[150, 50, 20], [110, 10, 100], [100, 0], [90, -10], [0, -100]]) {
+    expect(session.set('capacity', capacity!)).toBeUndefined();
+    expect(session.get('spare')).toEqual({ kind: 'value', value: spare });
+    const result = session.get('minutes');
+    expect(result?.kind).toBe('value');
+    if (result?.kind === 'value') expect(Number.isFinite(result.value)).toBe(true);
+    if (minutes !== undefined) expect(result).toEqual({ kind: 'value', value: minutes });
+  }
+});

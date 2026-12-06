@@ -5,6 +5,7 @@ import 'katex/dist/katex.min.css';
 import { watchMathScroll } from './math-scroll';
 import { SAMPLE } from './sample';
 import DEMO from '../../../examples/api-throughput.md?raw';
+import QUEUE from '../../../examples/queue-recovery.md?raw';
 import { decodeDocument, DocumentTooLarge, MAX_DOCUMENT_BYTES, shareLink } from './share';
 import '@vchernoy/active-runtime/style.css';
 import '@vchernoy/active-runtime/styles.css';
@@ -12,9 +13,11 @@ import './style.css';
 
 // A demo visit never reads or replaces the regular Playground draft. Demo edits are tab-local.
 // Resolve only bundled IDs; unknown names never become fetch paths. Keep the shipped route as an alias.
-const isDemo = new URLSearchParams(location.search).get('example') === 'api-rate-limit'
-  || /\/demo\/(?:index\.html)?$/.test(location.pathname);
-const example = isDemo ? DEMO : SAMPLE;
+const exampleId = new URLSearchParams(location.search).get('example');
+const namedExample = exampleId === 'api-rate-limit' ? DEMO : exampleId === 'queue-recovery' ? QUEUE : undefined;
+const demoAlias = /\/demo\/(?:index\.html)?$/.test(location.pathname);
+const isDemo = namedExample !== undefined || demoAlias;
+const example = namedExample ?? (demoAlias ? DEMO : SAMPLE);
 
 const STORE_KEY = 'active-md.playground.source.v1';
 const STYLE_KEY = 'active-md.playground.style.v1';

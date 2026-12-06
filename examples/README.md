@@ -29,3 +29,5 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 - [Delivery radio (0.6.0)](radio-control.md): native numeric choices with a calc-owned default.
 
 - [API throughput and rate limits](api-throughput.md): concurrency, request latency, page size and the rate-limit plateau. [Try it live](https://vchernoy.xyz/active-md/?example=api-rate-limit).
+
+- [Queue recovery](queue-recovery.md): incoming traffic, worker capacity and outage duration, with live equations and recovery/flat/growing explanations. [Try it live](https://vchernoy.xyz/active-md/?example=queue-recovery).

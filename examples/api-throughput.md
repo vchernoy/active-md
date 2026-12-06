@@ -19,11 +19,19 @@ minutes = seconds / 60
 **Concurrent requests:** :slider[Concurrent requests]{input=concurrency step=1}
 
 - Records: :edit[Records]{input=records step=1 format=int}
-- Records/page: :edit[Records per page]{input=pageSize step=1 format=int}
-- Latency (ms/request): :edit[Latency in milliseconds]{input=latencyMs step=1 format=int}
+- Records/request: :edit[Records per request]{input=pageSize step=1 format=int}
+- Latency per request (ms): :edit[Latency in milliseconds]{input=latencyMs step=1 format=int}
 - Rate limit (requests/sec): :edit[Rate limit]{input=rateLimit step=1 format=int}
 
-**Estimated time: :value[minutes]{format=fixed:1} minutes** for :value[requestsNeeded]{format=int} requests at :value[throughput]{format=fixed:1} requests/sec.
+:::when[seconds < 60]
+**Estimated time: :value[seconds]{format=fixed:3} seconds**
+:::
+
+:::when[seconds >= 60]
+**Estimated time: :value[minutes]{format=fixed:1} minutes**
+:::
+
+:value[requestsNeeded]{format=int} requests at :value[throughput]{format=fixed:1} requests/sec.
 
 $$
 \begin{aligned}
@@ -31,12 +39,12 @@ R
   &= \left\lceil \frac{ {{records | int}} \text{ records} }{ {{pageSize | int}} \text{ records/request} } \right\rceil \\
   &= {{requestsNeeded | int}} \text{ requests} \\
 q 
-  &= \min\left(\frac{ {{concurrency | int}} \text{ requests} }{ {{latencySeconds}} \text{ s} }, {{rateLimit}} \text{ request/s} \right) \\
+  &= \min\left(\frac{ {{concurrency | int}} \text{ requests} }{ {{latencySeconds}} \text{ s} }, {{rateLimit}} \text{ requests/s} \right) \\
   &= {{throughput}} \text{ requests/s} \\
 T 
   &= \frac{ {{requestsNeeded | int}} \text{ requests} }{ {{throughput}} \text{ requests/s} } \\
-  &= {{seconds | fixed:0}} \text{ s} \\
-  &= {{minutes | fixed:1}} \text{ min}
+  &\approx {{seconds | fixed:3}} \text{ s} \\
+  &\approx {{minutes | fixed:1}} \text{ min}
 \end{aligned}
 $$
 
@@ -52,4 +60,4 @@ $$
 **The API rate limit is binding.** More concurrency no longer helps.
 :::
 
-This steady-state estimate assumes independent, parallelizable requests with constant latency. It ignores startup, retries and backoff.
+Each request fetches one page. This steady-state estimate assumes independent, parallelizable requests with constant latency. It ignores startup, retries and backoff.

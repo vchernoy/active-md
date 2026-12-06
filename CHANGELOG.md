@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Radio groups look like the other controls: no fieldset frame, a plain legend above evenly spaced options, and standalone-control spacing (#191).
+
 ## 0.18.1
 
 - Explain forbidden characters such as `<` and `>=` in unquoted directive attributes with a positioned quoting hint (#172).

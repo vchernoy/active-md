@@ -13,6 +13,9 @@
   vertical-align: middle;
   flex-wrap: wrap;
 }
+/* An inline control is taller than a line of text. Without room above and below it, boxes on
+   consecutive lines (a list of inline :edit controls) touch or overlap their borders. */
+.active-doc :not(.active-control) > .active-input:not(.active-input-radio) { margin-block: 0.15em; }
 .active-doc .active-input:has(> .active-input-label) { max-width: 100%; }
 .active-doc .active-input > .active-input-label { min-width: 0; overflow-wrap: anywhere; }
 .active-doc .active-input :is(input[type="number"], input[data-active-format]) {

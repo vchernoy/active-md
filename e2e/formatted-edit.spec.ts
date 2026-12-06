@@ -119,3 +119,28 @@ test('a tap on a step button steps without focusing the box, so no phone keyboar
   await expect(box).not.toBeFocused();
   await context.close();
 });
+
+test('inline boxes on consecutive list lines keep a gap instead of touching borders', async ({ page }) => {
+  const { build } = await import('vite');
+  const bundle = await build({ configFile: false, logLevel: 'silent', build: { write: false,
+    lib: { entry: new URL('../packages/runtime/src/index.ts', import.meta.url).pathname, name: 'ActiveRuntime', formats: ['iife'] },
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  } });
+  const outputs = Array.isArray(bundle) ? bundle : [bundle];
+  const code = outputs.flatMap(output => 'output' in output ? output.output : []).find(output => output.type === 'chunk');
+  if (!code || code.type !== 'chunk') throw new Error('No runtime browser bundle');
+  // The API throughput example's list: one inline box per item, taller than a line of text.
+  const list = '```calc\ninput records = 1000000 in 1..100000000\ninput pageSize = 100 in 1..10000\ninput latency = 200 in 1..5000\ninput limit = 20 in 1..1000\n```\n\n'
+    + '- Records: :edit[Records]{input=records step=1 format=int}\n- Records/request: :edit[Per request]{input=pageSize step=1 format=int}\n'
+    + '- Latency (ms): :edit[Latency]{input=latency step=1}\n- Rate limit: :edit[Rate limit]{input=limit step=1 format=int}';
+  const rendered = renderActive(list, { locale: 'en-US' });
+  expect(rendered.messages).toEqual([]);
+  for (const zoom of [1, 1.5]) {
+    await page.setContent(`<style>${style} body { zoom: ${zoom}; }</style>${rendered.html}`);
+    await page.addScriptTag({ content: code.code });
+    await page.evaluate(() => (window as unknown as { ActiveRuntime: { mount(root: HTMLElement, options: { locale: string }): unknown } }).ActiveRuntime.mount(document.body, { locale: 'en-US' }));
+    const boxes = await page.locator('li input').evaluateAll(inputs => inputs.map(input => input.getBoundingClientRect()).map(r => ({ top: r.top, bottom: r.bottom })));
+    expect(boxes).toHaveLength(4);
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.top - boxes[i - 1]!.bottom).toBeGreaterThanOrEqual(3);
+  }
+});

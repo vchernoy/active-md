@@ -18,24 +18,34 @@ minutes = seconds / 60
 
 **Concurrent requests:** :slider[Concurrent requests]{input=concurrency step=1}
 
-Records: :edit[Records]{input=records step=1}; records/page: :edit[Records per page]{input=pageSize step=1}.
-
-Latency (ms/request): :edit[Latency in milliseconds]{input=latencyMs step=1}; rate limit (requests/sec): :edit[Rate limit]{input=rateLimit step=1}.
+- Records: :edit[Records]{input=records step=1 format=int}
+- Records/page: :edit[Records per page]{input=pageSize step=1 format=int}
+- Latency (ms/request): :edit[Latency in milliseconds]{input=latencyMs step=1 format=int}
+- Rate limit (requests/sec): :edit[Rate limit]{input=rateLimit step=1 format=int}
 
 **Estimated time: :value[minutes]{format=fixed:1} minutes** for :value[requestsNeeded]{format=int} requests at :value[throughput]{format=fixed:1} requests/sec.
 
 $$
 \begin{aligned}
 R 
-  &= \left\lceil \frac{ {{records | int}} }{ {{pageSize | int}} } \right\rceil \\
-  &= {{requestsNeeded | int}}
+  &= \left\lceil \frac{ {{records | int}} \text{ records} }{ {{pageSize | int}} \text{ records/page} } \right\rceil \text{ × 1 request/page} \\
+  &= {{requestsNeeded | int}} \text{ requests}
+\end{aligned}
+$$
+
+$$
+\begin{aligned}
+R
+  &= \left\lceil \frac{ {{records | int}}\,\text{records} }{ {{pageSize | int}}\,\text{records/page} } \right\rceil
+     \times \frac{1\,\text{request}}{1\,\text{page}} \\
+  &= {{requestsNeeded | int}}\,\text{requests}
 \end{aligned}
 $$
 
 $$
 \begin{aligned}
 q 
-  &= \min\left(\frac{ {{concurrency | int}} }{ {{latencySeconds}} }, {{rateLimit}}\right) \\
+  &= \min\left(\frac{ {{concurrency | int}} \text{ requests} }{ {{latencySeconds}} \text{ s} }, {{rateLimit}} \text{ request/s} \right) \\
   &= {{throughput}} \text{ requests/s}
 \end{aligned}
 $$
@@ -43,7 +53,8 @@ $$
 $$
 \begin{aligned}
 T 
-  &= \frac{ {{requestsNeeded | int}} }{ {{throughput}} } = {{seconds | fixed:0}} \text{ s} \\
+  &= \frac{ {{requestsNeeded | int}} \text{ requests} }{ {{throughput}} \text{ requests/s} } \\
+  &= {{seconds | fixed:0}} \text{ s} \\
   &= {{minutes | fixed:1}} \text{ min}
 \end{aligned}
 $$

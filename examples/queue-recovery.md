@@ -18,25 +18,26 @@ minutes = backlog / max(spare, 1) / 60
 When the worker restarts, **:value[backlog]{format=int} messages** are waiting.
 
 $$
-B = \lambda \cdot t \cdot 60
-     = {{arrivals}} \times {{outage}} \times 60
-     = {{backlog | int}} \text{ messages}
-$$
-
-$$
-s = \mu - \lambda
-     = {{capacity}} - {{arrivals}}
-     = {{spare | int}} \text{ messages/s}
+\begin{aligned}
+B &= \lambda \cdot t \cdot 60 \\
+     &= {{arrivals}} \times {{outage}} \times 60 \\
+     &= {{backlog | int}} \text{ messages} \\
+s &= \mu - \lambda \\
+     &= {{capacity}} - {{arrivals}} \\
+     &= {{spare | int}} \text{ messages/s}
+\end{aligned}
 $$
 
 :::when[spare > 0]
 The queue drains in about **:value[minutes]{format=fixed:1} minutes after restart**. Only the spare capacity reduces the backlog; the rest handles new arrivals.
 
 $$
-T = \frac{B}{s}
-     = \frac{ {{backlog | int}} }{ {{spare | int}} }
-     = {{minutes * 60 | fixed:1}} \text{ s}
-     = {{minutes | fixed:1}} \text{ min}
+\begin{aligned}
+T &= \frac{B}{s} \\
+     &= \frac{ {{backlog | int}} }{ {{spare | int}} } \\
+     &= {{minutes * 60 | fixed:1}} \text{ s} \\
+     &= {{minutes | fixed:1}} \text{ min}
+\end{aligned}
 $$
 :::
 

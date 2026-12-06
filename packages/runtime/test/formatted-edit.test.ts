@@ -2,7 +2,8 @@
 import { renderActive } from '@vchernoy/remark-active';
 import { describe, expect, it } from 'vitest';
 import { mount } from '../src/index.js';
-import { boxFormat, boxWidth, parseBox, stepBox } from '../src/formatted-input.js';
+import { boxFormat, boxWidth, parseBox, showBox, stepBox } from '../src/formatted-input.js';
+import { parseFormat, type Format } from '@vchernoy/calc';
 
 const calc = '```calc\ninput balance = 1500000 in 0..100000000\ninput rate = 2.5 in 0..20\ninput delta = -1200\nresult = balance * 2\n```\n\n';
 
@@ -32,6 +33,15 @@ describe('parseBox', () => {
     expect(parseBox('−1 200', 'ru-RU')).toBe(-1200);
     expect(parseBox('1500000', 'ru-RU')).toBe(1500000);
   });
+  it.each(['ar-EG', 'fa-IR', 'he-IL', 'hi-IN', 'de-CH', 'fr-FR'])('reads back what it shows in %s', locale => {
+    for (const spec of ['int', 'fixed:2']) {
+      const box = { format: parseFormat(spec) as Format, digits: spec === 'int' ? 0 : 2, locale };
+      for (const value of [0, 7, -1200, 1500000, -98765.43]) {
+        const shown = spec === 'int' ? Math.round(value) : value;
+        expect(parseBox(showBox(shown, box), locale)).toBe(shown);
+      }
+    }
+  });
   it('reads empty or other text as NaN', () => {
     for (const text of ['', ' ', 'abc', '1,2,3x', '1..2', '--1']) expect(parseBox(text, 'en-US')).toBeNaN();
   });
@@ -42,6 +52,8 @@ describe('stepBox and boxWidth', () => {
     expect(stepBox(0.1, 1, '0.2', '', '')).toBe(0.3);
     expect(stepBox(99, 1, '5', '0', '100')).toBe(100);
     expect(stepBox(1, -1, 'any', '0', '')).toBe(0);
+    expect(stepBox(2.5, 1, '1', '', '')).toBe(3.5);
+    expect(stepBox(0.0000001, 1, '1e-7', '', '')).toBe(0.0000002);
   });
   it('fits the widest formatted bound', () => {
     const input = document.createElement('input');
@@ -128,6 +140,28 @@ describe('runtime', () => {
     slider.value = '3000000';
     slider.dispatchEvent(new Event('input', { bubbles: true }));
     expect(box('balance').value).toBe('3,000,000');
+  });
+  it('shows a peer\'s value unrounded and keeps it across a remount', () => {
+    const md = calc + '::edit[Rate]{input=rate format=fixed:1}\n\n::edit[Rate plain]{input=rate}\n\n:value[rate]';
+    const { host, box, handle } = setup(md);
+    const plain = host.querySelector<HTMLInputElement>('input[type="number"]')!;
+    plain.value = '3.25';
+    plain.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(box('rate').value).toBe('3.25');
+    handle.destroy();
+    mount(host, { locale: 'en-US' });
+    expect(host.querySelector('output[data-active-value="rate"]')!.textContent).toBe('3.25');
+  });
+  it('steps a fractional value by a whole step without losing its decimals', () => {
+    const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:1}');
+    box('rate').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    expect(box('rate').value).toBe('3.5');
+  });
+  it('mounts untouched in a locale with its own digits', () => {
+    const { box } = setup(calc + '::edit[Balance]{input=balance format=int}', 'ar-EG');
+    expect(box('balance').hasAttribute('aria-invalid')).toBe(false);
+    box('balance').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    expect(box('balance').getAttribute('aria-valuenow')).toBe('1500001');
   });
   it('shows the value in the mount locale when it differs from the render locale', () => {
     expect(setup(calc + '::edit[Balance]{input=balance format=int}', 'en-US', 'ru-RU').box('balance').value).toBe(new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(1500000));

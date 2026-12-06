@@ -1,5 +1,5 @@
 import { inputWidth } from './input-width.js';
-import { boxFormat, boxWidth, parseBox, showBox, showsExactly, stepBox, type BoxFormat } from './formatted-input.js';
+import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBox, type BoxFormat } from './formatted-input.js';
 import { mountQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
 import { createSession, formatNumber, parse, parseFormat, type Format, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
@@ -69,7 +69,7 @@ function controlValue(input: Control): number {
 /** A formatted box announces the last accepted value as a spin button does. */
 function announceBox(input: HTMLInputElement, value: number, box: BoxFormat): void {
   input.setAttribute('aria-valuenow', String(value));
-  input.setAttribute('aria-valuetext', showBox(value, box));
+  input.setAttribute('aria-valuetext', showExact(value, box));
 }
 
 function differsFromDefault(input: Control): boolean {
@@ -84,7 +84,8 @@ function writeControl(input: Control, value: number): void {
   } else {
     const box = boxes.get(input as HTMLInputElement);
     if (box) {
-      input.value = showBox(value, box);
+      // Values from peers, the session or initialInputs may have more decimals than the format; never round them.
+      input.value = showExact(value, box);
       announceBox(input as HTMLInputElement, value, box);
     } else input.value = String(value);
   }
@@ -488,7 +489,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       // The renderer wrote the value in its own locale; show it in this one unless the browser restored an edit.
       const rendered = Number(input.getAttribute('aria-valuenow'));
       if (input.value === input.defaultValue && Number.isFinite(rendered)) {
-        input.defaultValue = showBox(rendered, box);
+        input.defaultValue = showExact(rendered, box);
         input.value = input.defaultValue;
         announceBox(input, rendered, box);
       }
@@ -535,7 +536,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         const current = session.get(name);
         const from = !Number.isNaN(typed) ? typed : current?.kind === 'value' ? current.value : NaN;
         if (Number.isNaN(from)) return;
-        input.value = showBox(stepBox(from, event.key === 'ArrowUp' ? 1 : -1, input.step, input.min, input.max), box);
+        input.value = showExact(stepBox(from, event.key === 'ArrowUp' ? 1 : -1, input.step, input.min, input.max), box);
         apply();
       };
       input.addEventListener('change', commit);

@@ -54,3 +54,11 @@ for (const saved of [false, true]) {
     else await expect(page.locator('#doc')).not.toContainText('How long will it take to fetch');
   });
 }
+
+
+test('a damaged demo share warns instead of silently presenting the canonical example', async ({ page }) => {
+  await page.goto(address + 'demo/#doc=1.bad!');
+  await expect(page.locator('[data-active-value="minutes"]')).toHaveText('33.3');
+  await expect(page.locator('#status')).toContainText('That share link is damaged; showing the demo example instead.');
+  await expect(page.locator('#status')).toContainText('Your regular Playground draft is kept.');
+});

@@ -202,10 +202,12 @@ async function start(): Promise<void> {
   source.value = saved ?? example;
   const before = revision;
   let fromLink: string | undefined;
+  let damagedLink = false;
   try {
     fromLink = await decodeDocument(location.hash);
   } catch {
-    say('That share link is damaged; showing your last document instead.');
+    damagedLink = true;
+    say(isDemo ? 'That share link is damaged; showing the demo example instead. Your regular Playground draft is kept.' : 'That share link is damaged; showing your last document instead.');
   }
   // If the reader typed or loaded the example meanwhile, their text wins (their edit already dropped the hash).
   if (revision !== before) return;
@@ -213,7 +215,7 @@ async function start(): Promise<void> {
   // A shared link and a first visit (the example) open as a page, so newcomers see the
   // document working before its source; a document you saved in this browser opens for editing.
   setMode(fromLink !== undefined || saved === null ? 'view' : 'edit', false);
-  if (isDemo) say('Demo edits stay in this tab. Your regular Playground draft is kept. Use Share link to keep a copy.');
+  if (isDemo && !damagedLink) say('Demo edits stay in this tab. Your regular Playground draft is kept. Use Share link to keep a copy.');
   else if (fromLink !== undefined) say('Opened a shared document. Editing it replaces the document saved in this browser.');
 }
 

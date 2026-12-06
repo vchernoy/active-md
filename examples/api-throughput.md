@@ -24,11 +24,29 @@ Latency (ms/request): :edit[Latency in milliseconds]{input=latencyMs step=1}; ra
 
 **Estimated time: :value[minutes]{format=fixed:1} minutes** for :value[requestsNeeded]{format=int} requests at :value[throughput]{format=fixed:1} requests/sec.
 
-$$R = \left\lceil \frac{ {{records | int}} }{ {{pageSize | int}} } \right\rceil = {{requestsNeeded | int}}$$
+$$
+\begin{aligned}
+R 
+  &= \left\lceil \frac{ {{records | int}} }{ {{pageSize | int}} } \right\rceil \\
+  &= {{requestsNeeded | int}}
+\end{aligned}
+$$
 
-$$q = \min\left(\frac{ {{concurrency | int}} }{ {{latencySeconds}} }, {{rateLimit}}\right) = {{throughput}} \text{ requests/s}$$
+$$
+\begin{aligned}
+q 
+  &= \min\left(\frac{ {{concurrency | int}} }{ {{latencySeconds}} }, {{rateLimit}}\right) \\
+  &= {{throughput}} \text{ requests/s}
+\end{aligned}
+$$
 
-$$T = \frac{ {{requestsNeeded | int}} }{ {{throughput}} } = {{seconds | fixed:0}} \text{ s} = {{minutes | fixed:1}} \text{ min}$$
+$$
+\begin{aligned}
+T 
+  &= \frac{ {{requestsNeeded | int}} }{ {{throughput}} } = {{seconds | fixed:0}} \text{ s} \\
+  &= {{minutes | fixed:1}} \text{ min}
+\end{aligned}
+$$
 
 :::when[parallelThroughput < rateLimit]
 **Concurrency and latency are binding.** More concurrent requests reduce the estimated time.

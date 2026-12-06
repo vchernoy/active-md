@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Playground: an **Examples** picker offers the built-in sample, API throughput and queue recovery (named `?example=` links still work), and reader values survive a reload in the same browser, separately for the draft and each example. Reset values, editing source and loading an example restore authored defaults; share links still carry authored defaults only (#203).
+
 ## 0.18.3
 
 - Formatted number boxes (`:edit{format=…}`) get step buttons like native number boxes: a press steps, holding repeats, and the button at a bound is disabled. They stay out of the Tab order and the accessibility tree (#197).

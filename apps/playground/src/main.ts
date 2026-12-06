@@ -13,15 +13,23 @@ import './style.css';
 
 // A demo visit never reads or replaces the regular Playground draft. Demo edits are tab-local.
 // Resolve only bundled IDs; unknown names never become fetch paths. Keep the shipped route as an alias.
-const exampleId = new URLSearchParams(location.search).get('example');
-const namedExample = exampleId === 'api-rate-limit' ? DEMO : exampleId === 'queue-recovery' ? QUEUE : undefined;
+const EXAMPLES = { sample: SAMPLE, 'api-rate-limit': DEMO, 'queue-recovery': QUEUE } as const;
+type ExampleId = keyof typeof EXAMPLES;
+const isExampleId = (id: string | null): id is ExampleId => id !== null && Object.hasOwn(EXAMPLES, id);
+const requested = new URLSearchParams(location.search).get('example');
 const demoAlias = /\/demo\/(?:index\.html)?$/.test(location.pathname);
-const isDemo = namedExample !== undefined || demoAlias;
-const example = namedExample ?? (demoAlias ? DEMO : SAMPLE);
+/** The named example this page shows, or undefined for the regular Playground (the draft). */
+const exampleId: ExampleId | undefined = isExampleId(requested) ? requested : demoAlias ? 'api-rate-limit' : undefined;
+const isDemo = exampleId !== undefined;
+const example = EXAMPLES[exampleId ?? 'sample'];
+/** The Playground's own address, without the /demo/ alias, query or hash. */
+const home = location.pathname.replace(/demo\/(?:index\.html)?$/, '');
 
 const STORE_KEY = 'active-md.playground.source.v1';
 const STYLE_KEY = 'active-md.playground.style.v1';
 const LEGACY_SKETCH_KEY = 'active-md.playground.sketch.v1';
+// Reader values (#203), one entry per document context: the draft and each named example.
+const INPUTS_KEY = `active-md.playground.inputs.v1:${exampleId ?? 'draft'}`;
 const locale = navigator.language || 'en-US';
 // The page ships KaTeX's CSS and fonts (bundled, no network), so use its HTML output; MathML stays for screen readers.
 const output = 'htmlAndMathml' as const;
@@ -53,6 +61,43 @@ function save(): void {
 
 function stored(): string | null {
   try { return localStorage.getItem(STORE_KEY); } catch { return null; }
+}
+
+/** FNV-1a: saved reader values apply only to the exact source they were chosen for. */
+function fingerprint(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return `${text.length}:${(h >>> 0).toString(36)}`;
+}
+
+/** Reader values saved in this browser for this context and exactly this source; malformed entries are dropped. */
+function savedInputs(text: string): Map<string, number> | undefined {
+  if (!rememberInputs) return undefined;
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(INPUTS_KEY) ?? 'null');
+    if (!saved || typeof saved !== 'object') return undefined;
+    const { source: print, inputs } = saved as { source?: unknown; inputs?: unknown };
+    if (print !== fingerprint(text) || !inputs || typeof inputs !== 'object') return undefined;
+    const values = new Map<string, number>();
+    for (const [name, value] of Object.entries(inputs)) if (typeof value === 'number' && Number.isFinite(value)) values.set(name, value);
+    return values.size ? values : undefined;
+  } catch { return undefined; }
+}
+
+function saveInputs(text: string, values: ReadonlyMap<string, number>): void {
+  if (!rememberInputs) return;
+  try { localStorage.setItem(INPUTS_KEY, JSON.stringify({ source: fingerprint(text), inputs: Object.fromEntries(values) })); } catch { /* storage may be blocked */ }
+}
+
+/**
+ * A shared link always opens with authored defaults, even in a browser that saved values for the
+ * same text; values are remembered again once the reader edits it or loads an example.
+ */
+let rememberInputs = true;
+
+function forgetInputs(): void {
+  if (!rememberInputs) return; // A shared link never clears the values saved for the draft.
+  try { localStorage.removeItem(INPUTS_KEY); } catch { /* storage may be blocked */ }
 }
 
 function showProblems(messages: RenderMessage[]): void {
@@ -95,9 +140,15 @@ function stopView(preserve = true): void {
 function showView(): void {
   stopView();
   // Quizzes (#48): the manifest goes to the runtime directly; answers never enter the HTML.
-  const { html, quiz } = renderActive(source.value, { locale, output, quizManifest: true });
+  const text = source.value;
+  const { html, quiz } = renderActive(text, { locale, output, quizManifest: true });
   doc.innerHTML = html; // sanitized by the renderer: raw HTML dropped, rehype-sanitize, KaTeX with trust: false
-  live = mount(doc, { locale, output, ...(readerInputs ? { initialInputs: readerInputs } : {}), ...(quiz ? { quiz } : {}), loadKatex: async () => katex });
+  // Values from this tab win; otherwise values saved in this browser for this exact source (#203).
+  // The runtime validates them against the current schema and controls, ignoring stale ones.
+  const initialInputs = readerInputs ?? savedInputs(text);
+  const mounted = live = mount(doc, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}), loadKatex: async () => katex });
+  // Remember accepted reader values only; the source and share links keep authored defaults.
+  mounted.session.subscribe(() => saveInputs(text, mounted.session.inputValues()));
   stopMathScroll = watchMathScroll(doc, $('math-scroll-hint'));
 }
 
@@ -129,6 +180,8 @@ function dropShareHash(): void {
 
 source.addEventListener('input', () => {
   stopView(false);
+  rememberInputs = true;
+  forgetInputs();
   dropShareHash();
   save();
   clearTimeout(pendingCheck);
@@ -163,10 +216,29 @@ try {
 setStyle(savedStyle, false);
 styleSelect.addEventListener('change', () => setStyle(activeStyle(styleSelect.value)));
 
-$('sample').addEventListener('click', () => {
-  if (source.value !== example && source.value.trim() && !confirm('Replace your text with the example?')) return;
+// Examples picker (#203). The sample replaces the regular draft (after confirmation), as Example
+// always did; a named example opens at its own address, so the draft is kept. Choosing the example
+// already shown resets it to the authored text.
+const picker = $<HTMLSelectElement>('examples');
+picker.addEventListener('change', () => {
+  const id = picker.value;
+  picker.value = '';
+  if (!isExampleId(id)) return;
+  const text = EXAMPLES[id];
+  const here = id === (exampleId ?? 'sample');
+  // In place, the text is replaced. Leaving a named example loses its tab-local edits; leaving the
+  // regular Playground keeps the saved draft.
+  const edited = source.value !== text && source.value.trim() !== '';
+  if (here ? edited && !confirm('Replace your text with the example?')
+    : isDemo && source.value !== example && !confirm('Open another example? Your edits to this one are not saved.')) return;
+  if (!here) {
+    location.assign(`${home}?example=${id}`);
+    return;
+  }
   stopView(false);
-  source.value = example;
+  rememberInputs = true;
+  forgetInputs();
+  source.value = text;
   dropShareHash();
   save();
   setMode(mode, false);
@@ -176,6 +248,7 @@ $('sample').addEventListener('click', () => {
 $('reset-values').addEventListener('click', () => {
   live?.resetInputs();
   readerInputs = undefined;
+  forgetInputs();
   say('Reader values reset to authored defaults.');
 });
 
@@ -216,7 +289,7 @@ async function start(): Promise<void> {
   }
   // If the reader typed or loaded the example meanwhile, their text wins (their edit already dropped the hash).
   if (revision !== before) return;
-  if (fromLink !== undefined) { stopView(false); source.value = fromLink; }
+  if (fromLink !== undefined) { stopView(false); rememberInputs = false; source.value = fromLink; }
   // A shared link and a first visit (the example) open as a page, so newcomers see the
   // document working before its source; a document you saved in this browser opens for editing.
   setMode(fromLink !== undefined || saved === null ? 'view' : 'edit', false);

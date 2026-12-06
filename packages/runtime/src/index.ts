@@ -66,10 +66,18 @@ function controlValue(input: Control): number {
   return input.valueAsNumber;
 }
 
-/** A formatted box announces the last accepted value as a spin button does. */
+/** The mouse step buttons a formatted box gets, since browsers draw arrows only on type="number" (#197). */
+const steppers = new WeakMap<HTMLInputElement, { up: HTMLButtonElement; down: HTMLButtonElement }>();
+
+/** A formatted box announces the last accepted value as a spin button does, and disables a step button at its bound. */
 function announceBox(input: HTMLInputElement, value: number, box: BoxFormat): void {
   input.setAttribute('aria-valuenow', String(value));
   input.setAttribute('aria-valuetext', showExact(value, box));
+  const stepper = steppers.get(input);
+  if (stepper) {
+    stepper.up.disabled = input.max !== '' && value >= Number(input.max);
+    stepper.down.disabled = input.min !== '' && value <= Number(input.min);
+  }
 }
 
 function differsFromDefault(input: Control): boolean {
@@ -528,20 +536,26 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         const value = parseBox(input.value, box.locale);
         if (!Number.isNaN(value) && !input.hasAttribute('aria-invalid') && showsExactly(value, box)) input.value = showBox(value, box);
       };
-      // Arrow keys step like a number box, from the typed value or else the last accepted one.
-      const step = (event: KeyboardEvent): void => {
-        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-        event.preventDefault();
+      // Step like a number box, from the typed value or else the last accepted one.
+      const stepBy = (direction: 1 | -1): void => {
         const typed = parseBox(input.value, box.locale);
         const current = session.get(name);
         const from = !Number.isNaN(typed) ? typed : current?.kind === 'value' ? current.value : NaN;
         if (Number.isNaN(from)) return;
-        input.value = showExact(stepBox(from, event.key === 'ArrowUp' ? 1 : -1, input.step, input.min, input.max), box);
+        input.value = showExact(stepBox(from, direction, input.step, input.min, input.max), box);
         apply();
+      };
+      const step = (event: KeyboardEvent): void => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        stepBy(event.key === 'ArrowUp' ? 1 : -1);
       };
       input.addEventListener('change', commit);
       input.addEventListener('keydown', step);
       cleanups.push(() => { input.removeEventListener('change', commit); input.removeEventListener('keydown', step); });
+      cleanups.push(addStepper(input, stepBy));
+      const accepted = session.get(name);
+      if (accepted?.kind === 'value') announceBox(input, accepted.value, box);
     }
     restorable.push({ name, input, apply });
   }
@@ -593,6 +607,60 @@ function outsideControl(input: Control, value: number): string | undefined {
   const show = (n: number) => box ? showBox(n, box) : String(n);
   if (Number.isFinite(min) && Number.isFinite(max)) return `enter a number from ${show(min)} to ${show(max)}`;
   return Number.isFinite(min) ? `enter a number of at least ${show(min)}` : `enter a number of at most ${show(max)}`;
+}
+
+/**
+ * Two step buttons inside a formatted box's right edge, like the native number-box arrows. A press steps once,
+ * holding repeats. They are mouse and touch affordances only: skipped by Tab and hidden from assistive technology,
+ * because the spin button already steps with ArrowUp/ArrowDown. Returns the cleanup that restores the markup.
+ */
+function addStepper(input: HTMLInputElement, stepBy: (direction: 1 | -1) => void): () => void {
+  const doc = input.ownerDocument;
+  const wrap = doc.createElement('span');
+  wrap.className = 'active-stepped';
+  const stepper = doc.createElement('span');
+  stepper.className = 'active-stepper';
+  stepper.setAttribute('aria-hidden', 'true');
+  const button = (direction: 1 | -1): HTMLButtonElement => {
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.tabIndex = -1;
+    b.className = direction === 1 ? 'active-step-up' : 'active-step-down';
+    b.dataset.activeStep = direction === 1 ? 'up' : 'down';
+    return b;
+  };
+  const up = button(1), down = button(-1);
+  stepper.append(up, down);
+  input.replaceWith(wrap);
+  wrap.append(input, stepper);
+  steppers.set(input, { up, down });
+
+  let delay: ReturnType<typeof setTimeout> | undefined;
+  let repeat: ReturnType<typeof setInterval> | undefined;
+  const stop = (): void => { clearTimeout(delay); clearInterval(repeat); delay = repeat = undefined; };
+  const press = (event: Event): void => {
+    const target = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-active-step]');
+    if (!target || target.disabled || (event as PointerEvent).button > 0) return;
+    // Keep the caret and focus in the box (no focus ring on a hidden button, no text selection while holding);
+    // a tap leaves focus alone so a phone doesn't open its keyboard.
+    event.preventDefault();
+    if ((event as PointerEvent).pointerType !== 'touch') input.focus({ preventScroll: true });
+    const direction = target.dataset.activeStep === 'up' ? 1 : -1;
+    stop();
+    stepBy(direction);
+    delay = setTimeout(() => {
+      repeat = setInterval(() => { if (target.disabled) stop(); else stepBy(direction); }, 60);
+    }, 400);
+  };
+  stepper.addEventListener('pointerdown', press);
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) stepper.addEventListener(type, stop);
+  doc.defaultView?.addEventListener('blur', stop);
+  return () => {
+    stop();
+    doc.defaultView?.removeEventListener('blur', stop);
+    steppers.delete(input);
+    wrap.replaceWith(input);
+  };
 }
 
 const SVG = 'http://www.w3.org/2000/svg';

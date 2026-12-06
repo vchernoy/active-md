@@ -46,3 +46,76 @@ test('a formatted box groups digits, reads typed text, steps with arrows and syn
   await expect(box).toHaveAttribute('aria-invalid', 'true');
   expect(group(await result.textContent() ?? '')).toBe('6 000 000');
 });
+
+test('step buttons step with the mouse, repeat while held, stay out of Tab order and the accessibility tree (#197)', async ({ page }) => {
+  const { build } = await import('vite');
+  const bundle = await build({ configFile: false, logLevel: 'silent', build: { write: false,
+    lib: { entry: new URL('../packages/runtime/src/index.ts', import.meta.url).pathname, name: 'ActiveRuntime', formats: ['iife'] },
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  } });
+  const outputs = Array.isArray(bundle) ? bundle : [bundle];
+  const code = outputs.flatMap(output => 'output' in output ? output.output : []).find(output => output.type === 'chunk');
+  if (!code || code.type !== 'chunk') throw new Error('No runtime browser bundle');
+  const source = '```calc\ninput contribution = 5000 in 0..100000\ninput years = 18 in 0..50\n```\n\n'
+    + '::edit[Yearly contribution]{input=contribution format=int step=500}\n\n::edit[Years]{input=years}\n\nAfter.';
+  const rendered = renderActive(source, { locale: 'en-US' });
+  expect(rendered.messages).toEqual([]);
+  await page.setContent(`<!doctype html><style>${style}</style>${rendered.html}`);
+  await page.addScriptTag({ content: code.code });
+  await page.evaluate(() => (window as unknown as { ActiveRuntime: { mount(root: HTMLElement, options: { locale: string }): unknown } }).ActiveRuntime.mount(document.body, { locale: 'en-US' }));
+
+  const box = page.getByRole('spinbutton', { name: 'Yearly contribution' });
+  const up = page.locator('.active-step-up'), down = page.locator('.active-step-down');
+  // The buttons sit inside the box's right edge.
+  const [b, u, d] = await Promise.all([box.boundingBox(), up.boundingBox(), down.boundingBox()]);
+  expect(u!.x + u!.width).toBeLessThanOrEqual(b!.x + b!.width);
+  expect(u!.x).toBeGreaterThan(b!.x + b!.width / 2);
+  expect(u!.y + u!.height).toBeLessThanOrEqual(d!.y + 1);
+
+  await up.click();
+  await expect(box).toHaveValue('5,500');
+  await expect(box).toBeFocused();
+  await down.click();
+  await down.click();
+  await expect(box).toHaveValue('4,500');
+
+  await up.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(800);
+  await page.mouse.up();
+  const held = Number((await box.inputValue()).replace(/,/g, ''));
+  expect(held).toBeGreaterThanOrEqual(6000);
+  await page.waitForTimeout(300);
+  expect(Number((await box.inputValue()).replace(/,/g, ''))).toBe(held);
+
+  // Tab goes from the formatted box straight to the next control; the buttons are not in the accessibility tree.
+  await box.focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('spinbutton', { name: 'Years' })).toBeFocused();
+  expect(await page.getByRole('button').count()).toBe(0);
+
+  await box.fill('100,000');
+  await expect(up).toBeDisabled();
+  await expect(down).toBeEnabled();
+});
+
+test('a tap on a step button steps without focusing the box, so no phone keyboard opens (#197)', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 700 } });
+  const page = await context.newPage();
+  const { build } = await import('vite');
+  const bundle = await build({ configFile: false, logLevel: 'silent', build: { write: false,
+    lib: { entry: new URL('../packages/runtime/src/index.ts', import.meta.url).pathname, name: 'ActiveRuntime', formats: ['iife'] },
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  } });
+  const code = (Array.isArray(bundle) ? bundle : [bundle]).flatMap(output => 'output' in output ? output.output : []).find(output => output.type === 'chunk');
+  if (!code || code.type !== 'chunk') throw new Error('No runtime browser bundle');
+  const rendered = renderActive('```calc\ninput n = 5000 in 0..100000\n```\n\n::edit[Amount]{input=n format=int step=500}', { locale: 'en-US' });
+  await page.setContent(`<!doctype html><style>${style}</style>${rendered.html}`);
+  await page.addScriptTag({ content: code.code });
+  await page.evaluate(() => (window as unknown as { ActiveRuntime: { mount(root: HTMLElement, options: { locale: string }): unknown } }).ActiveRuntime.mount(document.body, { locale: 'en-US' }));
+  const box = page.getByRole('spinbutton', { name: 'Amount' });
+  await page.locator('.active-step-up').tap();
+  await expect(box).toHaveValue('5,500');
+  await expect(box).not.toBeFocused();
+  await context.close();
+});

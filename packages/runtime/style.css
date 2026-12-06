@@ -22,6 +22,47 @@
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
+/* Formatted boxes are text inputs, which browsers draw without step arrows; the runtime adds its own (#197). */
+.active-doc .active-stepped { position: relative; display: inline-flex; max-width: 100%; vertical-align: middle; }
+.active-doc .active-stepped > input { padding-inline-end: 1.5em; }
+.active-doc .active-stepper {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline-end: 2px;
+  width: 1.15em;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.active-doc .active-stepper > button {
+  all: unset;
+  position: relative;
+  flex: 1;
+  border-radius: 2px;
+  color: inherit;
+  opacity: 0.6;
+  cursor: default;
+  touch-action: manipulation;
+}
+.active-doc .active-stepper > button::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  border-inline: 0.27em solid transparent;
+}
+.active-doc .active-stepper > .active-step-up::before { border-block-end: 0.32em solid currentColor; }
+.active-doc .active-stepper > .active-step-down::before { border-block-start: 0.32em solid currentColor; }
+.active-doc .active-stepper > button:hover { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
+.active-doc .active-stepper > button:active { background: color-mix(in srgb, currentColor 22%, transparent); }
+.active-doc .active-stepper > button:disabled { opacity: 0.2; background: none; }
+@media (pointer: coarse) {
+  .active-doc .active-stepper { width: 1.6em; }
+  .active-doc .active-stepped > input { padding-inline-end: 1.9em; }
+}
 .active-doc .active-input input[type="range"] {
   width: min(200px, 50vw);
   max-width: 100%;
@@ -151,7 +192,7 @@
     margin: 0;
   }
   .active-doc .active-control-group .active-input > .active-input-label { grid-column: 1; }
-  .active-doc .active-control-group .active-input > :is(input, select) { grid-column: 2; justify-self: start; }
+  .active-doc .active-control-group .active-input > :is(input, select, .active-stepped) { grid-column: 2; justify-self: start; }
   .active-doc .active-control-group .active-input > output { grid-column: 3; }
   .active-doc .active-control-group .active-input > input[type="range"] { width: min(200px, 100%); margin-inline: 0; }
   .active-doc .active-control-group > .active-control > .active-input-problem { grid-column: 2 / -1; }

@@ -1149,7 +1149,7 @@ and reset clear the message. Destroy removes runtime-owned messages and descript
 
 Accepted numeric inputs (including model-only inputs) stay in memory across Edit/View
 remounts while source is unchanged. Reset values restores authored defaults and clears
-validation. Editing source or loading an example discards reader state. Reader values
+validation. Editing source or loading an example in place discards reader state. Reader values
 never rewrite source or travel in share links; the share UI explicitly describes
 authored-default semantics.
 
@@ -1158,8 +1158,11 @@ localStorage under one key per context (`active-md.playground.inputs.v1:draft` a
 per named example), so examples are isolated from one another and from the draft. Each
 entry records a fingerprint of the exact source it was chosen for: a different source
 ignores it, and the runtime's `initialInputs` validation drops values that no longer fit
-the schema or a control's range. Editing source, loading an example and Reset values
-remove the entry, so authored defaults also return after the next reload.
+the schema or a control's range. Editing source, Reset values and loading an example in
+place (the sample into the draft, or the example already shown) remove the entry, so
+authored defaults also return after the next reload. Opening a different named example
+leaves every entry alone: that example comes back with its own saved values when its
+source still matches.
 
 The **Examples** picker lists the built-in sample, API throughput and queue recovery.
 The sample replaces the regular draft in place after confirmation, as the old Example

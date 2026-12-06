@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { encodeDocument } from '../apps/playground/src/share';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,13 +23,14 @@ test.afterAll(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
+for (const route of ['demo/', '?example=api-rate-limit']) {
 for (const saved of [false, true]) {
-  test(`demo is directly bookmarkable, reactive and draft-safe (saved draft: ${saved})`, async ({ page }) => {
+  test(`demo is directly bookmarkable, reactive and draft-safe (saved draft: ${saved}, route: ${route})`, async ({ page }) => {
     if (saved) await page.addInitScript(() => {
       if (localStorage.getItem('active-md.playground.source.v1') === null) localStorage.setItem('active-md.playground.source.v1', 'My existing draft');
     });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(address + 'demo/');
+    await page.goto(address + route);
     await expect(page.locator('#mode-view')).toHaveAttribute('aria-pressed', 'true');
     const minutes = page.locator('[data-active-value="minutes"]');
     await expect(minutes).toHaveText('33.3');
@@ -55,10 +57,33 @@ for (const saved of [false, true]) {
   });
 }
 
+}
 
 test('a damaged demo share warns instead of silently presenting the canonical example', async ({ page }) => {
   await page.goto(address + 'demo/#doc=1.bad!');
   await expect(page.locator('[data-active-value="minutes"]')).toHaveText('33.3');
   await expect(page.locator('#status')).toContainText('That share link is damaged; showing the demo example instead.');
   await expect(page.locator('#status')).toContainText('Your regular Playground draft is kept.');
+});
+
+
+test('unknown example IDs keep ordinary draft reopening and do not load arbitrary paths', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('active-md.playground.source.v1', 'Ordinary saved draft'));
+  const requests: string[] = [];
+  page.on('request', request => requests.push(request.url()));
+  for (const id of ['unknown', '../private.md', 'constructor']) {
+    await page.goto(address + '?example=' + encodeURIComponent(id));
+    await expect(page.locator('#source')).toHaveValue('Ordinary saved draft');
+    await expect(page.locator('#mode-edit')).toHaveAttribute('aria-pressed', 'true');
+  }
+  expect(requests.some(url => url.includes('/private.md'))).toBe(false);
+});
+
+test('a self-contained share fragment takes precedence over the named example', async ({ page }) => {
+  const hash = await encodeDocument('# Shared document\n\nExact shared content');
+  await page.goto(address + '?example=api-rate-limit' + hash);
+  await expect(page.locator('#doc')).toContainText('Exact shared content');
+  await expect(page.locator('#doc')).not.toContainText('How long will it take to fetch');
+  await page.locator('#mode-edit').click();
+  await expect(page.locator('#source')).toHaveValue('# Shared document\n\nExact shared content');
 });

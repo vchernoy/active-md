@@ -11,7 +11,9 @@ import '@vchernoy/active-runtime/styles.css';
 import './style.css';
 
 // A demo visit never reads or replaces the regular Playground draft. Demo edits are tab-local.
-const isDemo = /\/demo\/(?:index\.html)?$/.test(location.pathname);
+// Resolve only bundled IDs; unknown names never become fetch paths. Keep the shipped route as an alias.
+const isDemo = new URLSearchParams(location.search).get('example') === 'api-rate-limit'
+  || /\/demo\/(?:index\.html)?$/.test(location.pathname);
 const example = isDemo ? DEMO : SAMPLE;
 
 const STORE_KEY = 'active-md.playground.source.v1';

@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Inline controls get a little room above and below, so boxes on consecutive lines (for example a list of inline `:edit` fields) no longer touch or overlap their borders.
 - Playground: the reader-values help no longer says that loading any example restores authored defaults. Each example keeps its own saved values; editing source, Reset values or choosing the example already shown restores the defaults (#207).
 
 ## 0.18.4

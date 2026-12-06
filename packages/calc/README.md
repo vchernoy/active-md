@@ -20,7 +20,7 @@ formatNumber(r.kind === 'value' ? r.value : NaN, { kind: 'fixed', digits: 2 });
 s.compile('round(growth, 2)').evaluate();   // for :value[…] and {{…}} bindings
 ```
 
-v0 language: `input name = number [in min..max]`, `name = expression`; numbers, `+ - * / % ^`, unary minus, parentheses; `round(x[, digits])`, `min`, `max`, `abs`, `floor`, `ceil`, `sqrt`. Each name is defined once, and an expression uses only names defined above it. See [docs/DESIGN.md](../../docs/DESIGN.md) §0.
+Language: `input name = number [in min..max]`, `name = expression`; numbers, `+ - * / % ^`, unary minus, parentheses; comparisons, `and`/`or`/`not` and `if(…)`; `round(x[, digits])`, `floor`, `ceil`, `abs`, `sqrt`, `min`, `max`, `ln`, `log`, `exp`, `sin`/`cos`/`tan`, `asin`/`acos`/`atan`/`atan2`, `deg`, `rad`, `even`, `odd`, `rand`, `randInt`; constants `pi` and `e`. Each name is defined once, and an expression uses only names defined above it. See [docs/DESIGN.md](../../docs/DESIGN.md) §0.
 
 ## Choice self-check API (0.6.0)
 

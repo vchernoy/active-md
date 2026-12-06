@@ -1,6 +1,6 @@
 # Examples
 
-Real documents that show what active-md is for. Each one is plain Markdown: open it in the [playground](https://vchernoy.xyz/active-md/) or in a compatible host such as TypeBridge (Documents → Format → Markdown) and change the numbers. All examples use current readable edit/slider syntax and require ActiveMD 0.6.0 or later, as bundled by TypeBridge. The readable-controls example also includes an explicitly marked legacy compatibility comparison.
+Real documents that show what active-md is for. Each one is plain Markdown: open it in the [playground](https://vchernoy.xyz/active-md/) or in a compatible host such as TypeBridge (Documents → Format → Markdown) and change the numbers. All examples use current readable edit/slider syntax and require ActiveMD 0.6.0 or later; the pie example needs 0.14.0, bars 0.17.0, and the flow and visuals examples 0.18.0. The readable-controls example also includes an explicitly marked legacy compatibility comparison.
 
 | Example | What the reader changes |
 |---|---|

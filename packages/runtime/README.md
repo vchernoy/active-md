@@ -102,10 +102,10 @@ Without the option or with an incompatible manifest, quiz controls stay inert. A
 `seed=name` draws `name` within its declared range when the attempt starts and again on Retry (never
 on Check), so `rand`/`randInt` questions get a fresh variant and choice questions show their options
 in a seed-derived order (grading is by choice identity); pass `quizSeedSource` for reproducible
-draws. Completed-attempt notification is implemented on main (unreleased), as below;
+draws. Completed-attempt notification is available since 0.9.0, as below;
 draft/checked-attempt restore is not implemented.
 
-### Completed-attempt notification (unreleased)
+### Completed-attempt notification (0.9.0)
 
 ```ts
 const rendered = renderActive(markdown, { quizManifest: true });
@@ -151,7 +151,7 @@ all controls; a removed option retains the authored default. Pure calc sessions 
 not acquire widget domains. Source/defaults are never rewritten. Group/option labels
 are visible, unlike edit/slider bracket names. Optional CSS bounds long dropdowns
 and wraps group labels. Checkbox controls for calc inputs are not provided by these APIs;
-quizzes are described below.
+quizzes are described above.
 
 Radio groups use native names scoped per mounted group. They share numeric option
 validation, peer synchronization and reset behavior with selects.

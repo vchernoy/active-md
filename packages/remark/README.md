@@ -30,8 +30,7 @@ Use `## Later` with `[Jump](#later)`. Headings get unique GitHub-style slugs, an
 known local fragments are matched to sanitizer-prefixed IDs. Duplicate headings
 use numbered suffixes; Unicode works in literal or percent-encoded fragments.
 Raw HTML IDs remain disallowed. Slugs use initial rendered text and stay fixed
-when live values change. Unknown/external links are unchanged. This is current
-source behavior, requiring a future published version for consumers.
+when live values change. Unknown/external links are unchanged (0.6.2 and later).
 
 ## Safety
 

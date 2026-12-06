@@ -8,7 +8,7 @@ Real documents that show what active-md is for. Each one is plain Markdown: open
 | [Compound interest](compound-interest.md) | Deposit, rate and years; the formula is worked through with the reader's numbers |
 | [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, total cost and interest |
 | [Pancakes for any number of people](recipe-scaler.md) | Servings; the ingredient table rescales |
-| [Trip budget](trip-budget.md) | Radio travel choices, a lodging dropdown and synchronized number field; total and per-traveler costs |
+| [Splitting a trip](splitting-trip.md) | Radio travel choices, a room-rate menu synchronized with a grouped number box, `{{value}}` option labels; lodging, total and per-person share |
 | [Split the bill](split-the-bill.md) | Bill, tip and number of people |
 | [Running pace](running-pace.md) | Distance and time; pace, speed and a marathon estimate |
 | [Dropping a stone](free-fall.md) | Height and gravity: fall time and landing speed |

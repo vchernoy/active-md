@@ -28,30 +28,11 @@ minutes = seconds / 60
 $$
 \begin{aligned}
 R 
-  &= \left\lceil \frac{ {{records | int}} \text{ records} }{ {{pageSize | int}} \text{ records/page} } \right\rceil \text{ × 1 request/page} \\
-  &= {{requestsNeeded | int}} \text{ requests}
-\end{aligned}
-$$
-
-$$
-\begin{aligned}
-R
-  &= \left\lceil \frac{ {{records | int}}\,\text{records} }{ {{pageSize | int}}\,\text{records/page} } \right\rceil
-     \times \frac{1\,\text{request}}{1\,\text{page}} \\
-  &= {{requestsNeeded | int}}\,\text{requests}
-\end{aligned}
-$$
-
-$$
-\begin{aligned}
+  &= \left\lceil \frac{ {{records | int}} \text{ records} }{ {{pageSize | int}} \text{ records/request} } \right\rceil \\
+  &= {{requestsNeeded | int}} \text{ requests} \\
 q 
   &= \min\left(\frac{ {{concurrency | int}} \text{ requests} }{ {{latencySeconds}} \text{ s} }, {{rateLimit}} \text{ request/s} \right) \\
-  &= {{throughput}} \text{ requests/s}
-\end{aligned}
-$$
-
-$$
-\begin{aligned}
+  &= {{throughput}} \text{ requests/s} \\
 T 
   &= \frac{ {{requestsNeeded | int}} \text{ requests} }{ {{throughput}} \text{ requests/s} } \\
   &= {{seconds | fixed:0}} \text{ s} \\

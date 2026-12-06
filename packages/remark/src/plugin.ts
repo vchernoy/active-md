@@ -281,13 +281,15 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (node.type === 'textDirective' && node.name === 'input') { input(node, attrs); return undefined; }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
         if (!attrs.input?.trim()) showError(node, `${node.name} needs input= naming a declared calc input`);
-        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', ...(node.name === 'slider' ? ['output', 'format'] : [])].includes(key)))
+        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', ...(node.name === 'slider' ? ['output'] : [])].includes(key)))
           showError(node, node.name === 'slider'
             ? 'slider accepts only input, min, max, step, output and format; labels go in brackets and defaults in calc'
-            : 'edit accepts only input, min, max and step; labels go in brackets and defaults in calc');
+            : 'edit accepts only input, min, max, step and format; labels go in brackets and defaults in calc');
         else if (attrs.output !== undefined && attrs.output !== 'none') showError(node, `unknown output "${attrs.output ?? ''}" (use output=none to hide the slider's number)`);
         else if (attrs.output === 'none' && attrs.format !== undefined) showError(node, 'format has no effect with output=none; show the number with :value[…]{format=…} instead');
         else if (attrs.format !== undefined && typeof parseFormat(attrs.format ?? undefined) === 'string') showError(node, parseFormat(attrs.format ?? undefined) as string);
+        else if (node.name === 'edit' && attrs.format !== undefined && !['int', 'fixed'].includes((parseFormat(attrs.format ?? undefined) as Format).kind))
+          showError(node, `edit shows typed numbers as format=int or format=fixed:N, not "${attrs.format ?? ''}"`);
         else {
           const label = controlLabel(node).trim();
           input(node, { ...attrs, widget: node.name === 'slider' ? 'slider' : 'number' }, label || controlName(node),
@@ -1071,11 +1073,27 @@ export function remarkActive(options: ActiveOptions = {}) {
         return fail(`${name} starts at ${shown}, which step ${step} from ${base} can't reach`);
       const inferred = widget === 'slider' ? sliderStep(lo!, hi!) : undefined;
       const controlStep: number | string = (step as number | undefined) ?? (inferred !== undefined && onStep(shown, base, inferred) ? inferred : 'any');
+      // A formatted number box (#190) is a text box that groups digits; it must be able to show every value it can hold.
+      const boxSpec = widget === 'number' && node.name === 'edit' ? attrs.format ?? undefined : undefined;
+      const boxFormat = boxSpec ? parseFormat(boxSpec) as Format : undefined;
+      if (boxFormat) {
+        const digits = boxFormat.kind === 'fixed' ? boxFormat.digits : 0;
+        const decimals = (v: number) => { const text = String(v); const exp = /e-(\d+)$/.exec(text); return exp ? Number(exp[1]) + ((text.split('e')[0]!.split('.')[1] ?? '').length) : (text.split('.')[1] ?? '').length; };
+        if (step !== undefined && decimals(step as number) > digits) return fail(`step ${step} needs more decimals than format=${boxSpec} shows`);
+        if (decimals(shown) > digits) return fail(`${name} starts at ${shown}, which format=${boxSpec} can't show exactly`);
+      }
       const label = visibleLabel ?? (accessibleLabel === undefined ? attrs.label ?? undefined : undefined);
+      const boxText = boxFormat ? formatNumber(shown, boxFormat, options.locale) : undefined;
       const props: Record<string, string | number> = {
-        type: widget === 'slider' ? 'range' : 'number', value: String(shown), dataActiveInput: name,
+        type: widget === 'slider' ? 'range' : boxFormat ? 'text' : 'number', value: boxText ?? String(shown), dataActiveInput: name,
         ...(lo !== undefined ? { min: lo } : {}), ...(hi !== undefined ? { max: hi } : {}),
-        step: controlStep,
+        step: boxFormat && controlStep === 'any' ? 1 : controlStep,
+        ...(boxFormat ? {
+          role: 'spinbutton', dataActiveFormat: boxSpec!, ariaValueNow: shown, ariaValueText: boxText!,
+          inputMode: lo !== undefined && lo >= 0 ? (boxFormat.kind === 'int' ? 'numeric' : 'decimal') : 'text',
+          ...(lo !== undefined ? { ariaValueMin: lo } : {}), ...(hi !== undefined ? { ariaValueMax: hi } : {}),
+          autoComplete: 'off',
+        } : {}),
         // A slider's live output must not become part of its accessible name.
         ...(visibleLabel ? { ariaLabel: visibleLabel } : label ? {} : { ariaLabel: accessibleLabel ?? name }),
       };

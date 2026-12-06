@@ -31,7 +31,7 @@ it.each([
   [':slider{input=rate format=money}', 'unknown format'],
   [':slider{input=rate output=none format=int}', 'no effect'],
   [':edit{input=rate output=none}', 'edit accepts only'],
-  [':edit{input=rate format=int}', 'edit accepts only'],
+  [':edit{input=rate format=percent}', 'format=int or format=fixed:N'],
 ])('reports positioned errors for %s', (directive, text) => {
   const result = renderActive(calc + directive);
   expect(result.messages).toHaveLength(1);

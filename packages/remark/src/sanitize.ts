@@ -41,7 +41,7 @@ export const activeSchema: Schema = {
     meter: ['min', 'max', 'low', 'high', 'optimum', 'value'],
     select: [],
     option: ['value', 'selected'],
-    input: [['disabled', true], ['type', 'checkbox', 'number', 'range', 'radio', 'text'], 'checked', 'value', 'min', 'max', 'step', 'inputMode'],
+    input: [['disabled', true], ['type', 'checkbox', 'number', 'range', 'radio', 'text'], 'checked', 'value', 'min', 'max', 'step', 'inputMode', 'role', 'ariaValueNow', 'ariaValueMin', 'ariaValueMax', 'ariaValueText', 'autoComplete', 'dataActiveFormat'],
     // Quiz Check buttons (#48): plain buttons, disabled until the runtime mounts.
     button: [['type', 'button'], ['disabled', true]],
   },

@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- `:edit{format=int|fixed:N}` shows large numbers with the locale's digit grouping (`1 500 000`) in a text box with `role=spinbutton`; it reads typed text in the locale's own way, steps with the arrow keys and re-formats on commit when that loses no digits. Plain `:edit` is unchanged (#190).
+
 ## 0.18.1
 
 - Explain forbidden characters such as `<` and `>=` in unquoted directive attributes with a positioned quoting hint (#172).

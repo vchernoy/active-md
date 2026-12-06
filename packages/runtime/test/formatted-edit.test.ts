@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { renderActive } from '@vchernoy/remark-active';
+import { describe, expect, it } from 'vitest';
+import { mount } from '../src/index.js';
+import { boxFormat, boxWidth, parseBox, stepBox } from '../src/formatted-input.js';
+
+const calc = '```calc\ninput balance = 1500000 in 0..100000000\ninput rate = 2.5 in 0..20\ninput delta = -1200\nresult = balance * 2\n```\n\n';
+
+function setup(md: string, locale = 'en-US', mountLocale = locale) {
+  const host = document.createElement('div');
+  const rendered = renderActive(md, { locale });
+  host.innerHTML = rendered.html;
+  document.body.append(host);
+  const handle = mount(host, { locale: mountLocale });
+  const box = (name: string) => host.querySelector<HTMLInputElement>(`input[data-active-input="${name}"]`)!;
+  const type = (name: string, text: string) => {
+    const el = box(name);
+    el.value = text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  return { host, rendered, box, type, handle };
+}
+
+describe('parseBox', () => {
+  it('reads each locale\'s grouping, decimal and minus', () => {
+    expect(parseBox('1,500,000.25', 'en-US')).toBe(1500000.25);
+    expect(parseBox('1 500 000,25', 'ru-RU')).toBe(1500000.25);
+    expect(parseBox('1 500 000,25', 'ru-RU')).toBe(1500000.25);
+    expect(parseBox('1.500.000,25', 'de-DE')).toBe(1500000.25);
+    expect(parseBox('-1,200', 'en-US')).toBe(-1200);
+    expect(parseBox('−1 200', 'ru-RU')).toBe(-1200);
+    expect(parseBox('1500000', 'ru-RU')).toBe(1500000);
+  });
+  it('reads empty or other text as NaN', () => {
+    for (const text of ['', ' ', 'abc', '1,2,3x', '1..2', '--1']) expect(parseBox(text, 'en-US')).toBeNaN();
+  });
+});
+
+describe('stepBox and boxWidth', () => {
+  it('steps by the step, rounded and kept in range', () => {
+    expect(stepBox(0.1, 1, '0.2', '', '')).toBe(0.3);
+    expect(stepBox(99, 1, '5', '0', '100')).toBe(100);
+    expect(stepBox(1, -1, 'any', '0', '')).toBe(0);
+  });
+  it('fits the widest formatted bound', () => {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.dataset.activeFormat = 'int';
+    const box = boxFormat(input, 'en-US')!;
+    expect(boxWidth(box, '0', '100000000', '1,500,000')).toBe('100,000,000'.length + 1);
+  });
+});
+
+describe('renderer', () => {
+  it('renders a grouped text spin button for format=int', () => {
+    const { rendered, box } = setup(calc + '::edit[Balance]{input=balance format=int}');
+    expect(rendered.messages).toEqual([]);
+    const el = box('balance');
+    expect(el.type).toBe('text');
+    expect(el.value).toBe('1,500,000');
+    expect(el.getAttribute('role')).toBe('spinbutton');
+    expect(el.getAttribute('inputmode')).toBe('numeric');
+    expect(el.getAttribute('aria-valuenow')).toBe('1500000');
+    expect(el.getAttribute('aria-valuemin')).toBe('0');
+    expect(el.getAttribute('aria-valuemax')).toBe('100000000');
+    expect(el.getAttribute('aria-valuetext')).toBe('1,500,000');
+  });
+  it('uses the document locale and decimals for fixed:N', () => {
+    const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:2}', 'ru-RU');
+    expect(box('rate').value).toBe('2,50');
+    expect(box('rate').getAttribute('inputmode')).toBe('decimal');
+  });
+  it('lets an unbounded box take a minus sign', () => {
+    const { box } = setup(calc + '::edit[Delta]{input=delta format=int}');
+    expect(box('delta').getAttribute('inputmode')).toBe('text');
+    expect(box('delta').value).toBe('-1,200');
+  });
+  it('keeps plain edits as number boxes', () => {
+    expect(setup(calc + '::edit[Balance]{input=balance}').box('balance').type).toBe('number');
+  });
+  it.each([
+    ['format=percent', 'format=int or format=fixed:N'],
+    ['format=fixed:0 step=0.5', 'step 0.5 needs more decimals'],
+  ])('rejects %s', (attrs, message) => {
+    const md = calc.replace('rate = 2.5', 'rate = 2') + `::edit[Rate]{input=rate ${attrs}}`;
+    expect(renderActive(md).messages.map(m => m.message).join('\n')).toContain(message);
+  });
+  it('rejects a start value the format would round', () => {
+    expect(renderActive(calc + '::edit[Rate]{input=rate format=int}').messages.map(m => m.message).join('\n')).toContain('rate starts at 2.5');
+  });
+});
+
+describe('runtime', () => {
+  it('accepts grouped text, re-formats on commit and updates results', () => {
+    const { host, box, type } = setup(calc + '::edit[Balance]{input=balance format=int}\n\n:value[result]{format=int}');
+    type('balance', '2000000');
+    expect(box('balance').value).toBe('2,000,000');
+    expect(box('balance').getAttribute('aria-valuenow')).toBe('2000000');
+    expect(host.querySelector('output[data-active-value="result"]')!.textContent).toBe('4,000,000');
+  });
+  it('keeps typed digits the format would hide', () => {
+    const { box, type } = setup(calc + '::edit[Rate]{input=rate format=fixed:1}');
+    type('rate', '3.25');
+    expect(box('rate').value).toBe('3.25');
+    expect(box('rate').getAttribute('aria-valuenow')).toBe('3.25');
+  });
+  it('explains text it can\'t read and out-of-range numbers in the box\'s format', () => {
+    const { box, type } = setup(calc + '::edit[Balance]{input=balance format=int}');
+    type('balance', 'lots');
+    expect(box('balance').getAttribute('aria-invalid')).toBe('true');
+    expect(box('balance').getAttribute('aria-valuenow')).toBe('1500000');
+    type('balance', '200,000,000');
+    expect(box('balance').title).toBe('enter a number from 0 to 100,000,000');
+    expect(box('balance').value).toBe('200,000,000');
+  });
+  it('steps with the arrow keys', () => {
+    const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}');
+    box('rate').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    expect(box('rate').value).toBe('3.0');
+    box('rate').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    box('rate').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    expect(box('rate').value).toBe('2.0');
+  });
+  it('stays in sync with a slider for the same input', () => {
+    const { box, host } = setup(calc + '::edit[Balance]{input=balance format=int}\n\n::slider[Balance]{input=balance step=500000}');
+    const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+    slider.value = '3000000';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(box('balance').value).toBe('3,000,000');
+  });
+  it('shows the value in the mount locale when it differs from the render locale', () => {
+    expect(setup(calc + '::edit[Balance]{input=balance format=int}', 'en-US', 'ru-RU').box('balance').value).toBe(new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(1500000));
+  });
+});

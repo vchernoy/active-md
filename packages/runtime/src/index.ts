@@ -1,4 +1,5 @@
 import { inputWidth } from './input-width.js';
+import { boxFormat, boxWidth, parseBox, showBox, showsExactly, stepBox, type BoxFormat } from './formatted-input.js';
 import { mountQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
 import { createSession, formatNumber, parse, parseFormat, type Format, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
@@ -54,10 +55,21 @@ const isSelect = (input: Control): input is HTMLSelectElement => input.tagName =
 const isRadioGroup = (input: Control): input is HTMLFieldSetElement => input.tagName === 'FIELDSET';
 const radioOptions = (group: HTMLFieldSetElement) => [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
 
+/** Formatted number boxes (#190) of mounted documents, with the format and locale they show values in. */
+const boxes = new WeakMap<HTMLInputElement, BoxFormat>();
+
 function controlValue(input: Control): number {
   if (isRadioGroup(input)) return Number(radioOptions(input).find(option => option.checked)?.value ?? NaN);
   if (isSelect(input)) return input.value === '' ? NaN : Number(input.value);
+  const box = boxes.get(input);
+  if (box) return parseBox(input.value, box.locale);
   return input.valueAsNumber;
+}
+
+/** A formatted box announces the last accepted value as a spin button does. */
+function announceBox(input: HTMLInputElement, value: number, box: BoxFormat): void {
+  input.setAttribute('aria-valuenow', String(value));
+  input.setAttribute('aria-valuetext', showBox(value, box));
 }
 
 function differsFromDefault(input: Control): boolean {
@@ -70,7 +82,11 @@ function writeControl(input: Control, value: number): void {
   if (isRadioGroup(input)) {
     for (const option of radioOptions(input)) option.checked = Number(option.value) === value;
   } else {
-    input.value = String(value);
+    const box = boxes.get(input as HTMLInputElement);
+    if (box) {
+      input.value = showBox(value, box);
+      announceBox(input as HTMLInputElement, value, box);
+    } else input.value = String(value);
   }
 }
 
@@ -465,7 +481,19 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       message.remove();
       problems.delete(input);
     });
-    if (!isSelect(input) && !isRadioGroup(input) && input.type === 'number') input.style.setProperty('--active-input-ch', String(inputWidth(input.min, input.max, input.defaultValue, input.step)));
+    const box = !isSelect(input) && !isRadioGroup(input) ? boxFormat(input, options.locale) : undefined;
+    if (box && !isSelect(input) && !isRadioGroup(input)) {
+      boxes.set(input, box);
+      cleanups.push(() => boxes.delete(input));
+      // The renderer wrote the value in its own locale; show it in this one unless the browser restored an edit.
+      const rendered = Number(input.getAttribute('aria-valuenow'));
+      if (input.value === input.defaultValue && Number.isFinite(rendered)) {
+        input.defaultValue = showBox(rendered, box);
+        input.value = input.defaultValue;
+        announceBox(input, rendered, box);
+      }
+      input.style.setProperty('--active-input-ch', String(boxWidth(box, input.min, input.max, input.value)));
+    } else if (!isSelect(input) && !isRadioGroup(input) && input.type === 'number') input.style.setProperty('--active-input-ch', String(inputWidth(input.min, input.max, input.defaultValue, input.step)));
     const initialValue = initialValues.get(name);
     if (initialAccepted.has(name) && initialValue !== undefined) writeControl(input, initialValue);
     const apply = () => {
@@ -486,12 +514,34 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         return false;
       }
       clearProblem(input);
+      if (box) announceBox(input as HTMLInputElement, value, box);
       syncPeers(name, input);
       return true;
     };
     const event = isSelect(input) || isRadioGroup(input) ? 'change' : 'input';
     input.addEventListener(event, apply);
     cleanups.push(() => input.removeEventListener(event, apply));
+    if (box && !isSelect(input) && !isRadioGroup(input)) {
+      // On commit, show an accepted value formatted again, unless that would hide digits the reader typed.
+      const commit = (): void => {
+        const value = parseBox(input.value, box.locale);
+        if (!Number.isNaN(value) && !input.hasAttribute('aria-invalid') && showsExactly(value, box)) input.value = showBox(value, box);
+      };
+      // Arrow keys step like a number box, from the typed value or else the last accepted one.
+      const step = (event: KeyboardEvent): void => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        const typed = parseBox(input.value, box.locale);
+        const current = session.get(name);
+        const from = !Number.isNaN(typed) ? typed : current?.kind === 'value' ? current.value : NaN;
+        if (Number.isNaN(from)) return;
+        input.value = showBox(stepBox(from, event.key === 'ArrowUp' ? 1 : -1, input.step, input.min, input.max), box);
+        apply();
+      };
+      input.addEventListener('change', commit);
+      input.addEventListener('keydown', step);
+      cleanups.push(() => { input.removeEventListener('change', commit); input.removeEventListener('keydown', step); });
+    }
     restorable.push({ name, input, apply });
   }
 
@@ -538,8 +588,10 @@ function outsideControl(input: Control, value: number): string | undefined {
   const min = input.min === '' ? -Infinity : Number(input.min);
   const max = input.max === '' ? Infinity : Number(input.max);
   if (value >= min && value <= max) return undefined;
-  if (Number.isFinite(min) && Number.isFinite(max)) return `enter a number from ${min} to ${max}`;
-  return Number.isFinite(min) ? `enter a number of at least ${min}` : `enter a number of at most ${max}`;
+  const box = boxes.get(input);
+  const show = (n: number) => box ? showBox(n, box) : String(n);
+  if (Number.isFinite(min) && Number.isFinite(max)) return `enter a number from ${show(min)} to ${show(max)}`;
+  return Number.isFinite(min) ? `enter a number of at least ${show(min)}` : `enter a number of at most ${show(max)}`;
 }
 
 const SVG = 'http://www.w3.org/2000/svg';

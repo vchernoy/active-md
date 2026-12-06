@@ -502,7 +502,10 @@ shows. The runtime (`formatted-input.ts`) re-formats untouched boxes in the
 mount locale, reads typed text in that locale (group separators and spaces
 optional, the locale's decimal, minus and digits, bidi marks ignored),
 re-formats on `change` when that keeps every digit, steps with ArrowUp/ArrowDown
-within min/max, keeps `aria-valuenow/valuetext` on the last accepted value and
+within min/max, adds two step buttons inside the box's right edge (browsers draw
+arrows only on `type="number"`; a press steps once, holding repeats, the button
+at a bound is disabled; they are skipped by Tab and `aria-hidden` because the
+spin button already steps from the keyboard, and destroy removes them, #197), keeps `aria-valuenow/valuetext` on the last accepted value and
 shows values from peers or the session unrounded when the format would round
 them. Plain `:edit` is unchanged.
 

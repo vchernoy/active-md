@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { renderActive } from '@vchernoy/remark-active';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mount } from '../src/index.js';
 import { boxFormat, boxWidth, parseBox, showBox, stepBox } from '../src/formatted-input.js';
 import { parseFormat, type Format } from '@vchernoy/calc';
@@ -165,5 +165,65 @@ describe('runtime', () => {
   });
   it('shows the value in the mount locale when it differs from the render locale', () => {
     expect(setup(calc + '::edit[Balance]{input=balance format=int}', 'en-US', 'ru-RU').box('balance').value).toBe(new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(1500000));
+  });
+});
+
+describe('step buttons (#197)', () => {
+  const press = (button: Element) => button.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
+  const release = (button: Element) => button.dispatchEvent(new Event('pointerup', { bubbles: true }));
+  it('adds hidden, untabbable up/down buttons inside the box', () => {
+    const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}');
+    const wrap = box('rate').parentElement!;
+    expect(wrap.className).toBe('active-stepped');
+    const stepper = wrap.querySelector('.active-stepper')!;
+    expect(stepper.getAttribute('aria-hidden')).toBe('true');
+    expect([...stepper.querySelectorAll('button')].map(b => [b.dataset.activeStep, b.tabIndex, b.type])).toEqual([['up', -1, 'button'], ['down', -1, 'button']]);
+    expect(wrap.closest('label')!.textContent).toBe('Rate');
+  });
+  it('steps once per press and keeps focus in the box', () => {
+    const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}');
+    const up = box('rate').parentElement!.querySelector('[data-active-step="up"]')!;
+    press(up); release(up);
+    expect(box('rate').value).toBe('3.0');
+    expect(document.activeElement).toBe(box('rate'));
+    const down = box('rate').parentElement!.querySelector('[data-active-step="down"]')!;
+    press(down); release(down); press(down); release(down);
+    expect(box('rate').value).toBe('2.0');
+    expect(box('rate').getAttribute('aria-valuenow')).toBe('2');
+  });
+  it('repeats while held and stops at release', () => {
+    vi.useFakeTimers();
+    try {
+      const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}');
+      const up = box('rate').parentElement!.querySelector('[data-active-step="up"]')!;
+      press(up);
+      vi.advanceTimersByTime(400 + 60 * 3);
+      release(up);
+      vi.advanceTimersByTime(1000);
+      expect(box('rate').value).toBe('4.5');
+    } finally { vi.useRealTimers(); }
+  });
+  it('disables the button at a bound, including after a peer changes the value', () => {
+    const { box, host } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}\n\n::slider[Rate]{input=rate step=0.5}');
+    const [up, down] = box('rate').parentElement!.querySelectorAll('button');
+    expect([up!.disabled, down!.disabled]).toEqual([false, false]);
+    const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+    slider.value = '20';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    expect([up!.disabled, down!.disabled]).toEqual([true, false]);
+    slider.value = '0';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    expect([up!.disabled, down!.disabled]).toEqual([false, true]);
+  });
+  it('removes the buttons on destroy and adds them once on remount', () => {
+    const { box, host, handle } = setup(calc + '::edit[Rate]{input=rate format=fixed:1}');
+    handle.destroy();
+    expect(host.querySelector('.active-stepped, .active-stepper')).toBeNull();
+    expect(box('rate').parentElement!.tagName).toBe('LABEL');
+    mount(host, { locale: 'en-US' });
+    expect(host.querySelectorAll('.active-stepper')).toHaveLength(1);
+  });
+  it('leaves plain number boxes to the browser', () => {
+    expect(setup(calc + '::edit[Rate]{input=rate}').host.querySelector('.active-stepper')).toBeNull();
   });
 });

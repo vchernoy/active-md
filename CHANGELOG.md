@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Formatted number boxes (`:edit{format=…}`) get step buttons like native number boxes: a press steps, holding repeats, and the button at a bound is disabled. They stay out of the Tab order and the accessibility tree (#197).
+
 ## 0.18.2
 
 - Radio groups look like the other controls: no fieldset frame, a plain legend above evenly spaced options, and standalone-control spacing (#191).

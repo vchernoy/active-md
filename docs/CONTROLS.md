@@ -52,7 +52,7 @@ $$ … {{expr | fmt?}} … $$
 
 - Inline `:edit`/`:slider`: the bracket text is the accessible name only. Standalone `::edit`/`::slider` (its own block): it is a visible label.
 - `min`/`max` may only narrow the range declared in calc. `step` must be positive, and stepping from `min` must reach the input's starting value.
-- Edit: `format=int` or `format=fixed:N` shows the number with the locale's digit grouping (`1 500 000`) in a text box with `role=spinbutton`. Readers may type with or without group separators, in the locale's decimal and minus signs; arrow keys step. The box shows the value formatted again on commit, unless that would hide typed digits. The step and the starting value must fit the format's decimals. Other formats are an error.
+- Edit: `format=int` or `format=fixed:N` shows the number with the locale's digit grouping (`1 500 000`) in a text box with `role=spinbutton`. Readers may type with or without group separators, in the locale's decimal and minus signs; arrow keys and the box's own step buttons step (hold to repeat). The box shows the value formatted again on commit, unless that would hide typed digits. The step and the starting value must fit the format's decimals. Other formats are an error.
 - Slider: `output=none` hides its own number; `format` formats it. `format` with `output=none` is an error.
 - Several controls may edit one input; they stay in sync and must agree on the range.
 - Legacy, still supported: `:input[inputname]{widget=number|slider? min=constexpr? max=constexpr? step=constexpr? label=text?}`.

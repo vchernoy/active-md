@@ -430,7 +430,7 @@ forward/back target handling. Released in 0.6.2.
 
 | Directive | Kind | Attributes |
 |---|---|---|
-| `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider only: `output=none`, `format` (#142) |
+| `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider: `output=none`, `format` (#142); edit: `format=int|fixed:N` (#190) |
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
 | `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format` |
 | `:::bars[Title]` with `::bar[Label]{value=expr}` | Horizontal bars on one scale; negatives go left of zero (#160) | `labels` (`value` \| `none`); `format`; `max` (a constant > 0) |
@@ -482,12 +482,29 @@ Investment: :edit{input=investment}
 
 `input=` must name a declared calc input. Label expression interpolation is separate (#128).
 
-Both forms accept `input`, `min`, `max` and `step`; a slider also accepts `output=none` and `format` (see below). They share the existing
+Both forms accept `input`, `min`, `max`, `step` and `format`; a slider also accepts `output=none` (see below). They share the existing
 range narrowing, matching-control range, default/step alignment and slider-range
 requirements. A widget cannot declare a default via `value=` or override its type
 via `widget=`. Defaults and reset remain owned by calc; restored accepted values
 are preserved without synthetic input/change events at mount. Hidden-control
 reachability and quiz seed-control exclusion include all new forms.
+
+### Formatted number boxes (#190)
+
+`:edit{format=int}` and `:edit{format=fixed:N}` render
+`<input type="text" role="spinbutton">` instead of `type="number"`, so the value
+can show the locale's digit grouping (`1 500 000`). The renderer writes the
+value formatted in its locale with `data-active-format`, `inputmode`
+(`numeric`/`decimal`, or `text` when the range allows negatives), and
+`aria-valuenow/min/max/valuetext`. Other formats on `:edit` are a positioned
+error, as are a step or a starting value with more decimals than the format
+shows. The runtime (`formatted-input.ts`) re-formats untouched boxes in the
+mount locale, reads typed text in that locale (group separators and spaces
+optional, the locale's decimal, minus and digits, bidi marks ignored),
+re-formats on `change` when that keeps every digit, steps with ArrowUp/ArrowDown
+within min/max, keeps `aria-valuenow/valuetext` on the last accepted value and
+shows values from peers or the session unrounded when the format would round
+them. Plain `:edit` is unchanged.
 
 ### Slider readout (#142)
 
@@ -495,8 +512,8 @@ A slider shows its own live number after the range input. `output=none` removes
 it, for authors who show the value their own way (`:value[x]{format=…}`, or an
 `:edit` on the same input, which stays in sync). `format=` formats the built-in
 number with the same specs as `:value` and `{{…}}` (`auto`, `int`, `fixed`,
-`fixed:N`, `percent:N`, `pct:N`). Both are accepted only on `:slider`/`::slider`; `:edit`
-rejects them, `output` accepts only `none`, an unknown format is a positioned
+`fixed:N`, `percent:N`, `pct:N`). `output` is accepted only on `:slider`/`::slider`
+(`:edit` takes `format` with its own meaning, below), `output` accepts only `none`, an unknown format is a positioned
 error, and `format` together with `output=none` is an error (it would have no
 effect). Without either attribute the output is unchanged. Legacy
 `:input[x]{widget=slider}` keeps its unformatted readout.

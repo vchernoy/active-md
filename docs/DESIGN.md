@@ -465,6 +465,8 @@ labels (`::edit[Investment]{input=x}`, `::slider[Rate]{input=rate}`) are visible
 and use a native wrapping label, so clicking the label focuses its own control.
 Each standalone control is its own paragraph (`<p class="active-control">`), so it
 gets a line and block spacing of its own in any host stylesheet (#184).
+Two or more consecutive standalone controls are wrapped in `<div class="active-control-group">`;
+`style.css` aligns the run in columns (label, control, slider readout) with CSS subgrid (#189).
 Markdown phrasing is flattened to text in both forms; no label HTML is injected.
 Omission or an empty label generates no visible wording and falls back to the
 binding name for accessibility. A slider output is excluded from its accessible

@@ -120,6 +120,34 @@
 .active-doc .active-mark-purple { color: var(--active-mark-purple); }
 .active-doc .active-mark-gray { color: var(--active-mark-gray); }
 
+/* Runs of standalone controls (#189): one grid per run. Labels share a column (long ones wrap), boxes start
+   at the same x, slider readouts follow their range. Without subgrid, controls keep the stacked layout. */
+@supports (grid-template-columns: subgrid) {
+  .active-doc .active-control-group {
+    display: grid;
+    grid-template-columns: fit-content(50%) minmax(0, max-content) minmax(0, 1fr);
+    column-gap: 0.6em;
+    row-gap: 0.75em;
+    align-items: center;
+    margin-block: 1em;
+  }
+  .active-doc .active-control-group > .active-control,
+  .active-doc .active-control-group > .active-control > .active-input {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: 0 normal;
+    align-items: center;
+    max-width: none;
+    margin: 0;
+  }
+  .active-doc .active-control-group .active-input > .active-input-label { grid-column: 1; }
+  .active-doc .active-control-group .active-input > :is(input, select) { grid-column: 2; justify-self: start; }
+  .active-doc .active-control-group .active-input > output { grid-column: 3; }
+  .active-doc .active-control-group .active-input > input[type="range"] { width: min(200px, 100%); margin-inline: 0; }
+  .active-doc .active-control-group > .active-control > .active-input-problem { grid-column: 2 / -1; }
+}
+
 .active-doc .active-input-select { max-width: 100%; }
 .active-doc .active-input select {
   min-width: 0;

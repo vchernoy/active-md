@@ -100,5 +100,24 @@ it.each(['::edit[Balance]{input=x}', '::slider[Balance]{input=x}', '::edit{input
   expect(blocks).toHaveLength(2);
   for (const block of blocks) { expect(block.children).toHaveLength(1); expect(block.firstElementChild?.matches('label.active-input')).toBe(true); }
   // Inline controls stay a bare label inside their sentence.
-  expect(doc.querySelector('p:last-of-type > label.active-input')?.parentElement?.classList.contains('active-control')).toBe(false);
+  const after = [...doc.querySelectorAll('p')].find(p => p.textContent?.startsWith('After'));
+  expect(after?.querySelector(':scope > label.active-input')).not.toBeNull(); expect(after?.classList.contains('active-control')).toBe(false);
+});
+
+it('groups runs of two or more standalone controls, not single ones or inline ones (#189)', () => {
+  const source = calc + '::edit[A]{input=x}\n\n::slider[B]{input=x}\n\n::edit[C]{input=x}\n\nText :edit[D]{input=x}.\n\n::edit[E]{input=x}\n\n> ::edit[F]{input=x}\n>\n> ::edit[G]{input=x}';
+  const result = renderActive(source);
+  expect(result.messages).toEqual([]);
+  const doc = new JSDOM(result.html).window.document;
+  const groups = [...doc.querySelectorAll('div.active-control-group')];
+  expect(groups.map(group => [...group.children].map(child => child.matches('p.active-control') && child.textContent))).toEqual([['A', 'B2', 'C'], ['F', 'G']]);
+  // A lone standalone control and an inline one stay outside any group.
+  const lone = [...doc.querySelectorAll('p.active-control')].find(p => p.textContent === 'E');
+  expect(lone?.parentElement?.classList.contains('active-control-group')).toBe(false);
+  expect(groups[1]!.parentElement?.tagName).toBe('BLOCKQUOTE');
+});
+it('a run broken by a when block or prose makes separate groups (#189)', () => {
+  const source = calc + '::edit[A]{input=x}\n\n::edit[B]{input=x}\n\n:::when[x > 1]\n::edit[C]{input=x}\n\n::edit[D]{input=x}\n:::\n\n::edit[E]{input=x}';
+  const doc = new JSDOM(renderActive(source).html).window.document;
+  expect([...doc.querySelectorAll('div.active-control-group')].map(group => group.textContent)).toEqual(['AB', 'CD']);
 });

@@ -28,4 +28,4 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 - [Delivery select (0.6.0)](select-control.md): numeric choices and synchronized controls.
 - [Delivery radio (0.6.0)](radio-control.md): native numeric choices with a calc-owned default.
 
-- [API throughput and rate limits](api-throughput.md): concurrency, request latency, page size and the rate-limit plateau. [Try it live](https://vchernoy.xyz/active-md/demo/).
+- [API throughput and rate limits](api-throughput.md): concurrency, request latency, page size and the rate-limit plateau. [Try it live](https://vchernoy.xyz/active-md/?example=api-rate-limit).

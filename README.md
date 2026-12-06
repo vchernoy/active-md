@@ -6,7 +6,7 @@ It's built for authors writing prose. Many interactive-document tools run the do
 
 **Status:** 0.18.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
-**[Try it live: API throughput and rate limits](https://vchernoy.xyz/active-md/demo/)** · **[View source](examples/api-throughput.md)**
+**[Try it live: API throughput and rate limits](https://vchernoy.xyz/active-md/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 
 Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8, it stays at 8.3 minutes because the API rate limit is binding. The live demo and its formulas come from the linked Markdown source.
 

@@ -1,0 +1,45 @@
+# How long will it take to fetch 1 million records?
+
+Move concurrency up. When does it stop helping? Then try editing the formula.
+
+```calc
+input records = 1000000 in 1..100000000
+input pageSize = 100 in 1..10000
+input latencyMs = 200 in 1..5000
+input rateLimit = 20 in 1..1000
+input concurrency = 1 in 1..32
+requestsNeeded = ceil(records / pageSize)
+latencySeconds = latencyMs / 1000
+parallelThroughput = concurrency / latencySeconds
+throughput = min(parallelThroughput, rateLimit)
+seconds = requestsNeeded / throughput
+minutes = seconds / 60
+```
+
+**Concurrent requests:** :slider[Concurrent requests]{input=concurrency step=1}
+
+Records: :edit[Records]{input=records step=1}; records/page: :edit[Records per page]{input=pageSize step=1}.
+
+Latency (ms/request): :edit[Latency in milliseconds]{input=latencyMs step=1}; rate limit (requests/sec): :edit[Rate limit]{input=rateLimit step=1}.
+
+**Estimated time: :value[minutes]{format=fixed:1} minutes** for :value[requestsNeeded]{format=int} requests at :value[throughput]{format=fixed:1} requests/sec.
+
+$$R = \left\lceil \frac{ {{records | int}} }{ {{pageSize | int}} } \right\rceil = {{requestsNeeded | int}}$$
+
+$$q = \min\left(\frac{ {{concurrency | int}} }{ {{latencySeconds}} }, {{rateLimit}}\right) = {{throughput}} \text{ requests/s}$$
+
+$$T = \frac{ {{requestsNeeded | int}} }{ {{throughput}} } = {{seconds | fixed:0}} \text{ s} = {{minutes | fixed:1}} \text{ min}$$
+
+:::when[parallelThroughput < rateLimit]
+**Concurrency and latency are binding.** More concurrent requests reduce the estimated time.
+:::
+
+:::when[parallelThroughput == rateLimit]
+**Both constraints match.** More concurrency will not improve the estimate unless the rate limit rises.
+:::
+
+:::when[parallelThroughput > rateLimit]
+**The API rate limit is binding.** More concurrency no longer helps.
+:::
+
+This steady-state estimate assumes independent, parallelizable requests with constant latency. It ignores startup, retries and backoff.

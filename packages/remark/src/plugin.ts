@@ -237,6 +237,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       const index = parent.children.indexOf(node);
       if (index >= 0) parent.children.splice(index, 1);
     }
+    // Runs of standalone controls share one grid so their boxes line up (#189); done last, after omissions.
+    groupControls(tree);
 
     function at(node: { position?: { start: { line: number; column: number } } | undefined }) {
       return node.position ? { line: node.position.start.line, column: node.position.start.column } : undefined;
@@ -1243,6 +1245,33 @@ function sourceOf(node: Directive, file: VFile): string {
   const start = node.position?.start.offset, end = node.position?.end.offset;
   if (start !== undefined && end !== undefined) return String(file.value).slice(start, end);
   return `:${node.name}${toString(node) ? `[${toString(node)}]` : ''}`;
+}
+
+const isStandaloneControl = (node: RootContent): boolean => {
+  const data = (node as { data?: { hName?: string; hProperties?: { className?: unknown } } }).data;
+  const className = data?.hProperties?.className;
+  return data?.hName === 'p' && Array.isArray(className) && className.includes('active-control');
+};
+
+/**
+ * Wrap each run of two or more consecutive standalone controls (::edit, ::slider, :::select) in
+ * <div class="active-control-group">; style.css aligns a group's labels and boxes in columns (#189).
+ */
+function groupControls(parent: Parent): void {
+  for (let i = 0; i < parent.children.length; i++) {
+    const node = parent.children[i]!;
+    if (!isStandaloneControl(node)) {
+      if ('children' in node) groupControls(node as Parent);
+      continue;
+    }
+    let end = i + 1;
+    while (end < parent.children.length && isStandaloneControl(parent.children[end]!)) end++;
+    if (end - i < 2) continue;
+    const run = parent.children.slice(i, end);
+    const group = { type: 'containerDirective', name: 'active-control-group', attributes: {}, children: run,
+      data: { hName: 'div', hProperties: { className: ['active-control-group'] } } } as unknown as RootContent;
+    parent.children.splice(i, end - i, group as never);
+  }
 }
 
 /** Depth-first walk over mdast parents; the visitor may splice and return the next index. */

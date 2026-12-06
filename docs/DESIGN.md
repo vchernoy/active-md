@@ -1159,14 +1159,20 @@ per named example), so examples are isolated from one another and from the draft
 entry records a fingerprint of the exact source it was chosen for: a different source
 ignores it, and the runtime's `initialInputs` validation drops values that no longer fit
 the schema or a control's range. Editing source, Reset values and loading an example in
-place (the sample into the draft, or the example already shown) remove the entry, so
+place (the default example into the draft, or the example already shown) remove the entry, so
 authored defaults also return after the next reload. Opening a different named example
 leaves every entry alone: that example comes back with its own saved values when its
 source still matches.
 
-The **Examples** picker lists the built-in sample, API throughput and queue recovery.
-The sample replaces the regular draft in place after confirmation, as the old Example
-button did. A named example opens at its own `?example=` address, so the regular draft
+The **Examples** picker lists every file in `examples/`, bundled at build time
+(`import.meta.glob` in `apps/playground/src/examples.ts`); nothing is fetched at run time,
+and an unknown `?example=` name resolves to nothing. Labels and order come from the link
+text in `examples/README.md`, which CI already requires to list every example; the
+default, `examples/compound-interest.md`, comes first. It is also what a first visit
+shows; there is no separate built-in sample. The earlier names `?example=sample` and
+`?example=api-rate-limit` still resolve. On the regular Playground the default example
+replaces the draft in place after confirmation, as the old Example button did. Any other
+example opens at its own `?example=` address, so the regular draft
 is kept; leaving an edited named example asks first, because its edits are tab-local.
 Choosing the example already shown resets it to the authored text (after confirmation).
 
@@ -1175,7 +1181,7 @@ Overflowing formulas get keyboard focus and an associated description; narrow fo
 do not add tab stops. Resize, live rendering and font loading refresh the cue, and
 mode changes disconnect its observers. This is a host affordance, not serialized output.
 
-The playground sample gives compound-interest controls explicit labels with units.
+The default example gives its compound-interest controls explicit labels with units.
 Labeled controls in prose remain inline on desktop and use compact aligned rows at
 560px and narrower; number widths remain bounded and slider readouts stay in the row.
 This host CSS does not change the renderer or saved reader state.

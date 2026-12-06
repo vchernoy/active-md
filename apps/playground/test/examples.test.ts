@@ -36,10 +36,12 @@ function pick(id: string): void {
   picker.dispatchEvent(new Event('change'));
 }
 
-it('offers the three bundled examples', async () => {
+it('offers every bundled example after the placeholder', async () => {
+  const { EXAMPLES } = await import('../src/examples');
   await open();
   const options = [...(document.getElementById('examples') as HTMLSelectElement).options].map(o => [o.value, o.text]);
-  expect(options).toEqual([['', 'Choose…'], ['sample', 'Compound interest'], ['api-rate-limit', 'API throughput'], ['queue-recovery', 'Queue recovery']]);
+  expect(options).toEqual([['', 'Choose…'], ...EXAMPLES.map(e => [e.id, e.label])]);
+  expect(options[1]).toEqual(['compound-interest', 'Compound interest']);
 });
 
 it('restores reader values after reload until Reset values, without touching source', async () => {
@@ -107,18 +109,18 @@ it('keeps named examples isolated from each other and from the draft', async () 
   expect(localStorage.getItem(DRAFT)).toBeNull();
 });
 
-it('the sample replaces the draft after confirmation and resets reader values', async () => {
+it('the default example replaces the draft after confirmation and resets reader values', async () => {
   localStorage.setItem(DRAFT, text);
   await open(); view();
   setControl('x', '7');
   const confirm = vi.fn(() => false);
   vi.stubGlobal('confirm', confirm);
-  pick('sample');
+  pick('compound-interest');
   expect(confirm).toHaveBeenCalledOnce();
   expect(localStorage.getItem(DRAFT)).toBe(text);
   expect(control('x').value).toBe('7');
   confirm.mockReturnValue(true);
-  pick('sample');
+  pick('compound-interest');
   expect(control('years').value).toBe('10');
   expect(localStorage.getItem(DRAFT)).toContain('# Compound interest');
   expect((document.getElementById('examples') as HTMLSelectElement).value).toBe('');

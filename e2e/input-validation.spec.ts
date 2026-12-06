@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { renderActive } from '../packages/remark/src/index';
-import { SAMPLE } from '../apps/playground/src/sample';
+import { readFileSync } from 'node:fs';
+const example = (name: string) => readFileSync(new URL(`../examples/${name}.md`, import.meta.url), 'utf8');
 
 test('invalid years has a visible associated explanation that clears on correction', async ({ page }) => {
   const { build } = await import('vite');
@@ -11,7 +12,7 @@ test('invalid years has a visible associated explanation that clears on correcti
   const outputs = Array.isArray(bundle) ? bundle : [bundle];
   const code = outputs.flatMap(output => 'output' in output ? output.output : []).find(output => output.type === 'chunk');
   if (!code || code.type !== 'chunk') throw new Error('No runtime browser bundle');
-  const rendered = renderActive(SAMPLE, { locale: 'en-US' });
+  const rendered = renderActive(example('compound-interest'), { locale: 'en-US' });
   expect(rendered.messages).toEqual([]);
   await page.setContent(rendered.html); await page.addScriptTag({ content: code.code });
   await page.evaluate(() => (window as unknown as { ActiveRuntime: { mount(root: HTMLElement, options: { locale: string }): unknown } }).ActiveRuntime.mount(document.body, { locale: 'en-US' }));

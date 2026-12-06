@@ -27,17 +27,17 @@ test('the Examples picker opens named examples without touching the draft', asyn
   // Edited examples ask before their tab-local edits are lost; dismissing stays.
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill('Edited queue example');
-  await page.locator('#examples').selectOption('api-rate-limit');
+  await page.locator('#examples').selectOption('api-throughput');
   expect(asked).toBe(1);
   await expect(page).toHaveURL(/\?example=queue-recovery$/);
   await expect(page.locator('#source')).toHaveValue('Edited queue example');
   page.removeAllListeners('dialog');
   page.once('dialog', dialog => void dialog.accept());
-  await page.locator('#examples').selectOption('api-rate-limit');
-  await expect(page).toHaveURL(/\?example=api-rate-limit$/);
+  await page.locator('#examples').selectOption('api-throughput');
+  await expect(page).toHaveURL(/\?example=api-throughput$/);
   await expect(page.locator('[data-active-value="minutes"]')).toHaveText('33.3');
-  await page.locator('#examples').selectOption('sample');
-  await expect(page).toHaveURL(/\?example=sample$/);
+  await page.locator('#examples').selectOption('compound-interest');
+  await expect(page).toHaveURL(/\?example=compound-interest$/);
   await expect(page.locator('[data-active-input="years"]')).toHaveValue('10');
   await page.goto(url);
   await expect(page.locator('#source')).toHaveValue('My existing draft');

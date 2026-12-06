@@ -92,3 +92,13 @@ it.each(['::edit[**Investment**]{input=x}', '::slider[**Investment**]{input=x}']
   expect(control.getAttribute('aria-label')).toBe('Investment');
   expect(document.querySelector('strong')).toBeNull();
 });
+it.each(['::edit[Balance]{input=x}', '::slider[Balance]{input=x}', '::edit{input=x}'])('wraps standalone %s in its own paragraph (#184)', directive => {
+  const result = renderActive(calc + 'Before.\n\n' + directive + '\n\n' + directive + '\n\nAfter :edit[Inline]{input=x}.');
+  expect(result.messages).toEqual([]);
+  const doc = new JSDOM(result.html).window.document;
+  const blocks = [...doc.querySelectorAll('p.active-control')];
+  expect(blocks).toHaveLength(2);
+  for (const block of blocks) { expect(block.children).toHaveLength(1); expect(block.firstElementChild?.matches('label.active-input')).toBe(true); }
+  // Inline controls stay a bare label inside their sentence.
+  expect(doc.querySelector('p:last-of-type > label.active-input')?.parentElement?.classList.contains('active-control')).toBe(false);
+});

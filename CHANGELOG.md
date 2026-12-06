@@ -5,6 +5,7 @@ All three packages share one version.
 ## Unreleased
 
 - Explain forbidden characters such as `<` and `>=` in unquoted directive attributes with a positioned quoting hint (#172).
+- Standalone `::edit`, `::slider` and `:::select` render as their own paragraph (`<p class="active-control">`). Before, they could share a line on wide pages or stack without spacing; inline controls are unchanged (#184).
 
 ## 0.18.0
 

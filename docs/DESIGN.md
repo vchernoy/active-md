@@ -463,6 +463,8 @@ Inline `:edit{input=name}` and `:slider{input=name}` and standalone leaf forms
 Inline bracket text supplies the accessible name only. Explicit standalone leaf
 labels (`::edit[Investment]{input=x}`, `::slider[Rate]{input=rate}`) are visible
 and use a native wrapping label, so clicking the label focuses its own control.
+Each standalone control is its own paragraph (`<p class="active-control">`), so it
+gets a line and block spacing of its own in any host stylesheet (#184).
 Markdown phrasing is flattened to text in both forms; no label HTML is injected.
 Omission or an empty label generates no visible wording and falls back to the
 binding name for accessibility. A slider output is excluded from its accessible

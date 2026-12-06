@@ -7,7 +7,7 @@ import { checkWhenControls } from './when-check.js';
 import { MAX_GRID, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_LABELS, MAX_BARS, MAX_SLICES, PIE_LABELS, barLayout, barState, barTexts, parseSliceColor, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from './chart.js';
 import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
-import type { ElementContent } from 'hast';
+import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { InlineMath, Math } from 'mdast-util-math';
@@ -44,7 +44,8 @@ type Directive = TextDirective | LeafDirective | ContainerDirective;
 type ControlDirective = Directive;
 
 const isChoice = (node: { type: string; name?: string }) => node.type === 'containerDirective' && (node.name === 'select' || node.name === 'radio');
-const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'label' || node.data?.hName === 'fieldset';
+const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'label' || node.data?.hName === 'fieldset'
+  || (node.data?.hName === 'p' && (node.data.hProperties?.className as string[] | undefined)?.includes('active-control') === true);
 
 /**
  * remark plugin: collects ```calc blocks into one program, turns :input/:value directives into
@@ -364,10 +365,10 @@ export function remarkActive(options: ActiveOptions = {}) {
         ] };
         return;
       }
-      node.data = { hName: 'label', hProperties: { className: ['active-input', 'active-input-select'] }, hChildren: [
+      setControl(node, { type: 'element', tagName: 'label', properties: { className: ['active-input', 'active-input-select'] }, children: [
         { type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: title }] },
         { type: 'element', tagName: 'select', properties: { dataActiveInput: name, ariaLabel: title }, children },
-      ] };
+      ] });
     }
 
     /**
@@ -1090,7 +1091,16 @@ export function remarkActive(options: ActiveOptions = {}) {
         children.push({ type: 'element', tagName: 'output', properties: { className: ['active-value'], dataActiveValue: name, ...(spec ? { dataActiveFormat: spec } : {}), ariaLive: 'polite' }, children: [{ type: 'text', value: formatNumber(shown, typeof format === 'string' ? undefined : format, options.locale) }] });
       }
       if (!first) controlled.set(name, { lo, hi, line: node.position?.start.line });
-      node.data = { hName: 'label', hProperties: { className: ['active-input', `active-input-${widget}`] }, hChildren: children };
+      setControl(node, { type: 'element', tagName: 'label', properties: { className: ['active-input', `active-input-${widget}`] }, children });
+    }
+
+    /**
+     * A standalone control (::edit, ::slider, :::select) is its own paragraph, so it gets block spacing and a
+     * line of its own in any host stylesheet; inline controls stay a bare label inside their sentence (#184).
+     */
+    function setControl(node: TextDirective | LeafDirective | ContainerDirective, label: Element): void {
+      if (node.type === 'textDirective') node.data = { hName: label.tagName, hProperties: label.properties, hChildren: label.children };
+      else node.data = { hName: 'p', hProperties: { className: ['active-control'] }, hChildren: [label] };
     }
 
     function value(node: TextDirective, attrs: Record<string, string | null | undefined>): void {

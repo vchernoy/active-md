@@ -1,6 +1,7 @@
 # active-md: design
 
-Status: **design intent**. §0 describes the original subset; the 0.2 conditions below are implemented in 0.2. Later-version sections remain proposals.
+Status: **design intent, partly implemented** (packages at 0.18.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18).
+Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, functions with clauses (§4.6), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), automatic typesetting of a definition in math, and the React wrapper.
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
 ## 0. Version 0 (first release)
@@ -195,6 +196,8 @@ sign = if(x < 0, -1, x > 0, 1, 0)
 
 ### 4.6 Functions with clauses (v2)
 
+Status: proposal. Calc has no user-defined functions; only the built-ins in §4.9 can be called.
+
 ```calc
 f(0, 0) = 1
 f(1, n) = n
@@ -211,9 +214,13 @@ f(m, n) = m + n      // tried top to bottom; the first clause that matches wins
 
 ### 4.7 Recursion (v3, optional)
 
-A function may call itself only within its own clauses. Calls are limited by `maxDepth` (default 256) and `maxSteps` (§4.10). Most documents should not need recursion: lists with `map`, `scan` and `fold` cover loops.
+Status: proposal (it needs §4.6 functions first).
+
+A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). The existing calc `maxDepth` limit (default 200) bounds expression nesting in the parser, not calls. Most documents should not need recursion: lists with `map`, `scan` and `fold` cover loops.
 
 ### 4.8 Lists (v2)
+
+Status: proposal. Calc values are numbers only.
 
 ```calc
 months = range(1, 12)
@@ -251,19 +258,34 @@ The following v1–v3 entries are proposals unless already described above:
 
 ### 4.10 Limits
 
-All limits are configurable by the host.
+**Configurable:** calc `Limits` (`DEFAULT_LIMITS` in `packages/calc/src/types.ts`). A host passes them to `parse`, `createSession`, `renderActive(markdown, { limits })` and `mount(root, { limits })`; use the same values when rendering and mounting.
 
 | Limit | Default |
 |---|---|
-| Conditional block nesting | 8 |
-| Calc source size | 64 KB |
-| Definitions | 2,000 |
+| Calc source size (`maxSourceLength`) | 64 KB (65,536 characters) |
+| Definitions (`maxDefinitions`) | 2,000 |
 | Steps per full evaluation (`maxSteps`) | 1,000,000 |
-| List length | 10,000 |
-| Rows in a generated table | 1,000 |
-| Recursion depth (v3) | 256 |
+| Expression nesting depth (`maxDepth`) | 200 |
 
-Going over a limit is an **error** in the affected name. It never freezes the page.
+**Fixed:** constants in `@vchernoy/remark-active`; hosts cannot change them.
+
+| Limit | Value | Where |
+|---|---|---|
+| `when` nesting | 8 | `plugin.ts` |
+| Options in one `select` / `radio` | 1–256 | `plugin.ts` |
+| Label expressions (`{{…}}` in control, option and flow labels) per document | 256 | `plugin.ts` |
+| Pie slices / bars | 24 / 24 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`) |
+| Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
+| Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
+| Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
+| Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `plugin.ts` |
+| Shapes in one drawing | 600 | `visuals.ts` |
+
+Quiz metadata has its own budgets (§7, normalized quiz metadata).
+
+**Proposed** with features that don't exist yet: list length 10,000 (§4.8), rows in a generated table 1,000, and a recursion depth (§4.7).
+
+Going over a limit is an **error** in the affected name or directive. It never freezes the page.
 
 ### Expression preparation (#45)
 
@@ -316,24 +338,36 @@ before omission; skipped subtree evaluation errors stay lazy and unreported.
 
 ## 5. The `@vchernoy/calc` API
 
+Status: implemented (0.1 onward). This replaces the original sketch (`parse` returning `{ program, diagnostics }`, `session.set({…})`, `evaluateExpression`, `toLatex`, `format`); see `packages/calc/src/index.ts` and the [package README](../packages/calc/README.md).
+
 ```ts
-parse(blocks: { id: string; text: string }[]): { program: Program; diagnostics: Diagnostic[] }
-// Program: ordered definitions, inputs, functions, dependency graph, source spans
-program.inputs        // [{ name, type, default?, range?, choices?, optional }]
-program.names         // Map<name, { kind: 'input' | 'value' | 'function', span }>
+parse(blocks: readonly { id: string; text: string }[], limits?: Limits): Program
+// Program: definitions (document order), inputs, names: Map<name, { kind: 'input' | 'value', span, index }>,
+//          broken (names whose definition failed), diagnostics
+evaluate(program, values?: ReadonlyMap<string, number>, limits?): Map<string, Result>   // pure
+// Result: { kind: 'value', value: number } | { kind: 'error', message, span? }
 
-evaluate(program, inputs: Record<string, unknown>, options?): Values    // pure; each name → value | missing | error
+createSession(program: Program, limits?: Limits): Session
+session.get(name): Result | undefined
+session.inputValues(): ReadonlyMap<string, number>
+session.set(name, value: number): string | undefined   // an error message (nothing changes) or undefined
+session.reset()                                         // every input back to its default
+session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void   // returns unsubscribe
+session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
 
-createSession(program, options?: { limits, functions, locale }): Session
-session.set({ people: 3 })                 // partial update; returns the names whose values changed
-session.get(name) / session.values()
-session.subscribe(names, callback)
-session.evaluateExpression('share(stay, people)')   // for bindings that use an expression
+parseExpression(program, text, id?, limits?, constants?)  // { expr?, deps, sourceDeps, diagnostics }
+evaluateExpr(expr, lookup, budget?): Result
+checkInputValue(program, name, value): string | undefined
+parseFormat(spec?: string): Format | string             // 'auto' | 'int' | 'fixed:N' | 'percent:N' | 'pct:N'; a string is an error
+formatNumber(value: number, format?: Format, locale?: string): string
+parseUserNumber(text: string, locale?: string): number | undefined   // reader input "1 500,5" → 1500.5
+BUILTINS, DEFAULT_LIMITS
 
-toLatex(program, name, values?)            // a definition typeset as LaTeX, optionally with values
-format(value, spec, locale)                // number, percent, currency, fixed digits
-parseUserNumber(text, locale)              // reader input "1 500,5" → 1500.5, or an error
-checkAnswer(expected, given, { tolerance?, relative? })   // for quizzes
+// Quiz helpers (0.5–0.6, §7)
+checkAnswer(expected, given, { tolerance?, relative? })
+checkChoiceAnswer(choices, givenIds, 'single' | 'multiple')
+shuffleChoiceIds(ids, seed, draw?)
+scoreQuizGroup(results)
 ```
 
 **Requirements:**
@@ -375,6 +409,8 @@ $$ \frac{ {{stay}} }{ {{people}} } = {{share}}\,₽ $$   <!-- hand-written LaTeX
 | {{m}} | {{5200 * m * rooms}} |
 :::
 ````
+
+Status: this example mixes implemented and proposed syntax. Proposals: the `active: 1` frontmatter (§10), typed inputs (`people: int`), `format=currency`, a lone `{{share}}` drawing its formula (it inserts the value today), and `:::table`. Working examples are in [examples/](../examples/).
 
 ### Heading anchors (#106, 0.6.2)
 
@@ -663,7 +699,7 @@ The reciprocal is :value[1/x].
 
 ### Inside math
 
-- **`{{name}}` on its own inside `$$…$$`** typesets that name's definition as LaTeX, with its value: `name = …formula… = value`. For inputs and plain values it shows just the value.
+- **`{{name}}` on its own inside `$$…$$`** (proposal; today it inserts the value, §0) typesets that name's definition as LaTeX, with its value: `name = …formula… = value`. For inputs and plain values it shows just the value.
 - **`{{expr}}` inside other LaTeX** inserts the formatted value, for example `\frac{ {{stay}} }{ {{people}} }`.
 
 Negative or compound numeric math substitutions (scientific notation or formatted grouping)
@@ -701,12 +737,12 @@ expansion limit still applies.
    - renders controls with their default values, views with computed values, and math with substituted values through KaTeX;
    - the page is complete without JavaScript.
 3. **Runtime (`@vchernoy/active-runtime`):**
-   - `mount(root, program, bindings, options)` creates a session and attaches to the controls;
+   - `mount(root, options?): Mounted` reads the calc sources from the rendered `.active-doc` (`data-active-calc`), creates a session and attaches to the controls;
+   - options: `locale`, `output` and `limits` (match the render), `initialInputs`, `loadKatex`, and for quizzes `quiz` (the manifest from `renderActive(…, { quizManifest: true })`), `quizSeedSource` and `onQuizAttempt`;
+   - `Mounted`: `session`, `program`, `settled()`, `resetInputs()`, `destroy()`;
    - on each change, `session.set(...)` updates only the views that changed, and re-renders only the KaTeX formulas whose values changed;
    - plain DOM, no framework.
-4. **React (`@vchernoy/active-react`, for course-platform):**
-   - an `<ActiveDocument>` wrapper, and a mapping from directives to MDX components;
-   - it coexists with `remarkCalloutDirectives`.
+4. **Hosts:** course-platform calls `renderActive` on the server and `mount` in the browser; the playground calls both in the browser. The planned React wrapper (`@vchernoy/active-react`) does not exist and is not needed for that.
 
 Runtime initial input restoration (#54, 0.5.0): `mount` accepts a host-supplied
 `initialInputs` numeric map. It validates declared model inputs plus all authored control
@@ -814,8 +850,8 @@ to its question. Consumers must apply group conditions before including any scor
 At most 2000 questions and 2000 choices are captured per document. Captured text and
 serialized JSON each have a 65536 UTF-16-code-unit budget; condition depth remains eight.
 Returned metadata is independent on every render and is never embedded in HTML.
-Runtime controls, metadata mounting, attempt transitions and host snapshots remain
-unimplemented. This is a compiler boundary for subsequent integration, not enabled quizzes.
+When this section was written, runtime quiz controls were not implemented; they shipped in
+0.7.0–0.9.0 (§8). The manifest itself still does not enable quiz controls on its own.
 
 ### Runtime quiz metadata inspection (#48 prerequisite, 0.6.0)
 
@@ -973,8 +1009,8 @@ b = randInt(quizSeed, 2, 9, 1)
 - Draft answers reveal no correctness. Check freezes answers, the variant and score;
   Retry starts a fresh attempt only for that group. Optional seed bindings initialize
   a runtime-owned declared calc input on first attempt and Retry, never on Check.
-- The future runtime exposes attempt/results state for hosts. No such snapshot/event
-  API is implemented yet. Hosts own persistence, progress and authoritative grading.
+- The runtime reports completed attempts to hosts through `onQuizAttempt` (0.9.0, above);
+  there is no getter or restore API. Hosts own persistence, progress and authoritative grading.
 - Numeric `checkAnswer` and seeded calc draws are implemented prerequisites; grouping
   validation checks question types/control counts, and compiles answer expressions, and validates seed bindings, and validates accepted-choice flags and question points.
 
@@ -996,6 +1032,8 @@ b = randInt(quizSeed, 2, 9, 1)
 
 ## 10. Extensibility
 
+Status: proposal. None of these registries or the frontmatter version exist yet.
+
 The concrete API proposal is in [EXTENSIONS.md](EXTENSIONS.md) (#9).
 
 - **`functions`:** a registry of pure functions `{ name, arity, types, impl }`. A name collision with a built-in is an error.
@@ -1011,9 +1049,13 @@ One repository, **`vchernoy/active-md`**, with npm workspaces and one CI:
 packages/calc      @vchernoy/calc            the language (no dependencies)
 packages/remark    @vchernoy/remark-active   the remark plugin (unified, remark-directive, remark-math, remark-gfm)
 packages/runtime   @vchernoy/active-runtime  the browser runtime (KaTeX loaded on demand)
-packages/react     @vchernoy/active-react    React/MDX wrapper (later)
-docs/              DESIGN.md (this file), LANGUAGE.md, EXAMPLES.md
+apps/playground    the browser playground
+docs/              DESIGN.md (this file), CONTROLS.md (syntax reference), EXTENSIONS.md and
+                   CHECKBOX-COLLECTIONS.md (proposals)
+examples/          example documents, rendered in tests
 ```
+
+There is no React package: hosts, course-platform included, use `renderActive` and `mount` directly.
 
 - **Publishing:** to npm on version tags, with provenance. Both apps depend on exact versions, and local development uses `npm link`.
 - **Splitting out `calc`** into its own repository later (`git subtree split`) only if it gains other users.
@@ -1027,6 +1069,8 @@ docs/              DESIGN.md (this file), LANGUAGE.md, EXAMPLES.md
 This needs a maintainer decision under TypeBridge's AGENTS.md, recorded in the TypeBridge issue that integrates it.
 
 ## 12. Version plan
+
+Status: the original plan. Releases took another order (0.1–0.18, see [CHANGELOG.md](../CHANGELOG.md) and the status at the top): numbers only so far, with select and radio controls, scored quizzes with single and multiple choice, and charts drawn from scalar values. Booleans, text, missing values, checkbox inputs, lists, tables, functions, recursion, the React wrapper, matrix/finance built-ins and units remain planned.
 
 | Version | Contents |
 |---|---|

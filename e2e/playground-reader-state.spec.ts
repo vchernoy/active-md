@@ -39,6 +39,6 @@ test('mode switches preserve accepted values; reset and recipients use authored 
   await expect(years).toHaveValue('10');
   await years.fill('20');
   page.once('dialog', dialog => dialog.accept());
-  await page.locator('#sample').click();
+  await page.locator('#examples').selectOption('sample');
   await expect(years).toHaveValue('10');
 });

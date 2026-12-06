@@ -1149,9 +1149,23 @@ and reset clear the message. Destroy removes runtime-owned messages and descript
 
 Accepted numeric inputs (including model-only inputs) stay in memory across Edit/View
 remounts while source is unchanged. Reset values restores authored defaults and clears
-validation. Editing source or loading Example discards reader state; reload starts from
-authored defaults. Reader values never rewrite source, enter localStorage or travel in
-share links. The share UI explicitly describes authored-default semantics.
+validation. Editing source or loading an example discards reader state. Reader values
+never rewrite source or travel in share links; the share UI explicitly describes
+authored-default semantics.
+
+Since #203 accepted values also survive a reload in the same browser. They are kept in
+localStorage under one key per context (`active-md.playground.inputs.v1:draft` and one
+per named example), so examples are isolated from one another and from the draft. Each
+entry records a fingerprint of the exact source it was chosen for: a different source
+ignores it, and the runtime's `initialInputs` validation drops values that no longer fit
+the schema or a control's range. Editing source, loading an example and Reset values
+remove the entry, so authored defaults also return after the next reload.
+
+The **Examples** picker lists the built-in sample, API throughput and queue recovery.
+The sample replaces the regular draft in place after confirmation, as the old Example
+button did. A named example opens at its own `?example=` address, so the regular draft
+is kept; leaving an edited named example asks first, because its edits are tab-local.
+Choosing the example already shown resets it to the authored text (after confirmation).
 
 The playground shows a horizontal-scroll hint when display math exceeds its viewport.
 Overflowing formulas get keyboard focus and an associated description; narrow formulas
@@ -1342,6 +1356,6 @@ reset do not change any interpolated label.
 
 ### Playground demo entry (#181)
 
-`?example=api-rate-limit` selects a known bundled example in the existing Playground; `/demo/` remains an alias serving the same shell. Unknown example IDs fall back to the ordinary Playground (including its saved draft). The recognized entry opens `examples/api-throughput.md` in View. It ignores the regular saved draft and keeps demo source edits in memory only, including Example and shared-link edits on this route. Returning to the regular Playground restores its saved draft. Share link can retain a demo edit explicitly. Visiting or reloading the demo always starts from the canonical example (unless a share fragment supplies a document).
+`?example=api-rate-limit` selects a known bundled example in the existing Playground; `/demo/` remains an alias serving the same shell. Unknown example IDs fall back to the ordinary Playground (including its saved draft). The recognized entry opens `examples/api-throughput.md` in View. It ignores the regular saved draft and keeps demo source edits in memory only, including shared-link edits on this route. Returning to the regular Playground restores its saved draft. Share link can retain a demo edit explicitly. Visiting or reloading the demo always starts from the canonical example (unless a share fragment supplies a document).
 
 `?example=queue-recovery` opens `examples/queue-recovery.md` with the same draft-safe behavior. Its backlog and spare-capacity equations always show; the recovery-time equation and output appear only for positive spare capacity. At zero or negative spare capacity, prose explains that the backlog stays flat or grows.

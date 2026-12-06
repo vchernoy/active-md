@@ -22,21 +22,29 @@ $$
 B &= \lambda \cdot t \cdot 60 \text{ s/min} \\
      &= {{arrivals}} \text{ messages/s} \times {{outage}} \text{ min} \times 60 \text{ s/min} \\
      &= {{backlog | int}} \text{ messages} \\
-s &= \mu - \lambda \\
+\Delta &= \mu - \lambda \\
      &= {{capacity}} \text{ messages/s} - {{arrivals}} \text{ messages/s} \\
      &= {{spare | int}} \text{ messages/s}
 \end{aligned}
 $$
 
+:::when[spare > 0 and minutes < 1]
+The queue drains in about **:value[minutes * 60]{format=fixed:2} seconds after restart**.
+:::
+
+:::when[spare > 0 and minutes >= 1]
+The queue drains in about **:value[minutes]{format=fixed:1} minutes after restart**.
+:::
+
 :::when[spare > 0]
-The queue drains in about **:value[minutes]{format=fixed:1} minutes after restart**. Only the spare capacity reduces the backlog; the rest handles new arrivals.
+Only the spare capacity reduces the backlog; the rest handles new arrivals.
 
 $$
 \begin{aligned}
-T &= \frac{B}{s} \\
+T &= \frac{B}{\Delta} \\
      &= \frac{ {{backlog | int}} \text{ messages} }{ {{spare | int}} \text{ messages/s} } \\
-     &= {{minutes * 60 | fixed:1}} \text{ s} \\
-     &= {{minutes | fixed:1}} \text{ min}
+     &\approx {{minutes * 60 | fixed:2}} \text{ s} \\
+     &\approx {{minutes | fixed:3}} \text{ min}
 \end{aligned}
 $$
 :::

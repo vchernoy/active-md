@@ -147,31 +147,31 @@ Placeholders need a new scanner. Today three places find `{{…}}`, with two dif
 
 Replace all three with one shared scanner:
 
-- After the opening `{{`, count `{`/`}` depth. The placeholder ends at the first `}}` at depth
-  zero. The complete text goes to the common Calc parser. A ` | format` suffix is split only
-  at depth zero.
+- **Where a placeholder opens (D1, decided: option A).** In a run of opening braces, the
+  placeholder opens at the last two. Extra braces before them are TeX in math, and literal text
+  in labels. This is today's math rule, so `x^{{{n}}+1}` keeps rendering as `x^{` + value + `+1}`.
+- **Where it ends.** After the opening `{{`, count `{`/`}` depth. The placeholder ends at the
+  first `}}` at depth zero. The complete text goes to the common Calc parser. A ` | format`
+  suffix is split only at depth zero.
+- **Blocks directly inside a placeholder need a space** after `{{`: `{{ { y = 2; y } }}`. After
+  that space, nested blocks count depth normally, so five nested blocks around `10` are written
+  `{{ {{{{{10}}}}} }}`, not seven braces in a row.
 - An unclosed placeholder gets a positioned diagnostic. Existing literal and escape behaviour
   (`\{{`) is unchanged.
+- Math and labels use the same rule, so authors learn it once.
 
-### Open decision D1: `{{{` in math
+### D1: `{{{` in math (decided: option A)
 
-Today TeX authors can write a TeX group around a placeholder with no spaces. In `x^{{{n}}+1}`,
-the regex skips the first `{` and matches `{{n}}`, so TeX sees `x^{` + value + `+1}`. A scanner
-that opens a placeholder at the first `{{` would instead read `{{` + `{n}` + `}+1}` and report an
-error. That breaks a document that works today.
+Today TeX authors can put a TeX group around a placeholder with no spaces. In `x^{{{n}}+1}`,
+the regex skips the first `{` and matches `{{n}}`. A scanner that opened at the first `{{` would
+read `{{` + `{n}` + `}+1}` and report an error, breaking documents that work today. Option A
+keeps them working, and the cost is a space before a block placed directly inside a placeholder.
+The rejected option B opened at the first `{{`, as sketched in #217. It allowed seven braces in
+a row, but needed a scan of published documents and a migration note.
 
-- **Option A (recommended): keep today's start rule.** In a run of opening braces, the
-  placeholder opens at the last two. Extra braces before them are TeX. A block directly inside a
-  placeholder then needs a space: `{{ { y = 2; y } }}`. Nested blocks after that count depth
-  normally. The issue's "five nested blocks around `10`" becomes `{{ {{{{{10}}}}} }}`, not seven
-  braces in a row.
-- **Option B: open at the first `{{`, as the issue sketches.** Seven braces in a row work, but
-  existing math like `x^{{{n}}+1}` breaks. Using it needs a scan of published documents and a
-  migration note.
-
-Either way, use the same rule in math and in labels, so authors learn it once. Labels lose
-nothing under either option: today `{{{{base}}}}` in a control label is a "malformed
-interpolation" (`control-labels.test.ts`), so no working label uses extra braces.
+Labels gain a meaning rather than lose one. Today `{{{{base}}}}` in a control label is a
+"malformed interpolation" (`control-labels.test.ts`). Under option A, it shows the value with
+literal braces around it. That test changes when the scanner lands.
 
 ## Errors (worked)
 
@@ -263,8 +263,9 @@ diagnostic text and source span.
   - changing an input across the threshold shows and hides the content.
 - **Host:**
   - placeholders in math and labels: nested braces with and without spaces, adjacent
-    placeholders, an unclosed placeholder, a `| fixed:2` suffix, `\{{` escapes, and the D1
-    compatibility case `x^{{{n}}+1}`;
+    placeholders, an unclosed placeholder, a `| fixed:2` suffix, `\{{` escapes, the D1
+    compatibility case `x^{{{n}}+1}`, a block placeholder without the space (`{{{ y }}}` reads
+    as a TeX or literal `{` around `{{ y }}`), and `{{{{base}}}}` in a label;
   - quoted constant attributes (`max`, `step`) accept constant blocks and reject input-dependent
     ones;
   - the unquoted `max={1}` hint;

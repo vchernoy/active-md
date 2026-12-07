@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Examples: "Which monitor, which cable?" (`examples/monitor.md`): pixel density, screen size and data rate of a monitor, compared with DisplayPort links in a bar chart. It is also in the Playground's Examples picker.
+
 ## 0.18.5
 
 - Inline controls get a little room above and below, so boxes on consecutive lines (for example a list of inline `:edit` fields) no longer touch or overlap their borders (#211).

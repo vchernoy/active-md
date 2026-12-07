@@ -20,6 +20,7 @@ Real documents that show what active-md is for. Each one is plain Markdown: open
 | [Budget bars](budget-bars.md) | Income and costs; bar charts on one scale, a negative balance and a fixed `max` |
 | [Loan decision flow](loan-flow.md) | Credit score and income; a flowchart highlights the path the applicant takes |
 | [Visuals](visuals.md) | A guess on a number line, a meter, tone, a rain grid and a ladder triangle |
+| [Which monitor, which cable?](monitor.md) | Resolution, size, refresh rate and color depth; pixel density, screen size, a screen-shape rectangle, and data rate against DisplayPort links in a bar chart |
 | [Right triangle](right-triangle.md) | The two short sides: hypotenuse, area and perimeter |
 
 Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and must have no errors or warnings.

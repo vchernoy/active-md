@@ -19,7 +19,7 @@ export type { QuizManifest, QuizGroup, QuizQuestion, QuizChoice, QuizCondition, 
 export { activeSchema } from './sanitize.js';
 export { MAX_SLICES, CHART_COLORS, PIE_LABELS, parseSliceColor, sliceColor, pieState, pieTexts, pieShapes, pieSvg, MAX_BARS, BAR_LABELS, barState, barTexts, barLayout, barSvg, type PieLabels, type PieState, type PieShape, type PieText, type BarLabels, type BarState, type BarLayout } from './chart.js';
 export { MAX_FLOW_NODES, MAX_FLOW_EDGES, MAX_FLOW_LAYERS, MAX_FLOW_WIDTH, MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS, FLOW_ID, FLOW_SHAPES, FLOW_DIRECTIONS, flowLayout, flowPorts, flowMetrics, flowGeometry, flowSvg, flowEdgesAttribute, parseFlowEdges, parseFlowSize, isBackEdge, type FlowShape, type FlowDirection, type FlowCell, type FlowLayout, type FlowEdgeCells, type FlowEdgeShape, type FlowGeometry } from './flow.js';
-export { mathBinding, formattedTexNumber, type MathBinding, placeholders, scanPlaceholders, type PlaceholderMatch, type PlaceholderScan, substitute, texNumber, katexSettings, renderKatex, PLACEHOLDER, type MathOutput } from './tex.js';
+export { mathBinding, formattedTexNumber, type MathBinding, placeholders, scanPlaceholders, type PlaceholderMatch, type PlaceholderScan, substitute, texNumber, katexSettings, MAX_TEX_DEPTH, renderKatex, texDepth, PLACEHOLDER, type MathOutput } from './tex.js';
 
 export type RenderOptions = ActiveOptions & KatexOptions & ImageOptions;
 

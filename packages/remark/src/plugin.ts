@@ -13,7 +13,7 @@ import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-uti
 import type { InlineMath, Math } from 'mdast-util-math';
 import { toString } from 'mdast-util-to-string';
 import type { VFile } from 'vfile';
-import { blockSpaceHint, scanPlaceholders, substitute } from './tex.js';
+import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
 
@@ -1181,10 +1181,18 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (problem && isVisible(node)) report({ message: `in {{${e}}}: ${problem}${c.diagnostics.length ? blockSpaceHint(node.value, scan.matches[index]!) : ''}`, severity: 'error' }, at(node));
         return r;
       });
+      const tex = substitute(node.value, results, options.locale);
+      // KaTeX shows only a red formula; the author also gets the reason and the place (#243). A value
+      // can add a few levels (a negative number before ^ is wrapped in \left(…\right)), so also warn
+      // when the formula fits now but would not for the deepest substitution.
+      if (isVisible(node) && texDepth(tex) > MAX_TEX_DEPTH) report({ message: TEX_TOO_DEEP, severity: 'error' }, at(node));
+      else if (isVisible(node) && results.length && texDepth(substitute(node.value, results.map(() => ({ kind: 'value', value: DEEPEST_TEX_VALUE })), options.locale)) > MAX_TEX_DEPTH) {
+        report({ message: TEX_MAY_BE_TOO_DEEP, severity: 'warning' }, at(node));
+      }
       node.data = {
         hName: node.type === 'math' ? 'div' : 'span',
         hProperties: { className: ['active-math', display ? 'active-math-display' : 'active-math-inline'], dataActiveTex: node.value, ...(display ? { dataActiveDisplay: 'true' } : {}) },
-        hChildren: [{ type: 'text', value: substitute(node.value, results, options.locale) }],
+        hChildren: [{ type: 'text', value: tex }],
       };
     }
   };

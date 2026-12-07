@@ -113,3 +113,55 @@ describe('blocks in flow labels', () => {
     expect(renderActive(md).messages).toEqual([expect.objectContaining({ message: expect.stringContaining('a block must end with an expression'), line: 6 })]);
   });
 });
+
+// Review of #239: inner braces count only for a block shape, so double-braced TeX groups stay TeX.
+describe('TeX groups inside double braces stay TeX', () => {
+  it.each([
+    ['\\sqrt{{a^{2}}}'],
+    ['\\frac{{x_{1}}}{2}'],
+    ['x^{{n_{k}}}'],
+    ['\\overline{{z_{1}}}'],
+    ['{{\\mathbf{v}}}'],
+    ['{{ \\text{a} }}'],
+    ['\\frac{{ a^{2} + b }}{c}'],
+  ])('%s has no placeholder', (tex) => {
+    expect(scanPlaceholders(tex).matches).toEqual([]);
+    const result = renderActive('```calc\nn = 2\n```\n\n$$ ' + tex + ' $$');
+    expect(result.messages).toEqual([]);
+    expect(doc(result.html).querySelector('.active-math')?.textContent).toContain(tex);
+  });
+
+  it.each([
+    ['{{ { y = 2; y } }}', [' { y = 2; y } ']],
+    ['{{ x * { y = 2; y } }}', [' x * { y = 2; y } ']],
+    ['{{ {{{{{10}}}}} }}', [' {{{{{10}}}}} ']],
+    ['{{\n  { y = 2\n    y }\n}}', ['\n  { y = 2\n    y }\n']],
+    // Brace-free text is a placeholder under every rule, as before blocks.
+    ['\\sqrt{{n}}', ['n']],
+    // A result-only block that is not first has no block shape; it means the same as 2 * n.
+    ['{{ 2 * {n} }}', []],
+  ])('reads %s by its shape', (tex, expected) => {
+    expect(sources(tex)).toEqual(expected);
+  });
+
+  it('reports inner braces that are not a block in a label as malformed', () => {
+    const scan = scanPlaceholders('A {{ 2 * {n} }}', { escapes: true });
+    expect(scan.malformed).toBe(2);
+    const result = renderActive('```calc\nn = 2\ninput t = 0\n```\n\n::edit[A {{ 2 * {n} }}]{input=t}');
+    expect(result.messages).toEqual([expect.objectContaining({ message: expect.stringContaining('inner braces must form a Calc block') })]);
+  });
+
+  it.each([
+    ['$$ {{{ y = 2; y }}} $$'],
+    ['$$ x^{{{a = 1; a}}} $$'],
+  ])('suggests a space when a block follows {{ directly: %s', (md) => {
+    const result = renderActive('```calc\nn = 2\n```\n\n' + md);
+    expect(result.messages).toEqual([expect.objectContaining({ message: expect.stringContaining('put a space after {{: {{ { … } }}') })]);
+  });
+
+  it('gives no space hint when the placeholder is not after a brace', () => {
+    const result = renderActive('```calc\nn = 2\n```\n\n$$ {{ y = 2; y }} $$');
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]!.message).not.toContain('put a space');
+  });
+});

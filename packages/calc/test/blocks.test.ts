@@ -623,7 +623,8 @@ describe('input metadata messages name what is not constant (#234)', () => {
     ['input x = 5\ninput y = 1 in 0..{ k = x; k * 2 }', 'the range end depends on input "x" through "k"', '{ k'],
     ['input x = 5\ninput y = 1 in 0..x', 'the range end depends on input "x";', 'x\n'.slice(0, 1)],
     ['input x = 5\ninput y = 1 in { a = x; a - 10 }..10', 'the range start depends on input "x" through "a"', '{ a'],
-    ['input x = 5\nz = x + 1\ninput y = { z } in 0..10', 'the default depends on "z", which is not a proven constant', '{ z'],
+    ['input x = 5\nz = x + 1\ninput y = { z } in 0..10', 'the default depends on "z", which depends on input "x"', '{ z'],
+    ['input x = 5\nw = x * 2\nz = w + 1\ninput y = 1 in 0..z', 'the range end depends on "z", which depends on input "x"', 'z'],
   ])('%s', (text, message, needle) => {
     const p = program(text);
     const d = errors(p.diagnostics);

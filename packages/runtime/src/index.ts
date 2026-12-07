@@ -3,7 +3,7 @@ import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBo
 import { mountQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
 import { createSession, formatNumber, parse, parseFormat, type Format, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
-import { katexSettings, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
+import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, PIE_LABELS, barLayout, barState, barTexts, pieShapes, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
@@ -415,7 +415,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
           const k = await loadKatex();
           // A destroyed mount must not touch the page (a newer mount may own these elements now).
           // Detached roots still update: the host may insert the document later.
-          if (!destroyed && !el.closest('[data-active-when][hidden]')) el.innerHTML = k.renderToString(source, katexSettings(display, options.output));
+          if (!destroyed && !el.closest('[data-active-when][hidden]')) el.innerHTML = renderKatex(k, source, display, options.output);
         }).catch(() => { /* keep the last rendering if KaTeX can't load */ });
       },
     });

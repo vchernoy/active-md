@@ -218,3 +218,17 @@ export type MathOutput = 'mathml' | 'htmlAndMathml';
 export function katexSettings(displayMode: boolean, output: MathOutput = 'mathml'): KatexSettings {
   return { displayMode, output, throwOnError: false, trust: false, strict: 'ignore', maxSize: 50, maxExpand: 1000 };
 }
+
+/**
+ * Render TeX with KaTeX and never throw. KaTeX reports parse errors in place itself, but its
+ * recursive parser can still overflow the stack on very deep nesting (#244); that becomes the
+ * same red error KaTeX shows for a parse error, with the source as text.
+ */
+export function renderKatex(k: { renderToString(tex: string, options?: KatexSettings): string }, tex: string, displayMode: boolean, output?: MathOutput): string {
+  try { return k.renderToString(tex, katexSettings(displayMode, output)); }
+  catch (error) {
+    const reason = error instanceof RangeError ? 'the formula is nested too deeply' : 'the formula could not be rendered';
+    const escape = (text: string): string => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    return `<span class="katex-error" title="${escape(reason)}" style="color:#cc0000">${escape(tex)}</span>`;
+  }
+}

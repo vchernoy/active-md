@@ -2,7 +2,7 @@ import { drawingSvg, isDrawing } from './visuals.js';
 import type { Element, ElementContent, Root } from 'hast';
 import katex from 'katex';
 import type { VFile } from 'vfile';
-import { katexSettings, type MathOutput } from './tex.js';
+import { renderKatex, type MathOutput } from './tex.js';
 import { barLayout, barSvg, pieSvg, sliceColor } from './chart.js';
 import { flowSvg, parseFlowEdges, parseFlowSize } from './flow.js';
 
@@ -10,7 +10,7 @@ export type KatexOptions = { output?: MathOutput };
 
 /** Render TeX to an HTML string. Never throws; KaTeX shows parse errors in place. */
 export function renderTex(tex: string, displayMode: boolean, output?: KatexOptions['output']): string {
-  return katex.renderToString(tex, katexSettings(displayMode, output));
+  return renderKatex(katex, tex, displayMode, output);
 }
 
 export type ImageOptions = {

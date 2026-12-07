@@ -8,17 +8,36 @@ input rate = 5.5 in 0.1..30        // % per year
 input years = 25 in 1..40
 r = rate / 100 / 12                  // monthly rate
 n = years * 12                       // number of payments
-payment = amount * r * (1 + r) ^ n / ((1 + r) ^ n - 1)
+payment = {
+  factor = (1 + r) ^ n
+  amount * r * factor / (factor - 1)
+}
 total = payment * n
 interest = total - amount
 firstInterest = amount * r           // interest in the first payment
 firstPrincipal = payment - firstInterest
 
 // total interest over other terms, at the same rate
-i10 = amount * r * 120 * (1 + r) ^ 120 / ((1 + r) ^ 120 - 1) - amount
-i15 = amount * r * 180 * (1 + r) ^ 180 / ((1 + r) ^ 180 - 1) - amount
-i20 = amount * r * 240 * (1 + r) ^ 240 / ((1 + r) ^ 240 - 1) - amount
-i30 = amount * r * 360 * (1 + r) ^ 360 / ((1 + r) ^ 360 - 1) - amount
+i10 = {
+  n = 10 * 12
+  factor = (1 + r) ^ n
+  amount * r * n * factor / (factor - 1) - amount
+}
+i15 = {
+  n = 15 * 12
+  factor = (1 + r) ^ n
+  amount * r * n * factor / (factor - 1) - amount
+}
+i20 = {
+  n = 20 * 12
+  factor = (1 + r) ^ n
+  amount * r * n * factor / (factor - 1) - amount
+}
+i30 = {
+  n = 30 * 12
+  factor = (1 + r) ^ n
+  amount * r * n * factor / (factor - 1) - amount
+}
 ```
 
 | Loan | |

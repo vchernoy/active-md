@@ -1,0 +1,7 @@
+starting_deposit = 10000
+input principal = starting_deposit in 0..10000000
+input rate = 8 in 0..30          // % per year
+input years = 10 in 1..50
+growth = (1 + rate / 100) ^ years
+final = principal * growth
+earned = final - principal

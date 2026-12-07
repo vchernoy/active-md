@@ -18,6 +18,13 @@ for :edit[Term (years)]{input=years step=1} years.
 After :value[years] years you have **\$:value[final]{format=fixed:2}**,
 of which \$:value[earned]{format=fixed:2} is interest (:value[growth - 1]{format=percent:1} growth).
 
+::::when[final > 0]
+:::pie[Deposit and earned interest]{labels=both share=percent:1 format=fixed:2}
+::slice[Original deposit]{value=principal}
+::slice[Earned interest]{value=earned color=3}
+:::
+::::
+
 $$
 \begin{aligned}
 P_n 

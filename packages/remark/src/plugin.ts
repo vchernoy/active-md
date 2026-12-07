@@ -1237,6 +1237,8 @@ const KNOWN_TEXT_DIRECTIVES = new Set(['input', 'edit', 'slider', 'value', 'mark
 /** Find the first active binding that would be flattened rather than rendered in a label. */
 function nestedLabelControl(node: Parent): TextDirective | undefined {
   for (const child of node.children) {
+    // Unknown directives are preserved as one literal source string by labelText.
+    if (child.type === 'textDirective' && !KNOWN_TEXT_DIRECTIVES.has(child.name)) continue;
     if (child.type === 'textDirective' && ['value', 'input', 'edit', 'slider', 'meter'].includes(child.name)) return child;
     if ('children' in child) {
       const nested = nestedLabelControl(child);

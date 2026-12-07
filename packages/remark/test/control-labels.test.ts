@@ -116,3 +116,22 @@ it.each([
     message: expect.stringContaining(':value does not run inside a label'),
   }]);
 });
+
+
+it.each([
+  '::edit[:literal[:value[n]]]{input=x}',
+  '::edit[**:literal[:slider[n]]**]{input=x}',
+  ':::radio[Choose]{input=x}\n::option[:literal[:value[n]]]{value=2}\n::option[Three]{value=3}\n:::',
+])('preserves unknown literal wrappers in labels without a binding warning: %s', source => {
+  const result = renderActive('~~~calc\ninput x = 2 in 0..5\nn = 2\n~~~\n\n' + source);
+  expect(result.messages).toEqual([]);
+  expect(result.html).toContain(source.includes(':slider') ? ':literal[:slider[n]]' : ':literal[:value[n]]');
+});
+
+it('still warns about a real binding after a literal wrapper', () => {
+  const result = renderActive('~~~calc\ninput x = 2 in 0..5\nn = 2\n~~~\n\n::edit[:literal[:value[n]] :value[n]]{input=x}');
+  expect(result.messages).toEqual([{
+    message: expect.stringContaining(':value does not run inside a label'),
+    line: 6, column: 28, severity: 'warning',
+  }]);
+});

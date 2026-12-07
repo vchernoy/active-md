@@ -23,6 +23,11 @@ I use :slider[Data per month in GB]{input=gb step=1} **:value[gb] GB** a month.
 | Data included | :edit[Basic GB included]{input=included step=1} GB, then \$:edit[Price per extra GB]{input=extraPrice step=0.5} per GB | everything |
 | **Your bill** | **\$:value[basic]{format=fixed:2}** | **\$:value[unlimited]{format=fixed:2}** |
 
+:::bars[Your bill this month, in dollars]{format=fixed:2}
+::bar[Basic]{value=basic}
+::bar[Unlimited]{value=unlimited color=2}
+:::
+
 ::::::when[basic < unlimited]
 :::tip[Basic is cheaper]
 You save **\$:value[saving]{format=fixed:2}** a month, or \$:value[saving * 12]{format=fixed:0} a year.
@@ -38,6 +43,13 @@ You save **\$:value[saving]{format=fixed:2}** a month, or \$:value[saving * 12]{
 ::::::when[basic == unlimited]
 :::note[It's a tie]
 Both plans cost \$:value[basic]{format=fixed:2} at this usage.
+:::
+::::::
+
+::::::when[unlimitedFee > basicFee and extraPrice > 0]
+:::numberline[Data per month in GB]{min=0 max=40 ticks=5}
+::range[Basic is cheaper]{from=0 to=breakEven}
+::point[You]{value=gb}
 :::
 ::::::
 

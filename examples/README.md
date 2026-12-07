@@ -11,9 +11,9 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | Example | What the reader changes |
 |---|---|
 | [Compound interest](compound-interest.md) | Deposit, rate and years; the formula is worked through with the reader's numbers |
-| [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, total cost and interest |
-| [Which phone plan is cheaper?](compare-plans.md) | Monthly data use and both plans' prices; both bills and the verdict update |
-| [Split the bill](split-the-bill.md) | Bill, tip and number of people |
+| [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart |
+| [Which phone plan is cheaper?](compare-plans.md) | Monthly data use and both plans' prices; both bills in a bar chart, the verdict, and a number line with the break-even point |
+| [Split the bill](split-the-bill.md) | Bill, a tip radio with a custom amount shown only when chosen, and number of people; what rounding each share up adds to the tip |
 | [Splitting a trip](splitting-trip.md) | Radio travel choices, a room-rate menu synchronized with a number box; lodging, total and per-person share |
 | [Pancakes for any number of people](recipe-scaler.md) | Servings; the ingredient table rescales |
 | [Running pace](running-pace.md) | Distance and time; pace, speed, times at the same pace over other distances in a table and a bar chart, and a Riegel marathon estimate |

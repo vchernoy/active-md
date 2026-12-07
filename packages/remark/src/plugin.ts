@@ -969,6 +969,13 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     function controlLabel(node: ControlDirective | Paragraph, optionValue?: number): string {
+      const directive = nestedLabelControl(node);
+      if (directive) {
+        report({
+          message: `:${directive.name} does not run inside a label. Use {{constant}} for a fixed value or put :value beside the chart or control for a live result`,
+          severity: 'warning',
+        }, at(directive));
+      }
       const source = labelSource(node, file);
       if (!source.includes('{{')) return labelText(node, file);
       const literals = optionValue === undefined ? undefined : new Map([['value', optionValue]]);
@@ -1226,6 +1233,19 @@ function labelSource(node: ControlDirective | Paragraph, file: VFile): string {
 
 /** Text directive names the compiler gives meaning to; any other ":name" is literal text. */
 const KNOWN_TEXT_DIRECTIVES = new Set(['input', 'edit', 'slider', 'value', 'mark', 'answer', 'meter']);
+
+/** Find the first active binding that would be flattened rather than rendered in a label. */
+function nestedLabelControl(node: Parent): TextDirective | undefined {
+  for (const child of node.children) {
+    // Unknown directives are preserved as one literal source string by labelText.
+    if (child.type === 'textDirective' && !KNOWN_TEXT_DIRECTIVES.has(child.name)) continue;
+    if (child.type === 'textDirective' && ['value', 'input', 'edit', 'slider', 'meter'].includes(child.name)) return child;
+    if ('children' in child) {
+      const nested = nestedLabelControl(child);
+      if (nested) return nested;
+    }
+  }
+}
 
 /**
  * A label flattened to plain text, like `toString`, except that an unknown text directive keeps its

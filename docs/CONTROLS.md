@@ -20,6 +20,7 @@ Every directive ActiveMD accepts, with each attribute's kind. [DESIGN.md](DESIGN
 
 **Constant or live.** Whatever defines the page's shape is a `constexpr`: control ranges and steps, option values, labels, chart scales. Whatever shows a result is an `expr`: values, conditions, chart data. Controls and axes never move while the reader works, and saved reader values keep fitting.
 
+For constant chart and control labels, use `{{constexpr}}`. A nested `:value[…]` or control directive produces a warning. Place a live value beside the chart or control.
 ## Calc blocks
 
 ````markdown

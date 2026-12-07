@@ -98,3 +98,40 @@ it('keeps an option label\'s scoped value inside a block, and lets a local named
   expect(result.messages).toEqual([]);
   expect([...new JSDOM(result.html).window.document.querySelectorAll('option')].map(node => node.textContent)).toEqual(['A 200', 'B 3']);
 });
+
+it.each([
+  [':::bars[Title :value[n]]\n::bar[A]{value=n}\n:::', 1, 15],
+  [':::pie[Pie]\n::slice[Slice :value[n]]{value=n}\n:::', 2, 15],
+  [':::numberline[Line]{min=0 max=5}\n::point[Point :value[n]]{value=n}\n:::', 2, 15],
+  [':::numberline[Line]{min=0 max=5}\n::range[Range :value[n]]{from=0 to=n}\n:::', 2, 15],
+])('warns at a nested value directive in %s', (source, line, column) => {
+  const { messages } = renderActive('~~~calc\nn = 2\n~~~\n\n' + source);
+  expect(messages.map(message => ({
+    line: message.line,
+    column: message.column,
+    message: message.message,
+  }))).toEqual([{
+    line: line + 4,
+    column,
+    message: expect.stringContaining(':value does not run inside a label'),
+  }]);
+});
+
+
+it.each([
+  '::edit[:literal[:value[n]]]{input=x}',
+  '::edit[**:literal[:slider[n]]**]{input=x}',
+  ':::radio[Choose]{input=x}\n::option[:literal[:value[n]]]{value=2}\n::option[Three]{value=3}\n:::',
+])('preserves unknown literal wrappers in labels without a binding warning: %s', source => {
+  const result = renderActive('~~~calc\ninput x = 2 in 0..5\nn = 2\n~~~\n\n' + source);
+  expect(result.messages).toEqual([]);
+  expect(result.html).toContain(source.includes(':slider') ? ':literal[:slider[n]]' : ':literal[:value[n]]');
+});
+
+it('still warns about a real binding after a literal wrapper', () => {
+  const result = renderActive('~~~calc\ninput x = 2 in 0..5\nn = 2\n~~~\n\n::edit[:literal[:value[n]] :value[n]]{input=x}');
+  expect(result.messages).toEqual([{
+    message: expect.stringContaining(':value does not run inside a label'),
+    line: 6, column: 28, severity: 'warning',
+  }]);
+});

@@ -38,7 +38,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 
 | Example | What the reader changes |
 |---|---|
-| [API throughput and rate limits](api-throughput.md) | Concurrency, latency, page size and the rate limit; when more concurrency stops helping |
+| [API throughput and rate limits](api-throughput.md) | Concurrency, latency, page size and the rate limit; when more concurrency stops helping, with a meter of the rate limit in use and the concurrency that reaches it |
 | [Queue recovery](queue-recovery.md) | Incoming traffic, worker capacity and outage duration; recovery time with live equations |
 
 ## Charts and visuals
@@ -48,7 +48,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Portfolio pie](portfolio-pie.md) | Amounts of three holdings; pie charts show their shares, normalized automatically |
 | [Budget bars](budget-bars.md) | Income and costs; bar charts on one scale, a negative balance and a fixed `max` |
 | [Loan decision flow](loan-flow.md) | Credit score and income; a flowchart highlights the path the applicant takes |
-| [Visuals](visuals.md) | A guess on a number line, a meter, tone, a rain grid and a ladder triangle |
+| [Visuals](visuals.md) | A guess on a number line, a meter, tone, a rain grid, and a ladder triangle whose angle is toned, metered and checked against the one-in-four rule |
 
 ## Controls and syntax
 

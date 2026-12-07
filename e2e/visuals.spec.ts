@@ -39,8 +39,8 @@ for (const style of ['', 'chalkboard']) {
 
     const meter = root.getByRole('meter', { name: 'Closeness' });
     await expect(meter).toHaveAttribute('value', '0.975');
-    await expect(root.locator('.active-meter-value')).toHaveText(/^9[78]%$/);
-    await expect(root.locator('output.active-tone-good')).toHaveText('0.025');
+    await expect(root.locator('.active-meter-value').first()).toHaveText(/^9[78]%$/);
+    await expect(root.locator('output[data-active-value="off"].active-tone-good')).toHaveText('0.025');
 
     await expect(root.locator('.active-grid-on')).toHaveCount(30);
     await expect(root.locator('.active-grid-text')).toHaveText('30 of 100');
@@ -48,15 +48,26 @@ for (const style of ['', 'chalkboard']) {
     await expect(root.locator('.active-grid-on')).toHaveCount(45);
 
     await expect(root.locator('.active-shape-text').first()).toHaveText('ground = 4.00, wall = 3.00, ladder = 5.00, angle 90.00°');
+    const angle = root.locator('output[data-active-value="ladderAngle"]');
+    await expect(angle).toHaveText('36.9');
+    await expect(angle).toHaveClass(/active-tone-bad/);
+    await expect(root.getByRole('meter', { name: 'Ladder angle in degrees' })).toBeVisible();
+    await expect(root.getByText('Too shallow')).toBeVisible();
     await root.getByRole('spinbutton', { name: 'Ground distance' }).fill('8');
     await root.getByRole('spinbutton', { name: 'Wall height' }).fill('6');
     await expect(root.locator('.active-shape-text').first()).toHaveText('ground = 8.00, wall = 6.00, ladder = 10.00, angle 90.00°');
+    await root.getByRole('spinbutton', { name: 'Ground distance' }).fill('1.5');
+    await expect(angle).toHaveText('76.0');
+    await expect(angle).toHaveClass(/active-tone-good/);
+    await expect(root.getByText('A safe angle')).toBeVisible();
+    await expect(root.getByText('Too shallow')).toBeHidden();
+    await root.getByRole('spinbutton', { name: 'Ground distance' }).fill('8');
     await expect(root.locator('.active-shape-svg')).toHaveCount(3);
 
     // Moving the guess far off turns the tone bad and moves the point.
     const before = await root.locator('.active-numberline-point').first().getAttribute('cx');
     await root.getByRole('slider', { name: 'Guess' }).fill('0.9');
-    await expect(root.locator('output.active-tone-bad')).toHaveText('0.525');
+    await expect(root.locator('output[data-active-value="off"].active-tone-bad')).toHaveText('0.525');
     expect(await root.locator('.active-numberline-point').first().getAttribute('cx')).not.toBe(before);
 
     // Nothing overflows the narrow page.

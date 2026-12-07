@@ -56,3 +56,18 @@ test('phone plans: bill bars and a break-even number line', async ({ page }) => 
   await fee.fill('5'); await fee.press('Enter');
   await expect(line).toBeHidden();
 });
+
+test('API throughput: a rate-limit meter and the concurrency that reaches it', async ({ page }) => {
+  const doc = await open(page, 'api-throughput');
+  const meter = doc.getByRole('meter', { name: 'Rate limit in use' });
+  await expect(meter).toHaveAttribute('value', '0.25');
+  await expect(doc.locator('output[data-active-value="enough"]')).toHaveText('4');
+  const concurrency = doc.getByRole('slider', { name: 'Concurrent requests' });
+  const have = doc.locator('output[data-active-value="concurrency"][data-active-good]');
+  await concurrency.fill('4');
+  await expect(meter).toHaveAttribute('value', '1');
+  await expect(have).toHaveClass(/active-tone-good/);
+  await concurrency.fill('8');
+  await expect(meter).toHaveAttribute('value', '1');
+  await expect(have).toHaveClass(/active-tone-bad/);
+});

@@ -14,6 +14,8 @@ parallelThroughput = concurrency / latencySeconds
 throughput = min(parallelThroughput, rateLimit)
 seconds = requestsNeeded / throughput
 minutes = seconds / 60
+limitUsed = throughput / rateLimit           // share of the rate limit in use
+enough = ceil(rateLimit * latencySeconds)    // concurrency that reaches the rate limit
 ```
 
 **Concurrent requests:** :slider[Concurrent requests]{input=concurrency step=1}
@@ -32,6 +34,11 @@ minutes = seconds / 60
 :::
 
 :value[requestsNeeded]{format=int} requests at :value[throughput]{format=fixed:1} requests/sec.
+
+::meter[Rate limit in use]{value=limitUsed low=0.5 high=0.99 optimum=1 format=percent}
+
+At this latency, :value[enough]{format=int} concurrent requests reach the rate limit;
+you have :value[concurrency]{format=int good="concurrency == enough" bad="concurrency > enough"}.
 
 $$
 \begin{aligned}

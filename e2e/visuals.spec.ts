@@ -39,7 +39,7 @@ for (const style of ['', 'chalkboard']) {
 
     const meter = root.getByRole('meter', { name: 'Closeness' });
     await expect(meter).toHaveAttribute('value', '0.975');
-    await expect(root.locator('.active-meter-value').first()).toHaveText(/^9[78]%$/);
+    await expect(root.locator('.active-meter:has(meter[aria-label="Closeness"]) .active-meter-value')).toHaveText(/^9[78]%$/);
     await expect(root.locator('output[data-active-value="off"].active-tone-good')).toHaveText('0.025');
 
     await expect(root.locator('.active-grid-on')).toHaveCount(30);

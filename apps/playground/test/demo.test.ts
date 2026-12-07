@@ -40,3 +40,22 @@ it('queue recovery uses spare capacity and keeps every accepted capacity finite'
     if (minutes !== undefined) expect(result).toEqual({ kind: 'value', value: minutes });
   }
 });
+
+it('the throughput demo reaches the rate limit at exactly `enough` concurrent requests', () => {
+  const text = /```calc\n([\s\S]*?)```/.exec(source)![1]!;
+  const session = createSession(parse([{ id: 'demo', text }]));
+  const value = (name: string) => { const result = session.get(name); if (result?.kind !== 'value') throw new Error(name); return result.value; };
+  // Pairs where dividing the latency by 1000 first used to round `enough` one too high.
+  for (const [latencyMs, rateLimit, enough] of [[70, 100, 7], [35, 200, 7], [68, 750, 51], [17, 1000, 17], [200, 20, 4]] as const) {
+    session.set('latencyMs', latencyMs);
+    session.set('rateLimit', rateLimit);
+    expect(value('enough')).toBe(enough);
+    session.set('concurrency', Math.min(enough, 32));
+    if (enough <= 32) {
+      expect(value('throughput')).toBe(rateLimit);
+      expect(value('limitUsed')).toBe(1);
+      session.set('concurrency', enough - 1);
+      expect(value('limitUsed')).toBeLessThan(1);
+    }
+  }
+});

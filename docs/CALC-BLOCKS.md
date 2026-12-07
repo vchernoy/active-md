@@ -237,11 +237,9 @@ for arrays) would.
 - **D4, `if cond { … } else { … }`:** a separate design, #222. Its branches are blocks, its
   condition can be a block, and `else` is required. Not part of the first blocks version;
   `if(...)` with block branches covers it until then.
-
-## Still open
-
-- **D5, `{{name}}` formula display in math** (DESIGN §6, proposal). How a definition whose
-  right side is a block typesets is left open.
+- **D5, `{{name}}` in math:** decided. `{{…}}` evaluates its expression and inserts the value,
+  for a name defined by a block as for any other. The proposal to typeset a definition from a
+  lone `{{name}}` (DESIGN §6) is dropped, so no rule for typesetting a block is needed.
 
 ## Future reuse
 

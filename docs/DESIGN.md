@@ -1,7 +1,7 @@
 # active-md: design
 
 Status: **design intent, partly implemented** (packages at 0.18.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18).
-Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, functions with clauses (§4.6), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), automatic typesetting of a definition in math, and the React wrapper.
+Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, functions with clauses (§4.6), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
 ## 0. Version 0 (first release)
@@ -401,7 +401,6 @@ share = round(stay / people)
 
 Нас: :slider[Сколько человек]{input=people step=1} · ночей: :edit[Ночей]{input=nights step=1}
 
-$$ {{share}} $$                                  <!-- the formula of share, drawn automatically, with its value -->
 $$ \frac{ {{stay}} }{ {{people}} } = {{share}}\,₽ $$   <!-- hand-written LaTeX with live values -->
 
 :::table{for="m in range(1, nights)"}
@@ -411,7 +410,7 @@ $$ \frac{ {{stay}} }{ {{people}} } = {{share}}\,₽ $$   <!-- hand-written LaTeX
 :::
 ````
 
-Status: this example mixes implemented and proposed syntax. Proposals: the `active: 1` frontmatter (§10), typed inputs (`people: int`), `format=currency`, a lone `{{share}}` drawing its formula (it inserts the value today), and `:::table`. Working examples are in [examples/](../examples/).
+Status: this example mixes implemented and proposed syntax. Proposals: the `active: 1` frontmatter (§10), typed inputs (`people: int`), `format=currency` and `:::table`. Working examples are in [examples/](../examples/).
 
 ### Heading anchors (#106, 0.6.2)
 
@@ -724,8 +723,7 @@ The reciprocal is :value[1/x].
 
 ### Inside math
 
-- **`{{name}}` on its own inside `$$…$$`** (proposal; today it inserts the value, §0) typesets that name's definition as LaTeX, with its value: `name = …formula… = value`. For inputs and plain values it shows just the value.
-- **`{{expr}}` inside other LaTeX** inserts the formatted value, for example `\frac{ {{stay}} }{ {{people}} }`.
+- **`{{expr}}`** evaluates the expression and inserts the formatted value, for example `\frac{ {{stay}} }{ {{people}} }`. This holds for a lone `{{name}}` too, including a name defined by a block: Calc never typesets a definition. Authors write the formula in LaTeX and put values in it (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)).
 
 Negative or compound numeric math substitutions (scientific notation or formatted grouping)
 get visible `\left(…\right)` parentheses when immediately followed by `^`. Negative numbers

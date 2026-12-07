@@ -70,3 +70,13 @@ it.each([
     .filter(text => text && /^(Above about|Unlimited never|Extra data is free)/.test(text));
   expect(visibleExplanations).toEqual([explanation]);
 });
+
+it('the percent quiz renders as one seeded group of four questions for quiz hosts', () => {
+  const rendered = renderActive(readFileSync(dir + 'percent-quiz.md', 'utf8'), { locale: 'en-US', quizManifest: true });
+  expect(rendered.messages).toEqual([]);
+  expect(rendered.quiz?.groups).toHaveLength(1);
+  expect(rendered.html.match(/class="active-question"/g)).toHaveLength(4);
+  expect(rendered.html).not.toContain('tolerance');
+  expect(rendered.html).not.toContain('correct');
+  expect(rendered.html).not.toContain('1 - d / 100');
+});

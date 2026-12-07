@@ -2,9 +2,11 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.19.1
 
 - Math: a formula whose groups (`{…}`, `\left…\right`, `\begin…\end`) nest more than 100 levels deep is not handed to KaTeX (#243). It shows the same red error as in 0.19.0, "the formula is nested too deeply", but at a fixed depth instead of wherever the stack runs out. The depth is counted from the source, skipping `%` comments and `\verb` text; nesting built by macros (`\def`, `\newcommand`) is still covered only by the catch (#250). KaTeX's parser has no depth limit; `\frac{` overflowed at about 600 levels in Node and about 300 on half the stack. The author now also gets a positioned error in `renderActive(…).messages`, and a warning when the formula fits now but some values (a negative number before `^` adds 3 levels) would push it past the limit. New exports: `MAX_TEX_DEPTH` and `texDepth`.
+- A constant chart or control label that contains a value or control binding, which would be flattened rather than rendered, now gets a positioned warning at that binding (#240, #254). Rendering is unchanged.
+- Examples (#251): the loan payment names each compound factor locally, free fall uses named choice IDs, and compound interest adds a deposit and earned-interest pie, hidden when the deposit is empty.
 
 ## 0.19.0
 

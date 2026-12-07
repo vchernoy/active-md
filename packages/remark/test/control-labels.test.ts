@@ -98,3 +98,21 @@ it('keeps an option label\'s scoped value inside a block, and lets a local named
   expect(result.messages).toEqual([]);
   expect([...new JSDOM(result.html).window.document.querySelectorAll('option')].map(node => node.textContent)).toEqual(['A 200', 'B 3']);
 });
+
+it.each([
+  [':::bars[Title :value[n]]\n::bar[A]{value=n}\n:::', 1, 15],
+  [':::pie[Pie]\n::slice[Slice :value[n]]{value=n}\n:::', 2, 15],
+  [':::numberline[Line]{min=0 max=5}\n::point[Point :value[n]]{value=n}\n:::', 2, 15],
+  [':::numberline[Line]{min=0 max=5}\n::range[Range :value[n]]{from=0 to=n}\n:::', 2, 15],
+])('warns at a nested value directive in %s', (source, line, column) => {
+  const { messages } = renderActive('~~~calc\nn = 2\n~~~\n\n' + source);
+  expect(messages.map(message => ({
+    line: message.line,
+    column: message.column,
+    message: message.message,
+  }))).toEqual([{
+    line: line + 4,
+    column,
+    message: expect.stringContaining(':value does not run inside a label'),
+  }]);
+});

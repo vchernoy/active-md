@@ -64,7 +64,10 @@ Consequences:
    It cannot change them, and none of its names are visible outside it.
 2. **Order.** A local is visible from its definition to the end of its block. Document names
    follow the existing rule: only definitions that come earlier can be used.
-3. **Shadowing** across scopes is allowed: a local `rate` hides a document `rate` inside the block.
+3. **Shadowing** across scopes is allowed, inputs included, with no warning: a local `rate` hides a
+   document `rate` inside the block. Names are immutable, so `rate = 0.05` in a block can only
+   define a new local. With rules 5 and 6, one name has one meaning in a block: a block that
+   defines `rate` cannot also read the outer `rate` (D3, decided).
 4. **No duplicates** in one block: `{ t = 1; t = 2; t }` is an error at the second `t`.
 5. **Use before a local definition is an error, even when an outer name exists.** In
    `t = 1; a = { u = t; t = 2; u }`, the `t` in `u = t` is an error ("`t` is used before its
@@ -83,7 +86,7 @@ is not proposed. Rename the local instead.
 - Dependencies are the block's **free names**: document names read by any local or by the result,
   directly or through nested blocks. Local names never appear in `Definition.deps`. Changing an
   input recomputes exactly the definitions and directives that depend on it, as today.
-- **Evaluation follows dependencies from the result** (proposed). A local that the result does not
+- **Evaluation follows dependencies from the result** (D2, decided). A local that the result does not
   need is not evaluated, so a failing unused local does not fail the block. This matches the top
   level, where an error spreads only to the names that use it. An unused local gets a warning.
 - Lazy `if(...)` keeps working: in `if(c, { … }, { … })` only the chosen branch's block is
@@ -222,15 +225,19 @@ sees one result with its steps grouped. A second year still needs a second block
 steps; scopes alone don't remove that repetition. Functions or lambdas (out of scope, and #108
 for arrays) would.
 
-## Other open decisions
+## Decisions
 
-- **D2, lazy locals.** Proposed above: evaluate only what the result needs, and warn about unused
-  locals. The alternative is to evaluate every local in order, so an error anywhere in the block
-  fails it.
-- **D3, shadowing inputs.** Allowed by rule 3. Should shadowing an input name warn?
-- **D4, `if cond { … } else { … }`.** Not proposed for the first version. `if(...)` with block
-  branches covers it. A keyword form would need a decision about `if (x) > 0 { … }` versus
-  `if(x)`.
+- **D1, `{{{` in math:** option A, see above.
+- **D2, lazy locals:** decided. Evaluate only what the result needs, and warn about unused
+  locals. Names in unused locals are still validated.
+- **D3, shadowing inputs:** decided. Allowed by rule 3, with no warning. Rules 5 and 6 already
+  stop a block from reading an outer name it shadows.
+- **D4, `if cond { … } else { … }`:** a separate design, #222. Its branches are blocks, its
+  condition can be a block, and `else` is required. Not part of the first blocks version;
+  `if(...)` with block branches covers it until then.
+
+## Still open
+
 - **D5, `{{name}}` formula display in math** (DESIGN §6, proposal). How a definition whose
   right side is a block typesets is left open.
 

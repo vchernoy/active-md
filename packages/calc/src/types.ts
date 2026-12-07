@@ -11,7 +11,11 @@ export type Expr = Preparation & (
   | { kind: 'if'; args: Expr[]; span: Span }
   | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or'; left: Expr; right: Expr; span: Span }
   | { kind: 'call'; fn: string; args: Expr[]; span: Span }
+  /** `{ defs; result }` (#217): immutable locals visible from their definition to the end of the block. */
+  | { kind: 'block'; defs: LocalDefinition[]; result: Expr; span: Span }
 );
+
+export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: Span };
 
 export type Range = { min: number; max: number };
 

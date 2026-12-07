@@ -44,7 +44,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   const recompute = (dirty: Set<string>): void => {
     const changed = new Set<string>();
     const next = new Map(results);
-    const budget = new Budget(limits.maxSteps);
+    const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
     for (const def of program.definitions) {
       const affected = dirty.has(def.name) || [...def.deps].some(d => changed.has(d));
       if (!affected) continue;
@@ -90,7 +90,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         evaluate: () => c.expr
           // A bare name shows that name's own result, including its error message.
           ? original?.kind === 'ref' ? lookup(original.name) ?? { kind: 'error', message: `unknown name "${original.name}"` }
-          : evaluateExpr(c.expr, n => results.get(n), new Budget(limits.maxSteps))
+          : evaluateExpr(c.expr, n => results.get(n), new Budget(limits.maxSteps, limits.maxDepth * 5))
           : { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) },
       };
     },

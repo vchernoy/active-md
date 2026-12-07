@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc: blocks. `{ defs; result }` is an expression with immutable local definitions, so a formula's intermediate steps no longer become document-wide names: `tax = { taxable = max(0, income - 14600); taxable * 0.1 }`. Locals are visible from their definition to the end of the block and may shadow outer names; only locals the result needs are evaluated, and an unused local gets a warning. Blocks work in calc blocks, `:value[…]`, `when` conditions and quoted attributes, and a constant block can be an input default or range end. Not yet inside `{{…}}` placeholders. Design: `docs/CALC-BLOCKS.md` (#217).
 - Examples: "Which monitor, which cable?" (`examples/monitor.md`): pixel density, screen size and data rate of a monitor, compared with DisplayPort links in a bar chart. It is also in the Playground's Examples picker.
 
 ## 0.18.5

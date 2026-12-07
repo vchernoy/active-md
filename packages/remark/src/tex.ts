@@ -232,16 +232,32 @@ export const TEX_TOO_DEEP = `formula nests groups more than ${MAX_TEX_DEPTH} lev
 
 /**
  * How deeply a formula's groups nest: `{…}`, `\left…\right` and `\begin…\end`. Escaped braces
- * (`\{`) don't count, nor do `\leftarrow` or `\rightarrow`. Unbalanced closers stop at 0. Linear time.
+ * (`\{`) don't count, nor do `\leftarrow` or `\rightarrow`. A `%` comment (to the end of the line)
+ * and a `\verb` body are literal text, as in {@link substitute}. Unbalanced closers stop at 0.
+ * Linear time.
  */
 export function texDepth(tex: string): number {
   let depth = 0, max = 0;
   for (let i = 0; i < tex.length; i++) {
     const ch = tex[i];
+    if (ch === '%') {
+      const end = tex.indexOf('\n', i);
+      if (end < 0) break;
+      i = end;
+      continue;
+    }
     if (ch === '\\') {
       let end = i + 1;
       while (end < tex.length && /[a-zA-Z]/.test(tex[end]!)) end++;
       const word = tex.slice(i + 1, end);
+      if (word === 'verb') {
+        if (tex[end] === '*') end++;
+        const delimiter = tex[end];
+        const close = delimiter === undefined ? -1 : tex.indexOf(delimiter, end + 1);
+        if (close < 0) break;
+        i = close;
+        continue;
+      }
       if (word === 'left' || word === 'begin') max = Math.max(max, ++depth);
       else if (word === 'right' || word === 'end') depth = Math.max(0, depth - 1);
       i = word ? end - 1 : i + 1; // skip the command name, or one escaped character such as \{

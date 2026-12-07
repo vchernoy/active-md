@@ -12,8 +12,17 @@ describe('texDepth (#243)', () => {
     ['\\{ x \\}', 0], ['\\left( x \\right)', 1], ['\\left\\{ \\frac{a}{b} \\right.', 2],
     ['a \\leftarrow b \\rightarrow c', 0], ['\\leftrightarrow', 0], ['\\leftx', 0],
     ['\\begin{matrix} a \\end{matrix}', 2], ['}}}{x}', 1], ['\\\\{x}', 1],
+    ['x % { { {', 0], ['{ % }\n x }', 1], ['% {\n{x}', 1], ['\\verb|{{{| x', 0], ['\\verb*+{+ {x}', 1], ['\\verb', 0],
   ])('%s has depth %i', (tex, depth) => {
     expect(texDepth(tex)).toBe(depth);
+  });
+
+  it('skips comments and verbatim text both ways (#249 review)', () => {
+    // Commented braces neither open groups nor close real ones.
+    expect(texDepth('x % ' + '{ '.repeat(MAX_TEX_DEPTH + 1))).toBe(0);
+    expect(texDepth('{ % }\n'.repeat(MAX_TEX_DEPTH + 1) + 'x' + ' }'.repeat(MAX_TEX_DEPTH + 1))).toBe(MAX_TEX_DEPTH + 1);
+    expect(texDepth('\\verb|' + '{'.repeat(500) + '|')).toBe(0);
+    expect(renderTex('x % ' + '{ '.repeat(MAX_TEX_DEPTH + 1), true)).not.toContain('katex-error');
   });
 
   it('is linear in the length of the formula', () => {

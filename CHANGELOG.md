@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Examples (#232): the loan payment shows a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart; split the bill picks the tip with a radio (a custom tip only when chosen) and notes what rounding up adds; the phone plans compare both bills in a bar chart and mark the break-even on a number line.
 - Examples (#228): richer free fall (planet radio, custom gravity shown only when chosen, fall times on four worlds), right triangle (to-scale drawing and angles with `atan2`/`deg`), running pace (times over other distances, bars, a Riegel estimate) and appliance cost (an appliance select with a custom power box, yearly costs in bars).
 - Calc: blocks. `{ defs; result }` is an expression with immutable local definitions, so a formula's intermediate steps no longer become document-wide names: `tax = { taxable = max(0, income - 14600); taxable * 0.1 }`. Locals are visible from their definition to the end of the block and may shadow outer names; only locals the result needs are evaluated, and an unused local gets a warning. Blocks work in calc blocks, `:value[…]`, `when` conditions and quoted attributes, and a constant block can be an input default or range end. Not yet inside `{{…}}` placeholders. Design: `docs/CALC-BLOCKS.md` (#217).
 - Examples: "Percentages: practice" (`examples/percent-quiz.md`): a discount calculator and a seeded quiz with number, single-choice and multiple-choice questions; each Retry draws a new set of numbers (#230).

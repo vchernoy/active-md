@@ -11,6 +11,14 @@ n = years * 12                       // number of payments
 payment = amount * r * (1 + r) ^ n / ((1 + r) ^ n - 1)
 total = payment * n
 interest = total - amount
+firstInterest = amount * r           // interest in the first payment
+firstPrincipal = payment - firstInterest
+
+// total interest over other terms, at the same rate
+i10 = amount * r * 120 * (1 + r) ^ 120 / ((1 + r) ^ 120 - 1) - amount
+i15 = amount * r * 180 * (1 + r) ^ 180 / ((1 + r) ^ 180 - 1) - amount
+i20 = amount * r * 240 * (1 + r) ^ 240 / ((1 + r) ^ 240 - 1) - amount
+i30 = amount * r * 360 * (1 + r) ^ 360 / ((1 + r) ^ 360 - 1) - amount
 ```
 
 | Loan | |
@@ -24,6 +32,28 @@ interest = total - amount
 
 $$ M = A\,\frac{r(1+r)^n}{(1+r)^n - 1}, \quad r = \frac{ {{rate}} }{1200}, \; n = {{n}} $$
 
-:::details[Why a shorter term saves so much]
-Interest is charged on what you still owe. Paying it back faster means less is owed for less time.
+:::pie[Where the money goes]{labels=both share=percent:0 format=fixed:0}
+::slice[Paying back the loan]{value=amount}
+::slice[Interest]{value=interest color=3}
 :::
+
+The first payment of \$:value[payment]{format=fixed:2} is \$:value[firstInterest]{format=fixed:2} of interest
+and \$:value[firstPrincipal]{format=fixed:2} off the loan
+(:value[firstInterest / payment]{format=percent:0 bad="firstInterest > firstPrincipal"} interest).
+Each payment after it owes a little less interest, so more of it goes to the loan.
+
+## Shorter or longer
+
+:::bars[Total interest at the same rate, in dollars]{format=fixed:0}
+::bar[10 years]{value=i10}
+::bar[15 years]{value=i15}
+::bar[20 years]{value=i20}
+::bar[30 years]{value=i30}
+::bar[Your term]{value=interest color=3}
+:::
+
+::::details[Why a shorter term saves so much]
+Interest is charged on what you still owe. Paying it back faster means less is owed for less time:
+at this rate a 15-year loan costs \$:value[i15]{format=fixed:0} in interest, a 30-year one
+\$:value[i30]{format=fixed:0}, :value[i30 / i15]{format=fixed:1} times as much.
+::::

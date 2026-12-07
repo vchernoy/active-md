@@ -1112,7 +1112,7 @@ Status: the original plan. Releases took another order (0.1–0.18, see [CHANGEL
 4. **Table syntax:** is a template row with `for=` enough, or do we also want `columns=`?
 5. **TypeBridge transliteration:** prose is converted, but calc blocks, directive names, `{{…}}` and math are skipped. The exact token rules live in TypeBridge, not here.
 6. **License** for `active-md`. Proposal: MIT.
-7. **Nested blocks with local scope** (#217): draft design in [CALC-BLOCKS.md](CALC-BLOCKS.md), including the `{{{` placeholder compatibility question in math.
+7. **Nested blocks with local scope** (#217): draft design in [CALC-BLOCKS.md](CALC-BLOCKS.md), with the placeholder rule for `{{{` in math decided (D1, option A).
 
 ## 14. Example: the compound-interest lesson (replacing the hand-written component)
 

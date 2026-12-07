@@ -315,7 +315,7 @@ function notConstant(role: string, deps: ReadonlySet<string>, expr: Expr, names:
   }
   const live = [...deps][0];
   if (live) {
-    // Name the input behind the live value too, when there is one (definitions are in dependency order).
+    // Name the input behind the live value too, through the simplified dependencies so a discarded branch is never blamed.
     const cause = inputBehind(live, names, definitions);
     return `the ${role} depends on "${live}"${cause ? `, which depends on input "${cause}"` : ', which is not a proven constant'}; input metadata must be a constant`;
   }
@@ -430,7 +430,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
         if (result.constant !== undefined && metadataBudget.remaining() >= 0) return result.constant;
         const evaluated = !result.deps.size ? evaluateExpr(result.expr, () => undefined, metadataBudget) : undefined;
         problems.push({ severity: 'error', span: evaluated?.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
-          message: evaluated?.kind === 'error' ? evaluated.message : notConstant(roles[index]!, result.deps, expr, names, definitions) });
+          message: evaluated?.kind === 'error' ? evaluated.message : notConstant(roles[index]!, result.deps, expr, names, prepared.definitions) });
         return undefined;
       };
       const values = problems.length ? [] : expressions.map((e, i) => resolve(e, i));

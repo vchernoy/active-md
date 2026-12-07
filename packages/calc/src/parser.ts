@@ -2,7 +2,7 @@ import { simplifyExpression, simplifyProgram } from './simplify.js';
 import { Budget, evaluateExpr } from './evaluate.js';
 import { builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type NameInfo, type Program, type Span } from './types.js';
+import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type Span } from './types.js';
 
 type Raw =
   | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span }
@@ -80,6 +80,7 @@ class ExprParser {
       this.expectOp(')');
       return inner;
     }
+    if (t.t === 'op' && t.value === '{') return this.block(t, depth);
     if (t.t === 'name') {
       const after = this.peek();
       if (after.t === 'op' && after.value === '(') {
@@ -110,6 +111,47 @@ class ExprParser {
     if (t.t === 'nl' || t.t === 'eof') throw new ParseError('the expression is incomplete', t.span);
     throw new ParseError(`unexpected "${t.value}"`, t.span);
   }
+  private isOp(t: Token, value: string): boolean { return t.t === 'op' && t.value === value; }
+  /** `{ defs; result }` (#217). `{` has been read. */
+  private block(open: Token, depth: number): Expr {
+    const first = this.peek();
+    if (this.isOp(first, '}')) throw new ParseError('an empty record has no fields', join(open.span, this.next().span));
+    if (first.t === 'name' && this.isOp(this.tokens[this.p + 1]!, ':')) throw new ParseError('records are not supported yet', open.span);
+    const defs: LocalDefinition[] = [];
+    let result: Expr | undefined;
+    for (;;) {
+      const t = this.peek();
+      if (t.t === 'nl' || t.t === 'sep') { this.next(); continue; }
+      if (t.t === 'eof') throw new ParseError(`missing "}" for the block opened on line ${open.span.line}`, t.span);
+      if (this.isOp(t, '}')) {
+        const close = this.next();
+        if (!result) {
+          const last = defs[defs.length - 1];
+          if (last) throw new ParseError(`a block must end with an expression; "${last.name} = …" is a definition`, last.span);
+          throw new ParseError('a block must end with an expression', join(open.span, close.span));
+        }
+        return this.node({ kind: 'block', defs, result, span: join(open.span, close.span) }, ...defs.map(d => d.expr), result);
+      }
+      if (result) throw new ParseError('a block\'s result must be its last statement', t.span);
+      if (t.t === 'name' && t.value === 'input') throw new ParseError('inputs are defined only at the top level of a calc block, not inside { }', t.span);
+      if (t.t === 'name' && this.isOp(this.tokens[this.p + 1]!, '=')) {
+        this.next(); this.next();
+        checkName(t.value, t.span);
+        const expr = this.expr(0, depth + 1);
+        this.endOfStatement();
+        defs.push({ name: t.value, nameSpan: t.span, expr, span: join(t.span, expr.span) });
+        continue;
+      }
+      result = this.expr(0, depth + 1);
+      this.endOfStatement();
+    }
+  }
+  /** Inside a block a statement ends at a newline, `;` or the closing brace. */
+  private endOfStatement(): void {
+    const t = this.peek();
+    if (t.t === 'nl' || t.t === 'sep' || this.isOp(t, '}') || t.t === 'eof') return;
+    throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" in the block`, t.span);
+  }
 }
 
 function join(a: Span, b: Span): Span { return { ...a, end: b.end }; }
@@ -120,8 +162,13 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
   const out: Raw[] = [];
   let i = 0;
   while (i < tokens.length && tokens[i]!.t !== 'eof') {
-    let j = i;
-    while (tokens[j]!.t !== 'nl' && tokens[j]!.t !== 'sep' && tokens[j]!.t !== 'eof') j++;
+    let j = i, braces = 0;
+    for (; tokens[j]!.t !== 'eof'; j++) {
+      const t = tokens[j]!;
+      if (t.t === 'op' && t.value === '{') braces++;
+      else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
+      else if ((t.t === 'nl' || t.t === 'sep') && braces === 0) break;
+    }
     const stmt = [...tokens.slice(i, j), { t: 'eof' as const, span: tokens[j]!.span }];
     i = tokens[j]!.t === 'eof' ? j : j + 1;
     if (stmt.length === 1) continue;
@@ -190,15 +237,42 @@ function checkName(name: string, span: Span): void {
   if (builtin(name)) throw new ParseError(`"${name}" is a built-in function and can't be redefined`, span);
 }
 
-/** Names an expression refers to; also checks calls against the built-ins. */
-export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagnostic[]): void {
+/** One block's names while its references are checked: all its locals, and those defined so far. */
+type Scope = { names: Map<string, Span>; visible: Set<string>; used: Set<string>; current?: string; parent?: Scope };
+type RefContext = {
+  /** Unused-local warnings go here; without it they are dropped. */
+  warnings?: Diagnostic[];
+  /** Every block-local name seen, for the "local to a block" hint on unknown names. */
+  locals?: Map<string, Span>;
+  scope?: Scope;
+};
+
+/**
+ * Free names an expression refers to (block locals are resolved and left out); also checks calls
+ * against the built-ins and block scope rules (#217).
+ */
+export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagnostic[], context: RefContext = {}): void {
+  const visit = (e: Expr): void => collectRefs(e, refs, problems, context);
   switch (expr.kind) {
     case 'num': return;
-    case 'ref': if (!refs.has(expr.name)) refs.set(expr.name, expr.span); return;
+    case 'ref': {
+      for (let s = context.scope; s; s = s.parent) {
+        if (s.visible.has(expr.name)) { s.used.add(expr.name); return; }
+        const at = s.names.get(expr.name);
+        // A block that defines a name never reads an outer one with that name (rules 5 and 6).
+        if (at) {
+          problems.push({ severity: 'error', span: expr.span, message: s.current === expr.name ? `"${expr.name}" can't refer to itself`
+            : `"${expr.name}" is used before its definition in this block (line ${at.line})` });
+          return;
+        }
+      }
+      if (!refs.has(expr.name)) refs.set(expr.name, expr.span);
+      return;
+    }
     case 'not':
-    case 'neg': collectRefs(expr.arg, refs, problems); return;
-    case 'if': for (const arg of expr.args) collectRefs(arg, refs, problems); return;
-    case 'bin': collectRefs(expr.left, refs, problems); collectRefs(expr.right, refs, problems); return;
+    case 'neg': visit(expr.arg); return;
+    case 'if': for (const arg of expr.args) visit(arg); return;
+    case 'bin': visit(expr.left); visit(expr.right); return;
     case 'call': {
       const b = builtin(expr.fn);
       if (!b) problems.push({ severity: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
@@ -206,9 +280,36 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         const want = b.min === b.max ? `${b.min}` : b.max === Infinity ? `at least ${b.min}` : `${b.min} or ${b.max}`;
         problems.push({ severity: 'error', message: `${expr.fn} takes ${want} argument${b.max === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
       }
-      for (const a of expr.args) collectRefs(a, refs, problems);
+      for (const a of expr.args) visit(a);
+      return;
+    }
+    case 'block': {
+      const scope: Scope = { names: new Map(), visible: new Set(), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
+      for (const d of expr.defs) {
+        const prior = scope.names.get(d.name);
+        if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${prior.line})` });
+        else scope.names.set(d.name, d.nameSpan);
+        if (context.locals && !context.locals.has(d.name)) context.locals.set(d.name, d.nameSpan);
+      }
+      const inner: RefContext = { ...context, scope };
+      for (const d of expr.defs) {
+        scope.current = d.name;
+        collectRefs(d.expr, refs, problems, inner);
+        scope.visible.add(d.name);
+      }
+      delete scope.current;
+      collectRefs(expr.result, refs, problems, inner);
+      for (const d of expr.defs) {
+        if (!scope.used.has(d.name)) context.warnings?.push({ severity: 'warning', span: d.nameSpan, message: `the local "${d.name}" is not used by the block's result` });
+      }
     }
   }
+}
+
+/** The unknown-name message, with a hint when the name exists only inside a block. */
+function unknownName(ref: string, locals: ReadonlyMap<string, Span>): string {
+  const local = locals.get(ref);
+  return local ? `unknown name "${ref}"; "${ref}" is local to the block on line ${local.line}` : `unknown name "${ref}"`;
 }
 
 /**
@@ -236,6 +337,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
   const broken = new Map<string, Diagnostic>();
   const definitions: Definition[] = [];
   const metadataBudget = new Budget(limits.maxSteps);
+  const locals = new Map<string, Span>();
   for (const r of raws) {
     const prior = names.get(r.name);
     if (prior) {
@@ -255,16 +357,18 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
       const expressions = [r.default, ...(r.range ? [r.range.min, r.range.max] : [])];
       // Validate all source references before simplifying lazy branches. Only
       // preceding definitions are visible; an input default is never a fact.
+      const warnings: Diagnostic[] = [];
       for (const expr of expressions) {
         const refs = new Map<string, Span>();
-        collectRefs(expr, refs, problems);
+        collectRefs(expr, refs, problems, { warnings, locals });
         for (const [ref, span] of refs) {
           if (names.has(ref) || (!firstAt.has(ref) && constant(ref) !== undefined)) continue;
           const later = firstAt.get(ref);
           problems.push({ severity: 'error', span, message: ref === r.name ? `"${ref}" can't refer to itself`
-            : later ? `"${ref}" is used before it is defined (line ${later.line})` : `unknown name "${ref}"` });
+            : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals) });
         }
       }
+      for (const w of warnings) diagnostics.push({ ...w, name: r.name });
       let prepared: Program | undefined;
       const resolve = (expr: Expr): number | undefined => {
         // Preserve literal metadata even under a restrictive evaluation budget.
@@ -295,7 +399,9 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
     }
     const refs = new Map<string, Span>();
     const problems: Diagnostic[] = [];
-    collectRefs(r.expr, refs, problems);
+    const warnings: Diagnostic[] = [];
+    collectRefs(r.expr, refs, problems, { warnings, locals });
+    for (const w of warnings) diagnostics.push({ ...w, name: r.name });
     for (const [ref, span] of refs) {
       if (names.has(ref)) continue;
       if (!firstAt.has(ref) && constant(ref) !== undefined) { refs.delete(ref); continue; }
@@ -304,7 +410,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
         severity: 'error', name: r.name, span,
         message: ref === r.name ? `"${ref}" can't refer to itself`
           : later ? `"${ref}" is used before it is defined (line ${later.line}${later.block !== span.block ? ` of block ${later.block}` : ''})`
-          : `unknown name "${ref}"`,
+          : unknownName(ref, locals),
       });
     }
     if (problems.length) {
@@ -323,7 +429,13 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
 export function parseExpression(program: Program, text: string, id = 'expression', limits: Limits = DEFAULT_LIMITS, constants?: ReadonlyMap<string, number>):
   { expr?: Expr; deps: ReadonlySet<string>; sourceDeps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
-  const tokens = tokenize(id, text).filter(t => t.t !== 'nl');
+  // Newlines continue a one-line binding, except inside a block, where they separate statements.
+  let braces = 0;
+  const tokens = tokenize(id, text).filter(t => {
+    if (t.t === 'op' && t.value === '{') braces++;
+    else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
+    return t.t !== 'nl' || braces > 0;
+  });
   const p = new ExprParser(tokens, limits.maxDepth, constants);
   let expr: Expr;
   try {
@@ -334,9 +446,11 @@ export function parseExpression(program: Program, text: string, id = 'expression
     return { deps: new Set(), sourceDeps: new Set(), diagnostics: [{ severity: 'error', message: e.message, span: e.span }] };
   }
   const refs = new Map<string, Span>();
-  collectRefs(expr, refs, diagnostics);
+  const locals = new Map<string, Span>();
+  // Hosts show a binding's first diagnostic as its error, so unused-local warnings are not returned here.
+  collectRefs(expr, refs, diagnostics, { locals });
   for (const [ref] of refs) if (!program.names.has(ref) && constant(ref) !== undefined) refs.delete(ref);
-  for (const [ref, span] of refs) if (!program.names.has(ref)) diagnostics.push({ severity: 'error', message: `unknown name "${ref}"`, span });
+  for (const [ref, span] of refs) if (!program.names.has(ref)) diagnostics.push({ severity: 'error', message: unknownName(ref, locals), span });
   const sourceDeps = new Set(refs.keys());
   if (diagnostics.length) return { deps: sourceDeps, sourceDeps, diagnostics };
   const prepared = simplifyExpression(program, expr);

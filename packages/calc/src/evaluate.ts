@@ -18,38 +18,56 @@ function finite(x: number, expr: Expr): number {
   return x;
 }
 
-function evalExpr(expr: Expr, lookup: Lookup, budget: Budget): number {
+/** A block's locals during evaluation: computed when first needed, then reused (#217 D2). */
+type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, number>; parent?: Frame };
+
+function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): number {
   budget.step(expr.steps ?? 1);
+  const ev = (e: Expr): number => evalExpr(e, lookup, budget, frame);
   switch (expr.kind) {
     case 'num': return expr.value;
     case 'ref': {
+      for (let f = frame; f; f = f.parent) {
+        const def = f.defs.get(expr.name);
+        if (!def) continue;
+        let v = f.values.get(expr.name);
+        // A local's expression sees its own block's earlier locals; parse() rejects later and self references.
+        if (v === undefined) f.values.set(expr.name, v = evalExpr(def, lookup, budget, f));
+        return v;
+      }
       const value = constant(expr.name);
       const r = lookup(expr.name) ?? (value === undefined ? undefined : { kind: 'value' as const, value });
       if (!r) throw new EvalError({ kind: 'error', message: `unknown name "${expr.name}"`, span: expr.span });
       if (r.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
       return r.value;
     }
-    case 'neg': return -evalExpr(expr.arg, lookup, budget);
-    case 'not': return Number(evalExpr(expr.arg, lookup, budget) === 0);
+    case 'neg': return -ev(expr.arg);
+    case 'not': return Number(ev(expr.arg) === 0);
     case 'if': {
       for (let i = 0; i < expr.args.length - 1; i += 2) {
-        if (evalExpr(expr.args[i]!, lookup, budget) !== 0) return evalExpr(expr.args[i + 1]!, lookup, budget);
+        if (ev(expr.args[i]!) !== 0) return ev(expr.args[i + 1]!);
       }
-      return evalExpr(expr.args[expr.args.length - 1]!, lookup, budget);
+      return ev(expr.args[expr.args.length - 1]!);
     }
     case 'bin': {
-      const left = evalExpr(expr.left, lookup, budget);
-      if (expr.op === 'and') return left === 0 ? 0 : Number(evalExpr(expr.right, lookup, budget) !== 0);
-      if (expr.op === 'or') return left !== 0 ? 1 : Number(evalExpr(expr.right, lookup, budget) !== 0);
-      return binary(expr, left, evalExpr(expr.right, lookup, budget));
+      const left = ev(expr.left);
+      if (expr.op === 'and') return left === 0 ? 0 : Number(ev(expr.right) !== 0);
+      if (expr.op === 'or') return left !== 0 ? 1 : Number(ev(expr.right) !== 0);
+      return binary(expr, left, ev(expr.right));
     }
     case 'call': {
       const b = builtin(expr.fn);
       if (!b) throw new EvalError({ kind: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
-      const args = expr.args.map(a => evalExpr(a, lookup, budget));
+      const args = expr.args.map(ev);
       const r = b.fn(args);
       if (typeof r === 'string') throw new EvalError({ kind: 'error', message: r, span: expr.span });
       return finite(r, expr);
+    }
+    case 'block': {
+      const defs = new Map<string, Expr>();
+      // A duplicate local is a parse error; keep the first, as parse() reports the second.
+      for (const d of expr.defs) if (!defs.has(d.name)) defs.set(d.name, d.expr);
+      return evalExpr(expr.result, lookup, budget, { defs, values: new Map(), ...(frame ? { parent: frame } : {}) });
     }
   }
 }

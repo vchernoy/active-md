@@ -2,7 +2,7 @@
 
 Real documents that show what active-md is for. Each one is plain Markdown: open it in the [playground](https://vchernoy.xyz/active-md/) or in a compatible host such as TypeBridge (Documents → Format → Markdown) and change the numbers.
 
-Every example uses the readable edit and slider syntax and needs ActiveMD 0.6.0 or later. Some need a later version for one feature: seeded quizzes 0.8.0, pie charts 0.16.0, bar charts 0.17.0, and flowcharts, number lines, meters, grids and shapes 0.18.0.
+Every example uses the readable edit and slider syntax and needs ActiveMD 0.6.0 or later. Some need a later version for one feature: pie charts and `pct` formats 0.16.0, bar charts 0.17.0, and flowcharts, number lines, meters, grids and shapes 0.18.0.
 
 Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and must have no errors or warnings. The Playground's Examples picker lists them in the order below.
 

@@ -54,6 +54,6 @@ Which of these are the same as 25%? Choose every one.
 
 :::details[Hints]
 - *x*% off leaves (100 − *x*)% of the price: multiply by $1 - \frac{x}{100}$.
-- A rise and an equal fall do not cancel: $(1 + r)(1 - r) = 1 - r^2$, a little less than before.
-- $a\%$ of $b$ is $\frac{a \cdot b}{100}$, the same as $b\%$ of $a$.
+- A rise and an equal fall do not cancel: $\left(1 + \frac{r}{100}\right)\left(1 - \frac{r}{100}\right) = 1 - \frac{r^2}{10000}$, a little less than before.
+- Write $a\%$ of $b$ as one fraction over 100, then do the same for $b\%$ of $a$.
 :::

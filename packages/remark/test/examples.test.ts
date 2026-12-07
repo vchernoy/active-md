@@ -77,4 +77,6 @@ it('the percent quiz renders as one seeded group of four questions for quiz host
   expect(rendered.quiz?.groups).toHaveLength(1);
   expect(rendered.html.match(/class="active-question"/g)).toHaveLength(4);
   expect(rendered.html).not.toContain('tolerance');
+  expect(rendered.html).not.toContain('correct');
+  expect(rendered.html).not.toContain('1 - d / 100');
 });

@@ -11,20 +11,26 @@ export type Token =
 
 const NAME_START = /[A-Za-z_Ѐ-ӿ]/;
 const NAME_PART = /[A-Za-z0-9_Ѐ-ӿ]/;
-const OPS = ['==', '!=', '<=', '>=', '<', '>', '..', '(', ')', ',', '=', '+', '-', '*', '/', '%', '^', '×', '÷'];
+const OPS = ['==', '!=', '<=', '>=', '<', '>', '..', '(', ')', '{', '}', ':', ',', '=', '+', '-', '*', '/', '%', '^', '×', '÷'];
 
-/** Tokenize one block. Newlines and semicolons separate statements outside parentheses; only newlines may occur inside them. */
+/**
+ * Tokenize one block. Newlines and semicolons separate statements at the top level and directly
+ * inside braces (#217 blocks); directly inside parentheses newlines continue the expression and
+ * `;` is an error. The innermost open bracket decides.
+ */
 export function tokenize(block: string, text: string): Token[] {
   const tokens: Token[] = [];
-  let i = 0, line = 1, lineStart = 0, depth = 0;
+  let i = 0, line = 1, lineStart = 0;
+  const open: ('(' | '{')[] = [];
+  const inParens = (): boolean => open[open.length - 1] === '(';
   const span = (start: number, end: number): Span => ({ block, start, end, line, column: start - lineStart + 1 });
   while (i < text.length) {
     const c = text[i]!;
     if (c === '\n') {
-      if (depth === 0) tokens.push({ t: 'nl', span: span(i, i + 1) });
+      if (!inParens()) tokens.push({ t: 'nl', span: span(i, i + 1) });
       i++; line++; lineStart = i; continue;
     }
-    if (c === ';' && depth === 0) { tokens.push({ t: 'sep', value: ';', span: span(i, i + 1) }); i++; continue; }
+    if (c === ';' && !inParens()) { tokens.push({ t: 'sep', value: ';', span: span(i, i + 1) }); i++; continue; }
     if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
     if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
     if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(text[i + 1] ?? ''))) {
@@ -50,8 +56,9 @@ export function tokenize(block: string, text: string): Token[] {
     }
     const op = OPS.find(o => text.startsWith(o, i));
     if (op) {
-      if (op === '(') depth++;
-      if (op === ')') depth = Math.max(0, depth - 1);
+      if (op === '(' || op === '{') open.push(op);
+      // A mismatched closer is left to the parser to report; it doesn't change the bracket stack.
+      if ((op === ')' && open[open.length - 1] === '(') || (op === '}' && open[open.length - 1] === '{')) open.pop();
       const value = op === '×' ? '*' : op === '÷' ? '/' : op;
       tokens.push({ t: 'op', value, span: span(i, i + op.length) });
       i += op.length;

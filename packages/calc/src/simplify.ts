@@ -7,55 +7,95 @@ type Simplified = { expr: Expr; deps: ReadonlySet<string>; constant?: number };
 const facts = new WeakMap<Program, ReadonlyMap<string, Fact>>();
 const cost = (e: Expr): number => (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0);
 const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
-  : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args : [];
+  : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
+  : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result] : [];
 
-/** References remaining after simplification (source validation happens before this pass). */
-function references(e: Expr, out = new Set<string>()): Set<string> {
-  if (e.kind === 'ref') out.add(e.name);
-  for (const c of children(e)) references(c, out);
+/** Free references remaining after simplification; block locals are bound (source validation happens before this pass). */
+function references(e: Expr, out = new Set<string>(), bound: ReadonlySet<string> = new Set()): Set<string> {
+  if (e.kind === 'ref') { if (!bound.has(e.name)) out.add(e.name); return out; }
+  if (e.kind === 'block') {
+    const inner = new Set(bound);
+    for (const d of e.defs) { references(d.expr, out, inner); inner.add(d.name); }
+    return references(e.result, out, inner);
+  }
+  for (const c of children(e)) references(c, out, bound);
   return out;
 }
 
+/** Locals of `e` that its result needs, directly or through other locals (#217 D2). */
+function neededLocals(e: Extract<Expr, { kind: 'block' }>): Set<string> {
+  const locals = new Set(e.defs.map(d => d.name));
+  const needed = new Set([...references(e.result)].filter(n => locals.has(n)));
+  for (let i = e.defs.length - 1; i >= 0; i--) {
+    const d = e.defs[i]!;
+    if (needed.has(d.name)) for (const n of references(d.expr)) if (locals.has(n)) needed.add(n);
+  }
+  return needed;
+}
+
+/** Block locals in scope: a proven value, or null for a live local. */
+type Locals = ReadonlyMap<string, number | null>;
+
 function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program['names'], budget: Budget): Simplified {
   const literal = (e: Expr, value: number, steps = cost(e)): Expr => ({ kind: 'num', value, span: e.span, steps });
-  const visit = (e: Expr): Expr => {
+  const visit = (e: Expr, scope: Locals = new Map()): Expr => {
     budget.step();
     if (e.kind === 'num') return e;
     if (e.kind === 'ref') {
+      if (scope.has(e.name)) {
+        const local = scope.get(e.name);
+        return local === null || local === undefined ? e : literal(e, local, 1);
+      }
       const value = known.get(e.name)?.value ?? (!names.has(e.name) ? constant(e.name) : undefined);
       return value === undefined ? e : literal(e, value);
     }
     let next: Expr;
-    if (e.kind === 'if') {
+    if (e.kind === 'block') {
+      // Unneeded locals are never evaluated, so they are dropped. A needed local that folds
+      // keeps its cost on the block, where evaluation would have spent it once.
+      const needed = neededLocals(e);
+      const inner = new Map(scope);
+      const defs: typeof e.defs = [];
+      let steps = e.steps ?? 1;
+      for (const d of e.defs) {
+        if (!needed.has(d.name)) { inner.set(d.name, null); continue; }
+        const expr = visit(d.expr, inner);
+        if (expr.kind === 'num') { steps += cost(expr); inner.set(d.name, expr.value); }
+        else { defs.push({ ...d, expr }); inner.set(d.name, null); }
+      }
+      const result = visit(e.result, inner);
+      if (!defs.length) return { ...result, steps: (result.steps ?? 1) + steps };
+      next = { ...e, defs, result, steps };
+    } else if (e.kind === 'if') {
       // Only discard a leading, successfully constant condition. Later conditions
       // must retain their order relative to a dynamic (possibly failing) operand.
       const args = [...e.args];
       let steps = e.steps ?? 1;
       while (args.length > 1) {
-        const condition = visit(args[0]!);
+        const condition = visit(args[0]!, scope);
         if (condition.kind !== 'num') break;
         steps += cost(condition);
         if (condition.value !== 0) {
-          const branch = visit(args[1]!);
+          const branch = visit(args[1]!, scope);
           return { ...branch, steps: (branch.steps ?? 1) + steps };
         }
         args.splice(0, 2);
       }
       if (args.length === 1) {
-        const branch = visit(args[0]!);
+        const branch = visit(args[0]!, scope);
         return { ...branch, steps: (branch.steps ?? 1) + steps };
       }
-      next = { ...e, steps, args: args.map(visit) };
+      next = { ...e, steps, args: args.map(a => visit(a, scope)) };
     } else if (e.kind === 'bin') {
-      const left = visit(e.left);
+      const left = visit(e.left, scope);
       if (left.kind === 'num' && ((e.op === 'and' && left.value === 0) || (e.op === 'or' && left.value !== 0)))
         return literal(e, e.op === 'or' ? 1 : 0, (e.steps ?? 1) + cost(left));
-      const right = visit(e.right);
+      const right = visit(e.right, scope);
       next = { ...e, left, right };
       // Deliberately restrict interval proofs to a direct, total model input
       // (or a safe alias) versus a constant. No floating-point interval algebra.
       const interval = (x: Expr): Range | undefined => x.kind === 'num' ? { min: x.value, max: x.value }
-        : x.kind === 'ref' ? known.get(x.name)?.range : undefined;
+        : x.kind === 'ref' && !scope.has(x.name) ? known.get(x.name)?.range : undefined;
       const a = interval(left), b = interval(right);
       if (a && b) {
         let value: boolean | undefined;
@@ -69,8 +109,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         }
         if (value !== undefined) return literal(next, Number(value));
       }
-    } else if (e.kind === 'neg' || e.kind === 'not') next = { ...e, arg: visit(e.arg) };
-    else next = { ...e, args: e.args.map(visit) };
+    } else if (e.kind === 'neg' || e.kind === 'not') next = { ...e, arg: visit(e.arg, scope) };
+    else next = { ...e, args: e.args.map(a => visit(a, scope)) };
     // Fold only successful closed expressions using the language evaluator.
     // Errors remain expressions, retaining their original diagnostic spans.
     if (!references(next).size) {

@@ -224,11 +224,21 @@ export function katexSettings(displayMode: boolean, output: MathOutput = 'mathml
  * limit of its own: `\frac{` nested about 600 levels deep overflows the stack in Node, and about
  * 300 on half the stack, so the depth at which it fails depends on the browser. Real formulas
  * rarely nest more than 15 levels; 100 keeps a wide margin and makes the outcome the same everywhere.
+ * The depth is counted from the source: nesting built by macros (`\def`, `\newcommand`) is not seen
+ * here and is covered only by the catch in {@link renderKatex} (#250).
  */
 export const MAX_TEX_DEPTH = 100;
 
 /** The positioned message for a formula deeper than {@link MAX_TEX_DEPTH}. */
 export const TEX_TOO_DEEP = `formula nests groups more than ${MAX_TEX_DEPTH} levels deep, so it is shown as source`;
+
+/** The warning for a formula that is within the limit now but would pass it for some values. */
+export const TEX_MAY_BE_TOO_DEEP = `formula nests groups close to ${MAX_TEX_DEPTH} levels deep; for some values (such as negative numbers) it passes that and is shown as source`;
+
+/** A value whose substitution nests deepest: `{\TextOrMath{-1\times 10^{21}}{\left(…\right)}}` before `^`. */
+export const DEEPEST_TEX_VALUE = -1e21;
+
+const isLetter = (c: number): boolean => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 
 /**
  * How deeply a formula's groups nest: `{…}`, `\left…\right` and `\begin…\end`. Escaped braces
@@ -248,7 +258,7 @@ export function texDepth(tex: string): number {
     }
     if (ch === '\\') {
       let end = i + 1;
-      while (end < tex.length && /[a-zA-Z]/.test(tex[end]!)) end++;
+      while (end < tex.length && isLetter(tex.charCodeAt(end))) end++;
       const word = tex.slice(i + 1, end);
       if (word === 'verb') {
         if (tex[end] === '*') end++;

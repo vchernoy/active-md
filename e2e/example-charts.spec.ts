@@ -51,6 +51,8 @@ test('phone plans: bill bars and a break-even number line', async ({ page }) => 
   await expect(line).toContainText('0 to 10');
   await expect(line).toContainText(/You\s*8/);
   const fee = doc.getByRole('spinbutton', { name: 'Unlimited monthly fee' });
+  await fee.fill('20'); await fee.press('Enter');
+  await expect(line).toContainText('0 to 8.3');
   await fee.fill('5'); await fee.press('Enter');
   await expect(line).toBeHidden();
 });

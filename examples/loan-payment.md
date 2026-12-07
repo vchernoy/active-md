@@ -38,7 +38,7 @@ $$ M = A\,\frac{r(1+r)^n}{(1+r)^n - 1}, \quad r = \frac{ {{rate}} }{1200}, \; n 
 :::
 
 The first payment of \$:value[payment]{format=fixed:2} is \$:value[firstInterest]{format=fixed:2} of interest
-and only \$:value[firstPrincipal]{format=fixed:2} off the loan
+and \$:value[firstPrincipal]{format=fixed:2} off the loan
 (:value[firstInterest / payment]{format=percent:0 bad="firstInterest > firstPrincipal"} interest).
 Each payment after it owes a little less interest, so more of it goes to the loan.
 

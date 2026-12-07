@@ -48,7 +48,7 @@ Both plans cost \$:value[basic]{format=fixed:2} at this usage.
 
 ::::::when[unlimitedFee > basicFee and extraPrice > 0]
 :::numberline[Data per month in GB]{min=0 max=40 ticks=5}
-::range[Basic is cheaper]{from=0 to=breakEven}
+::range[Basic is cheaper]{from=0 to="round(breakEven * 10) / 10"}
 ::point[You]{value=gb}
 :::
 ::::::

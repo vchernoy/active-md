@@ -27,7 +27,7 @@ The bill is \$:edit[Bill]{input=bill}, shared by :edit[People]{input=people step
 :::
 
 ::::when[tipChoice == other]
-:slider[Tip percent]{input=customTip step=1} %
+Tip: :slider[Tip percent]{input=customTip step=1} %
 ::::
 
 - Tip of :value[tip / 100]{format=percent:0}: \$:value[tipAmount]{format=fixed:2}

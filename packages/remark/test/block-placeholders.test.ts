@@ -49,6 +49,15 @@ describe('scanPlaceholders', () => {
     expect(scanPlaceholders('{{x}^2}}', { escapes: true }).unclosed).toBe(0);
   });
 
+  it('stays linear when TeX groups fall back after many candidate placeholders', () => {
+    // Every `{{` here is TeX grouping closed by a single `}`; each candidate must not rescan the rest.
+    const text = '{{a'.repeat(40_000) + '}x'.repeat(80_000);
+    const started = performance.now();
+    expect(scanPlaceholders(text).matches).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(sources('{{x {{a}} y}')).toEqual(['a']);
+  });
+
   it('gives the browser runtime the same expressions, formats removed', () => {
     expect(placeholders('x^{{{n}}+1} + {{ { y = 2; y } | fixed:1 }}')).toEqual(['n', '{ y = 2; y }']);
   });

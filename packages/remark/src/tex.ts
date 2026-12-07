@@ -32,6 +32,14 @@ export type PlaceholderScan = {
 export function scanPlaceholders(text: string, { escapes = false }: { escapes?: boolean } = {}): PlaceholderScan {
   const parts: (string | PlaceholderMatch)[] = [];
   const matches: PlaceholderMatch[] = [];
+  // Each `{` is matched to its `}` in one stack pass, so trying a `{{` is O(1) and the scan stays
+  // linear (a failed candidate never rescans the text after it).
+  const match = new Int32Array(text.length).fill(-1);
+  const stack: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{') stack.push(i);
+    else if (text[i] === '}' && stack.length) match[stack.pop()!] = i;
+  }
   let cursor = 0, from = 0;
   const literal = (end: number, extra = ''): void => {
     const t = text.slice(cursor, end) + extra;
@@ -47,27 +55,19 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
     }
     let open = run;
     while (text[open + 2] === '{') open++;
-    let depth = 0, close = -1, p = open + 2;
-    for (; p < text.length; p++) {
-      const c = text[p];
-      if (c === '{') depth++;
-      else if (c === '}') {
-        if (depth > 0) depth--;
-        else if (text[p + 1] === '}') { close = p; break; }
-        else break;
-      }
-    }
-    if (close < 0) {
+    // The `}` matching the second brace is the first `}` at depth zero inside the placeholder.
+    const close = match[open + 1]!;
+    if (close < 0 || text[close + 1] !== '}') {
       // In math a stray `}` means TeX grouping; a label has no grouping, so it is an unclosed placeholder.
-      if (p >= text.length || escapes) { literal(text.length); return { parts, matches, unclosed: open }; }
+      if (close < 0 || escapes) { literal(text.length); return { parts, matches, unclosed: open }; }
       from = open + 1;
       continue;
     }
-    const match = { start: open, end: close + 2, source: text.slice(open + 2, close) };
+    const placeholder = { start: open, end: close + 2, source: text.slice(open + 2, close) };
     literal(open);
-    parts.push(match);
-    matches.push(match);
-    cursor = from = match.end;
+    parts.push(placeholder);
+    matches.push(placeholder);
+    cursor = from = placeholder.end;
   }
   literal(text.length);
   return { parts, matches };

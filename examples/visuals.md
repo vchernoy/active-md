@@ -1,6 +1,6 @@
 # Visuals
 
-Number lines, meters, grids, shapes and tone. Change the inputs and every visual follows.
+Number lines, meters, grids, shapes and tone (good and bad values). Change the inputs and every visual follows.
 
 ```calc
 input guess = 0.4 in 0..1
@@ -10,6 +10,7 @@ input ground = 4 in 0.5..20
 target = 3/8
 off = abs(guess - target)
 score = 1 - off
+ladderAngle = deg(atan2(wall, ground))   // where the ladder meets the ground
 ```
 
 ## Where is 3/8?
@@ -37,6 +38,29 @@ Chance: :edit[Chance of rain]{input=rain step=5} %
 Wall :edit[Wall height]{input=wall step=0.5}, ground :edit[Ground distance]{input=ground step=0.5}.
 
 ::triangle[Ladder against a wall]{a=ground b=wall labels="ground, wall, ladder" format=fixed:2}
+
+The ladder meets the ground at **:value[ladderAngle]{format=fixed:1 good="ladderAngle >= 70 and ladderAngle <= 80" bad="ladderAngle < 65 or ladderAngle > 85"}°**.
+
+::meter[Ladder angle in degrees]{value=ladderAngle min=0 max=90 low=70 high=80 optimum=75 format=fixed:0}
+
+::::when[ladderAngle < 70]
+:::warning[Too shallow]
+The foot can slide out. A common rule is one step out for every four up: the foot about
+:value[wall / 4]{format=fixed:2} from the wall, which is about 76°.
+:::
+::::
+
+::::when[ladderAngle > 80]
+:::warning[Too steep]
+The ladder can tip backwards. Move the foot out to about :value[wall / 4]{format=fixed:2}, a quarter of the height.
+:::
+::::
+
+::::when[ladderAngle >= 70 and ladderAngle <= 80]
+:::tip[A safe angle]
+This is close to the one-in-four rule, about 76°.
+:::
+::::
 
 ::rect[Floor]{width=ground height=wall labels="w, h"}
 

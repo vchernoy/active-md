@@ -10,10 +10,12 @@ input rateLimit = 20 in 1..1000
 input concurrency = 1 in 1..32
 requestsNeeded = ceil(records / pageSize)
 latencySeconds = latencyMs / 1000
-parallelThroughput = concurrency / latencySeconds
+parallelThroughput = concurrency * 1000 / latencyMs   // multiply first: exact when whole
 throughput = min(parallelThroughput, rateLimit)
 seconds = requestsNeeded / throughput
 minutes = seconds / 60
+limitUsed = throughput / rateLimit           // share of the rate limit in use
+enough = ceil(rateLimit * latencyMs / 1000)  // concurrency that reaches the rate limit
 ```
 
 **Concurrent requests:** :slider[Concurrent requests]{input=concurrency step=1}
@@ -32,6 +34,15 @@ minutes = seconds / 60
 :::
 
 :value[requestsNeeded]{format=int} requests at :value[throughput]{format=fixed:1} requests/sec.
+
+::meter[Rate limit in use]{value=limitUsed low=0.5 high=0.99 optimum=1 format=percent}
+
+At this latency, a concurrency of :value[enough]{format=int} reaches the rate limit;
+yours is :value[concurrency]{format=int good="concurrency == enough" bad="concurrency > enough"}.
+
+:::when[enough > 32]
+That is more than this slider allows, so here the rate limit is never the bottleneck.
+:::
 
 $$
 \begin{aligned}

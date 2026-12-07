@@ -20,7 +20,7 @@ class ExprParser {
   private p = 0;
   /** Height of every node built so far. Left-associative chains grow the tree without recursing, so recursion depth alone doesn't bound it. */
   private heights = new WeakMap<Expr, number>();
-  constructor(private tokens: Token[], private maxDepth: number, private constants?: ReadonlyMap<string, number>) {}
+  constructor(private tokens: Token[], private maxDepth: number) {}
   peek(): Token { return this.tokens[this.p]!; }
   next(): Token { return this.tokens[this.p++]!; }
   /** Record a new node's height and reject trees deeper than the limit, so later recursive walks stay bounded. */
@@ -103,10 +103,7 @@ class ExprParser {
         return this.node({ kind: 'call', fn: t.value, args, span: join(t.span, close.span) }, ...args);
       }
       if (RESERVED.has(t.value)) throw new ParseError(`"${t.value}" is a reserved word`, t.span);
-      const value = this.constants?.get(t.value);
-      if (value === undefined) return { kind: 'ref', name: t.value, span: t.span };
-      if (!Number.isFinite(value)) throw new ParseError('scoped constant must be finite', t.span);
-      return { kind: 'num', value, span: t.span };
+      return { kind: 'ref', name: t.value, span: t.span };
     }
     if (t.t === 'nl' || t.t === 'eof') throw new ParseError('the expression is incomplete', t.span);
     throw new ParseError(`unexpected "${t.value}"`, t.span);
@@ -336,7 +333,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
   const names = new Map<string, NameInfo>();
   const broken = new Map<string, Diagnostic>();
   const definitions: Definition[] = [];
-  const metadataBudget = new Budget(limits.maxSteps);
+  const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5);
   const locals = new Map<string, Span>();
   for (const r of raws) {
     const prior = names.get(r.name);
@@ -425,6 +422,30 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
   return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), names, broken, diagnostics });
 }
 
+/** Replace free references to scoped constants with their values; block locals shadow them (#217). */
+function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bound: ReadonlySet<string> = new Set()): Expr {
+  const sub = (x: Expr): Expr => substituteConstants(x, constants, bound);
+  switch (e.kind) {
+    case 'num': return e;
+    case 'ref': {
+      const value = bound.has(e.name) ? undefined : constants.get(e.name);
+      if (value === undefined) return e;
+      if (!Number.isFinite(value)) throw new ParseError('scoped constant must be finite', e.span);
+      return { kind: 'num', value, span: e.span };
+    }
+    case 'neg':
+    case 'not': return { ...e, arg: sub(e.arg) };
+    case 'if':
+    case 'call': return { ...e, args: e.args.map(sub) };
+    case 'bin': return { ...e, left: sub(e.left), right: sub(e.right) };
+    case 'block': {
+      const inner = new Set(bound);
+      const defs = e.defs.map(d => { const expr = substituteConstants(d.expr, constants, inner); inner.add(d.name); return { ...d, expr }; });
+      return { ...e, defs, result: substituteConstants(e.result, constants, inner) };
+    }
+  }
+}
+
 /** Parse a single expression (for bindings such as :value[expr] or {{expr}}) against a program's names. */
 export function parseExpression(program: Program, text: string, id = 'expression', limits: Limits = DEFAULT_LIMITS, constants?: ReadonlyMap<string, number>):
   { expr?: Expr; deps: ReadonlySet<string>; sourceDeps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
@@ -436,7 +457,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
     else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
     return t.t !== 'nl' || braces > 0;
   });
-  const p = new ExprParser(tokens, limits.maxDepth, constants);
+  const p = new ExprParser(tokens, limits.maxDepth);
   let expr: Expr;
   try {
     expr = p.expr();
@@ -449,6 +470,15 @@ export function parseExpression(program: Program, text: string, id = 'expression
   const locals = new Map<string, Span>();
   // Hosts show a binding's first diagnostic as its error, so unused-local warnings are not returned here.
   collectRefs(expr, refs, diagnostics, { locals });
+  // Scoped constants shadow program names, but not block locals: substitute only free references, after scope checks.
+  if (constants && !diagnostics.length) {
+    try { expr = substituteConstants(expr, constants); }
+    catch (e) {
+      if (!(e instanceof ParseError)) throw e;
+      return { deps: new Set(), sourceDeps: new Set(), diagnostics: [{ severity: 'error', message: e.message, span: e.span }] };
+    }
+    for (const ref of constants.keys()) refs.delete(ref);
+  }
   for (const [ref] of refs) if (!program.names.has(ref) && constant(ref) !== undefined) refs.delete(ref);
   for (const [ref, span] of refs) if (!program.names.has(ref)) diagnostics.push({ severity: 'error', message: unknownName(ref, locals), span });
   const sourceDeps = new Set(refs.keys());

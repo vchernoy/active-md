@@ -587,3 +587,33 @@ describe('parseExpression with blocks', () => {
     expect(c.diagnostics[0]?.span.start).toBe('{ y = 2; y }'.length);
   });
 });
+
+describe('review regressions (#224)', () => {
+  it('returns an error, not a stack overflow, for a long chain of live locals', () => {
+    const defs = Array.from({ length: 2001 }, (_, i) => i ? `t${i} = t${i - 1} + 1` : 't0 = x').join('; ');
+    const p = program(`input x = 1\na = { ${defs}; t2000 }\nb = 2`);
+    expect(errors(p.diagnostics)).toEqual([]);
+    const results = evaluate(p);
+    expect(results.get('a')).toMatchObject({ kind: 'error', message: expect.stringMatching(/nested too deeply/) });
+    expect(results.get('b')).toEqual({ kind: 'value', value: 2 });
+    const s = createSession(p);
+    s.set('x', 2);
+    expect(s.get('a')?.kind).toBe('error');
+  });
+
+  it('evaluates a moderate chain of live locals', () => {
+    const defs = Array.from({ length: 100 }, (_, i) => i ? `t${i} = t${i - 1} + 1` : 't0 = x').join('; ');
+    expect(value(program(`input x = 1\na = { ${defs}; t99 }`), 'a')).toEqual({ kind: 'value', value: 100 });
+  });
+
+  it('lets block locals shadow scoped constants, with scope errors kept', () => {
+    const s = createSession(program('input x = 1'));
+    const scoped = new Map([['value', 10]]);
+    expect(s.compile('{ value = 2; value }', 'label', scoped).evaluate()).toEqual({ kind: 'value', value: 2 });
+    expect(s.compile('{ v = value * 2; v }', 'label', scoped).evaluate()).toEqual({ kind: 'value', value: 20 });
+    expect(s.compile('value + { value = 1; value }', 'label', scoped).evaluate()).toEqual({ kind: 'value', value: 11 });
+    expect(errors(s.compile('{ value = value + 1; value }', 'label', scoped).diagnostics)[0]?.message).toMatch(/itself/);
+    expect(errors(s.compile('{ a = value; value = 2; a }', 'label', scoped).diagnostics)[0]?.message).toMatch(/before its definition/);
+    expect(s.compile('value', 'label', new Map([['value', Infinity]])).diagnostics[0]?.message).toMatch(/finite/);
+  });
+});

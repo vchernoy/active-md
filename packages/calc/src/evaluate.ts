@@ -8,7 +8,11 @@ export type Lookup = (name: string) => Result | undefined;
 /** A step budget shared by one evaluation pass. */
 export class Budget {
   private used = 0;
-  constructor(private readonly max: number) {}
+  /** Current evaluation nesting. The parser bounds one expression's height, but a chain of block locals is resolved recursively (#217). */
+  private depth = 0;
+  constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5) {}
+  enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); } }
+  leave(): void { if (this.depth > 0) this.depth--; }
   remaining(): number { return this.max - this.used; }
   step(count = 1): void { if ((this.used += count) > this.max) throw new EvalError({ kind: 'error', message: `the calculation took too many steps (limit ${this.max})` }); }
 }
@@ -22,6 +26,12 @@ function finite(x: number, expr: Expr): number {
 type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, number>; parent?: Frame };
 
 function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): number {
+  budget.enter();
+  try { return evalNode(expr, lookup, budget, frame); }
+  finally { budget.leave(); }
+}
+
+function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): number {
   budget.step(expr.steps ?? 1);
   const ev = (e: Expr): number => evalExpr(e, lookup, budget, frame);
   switch (expr.kind) {
@@ -133,7 +143,7 @@ export function evaluate(program: Program, values: ReadonlyMap<string, number> =
   program = evaluationProgram(program, limits);
   const results = new Map<string, Result>();
   for (const [name, d] of program.broken) results.set(name, { kind: 'error', message: d.message, span: d.span });
-  const budget = new Budget(limits.maxSteps);
+  const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
   for (const def of program.definitions) results.set(def.name, evaluateDefinition(program, def.name, results, values, budget));
   return results;
 }

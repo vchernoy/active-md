@@ -75,7 +75,7 @@ Call a desk screen crisp from :edit[Crisp from PPI]{input=crisp step=10} PPI (a 
 **Sharp:** good for text, though not as crisp as a 5K screen of the same size.
 :::
 
-:::when[ppi < 140]
+:::when[ppi < crisp and ppi < 140]
 **Coarse:** at desk distance you may see pixels and fuzzy text. Try a smaller size or more pixels.
 :::
 

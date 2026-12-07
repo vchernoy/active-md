@@ -31,15 +31,17 @@ $$ \text{pace} = \frac{t}{d} = \frac{ {{time}}\,\text{s} }{ {{km}}\,\text{km} } 
 | Half marathon | :value[floor(half / 3600)] h :value[floor(half % 3600 / 60)] min |
 | Marathon | **:value[floor(marathon / 3600)] h :value[floor(marathon % 3600 / 60)] min** |
 
-:::bars[Minutes at this pace]{format=int}
+:::bars[Minutes at this pace]{format=fixed:1}
 ::bar[5 km]{value="5 * pace / 60"}
 ::bar[10 km]{value="10 * pace / 60"}
 ::bar[Half marathon]{value="half / 60"}
 ::bar[Marathon]{value="marathon / 60" color=3}
 :::
 
+::::when[km < 42.195]
 :::note[Real races are slower]
 Holding one pace for longer gets harder. A common rule of thumb (Riegel's) predicts a time
 $t_2 = t_1 \cdot (d_2 / d_1)^{1.06}$: for a marathon that is about
 **:value[floor(time * (42.195 / km) ^ 1.06 / 3600)] h :value[floor(time * (42.195 / km) ^ 1.06 % 3600 / 60)] min**.
 :::
+::::

@@ -54,4 +54,8 @@ test('running pace: times at the same pace follow the result', async ({ page }) 
   await expect(doc.getByRole('row', { name: /Marathon/ })).toContainText('3 h 41 min');
   await minutes.fill('45'); await minutes.press('Enter');
   await expect(doc.getByRole('row', { name: /Marathon/ })).toContainText('3 h 11 min');
+  await expect(doc.getByText('Real races are slower')).toBeVisible();
+  const km = doc.getByRole('spinbutton', { name: 'Distance in km' });
+  await km.fill('50'); await km.press('Enter');
+  await expect(doc.getByText('Real races are slower')).toBeHidden();
 });

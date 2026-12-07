@@ -1,0 +1,271 @@
+# Calc blocks: value-producing nested scopes
+
+Status: **draft design note for #217, not an approved syntax or implementation**. Nothing here
+changes the parser, the evaluator or any directive. Records are designed in #216; this note uses
+the brace spelling proposed there (`{ name: value }`) and depends on it for record-valued results.
+Statement separators follow #218 (merged in #219).
+
+Baseline: ActiveMD [`3bfe830`](https://github.com/vchernoy/active-md/tree/3bfe830).
+
+## Why
+
+Every Calc name is document-wide today. A formula with a few intermediate steps leaves those
+steps as top-level names (`taxable`, `low`, `middle`, …). They can collide with other formulas,
+they show up wherever names are listed, and a second, similar formula needs a fresh set of
+names. A block groups the steps of one computation and yields one value. Its names stay inside.
+
+## The form
+
+A block is an expression. It contains zero or more immutable local definitions followed by
+exactly one result expression:
+
+```calc
+x = { y = 2; 5 * y } * 10 + 13     // 113; y is not visible outside
+z = { y = 2; y^2 } + { 1 }         // 5
+```
+
+Inside a block, newlines and `;` separate statements, as they do at the top level of a calc
+block (#218). Empty segments are ignored, so a trailing `;` is allowed. Inside parentheses,
+newlines continue an expression and `;` is an error, also as today. The lexer keeps a stack of
+open brackets instead of one parenthesis depth: the innermost open bracket decides what a
+newline or `;` means.
+
+```calc
+input income = 85000 in 0..1000000
+
+tax = {
+  taxable = max(0, income - 14600)
+  low = min(taxable, 11600)
+  middle = min(max(taxable - 11600, 0), 47150 - 11600)
+  high = max(taxable - 47150, 0)
+  low * 0.10 + middle * 0.12 + high * 0.22
+}
+```
+
+### Decided brace cases (#217 comment)
+
+| Source | Meaning |
+| --- | --- |
+| `{ x = 3; x + 1 }` | block, result `4` |
+| `{ x }`, `{ 1 }` | block with only a result: the same as `x`, `1` |
+| `{ x: 3 }` | record (#216) |
+| `{ { x: 3 } }` | block returning the record `{ x: 3 }` |
+| `{}` | empty record by grammar; **rejected in the first version** with a positioned diagnostic |
+
+Consequences:
+
+- Records have no field shorthand. `{ x }` can't mean `{ x: x }`, so every field is spelled `name: value`.
+- After `{`, the parser looks at the first tokens. `name :` starts a record. Anything else
+  (`name =`, or an expression) starts a block. `}` right away is the empty-record case.
+
+## Scope rules
+
+1. **Lexical, immutable.** A block reads names from enclosing blocks and document definitions.
+   It cannot change them, and none of its names are visible outside it.
+2. **Order.** A local is visible from its definition to the end of its block. Document names
+   follow the existing rule: only definitions that come earlier can be used.
+3. **Shadowing** across scopes is allowed: a local `rate` hides a document `rate` inside the block.
+4. **No duplicates** in one block: `{ t = 1; t = 2; t }` is an error at the second `t`.
+5. **Use before a local definition is an error, even when an outer name exists.** In
+   `t = 1; a = { u = t; t = 2; u }`, the `t` in `u = t` is an error ("`t` is used before its
+   definition in this block, line …"). It does not silently read the outer `t`.
+6. **Self reference** is an error, as at the top level: `{ t = t + 1; t }`.
+7. **Inputs stay at document scope.** `input` inside a block is a syntax error.
+8. Reserved words and name rules are unchanged.
+
+A block needs no capture list. An explicit way to reach a shadowed outer name (`use x as outerX`)
+is not proposed. Rename the local instead.
+
+## Values, types and evaluation
+
+- A block's result type is its final expression's type: a number today, and later a record
+  (#216) or another block's result. No annotations are needed.
+- Dependencies are the block's **free names**: document names read by any local or by the result,
+  directly or through nested blocks. Local names never appear in `Definition.deps`. Changing an
+  input recomputes exactly the definitions and directives that depend on it, as today.
+- **Evaluation follows dependencies from the result** (proposed). A local that the result does not
+  need is not evaluated, so a failing unused local does not fail the block. This matches the top
+  level, where an error spreads only to the names that use it. An unused local gets a warning.
+- Lazy `if(...)` keeps working: in `if(c, { … }, { … })` only the chosen branch's block is
+  evaluated. Both branches must yield compatible types (both numbers now; same record shape with
+  #216). No Missing value fills in for an absent branch.
+- Steps and `maxDepth` count block nesting and local evaluation like any other expression nodes.
+
+### Constancy
+
+Expression preparation (#45) treats a block like any other expression. A block whose free names
+are all proven constants folds to its value. Local definitions fold first, and constant locals
+propagate into later locals and the result. An input-dependent local makes the block live, unless
+existing simplification discards it (for example a leading constant `if` condition). Name
+validation still runs before simplification, so a bad name inside a discarded branch is still
+an error. An input's default is never proof of a constant.
+
+```calc
+input x = 5 in 0..{ units = 10; units * 100 }    // ok: the upper bound folds to 1000
+input y = 1 in 0..{ k = x; k * 2 }               // error: the range end depends on input x (through k)
+```
+
+## Where blocks can appear
+
+Anywhere Calc accepts an expression. Each site keeps its own result and constancy rule; the rule
+applies to the whole expression, block included.
+
+| Site | Rule kept | Example |
+| --- | --- | --- |
+| Definitions, operands, arguments, `if` branches | any numeric result | `fee = if(total > 10000, 0, { base = 300; base * 1.2 })` |
+| `when` condition | numeric truthiness: 0 is false, any finite nonzero number is true | `:::when[{ adjusted = x + 2; adjusted > 5 }]` |
+| `:value[…]`, chart values, math `{{…}}` | numeric result; live | `:value[{ y = 2; y * x }]` |
+| Input default and range ends; `min`/`max`/`step`; option `value`; chart scales | proven constant | `max="{ u = 10; u * 100 }"` |
+| Control, group and option labels `{{…}}` | constant, and no direct or transitive input reference at all (#128) | `{{ { m = value * 12; m } \| fixed:2 }}` |
+
+In `when`, a block can be the whole condition (`{ a = x + 2; a > 5 }`), the result can be used
+as a number (`{ a = x - 3; a }` is true unless `x` is 3), or a block can be an operand of the
+outer comparison (`{ a = x + 2; a } > 5`). A record-valued condition is a type error at the
+condition's position (once #216 exists). For user-facing examples, prefer a named definition in
+a calc block and a short reference in `when` or a placeholder.
+
+In an option label, `value` keeps its meaning inside blocks. A local named `value` shadows it,
+like any other local.
+
+## Markdown and LaTeX boundaries
+
+Checked on the baseline with `micromark-extension-directive`:
+
+- **Quoted attributes keep braces intact:** `max="{ u = 10; u * 100 }"` arrives as written.
+- **Unquoted attributes stop at `}`:** `max={1}` arrives as `{1`. The existing quoting hint
+  (#163, #172) should also fire for `{` and `}`.
+- **Bracket contents keep braces:** `:::when[{ a = x + 2; a > 5 }]` and `:value[{ y = 2; y * 3 }]`
+  arrive intact.
+
+Placeholders need a new scanner. Today three places find `{{…}}`, with two different rules:
+
+- **Math** uses `PLACEHOLDER` in `packages/remark/src/tex.ts` (`/\{\{([^{}]*?)\}\}/`, applied
+  in `plugin.ts` around line 1185). It matches only brace-free text, so extra opening braces
+  before a placeholder stay TeX.
+- **Flow labels and control labels** use `indexOf('{{')` and `indexOf('}}')` loops in
+  `plugin.ts` (around lines 828 and 990). Text with an inner brace is rejected as malformed.
+
+Replace all three with one shared scanner:
+
+- After the opening `{{`, count `{`/`}` depth. The placeholder ends at the first `}}` at depth
+  zero. The complete text goes to the common Calc parser. A ` | format` suffix is split only
+  at depth zero.
+- An unclosed placeholder gets a positioned diagnostic. Existing literal and escape behaviour
+  (`\{{`) is unchanged.
+
+### Open decision D1: `{{{` in math
+
+Today TeX authors can write a TeX group around a placeholder with no spaces. In `x^{{{n}}+1}`,
+the regex skips the first `{` and matches `{{n}}`, so TeX sees `x^{` + value + `+1}`. A scanner
+that opens a placeholder at the first `{{` would instead read `{{` + `{n}` + `}+1}` and report an
+error. That breaks a document that works today.
+
+- **Option A (recommended): keep today's start rule.** In a run of opening braces, the
+  placeholder opens at the last two. Extra braces before them are TeX. A block directly inside a
+  placeholder then needs a space: `{{ { y = 2; y } }}`. Nested blocks after that count depth
+  normally. The issue's "five nested blocks around `10`" becomes `{{ {{{{{10}}}}} }}`, not seven
+  braces in a row.
+- **Option B: open at the first `{{`, as the issue sketches.** Seven braces in a row work, but
+  existing math like `x^{{{n}}+1}` breaks. Using it needs a scan of published documents and a
+  migration note.
+
+Either way, use the same rule in math and in labels, so authors learn it once. Labels lose
+nothing under either option: today `{{{{base}}}}` in a control label is a "malformed
+interpolation" (`control-labels.test.ts`), so no working label uses extra braces.
+
+## Errors (worked)
+
+| Source | Diagnostic (position) |
+| --- | --- |
+| `a = { t = 2; t * 3 }` then `b = t` | unknown name `t` (at `t` in `b`); hint: `t` is local to the block at line 1 |
+| `a = { t = 2 }` | a block must end with an expression; `t = 2` is a definition (at `t = 2`) |
+| `a = {}` | an empty record has no fields (at `{}`) |
+| `a = { t = 1; t = 2; t }` | `t` is already defined in this block, line … (at the second `t`) |
+| `t = 1` then `a = { u = t; t = 2; u }` | `t` is used before its definition in this block (at `t` in `u = t`) |
+| `a = { t = 2; t * 3` | missing `}` for the block opened at … (at the end of the expression) |
+| `a = { t = 2; t } }` | unexpected `}` (at the extra brace) |
+| `input y = 1 in 0..{ k = x; k }` | the range end depends on input `x` through `k` (at the block) |
+
+## Examples
+
+**Nested scope**
+
+```calc
+area = {
+  w = 3
+  h = { pad = 1; w + pad }     // inner block reads w from the enclosing block
+  w * h                        // 12
+}
+```
+
+**Record-valued result (needs #216)**
+
+```calc
+year = {
+  taxable = max(0, income - 14600)
+  { taxable: taxable, tax: taxable * 0.12 }
+}
+due = year.tax
+```
+
+**Input-driven block in a condition**
+
+```markdown
+:::when[{ adjusted = x + 2; adjusted > 5 }]
+More than five after adjustment.
+:::
+```
+
+**Annual tax: what improves, and what doesn't.** The `tax` block in "The form" above replaces
+four top-level names (`taxable`, `low`, `middle`, `high`) with one. A reader of the calc block
+sees one result with its steps grouped. A second year still needs a second block with the same
+steps; scopes alone don't remove that repetition. Functions or lambdas (out of scope, and #108
+for arrays) would.
+
+## Other open decisions
+
+- **D2, lazy locals.** Proposed above: evaluate only what the result needs, and warn about unused
+  locals. The alternative is to evaluate every local in order, so an error anywhere in the block
+  fails it.
+- **D3, shadowing inputs.** Allowed by rule 3. Should shadowing an input name warn?
+- **D4, `if cond { … } else { … }`.** Not proposed for the first version. `if(...)` with block
+  branches covers it. A keyword form would need a decision about `if (x) > 0 { … }` versus
+  `if(x)`.
+- **D5, `{{name}}` formula display in math** (DESIGN §6, proposal). How a definition whose
+  right side is a block typesets is left open.
+
+## Future reuse
+
+Keep a block's rules reusable as a function or lambda body: a call would add immutable parameter
+bindings in a new scope and then evaluate the block. That leaves room for user functions, `match`
+or `case` branches, and lambdas for array operations (#108). Out of scope here: user-defined
+functions, arrays, loops/scan, optional types.
+
+## Test plan (once the spec is agreed)
+
+Write the behaviour tests before changing the parser. Run the existing suite as a baseline, and
+check that each new positive test fails for the intended reason. Each negative test asserts its
+diagnostic text and source span.
+
+- **Calc:**
+  - one-line and multiline blocks give equal results;
+  - nesting at several depths, sibling blocks, and blocks as operands, arguments and `if` branches;
+  - every row in "Errors (worked)";
+  - the brace cases `{}`, `{ x }`, `{ { x } }` and `{ x: 3 }`;
+  - a trailing `;`, and `;` inside parentheses inside a block.
+- **Dependencies:**
+  - constant blocks fold;
+  - direct and indirect input dependencies recompute;
+  - input defaults and both range ends accept constant blocks and reject input-dependent ones.
+- **`when`:**
+  - through the real directive parser and renderer: a block ending in a comparison, a numeric
+    result (zero and nonzero), a block as an operand, and a nested block;
+  - changing an input across the threshold shows and hides the content.
+- **Host:**
+  - placeholders in math and labels: nested braces with and without spaces, adjacent
+    placeholders, an unclosed placeholder, a `| fixed:2` suffix, `\{{` escapes, and the D1
+    compatibility case `x^{{{n}}+1}`;
+  - quoted constant attributes (`max`, `step`) accept constant blocks and reject input-dependent
+    ones;
+  - the unquoted `max={1}` hint;
+  - option-local `value` inside a block in an option label.

@@ -723,7 +723,7 @@ The reciprocal is :value[1/x].
 
 ### Inside math
 
-- **`{{expr}}`** evaluates the expression and inserts the formatted value, for example `\frac{ {{stay}} }{ {{people}} }`. This holds for a lone `{{name}}` too, including a name defined by a block: Calc never typesets a definition. Authors write the formula in LaTeX and put values in it (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)).
+- **`{{expr}}`** evaluates the expression and inserts the formatted value, for example `\frac{ {{stay}} }{ {{people}} }`. In a run of opening braces the placeholder opens at the last two, so `x^{{{n}}+1}` is `x^{` around `{{n}}`; a Calc block right inside a placeholder needs a space, `{{ { y = 2; y } }}` (D1 in [CALC-BLOCKS.md](CALC-BLOCKS.md)). Labels follow the same rule. This holds for a lone `{{name}}` too, including a name defined by a block: Calc never typesets a definition. Authors write the formula in LaTeX and put values in it (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)).
 
 Negative or compound numeric math substitutions (scientific notation or formatted grouping)
 get visible `\left(…\right)` parentheses when immediately followed by `^`. Negative numbers
@@ -1110,7 +1110,7 @@ Status: the original plan. Releases took another order (0.1–0.18, see [CHANGEL
 4. **Table syntax:** is a template row with `for=` enough, or do we also want `columns=`?
 5. **TypeBridge transliteration:** prose is converted, but calc blocks, directive names, `{{…}}` and math are skipped. The exact token rules live in TypeBridge, not here.
 6. **License** for `active-md`. Proposal: MIT.
-7. **Nested blocks with local scope** (#217): draft design in [CALC-BLOCKS.md](CALC-BLOCKS.md), with the placeholder rule for `{{{` in math decided (D1, option A).
+7. **Nested blocks with local scope** (#217): implemented; design and decisions D1–D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md). Blocks work in calc blocks, bindings, quoted attributes and `{{…}}` placeholders.
 
 ## 14. Example: the compound-interest lesson (replacing the hand-written component)
 

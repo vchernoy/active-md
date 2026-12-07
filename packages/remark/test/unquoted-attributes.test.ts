@@ -127,3 +127,19 @@ it('preserves character references when applying the suggested quoted attribute'
   const fixed = source.replace('value=if(a&lt;b,1,2)>0', suggested);
   expect(renderActive(calc + fixed, { locale: 'en-US' }).messages).toEqual([]);
 });
+
+it.each([
+  // #217: an unquoted Calc block arrives cut at its first `}`; the hint quotes the whole block.
+  ['a one-number block', 'Pick :slider[S]{input=x min=0 max={1}} now\n', 'Put it in quotes: `max="{1}"`'],
+  ['a block with spaces', 'Pick :slider[S]{input=x min=0 max={ u = 10; u * 100 }} now\n', 'Put it in quotes: `max="{ u = 10; u * 100 }"`'],
+  ['a block before another attribute', 'Pick :slider[S]{input=x min=0 max={u=10;u*100} step=1} now\n', 'Put it in quotes: `max="{u=10;u*100}"`'],
+])('explains an unquoted Calc block in %s', (_, md, message) => {
+  const found = hints(md);
+  expect(found).toHaveLength(1);
+  expect(found[0]![2]).toContain(message);
+  expect(found[0]![2]).toContain('not allowed in an unquoted attribute');
+});
+
+it('has no quoting hint for a quoted Calc block', () => {
+  expect(hints('Pick :slider[S]{input=x min=0 max="{ u = 10; u * 100 }"} now\n')).toEqual([]);
+});

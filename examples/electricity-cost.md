@@ -1,17 +1,37 @@
 # What an appliance costs to run
 
-Power, hours of use and the price of electricity give the running cost per day, month and year.
+Pick an appliance, or enter its power, then the hours of use and the price of electricity.
 
 ```calc
-input watts = 2000 in 1..10000
+input appliance = 1 in 0..5
+input custom = 1000 in 1..10000    // W
 input hours = 1.5 in 0..24         // per day
 input price = 0.30 in 0..2         // $ per kWh
+kettle = 2000
+heater = 1500
+fridge = 150
+laptop = 50
+bulb = 8
+watts = if(appliance == 1, kettle, appliance == 2, heater, appliance == 3, fridge, appliance == 4, laptop, appliance == 5, bulb, custom)
 kwhDay = watts * hours / 1000
 perMonth = kwhDay * 30 * price
 perYear = kwhDay * 365 * price
 ```
 
-A :edit[Power in watts]{input=watts} W appliance, used :edit[Hours per day]{input=hours} hours a day, at \$:edit[Price per kWh]{input=price} per kWh.
+:::select[Appliance]{input=appliance}
+::option[Kettle ({{kettle}} W)]{value=1}
+::option[Space heater ({{heater}} W)]{value=2}
+::option[Fridge, while running ({{fridge}} W)]{value=3}
+::option[Laptop ({{laptop}} W)]{value=4}
+::option[LED bulb ({{bulb}} W)]{value=5}
+::option[Something else]{value=0}
+:::
+
+:::when[appliance == 0]
+Power :edit[Power in watts]{input=custom step=1 format=int} W.
+:::
+
+Used :edit[Hours per day]{input=hours step=0.5} hours a day, at \$:edit[Price per kWh]{input=price step=0.01} per kWh.
 
 | | Energy | Cost |
 |---|---|---|
@@ -19,4 +39,12 @@ A :edit[Power in watts]{input=watts} W appliance, used :edit[Hours per day]{inpu
 | Per month | :value[kwhDay * 30]{format=fixed:1} kWh | \$:value[perMonth]{format=fixed:2} |
 | Per year | :value[kwhDay * 365]{format=int} kWh | **\$:value[perYear]{format=fixed:0}** |
 
-Typical power: kettle 2000 W, fridge about 150 W, laptop 50 W, LED bulb 8 W.
+:::bars[Cost per year at these hours and this price, \$]{format=fixed:0}
+::bar[Kettle]{value="kettle * hours * 365 / 1000 * price"}
+::bar[Space heater]{value="heater * hours * 365 / 1000 * price"}
+::bar[Fridge]{value="fridge * hours * 365 / 1000 * price"}
+::bar[Laptop]{value="laptop * hours * 365 / 1000 * price"}
+::bar[LED bulb]{value="bulb * hours * 365 / 1000 * price"}
+:::
+
+A fridge's compressor runs only part of the time: about 8 hours a day is typical.

@@ -1,0 +1,61 @@
+import { expect, test } from '@playwright/test';
+import type { ViteDevServer } from 'vite';
+import { createPlaygroundServer } from './playground-server';
+let server: ViteDevServer;
+test.beforeAll(async () => { server = await createPlaygroundServer(); await server.listen(); });
+test.afterAll(async () => { await server?.close(); });
+const open = async (page: import('@playwright/test').Page, id: string) => {
+  await page.goto(server.resolvedUrls!.local[0]! + '?example=' + id);
+  await expect(page.locator('#doc h1')).toBeVisible();
+  return page.locator('#doc');
+};
+
+test('free fall: a planet radio sets gravity, and "Somewhere else" reveals a gravity box', async ({ page }) => {
+  const doc = await open(page, 'free-fall');
+  const t = doc.locator('output[data-active-value="t"]').first();
+  await expect(t).toHaveText('2.02');
+  await expect(doc.getByRole('spinbutton', { name: 'Gravity in m/s²' })).toBeHidden();
+  await doc.getByRole('radio', { name: 'Moon (1.62 m/s²)' }).check();
+  await expect(t).toHaveText('4.97');
+  await doc.getByRole('radio', { name: 'Somewhere else' }).check();
+  const gravity = doc.getByRole('spinbutton', { name: 'Gravity in m/s²' });
+  await expect(gravity).toBeVisible();
+  await gravity.fill('20'); await gravity.press('Enter');
+  await expect(t).toHaveText('1.41');
+  await expect(doc.getByRole('list', { name: /Fall time from this height/ }).getByRole('listitem')).toHaveCount(4);
+});
+
+test('appliance cost: the select sets the power, "Something else" reveals a power box', async ({ page }) => {
+  const doc = await open(page, 'electricity-cost');
+  const year = doc.locator('output[data-active-value="perYear"]');
+  await expect(year).toHaveText('329');
+  await doc.getByRole('combobox', { name: 'Appliance' }).selectOption({ label: 'LED bulb (8 W)' });
+  await expect(year).toHaveText('1');
+  await doc.getByRole('combobox', { name: 'Appliance' }).selectOption({ label: 'Something else' });
+  const power = doc.getByRole('spinbutton', { name: 'Power in watts' });
+  await expect(power).toBeVisible();
+  await power.fill('500'); await power.press('Enter');
+  await expect(year).toHaveText('82');
+});
+
+test('right triangle: the drawing and the angles follow the sides', async ({ page }) => {
+  const doc = await open(page, 'right-triangle');
+  await expect(doc.locator('.active-shape-text')).toHaveText('a = 3.00, b = 4.00, c = 5.00, angle 90.00°');
+  await expect(doc.locator('output[data-active-value="alpha"]')).toHaveText('36.9');
+  const a = doc.getByRole('slider', { name: 'Side a' });
+  await a.fill('4');
+  await expect(doc.locator('output[data-active-value="alpha"]')).toHaveText('45.0');
+  await expect(doc.getByText('Equal sides: both acute angles are 45°.')).toBeVisible();
+});
+
+test('running pace: times at the same pace follow the result', async ({ page }) => {
+  const doc = await open(page, 'running-pace');
+  const minutes = doc.getByRole('spinbutton', { name: 'Minutes' });
+  await expect(doc.getByRole('row', { name: /Marathon/ })).toContainText('3 h 41 min');
+  await minutes.fill('45'); await minutes.press('Enter');
+  await expect(doc.getByRole('row', { name: /Marathon/ })).toContainText('3 h 11 min');
+  await expect(doc.getByText('Real races are slower')).toBeVisible();
+  const km = doc.getByRole('spinbutton', { name: 'Distance in km' });
+  await km.fill('50'); await km.press('Enter');
+  await expect(doc.getByText('Real races are slower')).toBeHidden();
+});

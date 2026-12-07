@@ -4,13 +4,31 @@ How long does a stone take to fall, and how fast does it land? (No air resistanc
 
 ```calc
 input h = 20 in 1..1000      // m
-input g = 9.81 in 1..30      // m/s², 9.81 on Earth, 1.62 on the Moon
+input planet = 1 in 0..4
+input custom = 9.81 in 1..30 // m/s²
+earth = 9.81
+moon = 1.62
+mars = 3.71
+jupiter = 24.79
+g = if(planet == 1, earth, planet == 2, moon, planet == 3, mars, planet == 4, jupiter, custom)
 t = sqrt(2 * h / g)          // s
 v = g * t                    // m/s
 kmh = v * 3.6
 ```
 
-Height :slider[Height in meters]{input=h} m, gravity :edit[Gravity in m/s²]{input=g} m/s².
+Height :slider[Height in meters]{input=h} m.
+
+:::radio[Where]{input=planet}
+::option[Earth ({{earth}} m/s²)]{value=1}
+::option[Moon ({{moon}} m/s²)]{value=2}
+::option[Mars ({{mars}} m/s²)]{value=3}
+::option[Jupiter ({{jupiter}} m/s²)]{value=4}
+::option[Somewhere else]{value=0}
+:::
+
+:::when[planet == 0]
+Gravity :edit[Gravity in m/s²]{input=custom step=0.01} m/s².
+:::
 
 The stone falls for **:value[t]{format=fixed:2} s** and hits the ground at :value[v]{format=fixed:1} m/s (:value[kmh]{format=int} km/h).
 
@@ -18,6 +36,14 @@ $$ h = \frac{g t^2}{2} \;\Rightarrow\; t = \sqrt{\frac{2h}{g}} = \sqrt{\frac{2 \
 
 $$ v = g t \approx {{v | fixed:1}}\,\text{m/s} $$
 
-:::tip[Try the Moon]
-Set gravity to 1.62. The fall takes about 2.5 times longer.
+:::bars[Fall time from this height, in seconds]{format=fixed:2}
+::bar[Earth]{value="sqrt(2 * h / earth)"}
+::bar[Moon]{value="sqrt(2 * h / moon)" color=4}
+::bar[Mars]{value="sqrt(2 * h / mars)" color=2}
+::bar[Jupiter]{value="sqrt(2 * h / jupiter)" color=6}
+:::
+
+:::tip[Why the Moon is so slow]
+Time grows with $1/\sqrt{g}$: the Moon's gravity is about a sixth of Earth's, so a fall takes about
+$\sqrt{6} \approx 2.5$ times longer.
 :::

@@ -114,16 +114,16 @@ class ExprParser {
 
 function join(a: Span, b: Span): Span { return { ...a, end: b.end }; }
 
-/** Split tokens into statements (one per line) and parse each. Errors are per statement. */
+/** Split tokens into statements at top-level newlines or semicolons and parse each. Errors are per statement. */
 function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[]): Raw[] {
   const tokens = tokenize(block, text);
   const out: Raw[] = [];
   let i = 0;
   while (i < tokens.length && tokens[i]!.t !== 'eof') {
     let j = i;
-    while (tokens[j]!.t !== 'nl' && tokens[j]!.t !== 'eof') j++;
+    while (tokens[j]!.t !== 'nl' && tokens[j]!.t !== 'sep' && tokens[j]!.t !== 'eof') j++;
     const stmt = [...tokens.slice(i, j), { t: 'eof' as const, span: tokens[j]!.span }];
-    i = tokens[j]!.t === 'nl' ? j + 1 : j;
+    i = tokens[j]!.t === 'eof' ? j : j + 1;
     if (stmt.length === 1) continue;
     try {
       out.push(parseStatement(stmt, limits));

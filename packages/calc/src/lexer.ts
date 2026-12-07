@@ -5,6 +5,7 @@ export type Token =
   | { t: 'name'; value: string; span: Span }
   | { t: 'op'; value: string; span: Span }
   | { t: 'nl'; span: Span }
+  | { t: 'sep'; value: ';'; span: Span }
   | { t: 'bad'; message: string; span: Span }
   | { t: 'eof'; span: Span };
 
@@ -12,7 +13,7 @@ const NAME_START = /[A-Za-z_Ѐ-ӿ]/;
 const NAME_PART = /[A-Za-z0-9_Ѐ-ӿ]/;
 const OPS = ['==', '!=', '<=', '>=', '<', '>', '..', '(', ')', ',', '=', '+', '-', '*', '/', '%', '^', '×', '÷'];
 
-/** Tokenize one block. Newlines are significant (one definition per line) except inside parentheses. */
+/** Tokenize one block. Newlines and semicolons separate statements outside parentheses; only newlines may occur inside them. */
 export function tokenize(block: string, text: string): Token[] {
   const tokens: Token[] = [];
   let i = 0, line = 1, lineStart = 0, depth = 0;
@@ -23,6 +24,7 @@ export function tokenize(block: string, text: string): Token[] {
       if (depth === 0) tokens.push({ t: 'nl', span: span(i, i + 1) });
       i++; line++; lineStart = i; continue;
     }
+    if (c === ';' && depth === 0) { tokens.push({ t: 'sep', value: ';', span: span(i, i + 1) }); i++; continue; }
     if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
     if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
     if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(text[i + 1] ?? ''))) {

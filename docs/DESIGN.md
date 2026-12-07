@@ -113,7 +113,8 @@ It's built for authors writing prose, not for programmers writing code.
 
 ### 4.1 Lexical rules
 
-- **Comments:** `// to end of line`.
+- **Statements:** top-level input declarations and computed definitions are separated by newlines or `;`, and both may be mixed. Empty segments (including leading, repeated and trailing semicolons) are ignored like blank lines. For example, `input n = 5; x = n * 2; y = x + 1` is three ordered statements. Newlines inside parentheses continue an expression; semicolons inside parentheses are errors, not argument separators. Bindings still accept exactly one expression, without semicolons.
+- **Comments:** `// to end of the physical line`; semicolons in comments do not start another statement.
 - **Names:**
   - letters (Latin and Cyrillic), digits and `_`, not starting with a digit;
   - case-sensitive;

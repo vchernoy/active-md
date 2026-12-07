@@ -35,7 +35,7 @@ it.each([
   ['{{test | fixed:2}}', 'Use :value beside the control'],
   ['{{', 'unclosed interpolation'],
   ['{{}}', 'malformed interpolation'],
-  ['{{{{base}}}}', 'malformed interpolation'],
+  ['{{ x }', 'unclosed interpolation'],
 ])('preserves invalid interpolation %s and reports it at the label', (literal, diagnostic) => {
   const result = renderActive(calc + `::edit[Label ${literal}]{input=test}`);
   expect(result.messages).toHaveLength(1);
@@ -65,4 +65,36 @@ it('reports option-expression errors at the option and preserves option-value va
   const invalidValue = renderActive(calc + ':::radio[Plan]{input=plan}\n::option[{{value}}]{value=value}\n:::');
   expect(invalidValue.messages[0]?.message).toContain('outside the calc input range');
   expect(invalidValue.html).not.toContain('<fieldset');
+});
+
+it.each([
+  // D1 (#217): in a run of braces the placeholder opens at the last two; the rest is literal text.
+  ['{{{{base}}}}', 'Label {{100}}'],
+  ['{{{ base }}}', 'Label {100}'],
+  ['\\{{base}}', 'Label {{base}}'],
+  ['{{ { m = base * 12; m } | fixed:2 }}', 'Label 1,200.00'],
+  ['{{ { b = base; { c = b + 1; c } } }}', 'Label 101'],
+  ['{{ {x = 2; x} }} and {{base}}', 'Label 2 and 100'],
+])('renders placeholder %s in a control label as %s', (literal, text) => {
+  const result = renderActive(calc + `::edit[Label ${literal}]{input=test}`, { locale: 'en-US' });
+  expect(result.messages).toEqual([]);
+  expect(new JSDOM(result.html).window.document.querySelector('.active-input-label')?.textContent).toBe(text);
+});
+
+it.each([
+  ['{{ { t = test; t } }}', 'depends on a Calc input'],
+  ['{{ { t = 2 } }}', 'a block must end with an expression'],
+  ['{{ { t = 2; u } }}', 'unknown name "u"'],
+])('rejects block placeholder %s in a control label', (literal, diagnostic) => {
+  const result = renderActive(calc + `::edit[Label ${literal}]{input=test}`);
+  expect(result.messages).toHaveLength(1);
+  expect(result.messages[0]).toMatchObject({ line: 9, column: 1 });
+  expect(result.messages[0]?.message).toContain(diagnostic);
+});
+
+it('keeps an option label\'s scoped value inside a block, and lets a local named value shadow it', () => {
+  const source = calc + ':::select[Plan]{input=plan}\n::option[A {{ { y = value * 2; y } }}]{value=base}\n::option[B {{ { value = 3; value } }}]{value=200}\n:::';
+  const result = renderActive(source, { locale: 'en-US' });
+  expect(result.messages).toEqual([]);
+  expect([...new JSDOM(result.html).window.document.querySelectorAll('option')].map(node => node.textContent)).toEqual(['A 200', 'B 3']);
 });

@@ -13,7 +13,7 @@ import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-uti
 import type { InlineMath, Math } from 'mdast-util-math';
 import { toString } from 'mdast-util-to-string';
 import type { VFile } from 'vfile';
-import { PLACEHOLDER, substitute } from './tex.js';
+import { scanPlaceholders, substitute } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
 
@@ -824,22 +824,16 @@ export function remarkActive(options: ActiveOptions = {}) {
         const source = labelSource(child, file).trim();
         if (source.length > MAX_FLOW_LABEL) return `a label can be at most ${MAX_FLOW_LABEL} characters`;
         const parts: Part[] = [];
-        let cursor = 0;
-        for (let start = source.indexOf('{{'); start >= 0; start = source.indexOf('{{', cursor)) {
-          // \{{ is a literal {{, as in control labels.
-          if (start > cursor && source[start - 1] === '\\') {
-            parts.push(source.slice(cursor, start - 1) + '{{');
-            cursor = start + 2;
-            continue;
-          }
-          if (start > cursor) parts.push(source.slice(cursor, start));
-          const end = source.indexOf('}}', start + 2);
-          if (end < 0) return 'unclosed {{ in a label';
+        // \{{ is a literal {{, as in control labels; placeholders may hold Calc blocks (#217).
+        const scan = scanPlaceholders(source, { escapes: true });
+        if (scan.unclosed !== undefined) return 'unclosed {{ in a label';
+        for (const piece of scan.parts) {
+          if (typeof piece === 'string') { parts.push(piece); continue; }
           if (parts.filter(p => typeof p !== 'string').length >= MAX_FLOW_PLACEHOLDERS) return `a label can have at most ${MAX_FLOW_PLACEHOLDERS} {{…}} placeholders`;
           // Flow placeholders share the document's budget of 256 label expressions.
           if (++labelExpressions > 256) return 'document exceeds 256 label expressions';
-          const inner = source.slice(start + 2, end).trim();
-          if (!inner || inner.includes('{') || inner.includes('}')) return 'malformed {{…}} in a label';
+          const inner = piece.source.trim();
+          if (!inner) return 'malformed {{…}} in a label';
           const binding = numericBinding(inner);
           if (binding.problem) return `in {{${inner}}}: ${binding.problem}`;
           const compiled = session.compile(binding.expression, 'value');
@@ -847,9 +841,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (diagnostic) return `in {{${inner}}}: ${diagnostic.message}`;
           const spec = inner.includes('|') ? inner.slice(inner.indexOf('|') + 1).trim() : undefined;
           parts.push({ expression: binding.expression, spec, format: binding.format ?? { kind: 'auto' }, result: shown ? compiled.evaluate() : { kind: 'value', value: 0 } });
-          cursor = end + 2;
         }
-        if (cursor < source.length) parts.push(source.slice(cursor));
         return parts;
       };
       /** active=expr: compiled now; evaluated only when the flow is shown. A string is a problem. */
@@ -986,19 +978,13 @@ export function remarkActive(options: ActiveOptions = {}) {
       };
       if (source.length > limit) return fail('interpolated label exceeds the source limit');
       let rendered = '';
-      let cursor = 0;
-      for (let start = source.indexOf('{{'); start >= 0; start = source.indexOf('{{', cursor)) {
-        if (start > cursor && source[start - 1] === '\\') {
-          rendered += source.slice(cursor, start - 1) + '{{';
-          cursor = start + 2;
-          continue;
-        }
-        rendered += source.slice(cursor, start);
-        const end = source.indexOf('}}', start + 2);
-        if (end < 0) return fail('unclosed interpolation');
+      const scan = scanPlaceholders(source, { escapes: true });
+      if (scan.unclosed !== undefined) return fail('unclosed interpolation');
+      for (const piece of scan.parts) {
+        if (typeof piece === 'string') { rendered += piece; continue; }
         if (++labelExpressions > 256) return fail('document exceeds 256 label expressions');
-        const placeholder = source.slice(start + 2, end).trim();
-        if (!placeholder || placeholder.includes('{') || placeholder.includes('}')) return fail('malformed interpolation');
+        const placeholder = piece.source.trim();
+        if (!placeholder) return fail('malformed interpolation');
         const { expression, format, problem } = numericBinding(placeholder);
         if (problem) return fail(problem);
         const compiled = session.compile(expression, 'control-label', literals);
@@ -1010,9 +996,8 @@ export function remarkActive(options: ActiveOptions = {}) {
           return fail(result.kind === 'error' ? result.message : 'interpolation needs a proven finite numeric constant');
         }
         rendered += formatNumber(compiled.constant, format, options.locale);
-        cursor = end + 2;
       }
-      return rendered + source.slice(cursor);
+      return rendered;
     }
 
     function constantControlValue(raw: string, field: string): number | string {
@@ -1182,7 +1167,9 @@ export function remarkActive(options: ActiveOptions = {}) {
       // `$$…$$` written inside a line is inline math to remark-math, but authors mean display math.
       const start = node.position?.start.offset;
       const display = node.type === 'math' || (start !== undefined && String(file.value).startsWith('$$', start));
-      const exprs = [...node.value.matchAll(PLACEHOLDER)].map(m => m[1]!.trim());
+      const scan = scanPlaceholders(node.value);
+      if (scan.unclosed !== undefined && isVisible(node)) report({ message: `unclosed {{ in math (at character ${scan.unclosed + 1} of the formula)`, severity: 'error' }, at(node));
+      const exprs = scan.matches.map(m => m.source.trim());
       const results: Result[] = exprs.map(e => {
         const binding = numericBinding(e);
         const c = session.compile(binding.expression, 'math');

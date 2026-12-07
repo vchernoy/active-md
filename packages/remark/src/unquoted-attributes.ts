@@ -25,10 +25,15 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
   const report = (base: number, body: string, bodyOffset: number) => {
     for (const problem of unquoted(body)) {
       if (budget-- <= 0) return;
+      // A Calc block (`max={ u = 10; u * 100 }`) was cut at its first `}`: quote the whole braced value (#217).
+      if (/[{}]/.test(problem.value)) {
+        const valueAt = source.indexOf(problem.value, base + bodyOffset + problem.at + problem.key.length);
+        if (valueAt >= 0) problem.value = bracedValue(source, valueAt + problem.value.length, problem.value);
+      }
       const quote = problem.value.includes('"') ? "'" : '"';
       // This is source text: keep existing character references for the parser to decode once.
       const quoted = problem.value.replaceAll(quote, quote === '"' ? '&quot;' : '&#39;');
-      const reason = /[<>="'`]/.test(problem.value)
+      const reason = /[<>="'`{}]/.test(problem.value)
         ? 'contains a character that is not allowed in an unquoted attribute'
         : 'has a space, so the attribute ends early';
       const message = file.message(
@@ -126,6 +131,22 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
 type Problem = { key: string; value: string; at: number };
 
 /**
+ * The value as written in the source, extended past the `}` that ended the attribute block until its braces
+ * balance, on the same line. `from` is just after the truncated value; at most one line is read.
+ */
+function bracedValue(source: string, from: number, value: string): string {
+  let depth = 0;
+  for (const c of value) depth += c === '{' ? 1 : c === '}' ? -1 : 0;
+  if (depth <= 0) return value;
+  let i = from;
+  for (; i < source.length && source[i] !== '\n' && depth > 0; i++) {
+    if (source[i] === '{') depth++;
+    else if (source[i] === '}') depth--;
+  }
+  return depth === 0 ? value + source.slice(from, i) : value;
+}
+
+/**
  * Unquoted `key=value` pairs with forbidden characters or whose value runs past a space. Bare words that start
  * with a letter stay valid: they are boolean attributes (`{tolerance=1e-3 relative}`), which each directive
  * validates itself. Anything else after the value (`- b`, `+ 1`, `2`, `(a, b)`) is the rest of an expression.
@@ -173,7 +194,7 @@ export function unquoted(body: string): Problem[] {
     // A word starting with a letter can be a boolean attribute (`relative`); anything else (`-`, `-1`, `+`,
     // `2`, `(a,`) is the rest of an expression.
     const value = body.slice(valueStart, end);
-    if (/[<>="'`]/.test(value) || (end > i && rest.some(word => !/^[A-Za-z_][\w:.-]*$/.test(word)))) problems.push({ key, value, at });
+    if (/[<>="'`{}]/.test(value) || (end > i && rest.some(word => !/^[A-Za-z_][\w:.-]*$/.test(word)))) problems.push({ key, value, at });
     i = end;
   }
   return problems;

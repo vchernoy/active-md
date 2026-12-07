@@ -4,12 +4,78 @@ import { numericBinding } from './numeric-binding.js';
 
 export { numericBinding as mathBinding, type NumericBinding as MathBinding } from './numeric-binding.js';
 
-/** `{{expr}}` inside TeX. An expression ends at the first "}}". */
+/**
+ * Brace-free `{{expr}}` only. Kept for compatibility; math and labels use {@link scanPlaceholders},
+ * which also accepts Calc blocks (#217).
+ */
 export const PLACEHOLDER = /\{\{([^{}]*?)\}\}/g;
+
+/** One `{{…}}`: `start` is at its first brace, `end` just after its last; `source` is the text between. */
+export type PlaceholderMatch = { start: number; end: number; source: string };
+export type PlaceholderScan = {
+  /** Literal text and placeholders, in order. With `escapes`, a `\{{` is already a literal `{{` here. */
+  parts: (string | PlaceholderMatch)[];
+  matches: PlaceholderMatch[];
+  /** Offset of a `{{` that never closes. */
+  unclosed?: number;
+};
+
+/**
+ * Find `{{…}}` placeholders, the same way for math and labels (#217, D1 option A).
+ * - In a run of opening braces the placeholder opens at the last two; braces before them are text,
+ *   so `x^{{{n}}+1}` is `x^{` + `{{n}}` + `+1}`. A block right after `{{` therefore needs a space.
+ * - Inside, `{` and `}` nest; the placeholder ends at the first `}}` at depth zero.
+ * - In math, a `}` at depth zero that doesn't start `}}` means the braces are TeX grouping, not a
+ *   placeholder (`{{x}^2}}`), as before. In labels it leaves the placeholder unclosed.
+ * - `escapes` (labels): `\{{` is a literal `{{`.
+ */
+export function scanPlaceholders(text: string, { escapes = false }: { escapes?: boolean } = {}): PlaceholderScan {
+  const parts: (string | PlaceholderMatch)[] = [];
+  const matches: PlaceholderMatch[] = [];
+  let cursor = 0, from = 0;
+  const literal = (end: number, extra = ''): void => {
+    const t = text.slice(cursor, end) + extra;
+    if (!t) return;
+    if (typeof parts[parts.length - 1] === 'string') parts[parts.length - 1] += t;
+    else parts.push(t);
+  };
+  for (let run = text.indexOf('{{', from); run >= 0; run = text.indexOf('{{', from)) {
+    if (escapes && run > 0 && text[run - 1] === '\\' && run - 1 >= cursor) {
+      literal(run - 1, '{{');
+      cursor = from = run + 2;
+      continue;
+    }
+    let open = run;
+    while (text[open + 2] === '{') open++;
+    let depth = 0, close = -1, p = open + 2;
+    for (; p < text.length; p++) {
+      const c = text[p];
+      if (c === '{') depth++;
+      else if (c === '}') {
+        if (depth > 0) depth--;
+        else if (text[p + 1] === '}') { close = p; break; }
+        else break;
+      }
+    }
+    if (close < 0) {
+      // In math a stray `}` means TeX grouping; a label has no grouping, so it is an unclosed placeholder.
+      if (p >= text.length || escapes) { literal(text.length); return { parts, matches, unclosed: open }; }
+      from = open + 1;
+      continue;
+    }
+    const match = { start: open, end: close + 2, source: text.slice(open + 2, close) };
+    literal(open);
+    parts.push(match);
+    matches.push(match);
+    cursor = from = match.end;
+  }
+  literal(text.length);
+  return { parts, matches };
+}
 
 /** The calc expressions used in a TeX template, without optional format specs. */
 export function placeholders(tex: string): string[] {
-  return [...tex.matchAll(PLACEHOLDER)].map(m => numericBinding(m[1]!).expression);
+  return scanPlaceholders(tex).matches.map(m => numericBinding(m.source).expression);
 }
 
 /** Escape locale-formatted numeric text before it crosses the TeX boundary. */
@@ -81,7 +147,7 @@ export function substitute(tex: string, results: readonly Result[], locale?: str
     }
     return offset < literalUntil || modes[modes.length - 1]!.text || pendingArguments[0] === true;
   };
-  return tex.replace(PLACEHOLDER, (match, source: string, offset: number) => {
+  const replace = (match: string, source: string, offset: number): string => {
     const textMode = inText(offset);
     cursor = Math.max(cursor, offset + match.length); pendingArguments.shift();
     const r = results[i++];
@@ -107,7 +173,14 @@ export function substitute(tex: string, results: readonly Result[], locale?: str
     // the unchanged number. Known text/verbatim contexts keep their old bytes.
     return `{${!textMode && compound && (power || (binary && !grouped))
       ? `\\TextOrMath{${number}}{\\left(${number}\\right)}` : number}}`;
-  });
+  };
+  // Placeholders are replaced left to right; `inText` reads the template forward only.
+  let out = '', last = 0;
+  for (const m of scanPlaceholders(tex).matches) {
+    out += tex.slice(last, m.start) + replace(tex.slice(m.start, m.end), m.source, m.start);
+    last = m.end;
+  }
+  return out + tex.slice(last);
 }
 
 /** "mathml" (default) needs no CSS or fonts; "htmlAndMathml" needs the host to load KaTeX's CSS. */

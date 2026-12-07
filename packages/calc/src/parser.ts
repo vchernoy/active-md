@@ -303,6 +303,42 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
   }
 }
 
+/**
+ * Why input metadata isn't a constant: name the input it depends on (and the block local it goes
+ * through, #217), or the live name, before falling back to the general message.
+ */
+function notConstant(role: string, deps: ReadonlySet<string>, expr: Expr, names: ReadonlyMap<string, NameInfo>): string {
+  const input = [...deps].find(d => names.get(d)?.kind === 'input');
+  if (input) {
+    const local = throughLocal(expr, input);
+    return `the ${role} depends on input "${input}"${local ? ` through "${local}"` : ''}; input metadata must be a constant`;
+  }
+  const live = [...deps][0];
+  if (live) return `the ${role} depends on "${live}", which is not a proven constant; input metadata must be a constant`;
+  return 'input metadata needs a finite numeric constant proven within calc limits';
+}
+
+/** The first block local whose own expression reads `name` directly. */
+function throughLocal(expr: Expr, name: string): string | undefined {
+  const reads = (e: Expr): boolean => {
+    const refs = new Map<string, Span>();
+    collectRefs(e, refs, []);
+    return refs.has(name);
+  };
+  const find = (e: Expr): string | undefined => {
+    if (e.kind === 'block') {
+      for (const d of e.defs) if (reads(d.expr)) return find(d.expr) ?? d.name;
+      return find(e.result);
+    }
+    for (const c of e.kind === 'bin' ? [e.left, e.right] : e.kind === 'neg' || e.kind === 'not' ? [e.arg] : e.kind === 'if' || e.kind === 'call' ? e.args : []) {
+      const found = find(c);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return find(expr);
+}
+
 /** The unknown-name message, with a hint when the name exists only inside a block. */
 function unknownName(ref: string, locals: ReadonlyMap<string, Span>): string {
   const local = locals.get(ref);
@@ -367,7 +403,8 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
       }
       for (const w of warnings) diagnostics.push({ ...w, name: r.name });
       let prepared: Program | undefined;
-      const resolve = (expr: Expr): number | undefined => {
+      const roles = ['default', 'range start', 'range end'];
+      const resolve = (expr: Expr, index: number): number | undefined => {
         // Preserve literal metadata even under a restrictive evaluation budget.
         if (expr.kind === 'num') return expr.value;
         if (expr.kind === 'neg' && expr.arg.kind === 'num') return -expr.arg.value;
@@ -376,10 +413,10 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
         if (result.constant !== undefined && metadataBudget.remaining() >= 0) return result.constant;
         const evaluated = !result.deps.size ? evaluateExpr(result.expr, () => undefined, metadataBudget) : undefined;
         problems.push({ severity: 'error', span: evaluated?.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
-          message: evaluated?.kind === 'error' ? evaluated.message : 'input metadata needs a finite numeric constant proven within calc limits' });
+          message: evaluated?.kind === 'error' ? evaluated.message : notConstant(roles[index]!, result.deps, expr, names) });
         return undefined;
       };
-      const values = problems.length ? [] : expressions.map(resolve);
+      const values = problems.length ? [] : expressions.map((e, i) => resolve(e, i));
       const def = values[0];
       const range = r.range && values[1] !== undefined && values[2] !== undefined ? { min: values[1], max: values[2] } : undefined;
       if (range && range.min > range.max) problems.push({ severity: 'error', span: r.range!.min.span, message: `the range ${range.min}..${range.max} is empty` });

@@ -1,9 +1,8 @@
 # Calc blocks: value-producing nested scopes
 
-Status: **design for #217; the Calc core is implemented** (lexer, parser, scope rules, lazy
-locals, constancy). The Markdown side is not yet: math and label `{{…}}` placeholders still
-can't contain a block (D1's shared scanner), and an input-dependent range end still gets the
-general "needs a finite numeric constant" message rather than naming the input. Records are designed in #216; this note uses
+Status: **implemented** (decisions D1–D5 below). The Calc core (lexer, parser, scope rules, lazy
+locals, constancy) landed in #224; `{{…}}` placeholders in math and labels share one scanner
+(`scanPlaceholders`, D1) and accept blocks since #234. Records are designed in #216; this note uses
 the brace spelling proposed there (`{ name: value }`) and depends on it for record-valued results.
 Statement separators follow #218 (merged in #219).
 

@@ -4,7 +4,8 @@ How much does a deposit grow? Change the numbers; everything below updates.
 
 ```calc
 starting_deposit = 10000
-input principal = starting_deposit in 0..10000000
+max_deposit = starting_deposit*1000
+input principal = starting_deposit in 0..max_deposit
 input rate = 8 in 0..30          // % per year
 input years = 10 in 1..50
 growth = (1 + rate / 100) ^ years
@@ -12,7 +13,8 @@ final = principal * growth
 earned = final - principal
 ```
 
-Deposit :edit[Deposit]{input=principal format=int}, at :slider[Rate (%/year)]{input=rate step=0.5 output=none} :value[rate]{format=pct:2} per year
+Deposit :edit[Deposit]{input=principal step=1000 format=int}, 
+at :slider[Rate (%/year)]{input=rate step=0.5 output=none} :value[rate]{format=pct:2} per year
 for :edit[Term (years)]{input=years step=1} years.
 
 After :value[years] years you have **\$:value[final]{format=fixed:2}**,

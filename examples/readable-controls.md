@@ -11,7 +11,7 @@ growth = (1 + monthlyRate)^12
 final = principal * growth + if(rate == 0, monthly * 12, monthly * (growth - 1) / monthlyRate)
 ```
 
-Start with :edit{input=principal} and add :edit{input=monthly} at the end of every month, at :slider[Annual interest rate]{input=rate step=0.5}% a year.
+Start with :edit[Initial investment]{input=principal} and add :edit[Monthly contribution]{input=monthly} at the end of every month, at :slider[Annual interest rate]{input=rate step=0.5}% a year.
 Interest compounds monthly for one year; contributions arrive at each month’s end. At zero interest, the result is principal plus twelve contributions.
 The final amount is **:value[final]{format=fixed:2}**.
 

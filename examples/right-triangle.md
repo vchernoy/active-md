@@ -10,13 +10,13 @@ area = a * b / 2
 perimeter = a + b + c
 ```
 
-Sides :slider{input=a step=0.1} and :slider{input=b step=0.1}.
+Sides :slider[Side a]{input=a step=0.1} and :slider[Side b]{input=b step=0.1}.
 
 - Hypotenuse: **:value[c]{format=fixed:3}**
 - Area: :value[area]{format=fixed:2}
 - Perimeter: :value[perimeter]{format=fixed:2}
 
-$$ c = \sqrt{a^2 + b^2} = \sqrt{ {{a}}^2 + {{b}}^2 } = \sqrt{ {{a^2 + b^2}} } \approx {{round(c, 3)}} $$
+$$ c = \sqrt{a^2 + b^2} = \sqrt{ {{a}}^2 + {{b}}^2 } = \sqrt{ {{a^2 + b^2}} } \approx {{c | fixed:3}} $$
 
 :::details[A classic]
 3, 4, 5 is the smallest right triangle with whole-number sides. Try 5 and 12.

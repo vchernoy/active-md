@@ -15,10 +15,10 @@ speed = km / (time / 3600)                     // km/h
 marathon = 42.195 * pace / 3600                // h, at the same pace
 ```
 
-Distance :edit{input=km} km in :edit{input=hours} h :edit{input=minutes} min :edit{input=seconds} s.
+Distance :edit[Distance in km]{input=km} km in :edit[Hours]{input=hours step=1} h :edit[Minutes]{input=minutes step=1} min :edit[Seconds]{input=seconds step=1} s.
 
 **Pace: :value[paceMin] min :value[paceSec] s per km**, or :value[speed]{format=fixed:1} km/h.
 
 At this pace a marathon takes about :value[marathon]{format=fixed:2} hours.
 
-$$ \text{pace} = \frac{t}{d} = \frac{ {{time}}\,\text{s} }{ {{km}}\,\text{km} } = {{round(pace)}}\,\text{s/km} $$
+$$ \text{pace} = \frac{t}{d} = \frac{ {{time}}\,\text{s} }{ {{km}}\,\text{km} } \approx {{pace | fixed:0}}\,\text{s/km} $$

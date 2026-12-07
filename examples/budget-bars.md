@@ -25,8 +25,14 @@ Raise rent above 2,100 and "Left over" goes negative: its bar moves left of a ze
 
 `max=` fixes the scale, for "out of" charts. Here each cost is a share of income, out of 100%:
 
+::::when[income > 0]
 :::bars[Share of income]{format=pct:0 max=100}
 ::bar[Rent]{value="rent / income * 100"}
 ::bar[Food]{value="food / income * 100"}
 ::bar[Fun]{value="fun / income * 100"}
+:::
+::::
+
+:::when[income == 0]
+With no income there is nothing to take a share of.
 :::

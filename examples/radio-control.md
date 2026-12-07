@@ -1,4 +1,4 @@
-# Delivery calculator
+# Delivery choice as radio buttons
 
 This example uses named constants for the input default, range endpoints and radio options, and interpolates each option’s declared value in its label (ActiveMD 0.10.0).
 

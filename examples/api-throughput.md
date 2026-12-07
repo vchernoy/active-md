@@ -24,7 +24,7 @@ minutes = seconds / 60
 - Rate limit (requests/sec): :edit[Rate limit]{input=rateLimit step=1 format=int}
 
 :::when[seconds < 60]
-**Estimated time: :value[seconds]{format=fixed:3} seconds**
+**Estimated time: :value[seconds]{format=fixed:1} seconds**
 :::
 
 :::when[seconds >= 60]

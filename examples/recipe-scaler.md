@@ -12,7 +12,7 @@ sugar = 25 * k         // g
 butter = 30 * k        // g
 ```
 
-Servings: :slider{input=people}
+Servings: :slider[Servings]{input=people step=1}
 
 | Ingredient | Amount |
 |---|---|

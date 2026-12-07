@@ -1,4 +1,4 @@
-# Delivery calculator
+# Delivery choice as a select list
 
 Select controls require ActiveMD 0.6.0 or later.
 

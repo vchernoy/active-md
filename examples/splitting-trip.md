@@ -12,18 +12,18 @@ input travel = 0 in 0..2000     // per person
 rooms = ceil(people / 2)
 lodging = price * nights * rooms
 total = lodging + travel * people
-share = round(total / people)
+share = total / people
 ```
 
 | Trip | |
 |---|---|
 | People | :slider[People]{input=people step=1} |
 | Nights | :edit[Nights]{input=nights step=1} |
-| Room price | :edit[Room price]{input=price step=100 format=int} |
+| Room price | \$:edit[Room price]{input=price step=100 format=int} |
 | Rooms (2 per room) | :value[rooms] |
-| Lodging | :value[lodging]{format=int} |
-| Trip total | :value[total]{format=int} |
-| **Each pays** | **:value[share]{format=fixed:2}** |
+| Lodging | \$:value[lodging]{format=int} |
+| Trip total | \$:value[total]{format=int} |
+| **Each pays** | **\$:value[share]{format=fixed:2}** |
 
 :::radio[Travel per person]{input=travel}
 ::option[Already there — ${{value}}]{value=0}

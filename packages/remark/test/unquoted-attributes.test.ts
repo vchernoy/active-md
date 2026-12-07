@@ -65,22 +65,20 @@ it('explains the attributes of an inline directive that parsed without them', ()
   expect(found.map(f => f.slice(0, 2))).toEqual([[7, 25]]);
 });
 
-it('stays linear on adversarial lines', () => {
-  // Times only this check: Markdown parsing itself is the same with or without it.
-  const lines = [
-    ':a{'.repeat(40_000),
-    ':a[x]'.repeat(30_000) + '{',
-    ':bar{value=' + 'a '.repeat(50_000) + '+}',
-    ':bar{' + 'k=v '.repeat(30_000) + '}',
-  ];
-  for (const line of lines) {
-    const source = line + '\n';
-    const tree = unified().use(remarkParse).use(remarkDirective).parse(source);
-    const file = new VFile(source);
-    const started = performance.now();
-    warnUnquotedAttributes(tree, file);
-    expect(performance.now() - started).toBeLessThan(250);
-  }
+// Give each real Markdown parse its own normal test timeout. A combined test's five-second
+// budget also counted all four parses, even though only this scanner's work is measured (#248).
+it.each([
+  ['unclosed attribute blocks', ':a{'.repeat(40_000)],
+  ['many directive labels', ':a[x]'.repeat(30_000) + '{'],
+  ['one long unquoted value', ':bar{value=' + 'a '.repeat(50_000) + '+}'],
+  ['many attributes', ':bar{' + 'k=v '.repeat(30_000) + '}'],
+])('stays linear on adversarial %s', (_, line) => {
+  const source = line + '\n';
+  const tree = unified().use(remarkParse).use(remarkDirective).parse(source);
+  const file = new VFile(source);
+  const started = performance.now();
+  warnUnquotedAttributes(tree, file);
+  expect(performance.now() - started).toBeLessThan(250);
 });
 
 it('reports two directives in one paragraph, and at most 50 hints per document', () => {

@@ -22,8 +22,9 @@ it('shows a red error instead of throwing on deeply nested math, on the server a
   live.destroy();
 });
 
-it('still renders 1000 levels', () => {
-  const html = renderActive('$$ ' + deep(1000) + ' $$').html;
+it('renders up to 100 levels and refuses 101 without asking KaTeX (#243)', () => {
+  const html = renderActive('$$ ' + deep(100) + ' $$').html;
   expect(html).not.toContain('katex-error');
   expect(html).toContain('<math');
+  expect(renderActive('$$ ' + deep(101) + ' $$').html).toContain('title="the formula is nested too deeply"');
 });

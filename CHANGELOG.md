@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Math: a formula whose groups (`{…}`, `\left…\right`, `\begin…\end`) nest more than 100 levels deep is not handed to KaTeX (#243). It shows the same red error as in 0.19.0, "the formula is nested too deeply", but at a fixed depth instead of wherever the stack runs out. KaTeX's parser has no depth limit; `\frac{` overflowed at about 600 levels in Node and about 300 on half the stack. The author now also gets a positioned error in `renderActive(…).messages`. New exports: `MAX_TEX_DEPTH` and `texDepth`.
+
 ## 0.19.0
 
 - Examples (#241): the ladder in "Visuals" tones its angle, shows it on a meter and checks it against the one-in-four rule; "API throughput" shows the share of the rate limit in use on a meter and the concurrency that reaches it.

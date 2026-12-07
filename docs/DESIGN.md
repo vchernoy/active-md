@@ -783,7 +783,8 @@ implemented; any future initializer contract must preserve accepted restored inp
   - loaded only when a document has math;
   - MathML output by default (no CSS or fonts needed);
   - HTML output optional where the host ships KaTeX CSS, as course-platform already does;
-  - always `trust: false`.
+  - always `trust: false`;
+  - never throws (#244, #243). KaTeX parses groups recursively with no depth limit, so a deep enough formula overflows the stack, and that `RangeError` is not covered by `throwOnError: false`. A formula whose `{…}`, `\left…\right` or `\begin…\end` groups nest more than 100 levels deep (`MAX_TEX_DEPTH`) is not passed to KaTeX: it shows its source in KaTeX's error style, and the author gets a positioned error. Anything KaTeX still throws shows the same way. The server render and live updates share `renderKatex`.
 - **Accessibility:**
   - controls have labels;
   - result views use `aria-live="polite"`;

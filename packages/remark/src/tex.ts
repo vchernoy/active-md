@@ -220,15 +220,49 @@ export function katexSettings(displayMode: boolean, output: MathOutput = 'mathml
 }
 
 /**
+ * The deepest group nesting a formula may have (#243). KaTeX parses groups recursively with no
+ * limit of its own: `\frac{` nested about 600 levels deep overflows the stack in Node, and about
+ * 300 on half the stack, so the depth at which it fails depends on the browser. Real formulas
+ * rarely nest more than 15 levels; 100 keeps a wide margin and makes the outcome the same everywhere.
+ */
+export const MAX_TEX_DEPTH = 100;
+
+/** The positioned message for a formula deeper than {@link MAX_TEX_DEPTH}. */
+export const TEX_TOO_DEEP = `formula nests groups more than ${MAX_TEX_DEPTH} levels deep, so it is shown as source`;
+
+/**
+ * How deeply a formula's groups nest: `{…}`, `\left…\right` and `\begin…\end`. Escaped braces
+ * (`\{`) don't count, nor do `\leftarrow` or `\rightarrow`. Unbalanced closers stop at 0. Linear time.
+ */
+export function texDepth(tex: string): number {
+  let depth = 0, max = 0;
+  for (let i = 0; i < tex.length; i++) {
+    const ch = tex[i];
+    if (ch === '\\') {
+      let end = i + 1;
+      while (end < tex.length && /[a-zA-Z]/.test(tex[end]!)) end++;
+      const word = tex.slice(i + 1, end);
+      if (word === 'left' || word === 'begin') max = Math.max(max, ++depth);
+      else if (word === 'right' || word === 'end') depth = Math.max(0, depth - 1);
+      i = word ? end - 1 : i + 1; // skip the command name, or one escaped character such as \{
+      continue;
+    }
+    if (ch === '{') max = Math.max(max, ++depth);
+    else if (ch === '}') depth = Math.max(0, depth - 1);
+  }
+  return max;
+}
+
+/**
  * Render TeX with KaTeX and never throw. KaTeX reports parse errors in place itself, but its
- * recursive parser can still overflow the stack on very deep nesting (#244); that becomes the
- * same red error KaTeX shows for a parse error, with the source as text.
+ * recursive parser can overflow the stack on very deep nesting (#244). A formula deeper than
+ * {@link MAX_TEX_DEPTH} is not handed to KaTeX at all (#243); it and anything KaTeX still throws
+ * become the same red error KaTeX shows for a parse error, with the source as text.
  */
 export function renderKatex(k: { renderToString(tex: string, options?: KatexSettings): string }, tex: string, displayMode: boolean, output?: MathOutput): string {
+  const escape = (text: string): string => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const error = (reason: string): string => `<span class="katex-error" title="${escape(reason)}" style="color:#cc0000">${escape(tex)}</span>`;
+  if (texDepth(tex) > MAX_TEX_DEPTH) return error('the formula is nested too deeply');
   try { return k.renderToString(tex, katexSettings(displayMode, output)); }
-  catch (error) {
-    const reason = error instanceof RangeError ? 'the formula is nested too deeply' : 'the formula could not be rendered';
-    const escape = (text: string): string => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-    return `<span class="katex-error" title="${escape(reason)}" style="color:#cc0000">${escape(tex)}</span>`;
-  }
+  catch (e) { return error(e instanceof RangeError ? 'the formula is nested too deeply' : 'the formula could not be rendered'); }
 }

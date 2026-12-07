@@ -1,0 +1,61 @@
+import katex from 'katex';
+import { describe, expect, it } from 'vitest';
+import { MAX_TEX_DEPTH, renderActive, renderKatex, renderTex, texDepth } from '../src/index.js';
+
+// Use spaces between braces in documents: `{{x}}` would be a Calc placeholder.
+const nested = (open: string, close: string, n: number) => open.repeat(n) + 'x' + close.repeat(n);
+const tooDeep = 'title="the formula is nested too deeply"';
+
+describe('texDepth (#243)', () => {
+  it.each([
+    ['', 0], ['x + y', 0], ['{x}', 1], ['x^{y_{z}}', 2], ['\\frac{a}{b}', 1],
+    ['\\{ x \\}', 0], ['\\left( x \\right)', 1], ['\\left\\{ \\frac{a}{b} \\right.', 2],
+    ['a \\leftarrow b \\rightarrow c', 0], ['\\leftrightarrow', 0], ['\\leftx', 0],
+    ['\\begin{matrix} a \\end{matrix}', 2], ['}}}{x}', 1], ['\\\\{x}', 1],
+  ])('%s has depth %i', (tex, depth) => {
+    expect(texDepth(tex)).toBe(depth);
+  });
+
+  it('is linear in the length of the formula', () => {
+    const big = '{ '.repeat(200_000) + '}'.repeat(200_000);
+    const start = performance.now();
+    expect(texDepth(big)).toBe(200_000);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+describe('the nesting limit (#243)', () => {
+  it('typesets formulas up to the limit and refuses deeper ones without calling KaTeX', () => {
+    for (const [open, close] of [['{ ', ' }'], ['\\frac{', '}{y}'], ['x^{', '}'], ['\\left(', '\\right)']] as const) {
+      expect(renderTex(nested(open, close, MAX_TEX_DEPTH), true)).not.toContain('katex-error');
+      expect(renderTex(nested(open, close, MAX_TEX_DEPTH + 1), true)).toContain(tooDeep);
+      expect(renderTex(nested(open, close, 5000), false)).toContain(tooDeep);
+    }
+    let called = false;
+    const spy = { renderToString: () => { called = true; return ''; } };
+    expect(renderKatex(spy, nested('{ ', ' }', MAX_TEX_DEPTH + 1), true)).toContain(tooDeep);
+    expect(called).toBe(false);
+  });
+
+  it('still catches what KaTeX throws within the limit, and escapes the source', () => {
+    const throwing = { renderToString: () => { throw new Error('boom'); } };
+    expect(renderKatex(throwing, '<b>&', true)).toBe('<span class="katex-error" title="the formula could not be rendered" style="color:#cc0000">&#60;b&#62;&#38;</span>');
+    expect(renderKatex(katex, 'x^2', false)).toContain('<math');
+  });
+
+  it('reports one positioned error per visible formula and renders the rest of the document', () => {
+    const source = `# Title\n\n$$ ${nested('{ ', ' }', 5000)} $$\n\nAfter $${nested('{ ', ' }', 200)}$.\n`;
+    const { html, messages } = renderActive(source, { locale: 'en-US' });
+    expect(html).toContain('<h1');
+    expect(html).toContain('After');
+    const deep = messages.filter(m => m.message.includes('levels deep'));
+    expect(deep.map(m => [m.severity, m.line])).toEqual([['error', 3], ['error', 5]]);
+    expect(deep[0]!.message).toBe(`formula nests groups more than ${MAX_TEX_DEPTH} levels deep, so it is shown as source`);
+  });
+
+  it('does not report formulas within the limit or inside hidden conditions', () => {
+    expect(renderActive(`$$ ${nested('{ ', ' }', MAX_TEX_DEPTH)} $$`).messages).toEqual([]);
+    const hidden = '```calc\ninput x = 0 in 0..1\n```\n\n:::when[x > 0]\n$$ ' + nested('{ ', ' }', 500) + ' $$\n:::\n';
+    expect(renderActive(hidden).messages.filter(m => m.message.includes('levels deep'))).toEqual([]);
+  });
+});

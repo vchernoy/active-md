@@ -4,13 +4,18 @@ How long does a stone take to fall, and how fast does it land? (No air resistanc
 
 ```calc
 input h = 20 in 1..1000      // m
-input planet = 1 in 0..4
+customPlace = 0
+earthPlace = 1
+moonPlace = 2
+marsPlace = 3
+jupiterPlace = 4
+input planet = earthPlace in customPlace..jupiterPlace
 input custom = 9.81 in 1..30 // m/s²
 earth = 9.81
 moon = 1.62
 mars = 3.71
 jupiter = 24.79
-g = if(planet == 1, earth, planet == 2, moon, planet == 3, mars, planet == 4, jupiter, custom)
+g = if(planet == earthPlace, earth, planet == moonPlace, moon, planet == marsPlace, mars, planet == jupiterPlace, jupiter, custom)
 t = sqrt(2 * h / g)          // s
 v = g * t                    // m/s
 kmh = v * 3.6
@@ -19,14 +24,14 @@ kmh = v * 3.6
 Height :slider[Height in meters]{input=h} m.
 
 :::radio[Where]{input=planet}
-::option[Earth ({{earth}} m/s²)]{value=1}
-::option[Moon ({{moon}} m/s²)]{value=2}
-::option[Mars ({{mars}} m/s²)]{value=3}
-::option[Jupiter ({{jupiter}} m/s²)]{value=4}
-::option[Somewhere else]{value=0}
+::option[Earth ({{earth}} m/s²)]{value=earthPlace}
+::option[Moon ({{moon}} m/s²)]{value=moonPlace}
+::option[Mars ({{mars}} m/s²)]{value=marsPlace}
+::option[Jupiter ({{jupiter}} m/s²)]{value=jupiterPlace}
+::option[Somewhere else]{value=customPlace}
 :::
 
-:::when[planet == 0]
+:::when[planet == customPlace]
 Gravity :edit[Gravity in m/s²]{input=custom step=0.01} m/s².
 :::
 

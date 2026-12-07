@@ -1,0 +1,11 @@
+input h = 20 in 1..1000      // m
+input planet = 1 in 0..4
+input custom = 9.81 in 1..30 // m/s²
+earth = 9.81
+moon = 1.62
+mars = 3.71
+jupiter = 24.79
+g = if(planet == 1, earth, planet == 2, moon, planet == 3, mars, planet == 4, jupiter, custom)
+t = sqrt(2 * h / g)          // s
+v = g * t                    // m/s
+kmh = v * 3.6

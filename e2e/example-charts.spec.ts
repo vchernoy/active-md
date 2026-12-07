@@ -71,3 +71,22 @@ test('API throughput: a rate-limit meter and the concurrency that reaches it', a
   await expect(meter).toHaveAttribute('value', '1');
   await expect(have).toHaveClass(/active-tone-bad/);
 });
+
+test('compound interest: the pie follows earned interest and hides for an empty deposit', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const doc = await open(page, 'compound-interest');
+  const pie = doc.locator('.active-pie');
+  await expect(pie).toBeVisible();
+  await expect(pie.getByRole('listitem')).toHaveCount(2);
+  const rate = doc.getByRole('slider', { name: 'Rate (%/year)', exact: true });
+  await rate.fill('0');
+  await expect(doc.locator('output[data-active-value="earned"]')).toHaveText('0.00');
+  await expect(pie.locator('.active-chart-share')).toHaveText(['10,000.00 (100.0%)', '0.00 (0.0%)']);
+  const deposit = doc.getByRole('spinbutton', { name: 'Deposit', exact: true });
+  await deposit.fill('0'); await deposit.press('Enter');
+  await expect(pie).toBeHidden();
+  await deposit.fill('10000'); await deposit.press('Enter');
+  await expect(pie).toBeVisible();
+  await expect(doc.locator('.active-error,.katex-error')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

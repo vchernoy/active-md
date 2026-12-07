@@ -12,7 +12,7 @@ each = total / people
 eachRounded = ceil(each)
 ```
 
-The bill is \$:edit{input=bill}. Tip :slider{input=tip step=1} %, shared by :edit{input=people step=1} people.
+The bill is \$:edit[Bill]{input=bill}. Tip :slider[Tip percent]{input=tip step=1} %, shared by :edit[People]{input=people step=1} people.
 
 - Tip: \$:value[tipAmount]{format=fixed:2}
 - Total: \$:value[total]{format=fixed:2}

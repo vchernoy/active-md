@@ -1,6 +1,6 @@
 # What an appliance costs to run
 
-What does an appliance cost to run?
+Power, hours of use and the price of electricity give the running cost per day, month and year.
 
 ```calc
 input watts = 2000 in 1..10000
@@ -11,7 +11,7 @@ perMonth = kwhDay * 30 * price
 perYear = kwhDay * 365 * price
 ```
 
-A :edit{input=watts} W appliance, used :edit{input=hours} hours a day, at \$:edit{input=price} per kWh.
+A :edit[Power in watts]{input=watts} W appliance, used :edit[Hours per day]{input=hours} hours a day, at \$:edit[Price per kWh]{input=price} per kWh.
 
 | | Energy | Cost |
 |---|---|---|

@@ -18,15 +18,20 @@ Base :edit[Base]{input=x}.
 ::option[Yes]{value=1}
 :::
 
-::::when[x != 0]
+:::::when[x != 0]
 For a nonzero base, the reciprocal is :value[reciprocal]{format=fixed:3}.
 
 $$ \left({{x}}\right)^0 = \frac{ {{x}} }{ {{x}} } = 1 $$
 
-:::tip[Parity]
-Is the rounded base even? :value[even(x)] (1 = yes, 0 = no).
+::::tip[Parity]
+:::when[even(x)]
+Rounded to a whole number, the base is even.
+:::
+:::when[odd(x)]
+Rounded to a whole number, the base is odd.
 :::
 ::::
+:::::
 
 :::when[x == 0]
 Zero has no reciprocal. The value of $0^0$ depends on context; many combinatorial formulas define it as 1.
@@ -41,7 +46,7 @@ A negative base has no real square root. The lazy formula does not evaluate `sqr
 :::
 
 :::when[useExtra]
-Extra amount: :edit{input=extra}.
+Extra amount: :edit[Extra amount]{input=extra}.
 :::
 
 Squared base plus the opted-in extra: **:value[total]**.

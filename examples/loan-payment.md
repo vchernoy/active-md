@@ -15,9 +15,9 @@ interest = total - amount
 
 | Loan | |
 |---|---|
-| Amount, \$ | :edit{input=amount} |
-| Interest, % a year | :slider{input=rate step=0.1} |
-| Term, years | :slider{input=years} |
+| Amount, \$ | :edit[Loan amount]{input=amount step=1000 format=int} |
+| Interest, % a year | :slider[Interest rate, % a year]{input=rate step=0.1} |
+| Term, years | :slider[Term in years]{input=years step=1} |
 | **Monthly payment** | **\$:value[payment]{format=fixed:2}** |
 | Paid in total | \$:value[total]{format=fixed:0} |
 | Of which interest | \$:value[interest]{format=fixed:0} (:value[interest / amount]{format=percent:0} of the loan) |

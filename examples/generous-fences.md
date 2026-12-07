@@ -14,15 +14,15 @@ conditions with `and` instead of nesting two `when` blocks.
 
 ::::::when[rate > 0 and years >= exact]
 :::note[Your money doubles]
-By the Rule of 72 it doubles in about :value[rule72]{format=fixed:1} years
-(exactly :value[exact]{format=fixed:1}), well within :value[years] years.
+Doubling takes :value[exact]{format=fixed:2} years, within your :value[years] years.
+The Rule of 72 estimates :value[rule72]{format=fixed:1}.
 :::
 ::::::
 
 ::::::when[rate > 0 and years < exact]
 :::note[Not doubled yet]
-Doubling takes about :value[exact]{format=fixed:1} years, longer than :value[years].
-The Rule of 72 says :value[rule72]{format=fixed:1}.
+In :value[years] years the money grows by :value[(1 + rate / 100) ^ years - 1]{format=percent:1};
+doubling takes :value[exact]{format=fixed:2} years. The Rule of 72 estimates :value[rule72]{format=fixed:1}.
 :::
 ::::::
 

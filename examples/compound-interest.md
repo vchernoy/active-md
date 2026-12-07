@@ -30,7 +30,7 @@ $$
 
 :::tip[How it works]
 The `calc` block defines inputs and formulas; readers don't see it.
-`:edit{input=name}` shows a control, `:value[expr]` shows a result, and
+`:edit[Name]{input=name}` shows a control named for screen readers, `:value[expr]` shows a result, and
 `{{expr}}` puts a value into a formula. A definition without `input`, such as
 `starting_deposit`, is a constant: here it is the deposit's default,
 :value[starting_deposit]{format=fixed:2}, and $P_0 = {{starting_deposit | fixed:2}}$ in math.

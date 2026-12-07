@@ -4,7 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
-- Examples: fixes and polish (#225). Budget bars no longer show a division-by-zero error at zero income; the Rule of 72 example compares the estimate with the exact doubling time (`ln`) and no longer misstates rates below 1%; every control has an accessible name instead of its variable name; the trip example shows currency and an unrounded share; formulas keep trailing zeros (`{{x | fixed:2}}`); the examples index is one set of grouped tables in Playground order.
+- Examples: fixes and polish (#225). Budget bars no longer show a division-by-zero error at zero income; the Rule of 72 example compares the estimate with the exact doubling time (`ln`) and no longer misstates rates below 1%; every edit and slider control has an accessible name instead of its variable name; the trip example shows currency and an unrounded share; formulas keep trailing zeros (`{{x | fixed:2}}`); the examples index is one set of grouped tables in Playground order.
 - Examples: "Which monitor, which cable?" (`examples/monitor.md`): pixel density, screen size and data rate of a monitor, compared with DisplayPort links in a bar chart. It is also in the Playground's Examples picker.
 
 ## 0.18.5

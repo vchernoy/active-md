@@ -16,16 +16,16 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Split the bill](split-the-bill.md) | Bill, tip and number of people |
 | [Splitting a trip](splitting-trip.md) | Radio travel choices, a room-rate menu synchronized with a number box; lodging, total and per-person share |
 | [Pancakes for any number of people](recipe-scaler.md) | Servings; the ingredient table rescales |
-| [Running pace](running-pace.md) | Distance and time; pace, speed and a marathon estimate |
-| [What an appliance costs to run](electricity-cost.md) | Power, hours a day and price per kWh |
+| [Running pace](running-pace.md) | Distance and time; pace, speed, times at the same pace over other distances in a table and a bar chart, and a Riegel marathon estimate |
+| [What an appliance costs to run](electricity-cost.md) | An appliance select with a custom power box shown only when needed, hours a day and price per kWh; yearly costs compared in a bar chart |
 | [Which monitor, which cable?](monitor.md) | Resolution, size, refresh rate and color depth; pixel density, a screen-shape rectangle, and data rate against DisplayPort links in a bar chart |
 
 ## Science and geometry
 
 | Example | What the reader changes |
 |---|---|
-| [Dropping a stone](free-fall.md) | Height and gravity: fall time and landing speed |
-| [Right triangle](right-triangle.md) | The two short sides: hypotenuse, area and perimeter |
+| [Dropping a stone](free-fall.md) | Height and a planet (or custom gravity): fall time, landing speed and fall times on four worlds in a bar chart |
+| [Right triangle](right-triangle.md) | The two short sides: a to-scale drawing, hypotenuse, area, perimeter and both angles (`atan2`, `deg`) |
 | [Powers and roots](powers-and-roots.md) | Zero and negative bases, radio opt-in, lazy formulas and retained hidden inputs |
 
 ## Engineering estimates

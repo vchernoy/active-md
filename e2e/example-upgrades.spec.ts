@@ -41,11 +41,20 @@ test('appliance cost: the select sets the power, "Something else" reveals a powe
 test('right triangle: the drawing and the angles follow the sides', async ({ page }) => {
   const doc = await open(page, 'right-triangle');
   await expect(doc.locator('.active-shape-text')).toHaveText('a = 3.00, b = 4.00, c = 5.00, angle 90.00°');
-  await expect(doc.locator('output[data-active-value="alpha"]')).toHaveText('36.9');
+  await expect(doc.locator('output[data-active-value="alpha"]:visible')).toHaveText('36.9');
   const a = doc.getByRole('slider', { name: 'Side a' });
   await a.fill('4');
-  await expect(doc.locator('output[data-active-value="alpha"]')).toHaveText('45.0');
+  await expect(doc.locator('output[data-active-value="alpha"]:visible')).toHaveText('45.0');
   await expect(doc.getByText('Equal sides: both acute angles are 45°.')).toBeVisible();
+  const b = doc.getByRole('slider', { name: 'Side b' });
+  await a.fill('1000');
+  await b.fill('0.1');
+  await expect(doc.locator('output[data-active-value="alpha"]:visible')).toHaveText('89.994');
+  await expect(doc.locator('output[data-active-value="beta"]:visible')).toHaveText('0.006');
+  await a.fill('0.1');
+  await b.fill('1000');
+  await expect(doc.locator('output[data-active-value="alpha"]:visible')).toHaveText('0.006');
+  await expect(doc.locator('output[data-active-value="beta"]:visible')).toHaveText('89.994');
 });
 
 test('running pace: times at the same pace follow the result', async ({ page }) => {

@@ -29,6 +29,24 @@ describe('examples/', () => {
   });
 });
 
+it.each([
+  [3, 4, '36.9', '53.1'],
+  [1000, 0.1, '89.994', '0.006'],
+  [0.1, 1000, '0.006', '89.994'],
+])('right triangle shows acute angles for sides %s and %s', (a, b, alpha, beta) => {
+  const source = readFileSync(dir + 'right-triangle.md', 'utf8')
+    .replace('input a = 3', `input a = ${a}`)
+    .replace('input b = 4', `input b = ${b}`);
+  const { html, messages } = renderActive(source, { locale: 'en-US' });
+  expect(messages).toEqual([]);
+  const { document } = new JSDOM(html).window;
+  for (const [name, expected] of [['alpha', alpha], ['beta', beta]]) {
+    const visible = [...document.querySelectorAll(`output[data-active-value="${name}"]`)]
+      .filter(output => !output.closest('[hidden]'));
+    expect(visible.map(output => output.textContent)).toEqual([expected]);
+  }
+});
+
 it.each([0, -4, 4])('powers and roots stays valid at base %s', x => {
   const markdown = readFileSync(dir + 'powers-and-roots.md', 'utf8').replace('input x = 2', `input x = ${x}`);
   const rendered = renderActive(markdown, { locale: 'en-US' });

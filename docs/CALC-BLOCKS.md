@@ -157,9 +157,22 @@ Replace all three with one shared scanner:
 - **Where it ends.** After the opening `{{`, count `{`/`}` depth. The placeholder ends at the
   first `}}` at depth zero. The complete text goes to the common Calc parser. A ` | format`
   suffix is split only at depth zero.
-- **Blocks directly inside a placeholder need a space** after `{{`: `{{ { y = 2; y } }}`. After
-  that space, nested blocks count depth normally, so five nested blocks around `10` are written
-  `{{ {{{{{10}}}}} }}`, not seven braces in a row.
+- **Inner braces count only for a block shape** (decided in the review of #239). A placeholder
+  whose text has braces must look like a block: the first non-space character after `{{` is `{`,
+  or the text contains `;`. Otherwise the braces are TeX grouping, as before blocks, so
+  redundant TeX braces keep rendering: `\sqrt{{a^{2}}}`, `\frac{{x_{1}}}{2}`, `{{\mathbf{v}}}`,
+  `{{ \text{a} }}`. In labels, inner braces without a block shape are a malformed interpolation.
+  - Missed on purpose: a result-only block that is not first, such as `{{ 2 * {n} }}`. It means
+    `2 * n`, and stays literal TeX.
+  - Read as Calc although meant as TeX: a double-brace group that starts with a group or has a
+    `;`, such as `\frac{{ {a}+b }}{c}`. These show an error, never a silent wrong value.
+  - Newlines do not count: a multi-line block either starts the placeholder or uses `;`.
+- **Blocks directly inside a placeholder need a space** after `{{`: `{{ { y = 2; y } }}`. The
+  space is a hint, not a requirement: `{{ {` is a placeholder holding a block, `{ {{` is a TeX
+  group around a placeholder, and `{{{` follows the rule above. Written without the space,
+  `{{{ y = 2; y }}}` is reported with a hint to add it. After that space, nested blocks count
+  depth normally, so five nested blocks around `10` are written `{{ {{{{{10}}}}} }}`, not seven
+  braces in a row.
 - An unclosed placeholder gets a positioned diagnostic. Existing literal and escape behaviour
   (`\{{`) is unchanged.
 - Math and labels use the same rule, so authors learn it once.

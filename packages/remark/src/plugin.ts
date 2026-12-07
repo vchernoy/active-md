@@ -13,7 +13,7 @@ import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-uti
 import type { InlineMath, Math } from 'mdast-util-math';
 import { toString } from 'mdast-util-to-string';
 import type { VFile } from 'vfile';
-import { scanPlaceholders, substitute } from './tex.js';
+import { blockSpaceHint, scanPlaceholders, substitute } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
 
@@ -827,6 +827,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         // \{{ is a literal {{, as in control labels; placeholders may hold Calc blocks (#217).
         const scan = scanPlaceholders(source, { escapes: true });
         if (scan.unclosed !== undefined) return 'unclosed {{ in a label';
+        if (scan.malformed !== undefined) return 'malformed {{…}} in a label: inner braces must form a Calc block, as in {{ { y = 2; y } }}';
         for (const piece of scan.parts) {
           if (typeof piece === 'string') { parts.push(piece); continue; }
           if (parts.filter(p => typeof p !== 'string').length >= MAX_FLOW_PLACEHOLDERS) return `a label can have at most ${MAX_FLOW_PLACEHOLDERS} {{…}} placeholders`;
@@ -838,7 +839,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (binding.problem) return `in {{${inner}}}: ${binding.problem}`;
           const compiled = session.compile(binding.expression, 'value');
           const diagnostic = compiled.diagnostics[0];
-          if (diagnostic) return `in {{${inner}}}: ${diagnostic.message}`;
+          if (diagnostic) return `in {{${inner}}}: ${diagnostic.message}${blockSpaceHint(source, piece)}`;
           const spec = inner.includes('|') ? inner.slice(inner.indexOf('|') + 1).trim() : undefined;
           parts.push({ expression: binding.expression, spec, format: binding.format ?? { kind: 'auto' }, result: shown ? compiled.evaluate() : { kind: 'value', value: 0 } });
         }
@@ -980,6 +981,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       let rendered = '';
       const scan = scanPlaceholders(source, { escapes: true });
       if (scan.unclosed !== undefined) return fail('unclosed interpolation');
+      if (scan.malformed !== undefined) return fail('malformed interpolation: inner braces must form a Calc block, as in {{ { y = 2; y } }}');
       for (const piece of scan.parts) {
         if (typeof piece === 'string') { rendered += piece; continue; }
         if (++labelExpressions > 256) return fail('document exceeds 256 label expressions');
@@ -989,7 +991,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (problem) return fail(problem);
         const compiled = session.compile(expression, 'control-label', literals);
         const diagnostic = compiled.diagnostics[0];
-        if (diagnostic) return fail(diagnostic.message);
+        if (diagnostic) return fail(diagnostic.message + blockSpaceHint(source, piece));
         if ([...compiled.sourceDeps].some(name => inputDependent.has(name))) return fail('interpolation depends on a Calc input. Control labels use constants. Use :value beside the control to show a live result');
         if (compiled.constant === undefined || !Number.isFinite(compiled.constant)) {
           const result = compiled.evaluate();
@@ -1170,13 +1172,13 @@ export function remarkActive(options: ActiveOptions = {}) {
       const scan = scanPlaceholders(node.value);
       if (scan.unclosed !== undefined && isVisible(node)) report({ message: `unclosed {{ in math (at character ${scan.unclosed + 1} of the formula)`, severity: 'error' }, at(node));
       const exprs = scan.matches.map(m => m.source.trim());
-      const results: Result[] = exprs.map(e => {
+      const results: Result[] = exprs.map((e, index) => {
         const binding = numericBinding(e);
         const c = session.compile(binding.expression, 'math');
         const r: Result = isVisible(node) ? c.evaluate() : { kind: 'value', value: 0 };
         // The formula only shows a red "?", so the author needs the reason: a compile or an evaluation error.
         const problem = binding.problem ?? c.diagnostics[0]?.message ?? (r.kind === 'error' ? r.message : undefined);
-        if (problem && isVisible(node)) report({ message: `in {{${e}}}: ${problem}`, severity: 'error' }, at(node));
+        if (problem && isVisible(node)) report({ message: `in {{${e}}}: ${problem}${c.diagnostics.length ? blockSpaceHint(node.value, scan.matches[index]!) : ''}`, severity: 'error' }, at(node));
         return r;
       });
       node.data = {

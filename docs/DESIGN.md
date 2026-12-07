@@ -723,7 +723,7 @@ The reciprocal is :value[1/x].
 
 ### Inside math
 
-- **`{{expr}}`** evaluates the expression and inserts the formatted value, for example `\frac{ {{stay}} }{ {{people}} }`. In a run of opening braces the placeholder opens at the last two, so `x^{{{n}}+1}` is `x^{` around `{{n}}`; a Calc block right inside a placeholder needs a space, `{{ { y = 2; y } }}` (D1 in [CALC-BLOCKS.md](CALC-BLOCKS.md)). Labels follow the same rule. This holds for a lone `{{name}}` too, including a name defined by a block: Calc never typesets a definition. Authors write the formula in LaTeX and put values in it (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)).
+- **`{{expr}}`** evaluates the expression and inserts the formatted value, for example `\frac{ {{stay}} }{ {{people}} }`. In a run of opening braces the placeholder opens at the last two, so `x^{{{n}}+1}` is `x^{` around `{{n}}`; a Calc block right inside a placeholder needs a space, `{{ { y = 2; y } }}` (D1 in [CALC-BLOCKS.md](CALC-BLOCKS.md)). Inner braces count only when the text looks like a block (it starts with `{` or has a `;`), so TeX such as `\sqrt{{a^{2}}}` keeps rendering. Labels follow the same rule. This holds for a lone `{{name}}` too, including a name defined by a block: Calc never typesets a definition. Authors write the formula in LaTeX and put values in it (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)).
 
 Negative or compound numeric math substitutions (scientific notation or formatted grouping)
 get visible `\left(…\right)` parentheses when immediately followed by `^`. Negative numbers

@@ -5,8 +5,8 @@ import { numericBinding } from './numeric-binding.js';
 export { numericBinding as mathBinding, type NumericBinding as MathBinding } from './numeric-binding.js';
 
 /**
- * Brace-free `{{expr}}` only. Kept for compatibility; math and labels use {@link scanPlaceholders},
- * which also accepts Calc blocks (#217).
+ * Brace-free `{{expr}}` only.
+ * @deprecated Math and labels use {@link scanPlaceholders}, which also accepts Calc blocks (#217).
  */
 export const PLACEHOLDER = /\{\{([^{}]*?)\}\}/g;
 
@@ -18,6 +18,8 @@ export type PlaceholderScan = {
   matches: PlaceholderMatch[];
   /** Offset of a `{{` that never closes. */
   unclosed?: number;
+  /** Labels only: offset of a `{{` whose inner braces are not a Calc block. */
+  malformed?: number;
 };
 
 /**
@@ -25,6 +27,9 @@ export type PlaceholderScan = {
  * - In a run of opening braces the placeholder opens at the last two; braces before them are text,
  *   so `x^{{{n}}+1}` is `x^{` + `{{n}}` + `+1}`. A block right after `{{` therefore needs a space.
  * - Inside, `{` and `}` nest; the placeholder ends at the first `}}` at depth zero.
+ * - Inner braces count only for a Calc block, recognised by its shape: the first non-space
+ *   character after `{{` is `{`, or the text has a `;`. Otherwise the braces are TeX grouping, as
+ *   before blocks, so `\sqrt{{a^{2}}}` and `\frac{{x_{1}}}{2}` stay TeX (labels: malformed).
  * - In math, a `}` at depth zero that doesn't start `}}` means the braces are TeX grouping, not a
  *   placeholder (`{{x}^2}}`), as before. In labels it leaves the placeholder unclosed.
  * - `escapes` (labels): `\{{` is a literal `{{`.
@@ -40,6 +45,16 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
     if (text[i] === '{') stack.push(i);
     else if (text[i] === '}' && stack.length) match[stack.pop()!] = i;
   }
+  // Prefix counts and the next non-space offset keep the block-shape test O(1) per candidate.
+  const braces = new Int32Array(text.length + 1), semicolons = new Int32Array(text.length + 1);
+  for (let i = 0; i < text.length; i++) {
+    braces[i + 1] = braces[i]! + (text[i] === '{' ? 1 : 0);
+    semicolons[i + 1] = semicolons[i]! + (text[i] === ';' ? 1 : 0);
+  }
+  const nonSpace = new Int32Array(text.length + 1).fill(text.length);
+  for (let i = text.length - 1; i >= 0; i--) nonSpace[i] = /\s/.test(text[i]!) ? nonSpace[i + 1]! : i;
+  const blockShaped = (from: number, to: number): boolean =>
+    braces[to]! === braces[from]! || text[nonSpace[from]!] === '{' || semicolons[to]! > semicolons[from]!;
   let cursor = 0, from = 0;
   const literal = (end: number, extra = ''): void => {
     const t = text.slice(cursor, end) + extra;
@@ -63,6 +78,11 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
       from = open + 1;
       continue;
     }
+    if (!blockShaped(open + 2, close)) {
+      if (escapes) { literal(text.length); return { parts, matches, malformed: open }; }
+      from = open + 1;
+      continue;
+    }
     const placeholder = { start: open, end: close + 2, source: text.slice(open + 2, close) };
     literal(open);
     parts.push(placeholder);
@@ -71,6 +91,14 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
   }
   literal(text.length);
   return { parts, matches };
+}
+
+/**
+ * A hint for a block written with no space after `{{`: `{{{ y = 2; y }}}` opens at the last two
+ * braces, so Calc gets `y = 2; y`. Empty unless the placeholder sits right after a `{` and has a `;`.
+ */
+export function blockSpaceHint(text: string, match: PlaceholderMatch): string {
+  return text[match.start - 1] === '{' && match.source.includes(';') ? ' (for a block right inside {{…}}, put a space after {{: {{ { … } }})' : '';
 }
 
 /** The calc expressions used in a TeX template, without optional format specs. */

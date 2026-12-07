@@ -307,15 +307,32 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
  * Why input metadata isn't a constant: name the input it depends on (and the block local it goes
  * through, #217), or the live name, before falling back to the general message.
  */
-function notConstant(role: string, deps: ReadonlySet<string>, expr: Expr, names: ReadonlyMap<string, NameInfo>): string {
+function notConstant(role: string, deps: ReadonlySet<string>, expr: Expr, names: ReadonlyMap<string, NameInfo>, definitions: readonly Definition[]): string {
   const input = [...deps].find(d => names.get(d)?.kind === 'input');
   if (input) {
     const local = throughLocal(expr, input);
     return `the ${role} depends on input "${input}"${local ? ` through "${local}"` : ''}; input metadata must be a constant`;
   }
   const live = [...deps][0];
-  if (live) return `the ${role} depends on "${live}", which is not a proven constant; input metadata must be a constant`;
+  if (live) {
+    // Name the input behind the live value too, through the simplified dependencies so a discarded branch is never blamed.
+    const cause = inputBehind(live, names, definitions);
+    return `the ${role} depends on "${live}"${cause ? `, which depends on input "${cause}"` : ', which is not a proven constant'}; input metadata must be a constant`;
+  }
   return 'input metadata needs a finite numeric constant proven within calc limits';
+}
+
+/** An input that `name` depends on, directly or through other definitions; iterative and visits each name once. */
+function inputBehind(name: string, names: ReadonlyMap<string, NameInfo>, definitions: readonly Definition[]): string | undefined {
+  const seen = new Set<string>([name]);
+  const queue = [name];
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    const info = names.get(next);
+    if (info?.kind === 'input') return next;
+    const def = info && info.index >= 0 ? definitions[info.index] : undefined;
+    for (const dep of def?.deps ?? []) if (!seen.has(dep)) { seen.add(dep); queue.push(dep); }
+  }
+  return undefined;
 }
 
 /** The first block local whose own expression reads `name` directly. */
@@ -413,7 +430,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
         if (result.constant !== undefined && metadataBudget.remaining() >= 0) return result.constant;
         const evaluated = !result.deps.size ? evaluateExpr(result.expr, () => undefined, metadataBudget) : undefined;
         problems.push({ severity: 'error', span: evaluated?.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
-          message: evaluated?.kind === 'error' ? evaluated.message : notConstant(roles[index]!, result.deps, expr, names) });
+          message: evaluated?.kind === 'error' ? evaluated.message : notConstant(roles[index]!, result.deps, expr, names, prepared.definitions) });
         return undefined;
       };
       const values = problems.length ? [] : expressions.map((e, i) => resolve(e, i));

@@ -27,7 +27,8 @@
 }
 /* Formatted boxes are text inputs, which browsers draw without step arrows; the runtime adds its own (#197). */
 .active-doc .active-stepped { position: relative; display: inline-flex; max-width: 100%; vertical-align: middle; }
-.active-doc .active-stepped > input { padding-inline-end: 1.5em; }
+/* The arrows sit over the box's end, so the text must stop before them whatever padding a style or host sets. */
+.active-doc .active-stepped > input { padding-inline-end: 1.5em !important; }
 .active-doc .active-stepper {
   position: absolute;
   inset-block: 2px;
@@ -64,7 +65,7 @@
 .active-doc .active-stepper > button:disabled { opacity: 0.2; background: none; }
 @media (pointer: coarse) {
   .active-doc .active-stepper { width: 1.6em; }
-  .active-doc .active-stepped > input { padding-inline-end: 1.9em; }
+  .active-doc .active-stepped > input { padding-inline-end: 1.9em !important; }
 }
 .active-doc .active-input input[type="range"] {
   width: min(200px, 50vw);

@@ -130,11 +130,14 @@ test.describe('playground', () => {
     const formatted = page.locator('#doc input[data-active-format][data-active-input="rate"]');
     const look = (box: typeof plain) => box.evaluate(el => {
       const s = getComputedStyle(el);
-      return [s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.borderBottomWidth, s.borderTopLeftRadius, s.backgroundColor, s.color, s.paddingTop, s.fontFamily, el.getBoundingClientRect().height].join(' | ');
+      return [s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.borderBottomWidth, s.borderTopLeftRadius, s.backgroundColor, s.color, s.paddingTop, s.paddingInlineStart, s.fontFamily, el.getBoundingClientRect().height].join(' | ');
     });
     for (const style of ['plain', 'sketch', 'brutal', 'notebook', 'chalkboard']) {
       await page.getByRole('combobox', { name: 'Style' }).selectOption(style);
       expect(await look(formatted), style).toBe(await look(plain));
+      // The text stops before the arrows: the end padding is at least as wide as the stepper.
+      const clear = await formatted.evaluate(el => parseFloat(getComputedStyle(el).paddingInlineEnd) >= el.parentElement!.querySelector<HTMLElement>('.active-stepper')!.getBoundingClientRect().width);
+      expect(clear, style).toBe(true);
     }
   });
 

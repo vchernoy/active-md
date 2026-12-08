@@ -348,7 +348,7 @@ before omission; skipped subtree evaluation errors stay lazy and unreported.
 Status: implemented (0.1 onward). This replaces the original sketch (`parse` returning `{ program, diagnostics }`, `session.set({…})`, `evaluateExpression`, `toLatex`, `format`); see `packages/calc/src/index.ts` and the [package README](../packages/calc/README.md).
 
 ```ts
-parse(blocks: readonly { id: string; text: string }[], limits?: Limits): Program
+parse(blocks: readonly { id: string; text: string; line?: number }[], limits?: Limits): Program   // line: the block's first document line (#286)
 // Program: definitions (document order), inputs, names: Map<name, { kind: 'input' | 'value' | 'function', span, index }>,
 //          functions?: Map<name, UserFunction> (valid user functions; index is -1 for them),
 //          broken (names whose definition failed), diagnostics

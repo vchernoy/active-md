@@ -105,9 +105,11 @@ function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: L
   try {
     return evalExpr(fn.body, lookup, budget, { defs, values: new Map(), call: { caller } });
   } catch (e) {
-    // An error inside the body says which call reached it. Errors in the arguments are the caller's own.
+    // An error inside the body says which call reached it: the call's line when it is in a calc block,
+    // otherwise (a binding, shown where the call is) only the function (#286). Errors in the arguments
+    // are the caller's own.
     if (e instanceof EvalError && within(e.result.span, fn.span))
-      throw new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}, called on line ${expr.span.line})` });
+      throw new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}${expr.site !== undefined ? `, called on line ${expr.site}` : ''})` });
     throw e;
   }
 }

@@ -8,7 +8,7 @@ describe('calc blocks and bindings', () => {
   it('hides calc blocks and stores their source on the document root', () => {
     const { html, program } = render(calc('input x = 2\ny = x * 3') + 'Text');
     expect(html).not.toContain('<pre');
-    expect(html).toMatch(/^<div class="active-doc" data-active-calc="\[&#x22;input x = 2\\ny = x \* 3&#x22;\]">/);
+    expect(html).toMatch(/^<div class="active-doc" data-active-calc="\[&#x22;input x = 2\\ny = x \* 3&#x22;\]" data-active-calc-lines="\[2\]">/);
     expect(program?.definitions.map(d => d.name)).toEqual(['x', 'y']);
   });
 

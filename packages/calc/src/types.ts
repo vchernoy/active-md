@@ -11,7 +11,8 @@ export type Expr = Preparation & (
   | { kind: 'if'; args: Expr[]; span: Span }
   | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or'; left: Expr; right: Expr; span: Span }
   /** A built-in call, or a user function call (#275) when `target` is set. */
-  | { kind: 'call'; fn: string; args: Expr[]; span: Span; target?: UserFunction }
+  /** `site`: the call's document line, when it is in a calc block whose line the host gave to `parse` (#286). */
+  | { kind: 'call'; fn: string; args: Expr[]; span: Span; target?: UserFunction; site?: number }
   /** `{ defs; result }` (#217): immutable locals visible from their definition to the end of the block. */
   | { kind: 'block'; defs: LocalDefinition[]; result: Expr; span: Span }
 );

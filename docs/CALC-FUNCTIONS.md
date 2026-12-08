@@ -154,7 +154,9 @@ reassociation and no identities like `x * 0`, and domain errors are not folded.
   (implemented: at most 64 specialised copies, `MAX_SPECIALISATIONS` in `simplify.ts`). Past
   either limit the call stays an ordinary call, which is always correct.
 - **Errors keep their position.** An error inside a function body is reported where it happened
-  and names the call: "division by zero (in f3, called on line 9)". Specialised and folded forms
+  and names the call: "division by zero (in f3, called on line 9)", the document line of a call in
+  a calc block (given to `parse` as each block's `line`), or just "(in f3)" for a call in a binding,
+  whose error shows where the call is (#286). Specialised and folded forms
   keep the original expression as a fallback, as prepared expressions already do (`source`,
   `guards`).
 
@@ -211,7 +213,8 @@ All positioned:
   calls (see "Limits").
 - Warnings: unused parameter; unused local. A warning for a function that is never called was
   optional and is not implemented.
-- Runtime errors inside a body keep the body position and name the call: `(in f, called on line 4)`.
+- Runtime errors inside a body keep the body position and name the call: `(in f, called on line 4)`
+  for a call in a calc block (its document line when the host gives block lines), `(in f)` in a binding (#286).
 
 ## Decisions
 

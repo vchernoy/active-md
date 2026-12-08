@@ -51,7 +51,7 @@ Raw HTML in the Markdown is dropped. Output goes through `rehype-sanitize` (GitH
 
 ## Output for the runtime
 
-The document is wrapped in `<div class="active-doc" data-active-calc="[…calc sources…]">`. Controls carry `data-active-input`, views `data-active-value` (and `data-active-format`), and math `data-active-tex` with the `{{…}}` template. `@vchernoy/active-runtime` reads these to make the page live.
+The document is wrapped in `<div class="active-doc" data-active-calc="[…calc sources…]" data-active-calc-lines="[…first lines…]">`; the lines let the runtime name the same document lines in errors inside functions. Controls carry `data-active-input`, views `data-active-value` (and `data-active-format`), and math `data-active-tex` with the `{{…}}` template. `@vchernoy/active-runtime` reads these to make the page live.
 
 ## Math helpers
 

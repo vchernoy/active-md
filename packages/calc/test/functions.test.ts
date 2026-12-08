@@ -180,6 +180,28 @@ describe('functions: call by need and runtime errors', () => {
     expect(evaluate(p).get('a')).toEqual({ kind: 'error', message: 'division by zero (in inv, called on line 4)', span: expect.objectContaining({ line: 2, column: 13 }) });
   });
 
+  it('names the document line of the call when the host gives block lines, and only the function in a binding (#286)', () => {
+    const blocks = [
+      { id: 'b0', text: 'input d = 0\nfn inv(x) { 1 / (x - d) }\nfn twice(x) { inv(x) * 2 }', line: 2 },
+      { id: 'b1', text: 'late = inv(0)\nnested = twice(0)', line: 10 },
+    ];
+    const p = parse(blocks);
+    expect(p.diagnostics).toEqual([]);
+    const values = evaluate(p);
+    expect(values.get('late')).toMatchObject({ kind: 'error', message: 'division by zero (in inv, called on line 10)' });
+    // The innermost call is named: inv, called from twice's body on document line 4.
+    expect(values.get('nested')).toMatchObject({ kind: 'error', message: 'division by zero (in inv, called on line 4)' });
+    // A binding has no document line; the host shows its error where the call is.
+    expect(createSession(p).compile('inv(0) + 1').evaluate()).toMatchObject({ kind: 'error', message: 'division by zero (in inv)' });
+    // Spans stay block-relative, so hosts keep positioning diagnostics as before.
+    expect((values.get('late') as { span: { block: string; line: number } }).span).toMatchObject({ block: 'b0', line: 2 });
+    // Without block lines, lines count from 1 in each block.
+    expect(evaluate(parse(blocks.map(({ line: _, ...b }) => b))).get('late')).toMatchObject({ message: 'division by zero (in inv, called on line 1)' });
+    // A specialised call (constant arguments folded into a copy) keeps its line.
+    const folded = parse([{ id: 'b0', text: 'input d = 0\nfn div(x, y) { x / (y - d) }', line: 5 }, { id: 'b1', text: 'q = div(1, 0)', line: 20 }]);
+    expect(createSession(folded).get('q')).toMatchObject({ kind: 'error', message: 'division by zero (in div, called on line 20)' });
+  });
+
   it('keeps an error in an argument as the caller\'s own', () => {
     const p = prog('input z = 0\nfn id(x) { x }\na = id(1 / z)');
     expect(evaluate(p).get('a')).toEqual({ kind: 'error', message: 'division by zero', span: expect.objectContaining({ line: 3, column: 8 }) });

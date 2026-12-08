@@ -79,11 +79,15 @@ describe('fn errors in documents', () => {
 
   it('shows an error inside a body as the binding\'s error, naming the function', () => {
     const r = render('```calc\ninput d = 0\nfn inv(x) { 1 / (x - d) }\n```\n\n:value[inv(0)]\n\n$$ {{ inv(0) }} $$');
-    expect(text(r.html)).toContain('division by zero (in inv, called on line');
+    expect(text(r.html)).toContain('division by zero (in inv)');
     expect(r.html).toContain('mathcolor="red"');
   });
 
-  // The call's line is counted inside its own calc block or binding, so a call outside the first
-  // lines of the document still says "line 1". It should name the document line (#286).
-  it.todo('names the document line of a call in a later calc block or binding');
+  it('names the document line of a call in a later calc block, and only the function in a binding (#286)', () => {
+    const r = render('```calc\ninput d = 0\nfn inv(x) { 1 / (x - d) }\nfn twice(x) { inv(x) * 2 }\n```\n\nText\n\n```calc\nlate = inv(0)\nnested = twice(0)\n```\n\n:value[late] :value[nested] :value[inv(0)]');
+    expect(r.messages).toEqual([]);
+    expect(text(r.html)).toContain('division by zero (in inv, called on line 10) ⚠ division by zero (in inv, called on line 4) ⚠ division by zero (in inv)');
+    // The runtime reads the same lines, so its errors match the renderer's.
+    expect(r.html).toContain('data-active-calc-lines="[2,10]"');
+  });
 });

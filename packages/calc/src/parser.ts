@@ -21,7 +21,8 @@ class ExprParser {
   private p = 0;
   /** Height of every node built so far. Left-associative chains grow the tree without recursing, so recursion depth alone doesn't bound it. */
   private heights = new WeakMap<Expr, number>();
-  constructor(private tokens: Token[], private maxDepth: number) {}
+  /** `firstLine`: the document line of the block's first line; calls then record their document line (#286). */
+  constructor(private tokens: Token[], private maxDepth: number, private firstLine?: number) {}
   peek(): Token { return this.tokens[this.p]!; }
   next(): Token { return this.tokens[this.p++]!; }
   /** Record a new node's height and reject trees deeper than the limit, so later recursive walks stay bounded. */
@@ -101,7 +102,8 @@ class ExprParser {
           return this.node({ kind: 'if', args, span: join(t.span, close.span) }, ...args);
         }
         if (RESERVED.has(t.value)) throw new ParseError(`"${t.value}" is a reserved word`, t.span);
-        return this.node({ kind: 'call', fn: t.value, args, span: join(t.span, close.span) }, ...args);
+        const span = join(t.span, close.span);
+        return this.node({ kind: 'call', fn: t.value, args, span, ...(this.firstLine !== undefined ? { site: this.firstLine + span.line - 1 } : {}) }, ...args);
       }
       if (RESERVED.has(t.value)) throw new ParseError(`"${t.value}" is a reserved word`, t.span);
       return { kind: 'ref', name: t.value, span: t.span };
@@ -156,7 +158,7 @@ class ExprParser {
 function join(a: Span, b: Span): Span { return { ...a, end: b.end }; }
 
 /** Split tokens into statements at top-level newlines or semicolons and parse each. Errors are per statement. */
-function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[]): Raw[] {
+function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number): Raw[] {
   const tokens = tokenize(block, text);
   const out: Raw[] = [];
   let i = 0;
@@ -172,7 +174,7 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
     i = tokens[j]!.t === 'eof' ? j : j + 1;
     if (stmt.length === 1) continue;
     try {
-      out.push(parseStatement(stmt, limits));
+      out.push(parseStatement(stmt, limits, firstLine));
     } catch (e) {
       if (!(e instanceof ParseError)) throw e;
       const error: Diagnostic = { severity: 'error', message: e.message, span: e.span };
@@ -193,8 +195,8 @@ function definedName(tokens: Token[]): { value: string; span: Span } | undefined
   return { value: name.value, span: name.span };
 }
 
-function parseStatement(tokens: Token[], limits: Limits): Raw {
-  const p = new ExprParser(tokens, limits.maxDepth);
+function parseStatement(tokens: Token[], limits: Limits, firstLine: number): Raw {
+  const p = new ExprParser(tokens, limits.maxDepth, firstLine);
   const first = p.next();
   const start = first.span;
   if (first.t === 'name' && first.value === 'input') {
@@ -496,7 +498,11 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
  * Parse calc blocks, in document order, into one program.
  * Rules: each name is defined once; an expression may use only names defined above it.
  */
-export function parse(blocks: readonly { id: string; text: string }[], limits: Limits = DEFAULT_LIMITS): Program {
+/**
+ * `line` (optional): the document line where a block's text starts, so an error inside a function
+ * names the document line of its call (#286). Without it, lines count from 1 in each block.
+ */
+export function parse(blocks: readonly { id: string; text: string; line?: number }[], limits: Limits = DEFAULT_LIMITS): Program {
   const diagnostics: Diagnostic[] = [];
   const total = blocks.reduce((n, b) => n + b.text.length, 0);
   const emptySpan: Span = { block: blocks[0]?.id ?? '', start: 0, end: 0, line: 1, column: 1 };
@@ -504,7 +510,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
     diagnostics.push({ severity: 'error', message: `calc source is too long (${total} characters, limit ${limits.maxSourceLength})`, span: emptySpan });
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
   }
-  const raws = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics));
+  const raws = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1));
   if (raws.length > limits.maxDefinitions) {
     diagnostics.push({ severity: 'error', message: `too many definitions (${raws.length}, limit ${limits.maxDefinitions})`, span: emptySpan });
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };

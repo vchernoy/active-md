@@ -230,6 +230,19 @@ describe('functions: static analysis', () => {
     expect(errors(p)).toEqual(['the range end depends on input "rate"; input metadata must be a constant']);
   });
 
+  it('ignores arguments the prepared body never reads, so such calls fold', () => {
+    const p = prog('input rate = 1 in 0..20\nfn first(x, y) { x }\nfn pick(x, y) { if(1, x, y) }\ninput n = first(2, rate)\nv = first(rate, rate)\nw = pick(3, rate * 2)');
+    expect(errors(p)).toEqual([]);
+    expect(p.inputs.find(d => d.name === 'n')?.default).toBe(2);
+    expect(deps(p, 'v')).toEqual(['rate']);
+    expect(deps(p, 'w')).toEqual([]);
+    expect(expr(p, 'w')).toMatchObject({ kind: 'num', value: 3 });
+    for (let maxSteps = 0; maxSteps < 30; maxSteps++) {
+      const limits = { ...DEFAULT_LIMITS, maxSteps };
+      expect(evaluate(p, new Map(), limits)).toEqual(evaluate(p.source!, new Map(), limits));
+    }
+  });
+
   it('matches the original program at every restrictive step budget', () => {
     const p = prog(`${doc}a = f3(2, rate)\nb = g(f1()) + f2(3)\nc = { rate = 1; g(rate) }`);
     for (let maxSteps = 0; maxSteps < 80; maxSteps++) {

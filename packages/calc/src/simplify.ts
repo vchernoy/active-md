@@ -72,6 +72,11 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     return next;
   };
   /**
+   * Whether the prepared body reads parameter `i`. An argument it never reads is never evaluated
+   * (call by need), so the call neither depends on it nor spends steps on it.
+   */
+  const reads = (fn: UserFunction, i: number): boolean => references(fn.body).has(fn.params[i]!);
+  /**
    * A copy of `fn` with the constant arguments put in for their parameters and folded (#275). The
    * body keeps its own scope: only the parameters are bound, never the caller's locals. The copy
    * still takes every argument, but never reads the constant ones, whose cost moves to the call.
@@ -160,7 +165,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     } else if (e.kind === 'neg' || e.kind === 'not') next = { ...e, arg: visit(e.arg, scope) };
     else if (e.kind === 'call' && e.target) {
       const fn = prepare(e.target);
-      const args = e.args.map(a => visit(a, scope));
+      const args = e.args.map((a, i): Expr => (reads(fn, i) ? visit(a, scope) : { kind: 'num', value: 0, span: a.span, steps: 0 }));
       next = { ...e, args, target: fn };
       // A call whose function reads only constants and whose arguments are all constant folds below.
       if (references(next).size) next = specialise(e, fn, args) ?? next;

@@ -466,7 +466,8 @@ function freeNames(refs: Iterable<string>, calls: readonly Call[], functions: Re
  * An upper bound on how deeply evaluating an expression nests, counted as the evaluator counts
  * (#275). A call adds its function's depth to its deepest argument, since
  * a parameter's argument is evaluated where the body reads it; a reference to a local adds the
- * local's depth. Each function's depth is measured once, at its definition, so this never
+ * local's depth. Unused locals count too, since the simplifier's passes walk them; the result is
+ * also a bound on how deeply those passes recurse. Each function's depth is measured once, at its definition, so this never
  * follows a call.
  */
 function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
@@ -480,9 +481,15 @@ function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
     case 'bin': return 1 + Math.max(n(e.left), n(e.right));
     case 'call': return 1 + (e.target?.depth ?? 0) + Math.max(0, ...e.args.map(n));
     case 'block': {
+      // An unused local is never evaluated, but static passes (cost, preparation) still walk it.
       const scope = new Map(local);
-      for (const d of e.defs) scope.set(d.name, nesting(d.expr, scope));
-      return 1 + nesting(e.result, scope);
+      let deepest = 0;
+      for (const d of e.defs) {
+        const depth = nesting(d.expr, scope);
+        scope.set(d.name, depth);
+        deepest = Math.max(deepest, depth);
+      }
+      return 1 + Math.max(deepest, nesting(e.result, scope));
     }
   }
 }

@@ -152,6 +152,14 @@ describe('functions: diagnostics', () => {
     expect(errors(deep)[0]).toMatch(/^f125 nests too deeply with the functions it calls \(\d+ levels, limit 1000\)$/);
     expect(deep.diagnostics.find(d => d.name === 'f125')?.span.line).toBe(127);
     expect(evaluate(deep).get('v')?.kind).toBe('error');
+    // Calls in unused locals count too: the simplifier still walks them.
+    const lines = ['input n = 1', 'fn f0(x) { x }'];
+    for (let i = 1; i < 900; i++) lines.push(`fn f${i}(x) { dead = { { { { { f${i - 1}(x) } } } } }; x }`);
+    const dead = prog([...lines, 'v = f899(n)'].join('\n'));
+    expect(errors(dead)[0]).toMatch(/^f125 nests too deeply with the functions it calls/);
+    const shallow = prog([...lines.slice(0, 52), 'v = f49(n)'].join('\n'));
+    expect(errors(shallow)).toEqual([]);
+    expect(val(evaluate(shallow).get('v'))).toBe(1);
   });
 });
 

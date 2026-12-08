@@ -153,6 +153,35 @@ test.describe('playground', () => {
     expect(await width('d')).toBeGreaterThan(await width('c'));
   });
 
+  test("an inline slider's readout sits on the text line, like a :value next to it", async ({ page }) => {
+    await page.goto(url);
+    await page.locator('#mode-edit').click();
+    await page.locator('#source').fill('```calc\ninput x = 10000 in 0..10000\n```\n\n'
+      + '- :slider{input=x}% printed by the slider\n- :slider{input=x output=none} :value[x]% printed by value\n');
+    await page.locator('#mode-view').click();
+    // Top of the readout's text against the top of the words after it, and the slider's middle against theirs.
+    const offsets = (item: number) => page.locator('#doc li').nth(item).evaluate(li => {
+      const box = (node: Node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getClientRects()[0]!;
+      };
+      const out = box(li.querySelector('output')!);
+      const text = box([...li.childNodes].find(n => n.nodeType === 3 && n.textContent!.includes('printed'))!);
+      const slider = li.querySelector('input')!.getBoundingClientRect();
+      const r = (n: number) => Math.round(n * 10) / 10;
+      return [r(out.top - text.top), r((slider.top + slider.bottom - text.top - text.bottom) / 2)];
+    });
+    for (const style of ['plain', 'sketch', 'brutal', 'notebook', 'chalkboard']) {
+      await page.getByRole('combobox', { name: 'Style' }).selectOption(style);
+      const [own, value] = [await offsets(0), await offsets(1)];
+      expect(Math.abs(own[0]!), style).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(value[0]!), style).toBeLessThanOrEqual(0.5);
+      // The slider itself stays centred on the line.
+      expect(Math.abs(own[1]!), style).toBeLessThanOrEqual(1.5);
+    }
+  });
+
   test('Style lists every document style, applies the choice and remembers it after reload', async ({ page }) => {
     await page.goto(url);
     const select = page.getByRole('combobox', { name: 'Style' });

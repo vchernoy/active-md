@@ -72,9 +72,17 @@ test('step buttons step with the mouse, repeat while held, stay out of Tab order
   expect(u!.x).toBeGreaterThan(b!.x + b!.width / 2);
   expect(u!.y + u!.height).toBeLessThanOrEqual(d!.y + 1);
 
+  // With a mouse the arrows show only while the box is hovered or focused, like a number box's.
+  await page.mouse.move(0, 0);
+  await expect(up).toBeHidden();
+  await box.hover();
+  await expect(up).toBeVisible();
   await up.click();
   await expect(box).toHaveValue('5,500');
   await expect(box).toBeFocused();
+  await page.mouse.move(0, 0);
+  await expect(up).toBeVisible();
+  await box.hover();
   await down.click();
   await down.click();
   await expect(box).toHaveValue('4,500');
@@ -97,6 +105,37 @@ test('step buttons step with the mouse, repeat while held, stay out of Tab order
   await box.fill('100,000');
   await expect(up).toBeDisabled();
   await expect(down).toBeEnabled();
+});
+
+test('the wheel or a trackpad steps a focused formatted box and scrolls past an unfocused one', async ({ page }) => {
+  const { build } = await import('vite');
+  const bundle = await build({ configFile: false, logLevel: 'silent', build: { write: false,
+    lib: { entry: new URL('../packages/runtime/src/index.ts', import.meta.url).pathname, name: 'ActiveRuntime', formats: ['iife'] },
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  } });
+  const code = (Array.isArray(bundle) ? bundle : [bundle]).flatMap(output => 'output' in output ? output.output : []).find(output => output.type === 'chunk');
+  if (!code || code.type !== 'chunk') throw new Error('No runtime browser bundle');
+  const rendered = renderActive('```calc\ninput n = 5000 in 0..100000\n```\n\n::edit[Amount]{input=n format=int step=500}', { locale: 'en-US' });
+  await page.setContent(`<!doctype html><style>${style} body { height: 3000px; }</style>${rendered.html}`);
+  await page.addScriptTag({ content: code.code });
+  await page.evaluate(() => (window as unknown as { ActiveRuntime: { mount(root: HTMLElement, options: { locale: string }): unknown } }).ActiveRuntime.mount(document.body, { locale: 'en-US' }));
+  const box = page.getByRole('spinbutton', { name: 'Amount' });
+
+  // Unfocused: the wheel scrolls the page and leaves the value alone.
+  await box.hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(box).toHaveValue('5,000');
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await box.focus();
+  await box.hover();
+  await page.mouse.wheel(0, -40);
+  await expect(box).toHaveValue('5,500');
+  await page.mouse.wheel(0, 40);
+  await page.mouse.wheel(0, 40);
+  await expect(box).toHaveValue('4,500');
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test('a tap on a step button steps without focusing the box, so no phone keyboard opens (#197)', async ({ browser }) => {

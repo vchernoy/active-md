@@ -63,6 +63,10 @@
 .active-doc .active-stepper > button:hover { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
 .active-doc .active-stepper > button:active { background: color-mix(in srgb, currentColor 22%, transparent); }
 .active-doc .active-stepper > button:disabled { opacity: 0.2; background: none; }
+/* With a mouse or trackpad the arrows show on hover or focus, as a number box's do; touch screens always show them. */
+@media (hover: hover) and (pointer: fine) {
+  .active-doc .active-stepped:not(:hover, :focus-within) > .active-stepper { visibility: hidden; }
+}
 @media (pointer: coarse) {
   .active-doc .active-stepper { width: 1.6em; }
   .active-doc .active-stepped > input { padding-inline-end: 1.9em !important; }

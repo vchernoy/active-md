@@ -2,11 +2,12 @@ import { simplifyExpression, simplifyProgram } from './simplify.js';
 import { Budget, evaluateExpr } from './evaluate.js';
 import { builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type Span } from './types.js';
+import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type Span, type UserFunction } from './types.js';
 
 type Raw =
   | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span }
   | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span }
+  | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic };
 
@@ -131,6 +132,7 @@ class ExprParser {
       }
       if (result) throw new ParseError('a block\'s result must be its last statement', t.span);
       if (t.t === 'name' && t.value === 'input') throw new ParseError('inputs are defined only at the top level of a calc block, not inside { }', t.span);
+      if (t.t === 'name' && t.value === 'fn') throw new ParseError('functions are defined only at the top level of a calc block, not inside { }', t.span);
       if (t.t === 'name' && this.isOp(this.tokens[this.p + 1]!, '=')) {
         this.next(); this.next();
         checkName(t.value, t.span);
@@ -182,10 +184,10 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
   return out;
 }
 
-/** The name a statement defines, if its start is well-formed ("name =" or "input name"), and the name is allowed. */
+/** The name a statement defines, if its start is well-formed ("name =", "input name" or "fn name"), and the name is allowed. */
 function definedName(tokens: Token[]): { value: string; span: Span } | undefined {
   const [a, b] = tokens;
-  const name = a?.t === 'name' && a.value === 'input' ? (b?.t === 'name' ? b : undefined)
+  const name = a?.t === 'name' && (a.value === 'input' || a.value === 'fn') ? (b?.t === 'name' ? b : undefined)
     : a?.t === 'name' && b?.t === 'op' && b.value === '=' ? a : undefined;
   if (!name || RESERVED.has(name.value) || builtin(name.value)) return undefined;
   return { value: name.value, span: name.span };
@@ -216,10 +218,11 @@ function parseStatement(tokens: Token[], limits: Limits): Raw {
       ? { kind: 'input', name: name.value, nameSpan: name.span, default: def, range, span: join(start, end) }
       : { kind: 'input', name: name.value, nameSpan: name.span, default: def, span: join(start, end) };
   }
-  if (first.t !== 'name') throw new ParseError('a line must start with a name, or with "input"', first.span);
+  if (first.t === 'name' && first.value === 'fn' && !(p.peek().t === 'op' && (p.peek() as { value: string }).value === '=')) return parseFunction(p, start, tokens);
+  if (first.t !== 'name') throw new ParseError('a line must start with a name, "input" or "fn"', first.span);
   checkName(first.value, first.span);
   const eq = p.peek();
-  if (eq.t === 'op' && eq.value === '(') throw new ParseError('functions are not supported yet (v0 has values and inputs only)', eq.span);
+  if (eq.t === 'op' && eq.value === '(') throw new ParseError(`to define a function, write "fn ${first.value}(…) { … }"`, eq.span);
   p.expectOp('=');
   const expr = p.expr();
   if (!p.atEnd()) {
@@ -229,6 +232,39 @@ function parseStatement(tokens: Token[], limits: Limits): Raw {
   return { kind: 'value', name: first.value, nameSpan: first.span, expr, span: join(start, expr.span) };
 }
 
+/** `fn name(params) { … }` (#275); `fn` has been read. The body is one block and nothing follows it. */
+function parseFunction(p: ExprParser, start: Span, tokens: Token[]): Raw {
+  const name = p.next();
+  if (name.t !== 'name') throw new ParseError('expected the function\'s name after "fn"', name.span);
+  checkName(name.value, name.span);
+  const open = p.peek();
+  if (!(open.t === 'op' && open.value === '(')) throw new ParseError(`expected "(" after "fn ${name.value}"`, open.span);
+  p.next();
+  const params: string[] = [];
+  const paramSpans: Span[] = [];
+  const isOp = (t: Token, v: string): boolean => t.t === 'op' && t.value === v;
+  if (!isOp(p.peek(), ')')) {
+    for (;;) {
+      const t = p.next();
+      if (t.t !== 'name') throw new ParseError(`expected a parameter name in "fn ${name.value}(…)"`, t.span);
+      checkName(t.value, t.span);
+      params.push(t.value);
+      paramSpans.push(t.span);
+      if (isOp(p.peek(), ',')) { p.next(); continue; }
+      break;
+    }
+  }
+  p.expectOp(')');
+  const brace = p.peek();
+  if (!isOp(brace, '{')) throw new ParseError(`the body of ${name.value} must be a block: fn ${name.value}(…) { … }`, brace.span);
+  const body = p.expr();
+  if (body.kind !== 'block' || !p.atEnd()) {
+    const at = p.atEnd() ? body.span : p.peek().span;
+    throw new ParseError(`the body of ${name.value} must be one block { … }, with nothing after it`, at);
+  }
+  return { kind: 'function', name: name.value, nameSpan: name.span, params, paramSpans, body, span: join(start, tokens[tokens.length - 2]!.span) };
+}
+
 function checkName(name: string, span: Span): void {
   if (RESERVED.has(name)) throw new ParseError(`"${name}" is a reserved word`, span);
   if (builtin(name)) throw new ParseError(`"${name}" is a built-in function and can't be redefined`, span);
@@ -236,7 +272,11 @@ function checkName(name: string, span: Span): void {
 
 /** One block's names while its references are checked: all its locals, and those defined so far. */
 type Scope = { names: Map<string, Span>; visible: Set<string>; used: Set<string>; current?: string; parent?: Scope };
+/** A call to a name that isn't a built-in: checked against document functions by the caller (#275). */
+type Call = { name: string; span: Span; args: number };
 type RefContext = {
+  /** Calls to user functions go here; without it they are unknown functions. */
+  calls?: Call[];
   /** Unused-local warnings go here; without it they are dropped. */
   warnings?: Diagnostic[];
   /** Every block-local name seen, for the "local to a block" hint on unknown names. */
@@ -272,8 +312,13 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     case 'bin': visit(expr.left); visit(expr.right); return;
     case 'call': {
       const b = builtin(expr.fn);
-      if (!b) problems.push({ severity: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
-      else if (expr.args.length < b.min || expr.args.length > b.max) {
+      if (!b) {
+        let local = false;
+        for (let s = context.scope; s && !local; s = s.parent) local = s.names.has(expr.fn);
+        if (local) problems.push({ severity: 'error', message: `"${expr.fn}" is a number here, not a function`, span: expr.span });
+        else if (context.calls) context.calls.push({ name: expr.fn, span: expr.span, args: expr.args.length });
+        else problems.push({ severity: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
+      } else if (expr.args.length < b.min || expr.args.length > b.max) {
         const want = b.min === b.max ? `${b.min}` : b.max === Infinity ? `at least ${b.min}` : `${b.min} or ${b.max}`;
         problems.push({ severity: 'error', message: `${expr.fn} takes ${want} argument${b.max === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
       }
@@ -363,6 +408,80 @@ function unknownName(ref: string, locals: ReadonlyMap<string, Span>): string {
 }
 
 /**
+ * Check calls to user functions (#275): the callee must be a function defined above (so there is
+ * no recursion), and the number of arguments must match. `self` is the function being defined.
+ */
+function checkCalls(calls: readonly Call[], self: string | undefined, names: ReadonlyMap<string, NameInfo>, firstAt: ReadonlyMap<string, Span>,
+  functions: ReadonlyMap<string, UserFunction>, problems: Diagnostic[]): void {
+  for (const c of calls) {
+    const info = names.get(c.name);
+    if (!info) {
+      const later = firstAt.get(c.name);
+      problems.push({ severity: 'error', span: c.span, message: c.name === self ? `"${c.name}" can't call itself; a function can call only functions defined above it`
+        : later ? `"${c.name}" is defined later (line ${later.line}); a function must be defined above its calls` : `unknown function "${c.name}"` });
+      continue;
+    }
+    if (info.kind !== 'function') { problems.push({ severity: 'error', span: c.span, message: `"${c.name}" is not a function` }); continue; }
+    const fn = functions.get(c.name);
+    if (fn && fn.params.length !== c.args)
+      problems.push({ severity: 'error', span: c.span, message: `${c.name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${c.args}` });
+  }
+}
+
+/**
+ * The parameters' scope for checking a function body (#275). Duplicate parameters, and body
+ * locals that reuse a parameter's name, are errors.
+ */
+function functionScope(r: Extract<Raw, { kind: 'function' }>, problems: Diagnostic[]): Scope {
+  const names = new Map<string, Span>();
+  r.params.forEach((param, i) => {
+    const prior = names.get(param);
+    if (prior) problems.push({ severity: 'error', span: r.paramSpans[i]!, message: `"${param}" is already a parameter of ${r.name}` });
+    else names.set(param, r.paramSpans[i]!);
+  });
+  if (r.body.kind === 'block') for (const d of r.body.defs) {
+    if (names.has(d.name)) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already a parameter of ${r.name}` });
+  }
+  return { names, visible: new Set(names.keys()), used: new Set() };
+}
+
+/** A function name used without a call (#275). */
+function functionAsValue(ref: string): string { return `"${ref}" is a function; call it as ${ref}(…)`; }
+
+/**
+ * Document names an expression depends on: its own references, plus every name the functions it
+ * calls read (#275). A call to a function with an error depends on that function's name.
+ */
+function freeNames(refs: Iterable<string>, calls: readonly Call[], functions: ReadonlyMap<string, UserFunction> | undefined): Set<string> {
+  const out = new Set(refs);
+  for (const c of calls) {
+    const fn = functions?.get(c.name);
+    if (fn) for (const name of fn.free) out.add(name);
+    else out.add(c.name);
+  }
+  return out;
+}
+
+/** Link each call to a user function with its definition (#275). Built-in calls are unchanged. */
+function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undefined): Expr {
+  if (!functions?.size) return e;
+  const bind = (x: Expr): Expr => bindCalls(x, functions);
+  switch (e.kind) {
+    case 'num':
+    case 'ref': return e;
+    case 'neg':
+    case 'not': return { ...e, arg: bind(e.arg) };
+    case 'if': return { ...e, args: e.args.map(bind) };
+    case 'bin': return { ...e, left: bind(e.left), right: bind(e.right) };
+    case 'block': return { ...e, defs: e.defs.map(d => ({ ...d, expr: bind(d.expr) })), result: bind(e.result) };
+    case 'call': {
+      const target = builtin(e.fn) ? undefined : functions.get(e.fn);
+      return { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
+    }
+  }
+}
+
+/**
  * Parse calc blocks, in document order, into one program.
  * Rules: each name is defined once; an expression may use only names defined above it.
  */
@@ -388,6 +507,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
   const definitions: Definition[] = [];
   const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5);
   const locals = new Map<string, Span>();
+  const functions = new Map<string, UserFunction>();
   for (const r of raws) {
     const prior = names.get(r.name);
     if (prior) {
@@ -410,8 +530,11 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
       const warnings: Diagnostic[] = [];
       for (const expr of expressions) {
         const refs = new Map<string, Span>();
-        collectRefs(expr, refs, problems, { warnings, locals });
+        const calls: Call[] = [];
+        collectRefs(expr, refs, problems, { warnings, locals, calls });
+        checkCalls(calls, undefined, names, firstAt, functions, problems);
         for (const [ref, span] of refs) {
+          if (names.get(ref)?.kind === 'function') { problems.push({ severity: 'error', span, message: functionAsValue(ref) }); continue; }
           if (names.has(ref) || (!firstAt.has(ref) && constant(ref) !== undefined)) continue;
           const later = firstAt.get(ref);
           problems.push({ severity: 'error', span, message: ref === r.name ? `"${ref}" can't refer to itself`
@@ -425,8 +548,8 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
         // Preserve literal metadata even under a restrictive evaluation budget.
         if (expr.kind === 'num') return expr.value;
         if (expr.kind === 'neg' && expr.arg.kind === 'num') return -expr.arg.value;
-        prepared ??= simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), names, broken, diagnostics }, metadataBudget);
-        const result = simplifyExpression(prepared, expr, metadataBudget);
+        prepared ??= simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, names, broken, diagnostics }, metadataBudget);
+        const result = simplifyExpression(prepared, bindCalls(expr, functions), metadataBudget);
         if (result.constant !== undefined && metadataBudget.remaining() >= 0) return result.constant;
         const evaluated = !result.deps.size ? evaluateExpr(result.expr, () => undefined, metadataBudget) : undefined;
         problems.push({ severity: 'error', span: evaluated?.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
@@ -451,10 +574,21 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
     const refs = new Map<string, Span>();
     const problems: Diagnostic[] = [];
     const warnings: Diagnostic[] = [];
-    collectRefs(r.expr, refs, problems, { warnings, locals });
+    const calls: Call[] = [];
+    const scope = r.kind === 'function' ? functionScope(r, problems) : undefined;
+    collectRefs(r.kind === 'function' ? r.body : r.expr, refs, problems, { warnings, locals, calls, ...(scope ? { scope } : {}) });
+    if (r.kind === 'function') {
+      r.params.forEach((param, i) => {
+        if (!scope!.used.has(param) && scope!.names.get(param) === r.paramSpans[i])
+          warnings.push({ severity: 'warning', span: r.paramSpans[i]!, message: `the parameter "${param}" is not used by ${r.name}` });
+      });
+    }
     for (const w of warnings) diagnostics.push({ ...w, name: r.name });
     for (const [ref, span] of refs) {
-      if (names.has(ref)) continue;
+      if (names.has(ref)) {
+        if (names.get(ref)!.kind === 'function') problems.push({ severity: 'error', name: r.name, span, message: functionAsValue(ref) });
+        continue;
+      }
       if (!firstAt.has(ref) && constant(ref) !== undefined) { refs.delete(ref); continue; }
       const later = firstAt.get(ref);
       problems.push({
@@ -464,16 +598,23 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
           : unknownName(ref, locals),
       });
     }
+    checkCalls(calls, r.kind === 'function' ? r.name : undefined, names, firstAt, functions, problems);
+    const kind = r.kind === 'function' ? 'function' : 'value';
     if (problems.length) {
-      names.set(r.name, { kind: 'value', span: r.nameSpan, index: -1 });
+      names.set(r.name, { kind, span: r.nameSpan, index: -1 });
       for (const d of problems) diagnostics.push({ ...d, name: r.name });
       broken.set(r.name, { ...problems[0]!, name: r.name });
       continue;
     }
-    names.set(r.name, { kind: 'value', span: r.nameSpan, index: definitions.length });
-    definitions.push({ kind: 'value', name: r.name, expr: r.expr, span: r.span, deps: new Set(refs.keys()) });
+    if (r.kind === 'function') {
+      names.set(r.name, { kind, span: r.nameSpan, index: -1 });
+      functions.set(r.name, { name: r.name, params: r.params, paramSpans: r.paramSpans, body: bindCalls(r.body, functions), span: r.span, free: freeNames(refs.keys(), calls, functions) });
+      continue;
+    }
+    names.set(r.name, { kind, span: r.nameSpan, index: definitions.length });
+    definitions.push({ kind: 'value', name: r.name, expr: bindCalls(r.expr, functions), span: r.span, deps: freeNames(refs.keys(), calls, functions) });
   }
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), names, broken, diagnostics });
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, names, broken, diagnostics });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */
@@ -522,8 +663,9 @@ export function parseExpression(program: Program, text: string, id = 'expression
   }
   const refs = new Map<string, Span>();
   const locals = new Map<string, Span>();
+  const calls: Call[] = [];
   // Hosts show a binding's first diagnostic as its error, so unused-local warnings are not returned here.
-  collectRefs(expr, refs, diagnostics, { locals });
+  collectRefs(expr, refs, diagnostics, { locals, calls });
   // Scoped constants shadow program names, but not block locals: substitute only free references, after scope checks.
   if (constants && !diagnostics.length) {
     try { expr = substituteConstants(expr, constants); }
@@ -534,9 +676,13 @@ export function parseExpression(program: Program, text: string, id = 'expression
     for (const ref of constants.keys()) refs.delete(ref);
   }
   for (const [ref] of refs) if (!program.names.has(ref) && constant(ref) !== undefined) refs.delete(ref);
-  for (const [ref, span] of refs) if (!program.names.has(ref)) diagnostics.push({ severity: 'error', message: unknownName(ref, locals), span });
-  const sourceDeps = new Set(refs.keys());
+  for (const [ref, span] of refs) {
+    if (!program.names.has(ref)) diagnostics.push({ severity: 'error', message: unknownName(ref, locals), span });
+    else if (program.names.get(ref)!.kind === 'function') diagnostics.push({ severity: 'error', message: functionAsValue(ref), span });
+  }
+  checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);
+  const sourceDeps = freeNames(refs.keys(), calls, program.functions);
   if (diagnostics.length) return { deps: sourceDeps, sourceDeps, diagnostics };
-  const prepared = simplifyExpression(program, expr);
+  const prepared = simplifyExpression(program, bindCalls(expr, program.functions));
   return { expr: prepared.expr, deps: prepared.deps, sourceDeps, diagnostics };
 }

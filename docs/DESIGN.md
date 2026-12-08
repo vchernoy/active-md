@@ -1,7 +1,7 @@
 # active-md: design
 
 Status: **design intent, partly implemented** (packages at 0.18.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18).
-Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, functions with clauses (§4.6), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
+Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, function clauses (§4.6; functions themselves are implemented, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
 ## 0. Version 0 (first release)
@@ -107,7 +107,7 @@ It's built for authors writing prose, not for programmers writing code.
 5. **An input without a control** keeps its default, or stays missing.
 6. **Conditional content does not scope definitions.** Calc blocks inside `when` are errors: the global program always exists. Hidden controls keep their last value; explicitly gate their contribution with `if(useExtra, extra, 0)`.
 7. **Control reachability is checked statically.** Through all transitive definitions and enclosing conditions, an input that can hide every one of its controls is an error. A control outside the gating block makes it valid. Cross-block cycles are warnings; the check does not prove conditions satisfiable.
-8. **No zero-parameter functions.** Write `y = …`, not `y() = …`. Values are already live, so the two would mean the same thing.
+8. **Prefer values to zero-parameter functions.** `fn y() { … }` is allowed, but `y = …` means the same thing: values are already live.
 
 ## 4. The calc language
 
@@ -197,9 +197,7 @@ sign = if(x < 0, -1, x > 0, 1, 0)
 
 ### 4.6 Functions with clauses (v2)
 
-Status: proposal. Calc has no user-defined functions; only the built-ins in §4.9 can be called.
-
-The current proposal for user functions is `fn name(params) { … }` with a Calc block as the body: see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md) (#275). It would replace the clause form below and the `cost(n) = …` sketch in §4.2; clause-style matching could come back later as `match` inside a body.
+Status: proposal for clauses. User functions are implemented as `fn name(params) { … }` with a Calc block as the body: see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md) (#275). They replace the `cost(n) = …` sketch in §4.2; clause-style matching could come back later as `match` inside a body.
 
 ```calc
 f(0, 0) = 1

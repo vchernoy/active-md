@@ -1,18 +1,41 @@
-import { constant } from './builtins.js';
+import { builtin, constant } from './builtins.js';
 import { Budget, evaluateExpr } from './evaluate.js';
-import { DEFAULT_LIMITS, type Expr, type Program, type Range } from './types.js';
+import { DEFAULT_LIMITS, type Expr, type Program, type Range, type UserFunction } from './types.js';
 
 type Fact = { value?: number; range?: Range };
 type Simplified = { expr: Expr; deps: ReadonlySet<string>; constant?: number };
 const facts = new WeakMap<Program, ReadonlyMap<string, Fact>>();
-const cost = (e: Expr): number => (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0);
+/** Functions prepared against a program's constants (#275), shared by its definitions and bindings. */
+const preparedFunctions = new WeakMap<Program, Map<string, UserFunction>>();
+/** At most this many specialised copies per expression; further calls keep the prepared function. */
+const MAX_SPECIALISATIONS = 64;
+const bodyCosts = new WeakMap<UserFunction, number>();
+/**
+ * An upper bound on evaluation steps, as for `if` and blocks. A call adds its function's body once
+ * per call (arguments are evaluated at most once); there is no recursion, so this ends (#275).
+ */
+const cost = (e: Expr): number => (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
+  + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0);
+function bodyCost(fn: UserFunction): number {
+  let c = bodyCosts.get(fn);
+  if (c === undefined) bodyCosts.set(fn, c = cost(fn.body));
+  return c;
+}
 const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
   : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
   : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result] : [];
 
-/** Free references remaining after simplification; block locals are bound (source validation happens before this pass). */
+/**
+ * Free references remaining after simplification; block locals are bound (source validation happens
+ * before this pass). A call adds the document names its function reads, whatever the caller binds:
+ * the body has its own scope (#275). A call to a function with an error depends on its name.
+ */
 function references(e: Expr, out = new Set<string>(), bound: ReadonlySet<string> = new Set()): Set<string> {
   if (e.kind === 'ref') { if (!bound.has(e.name)) out.add(e.name); return out; }
+  if (e.kind === 'call') {
+    if (e.target) for (const name of e.target.free) out.add(name);
+    else if (!builtin(e.fn)) out.add(e.fn);
+  }
   if (e.kind === 'block') {
     const inner = new Set(bound);
     for (const d of e.defs) { references(d.expr, out, inner); inner.add(d.name); }
@@ -36,8 +59,33 @@ function neededLocals(e: Extract<Expr, { kind: 'block' }>): Set<string> {
 /** Block locals in scope: a proven value, or null for a live local. */
 type Locals = ReadonlyMap<string, number | null>;
 
-function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program['names'], budget: Budget): Simplified {
+function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program['names'], budget: Budget, prepared: Map<string, UserFunction> = new Map()): Simplified {
   const literal = (e: Expr, value: number, steps = cost(e)): Expr => ({ kind: 'num', value, span: e.span, steps });
+  let specialisations = 0;
+  /** A function's body with constants folded and its live free names; parameters stay live. */
+  const prepare = (fn: UserFunction): UserFunction => {
+    const ready = prepared.get(fn.name);
+    if (ready) return ready;
+    const body = visit(fn.body, new Map(fn.params.map(p => [p, null])));
+    const next = { ...fn, body, free: references(body, new Set(), new Set(fn.params)) };
+    prepared.set(fn.name, next);
+    return next;
+  };
+  /**
+   * A copy of `fn` with the constant arguments put in for their parameters and folded (#275). The
+   * body keeps its own scope: only the parameters are bound, never the caller's locals. The copy
+   * still takes every argument, but never reads the constant ones, whose cost moves to the call.
+   */
+  const specialise = (e: Extract<Expr, { kind: 'call' }>, fn: UserFunction, args: Expr[]): Expr | undefined => {
+    const constants = args.map(a => (a.kind === 'num' ? a.value : null));
+    if (!constants.some(v => v !== null) || specialisations >= MAX_SPECIALISATIONS) return undefined;
+    specialisations++;
+    const body = visit(fn.body, new Map(fn.params.map((p, i) => [p, constants[i]!])));
+    const live = fn.params.filter((_, i) => constants[i] === null);
+    const copy: UserFunction = { ...fn, body, free: references(body, new Set(), new Set(live)) };
+    const steps = (e.steps ?? 1) + args.reduce((n, a) => n + (a.kind === 'num' ? cost(a) : 0), 0);
+    return { ...e, args: args.map(a => (a.kind === 'num' ? { ...a, steps: 0 } : a)), target: copy, steps };
+  };
   const visit = (e: Expr, scope: Locals = new Map()): Expr => {
     budget.step();
     if (e.kind === 'num') return e;
@@ -110,7 +158,13 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         if (value !== undefined) return literal(next, Number(value));
       }
     } else if (e.kind === 'neg' || e.kind === 'not') next = { ...e, arg: visit(e.arg, scope) };
-    else next = { ...e, args: e.args.map(a => visit(a, scope)) };
+    else if (e.kind === 'call' && e.target) {
+      const fn = prepare(e.target);
+      const args = e.args.map(a => visit(a, scope));
+      next = { ...e, args, target: fn };
+      // A call whose function reads only constants and whose arguments are all constant folds below.
+      if (references(next).size) next = specialise(e, fn, args) ?? next;
+    } else next = { ...e, args: e.args.map(a => visit(a, scope)) };
     // Fold only successful closed expressions using the language evaluator.
     // Errors remain expressions, retaining their original diagnostic spans.
     if (!references(next).size) {
@@ -130,13 +184,14 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
 /** Bounded, conservative preparation; exhaustion leaves valid source expressions intact. */
 export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Program {
   const known = new Map<string, Fact>();
+  const prepared = new Map<string, UserFunction>();
   const definitions = program.definitions.map(def => {
     if (def.kind === 'input') {
       known.set(def.name, def.range ? { range: def.range } : {});
       return def;
     }
     let next: Simplified;
-    try { next = simplify(def.expr, known, program.names, budget); }
+    try { next = simplify(def.expr, known, program.names, budget, prepared); }
     catch (error) {
       if (budget.remaining() >= 0) throw error;
       known.set(def.name, {});
@@ -148,12 +203,15 @@ export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LI
   });
   const result = { ...program, definitions, source: program };
   facts.set(result, known);
+  preparedFunctions.set(result, prepared);
   return result;
 }
 
 export function simplifyExpression(program: Program, expr: Expr, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Simplified {
   const known = facts.get(program) ?? new Map<string, Fact>();
-  try { return simplify(expr, known, program.names, budget); }
+  let prepared = preparedFunctions.get(program);
+  if (!prepared) preparedFunctions.set(program, prepared = new Map());
+  try { return simplify(expr, known, program.names, budget, prepared); }
   catch (error) {
     if (budget.remaining() >= 0) throw error;
     return { expr, deps: references(expr) };

@@ -1,6 +1,7 @@
 # Calc functions: named blocks with parameters
 
-Status: **proposal** (research for #275). Nothing here is implemented. It builds on Calc blocks
+Status: **implemented** (#275) with decisions F1–F5 as recommended below; F6 and F7 are deferred.
+The static analysis has no type inference yet, since every value is a number. It builds on Calc blocks
 ([CALC-BLOCKS.md](CALC-BLOCKS.md), #217), which planned for this reuse: "a call would add immutable
 parameter bindings in a new scope and then evaluate the block". It replaces the sketches in DESIGN
 §4.2 (`cost(n) = n * 1500`) and §4.6 (clauses). Recursion (§4.7) stays out.
@@ -196,7 +197,10 @@ All positioned:
 - Warnings: unused parameter; unused local; a function that is never called (optional).
 - Runtime errors inside a body carry both the body position and the call position.
 
-## Decisions to make
+## Decisions
+
+F1–F5 were taken as recommended. F6 and F7 are open.
+
 
 - **F1, syntax:** `fn name(params) { … }` (recommended) or `name(params) = expr`. The keyword
   makes the statement unambiguous, and the body is always a block.

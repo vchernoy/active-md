@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Calc: user functions (#275). `fn name(params) { … }` defines a function whose body is a Calc block: `fn f3(x, y) { z = x + y + 1; x^2 - z }`, then `c = f3(1, 2)`. Functions are defined at the top level of a calc block and called anywhere below them, in later calc blocks and in bindings (`:value[f3(a, 2)]`, `when`, attributes). A body sees its parameters and the document names defined above the function, never the caller's locals; a function may call functions defined above it, so there is no recursion. Arguments are passed by need: one the body doesn't use is never evaluated, and a used one is evaluated once. A call depends on whatever inputs its function reads, so changing one recomputes exactly its callers. Calls whose needed arguments are constant fold to a number, and calls with some constant arguments are specialised. Errors are positioned: arity, unknown or later functions, a function used as a value and duplicate parameters; an unused parameter gets a warning, and an error inside a body names the call (`(in f, called on line 4)`). Design: `docs/CALC-FUNCTIONS.md`.
+
 ## 0.19.2
 
 - A control whose `step` can't reach the input's starting value now explains why and how to fix it: the step counts from the start of the range, so the message lists the first few values it reaches and suggests starts that would work. For `input records = 1000000 in 1..100000000` with `step=1000` it says to start the range at 0 or 1000, or use another step.

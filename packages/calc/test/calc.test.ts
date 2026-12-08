@@ -62,8 +62,8 @@ describe('static rules', () => {
     expect(messages('y = round()')[0]).toMatch(/round takes 1 or 2 arguments, got 0/);
   });
 
-  it('rejects functions, reserved words and built-in names as definitions', () => {
-    expect(messages('f(x) = x * 2')[0]).toMatch(/functions are not supported yet/);
+  it('rejects the old function form, reserved words and built-in names as definitions', () => {
+    expect(messages('f(x) = x * 2')[0]).toBe('to define a function, write "fn f(…) { … }"');
     expect(messages('in = 3')[0]).toMatch(/reserved word/);
     expect(messages('sqrt = 3')[0]).toMatch(/built-in function/);
   });

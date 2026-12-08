@@ -1,5 +1,5 @@
 import { builtin, constant } from './builtins.js';
-import { DEFAULT_LIMITS, type Expr, type Limits, type Program, type Result } from './types.js';
+import { DEFAULT_LIMITS, type Expr, type Limits, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>) { super(result.message); } }
 
@@ -14,6 +14,8 @@ export class Budget {
   enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); } }
   leave(): void { if (this.depth > 0) this.depth--; }
   remaining(): number { return this.max - this.used; }
+  /** Nesting levels still available. */
+  room(): number { return this.maxNesting - this.depth; }
   step(count = 1): void { if ((this.used += count) > this.max) throw new EvalError({ kind: 'error', message: `the calculation took too many steps (limit ${this.max})` }); }
 }
 
@@ -22,8 +24,12 @@ function finite(x: number, expr: Expr): number {
   return x;
 }
 
-/** A block's locals during evaluation: computed when first needed, then reused (#217 D2). */
-type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, number>; parent?: Frame };
+/**
+ * A block's locals during evaluation: computed when first needed, then reused (#217 D2).
+ * A call frame (#275) holds a function's parameters. It has no parent, so a body never sees the
+ * caller's locals, and each argument is evaluated in the caller's frame on first use (call by need).
+ */
+type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, number>; parent?: Frame; call?: { caller: Frame | undefined } };
 
 function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): number {
   budget.enter();
@@ -42,7 +48,8 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): nu
         if (!def) continue;
         let v = f.values.get(expr.name);
         // A local's expression sees its own block's earlier locals; parse() rejects later and self references.
-        if (v === undefined) f.values.set(expr.name, v = evalExpr(def, lookup, budget, f));
+        // A parameter's argument is the caller's expression, so it is evaluated where the call was written.
+        if (v === undefined) f.values.set(expr.name, v = evalExpr(def, lookup, budget, f.call ? f.call.caller : f));
         return v;
       }
       const value = constant(expr.name);
@@ -66,8 +73,13 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): nu
       return binary(expr, left, ev(expr.right));
     }
     case 'call': {
+      if (expr.target) return call(expr, expr.target, lookup, budget, frame);
       const b = builtin(expr.fn);
-      if (!b) throw new EvalError({ kind: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
+      if (!b) {
+        // A call to a function whose definition has an error (#275) carries that error.
+        if (lookup(expr.fn)?.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.fn}`, span: expr.span });
+        throw new EvalError({ kind: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
+      }
       const args = expr.args.map(ev);
       const r = b.fn(args);
       if (typeof r === 'string') throw new EvalError({ kind: 'error', message: r, span: expr.span });
@@ -79,6 +91,24 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): nu
       for (const d of expr.defs) if (!defs.has(d.name)) defs.set(d.name, d.expr);
       return evalExpr(expr.result, lookup, budget, { defs, values: new Map(), ...(frame ? { parent: frame } : {}) });
     }
+  }
+}
+
+const within = (span: Span | undefined, outer: Span): boolean =>
+  !!span && span.block === outer.block && span.start >= outer.start && span.end <= outer.end;
+
+/** Call a user function (#275): bind the parameters lazily and evaluate the body in its own scope. */
+function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: Lookup, budget: Budget, caller: Frame | undefined): number {
+  // parse() checks arity; a mismatch here is a bug in a hand-built tree, never silent.
+  if (expr.args.length !== fn.params.length) throw new EvalError({ kind: 'error', message: `${fn.name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
+  const defs = new Map(fn.params.map((p, i) => [p, expr.args[i]!] as const));
+  try {
+    return evalExpr(fn.body, lookup, budget, { defs, values: new Map(), call: { caller } });
+  } catch (e) {
+    // An error inside the body says which call reached it. Errors in the arguments are the caller's own.
+    if (e instanceof EvalError && within(e.result.span, fn.span))
+      throw new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}, called on line ${expr.span.line})` });
+    throw e;
   }
 }
 
@@ -112,7 +142,8 @@ function binary(expr: Extract<Expr, { kind: 'bin' }>, a: number, b: number): num
 /** Evaluate one expression. Never throws for calc errors; returns an error result instead. */
 export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Result {
   try {
-    if (expr.source && (budget.remaining() < (expr.sourceCost ?? Infinity) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
+    // A tight budget, a nesting limit the source might reach (#275), or a failed name: evaluate the original.
+    if (expr.source && (budget.remaining() < (expr.sourceCost ?? Infinity) || budget.room() < (expr.sourceDepth ?? 0) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
     return { kind: 'value', value: evalExpr(expr, lookup, budget) };
   } catch (e) {
     if (e instanceof EvalError) return e.result;

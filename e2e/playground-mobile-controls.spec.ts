@@ -18,7 +18,7 @@ test('legacy visible labels, units, inputs and slider values stay together on ph
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
-  const controlsLine = 'Deposit :edit[Deposit]{input=principal format=int}, at :slider[Rate (%/year)]{input=rate step=0.5 output=none} :value[rate]{format=pct:2} per year\nfor :edit[Term (years)]{input=years step=1} years.';
+  const controlsLine = 'Deposit :edit[Deposit]{input=principal step=1000 format=int}, \nat :slider[Rate (%/year)]{input=rate step=0.5 output=none} :value[rate]{format=pct:2} per year\nfor :edit[Term (years)]{input=years step=1} years.';
   const compound = example('compound-interest');
   expect(compound).toContain(controlsLine);
   await page.locator('#source').fill(compound.replace(controlsLine,

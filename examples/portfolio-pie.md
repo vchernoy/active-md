@@ -10,9 +10,11 @@ input bonds = 1000 in 0..100000
 total = us + intl + bonds
 ```
 
-Amounts in dollars: US stocks :edit[US stocks]{input=us step=100}, international
-:edit[International stocks]{input=intl step=100}, bonds :edit[Bonds]{input=bonds step=100}.
-Total: **:value[total]{format=fixed:0}**.
+Amounts in dollars: 
+- US stocks :edit[US stocks]{input=us step=100 format=int}, 
+- international :edit[International stocks]{input=intl step=100 format=int}, 
+- bonds :edit[Bonds]{input=bonds step=100 format=int}.
+- Total: **:value[total]{format=int}**.
 
 :::pie[Portfolio by share]
 ::slice[US stocks]{value=us}

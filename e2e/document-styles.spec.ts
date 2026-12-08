@@ -124,6 +124,23 @@ test.describe('playground', () => {
   });
   test.afterAll(async () => { await server?.close(); });
 
+  test('a formatted box looks like a plain number box in every style', async ({ page }) => {
+    await page.goto(url + '?example=readable-controls');
+    const plain = page.locator('#doc input[type="number"][data-active-input="principal"]').first();
+    const formatted = page.locator('#doc input[data-active-format][data-active-input="rate"]');
+    const look = (box: typeof plain) => box.evaluate(el => {
+      const s = getComputedStyle(el);
+      return [s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.borderBottomWidth, s.borderTopLeftRadius, s.backgroundColor, s.color, s.paddingTop, s.paddingInlineStart, s.fontFamily, Math.round(el.getBoundingClientRect().height * 10) / 10].join(' | ');
+    });
+    for (const style of ['plain', 'sketch', 'brutal', 'notebook', 'chalkboard']) {
+      await page.getByRole('combobox', { name: 'Style' }).selectOption(style);
+      expect(await look(formatted), style).toBe(await look(plain));
+      // The text stops before the arrows: the end padding is at least as wide as the stepper.
+      const clear = await formatted.evaluate(el => parseFloat(getComputedStyle(el).paddingInlineEnd) >= el.parentElement!.querySelector<HTMLElement>('.active-stepper')!.getBoundingClientRect().width);
+      expect(clear, style).toBe(true);
+    }
+  });
+
   test('Style lists every document style, applies the choice and remembers it after reload', async ({ page }) => {
     await page.goto(url);
     const select = page.getByRole('combobox', { name: 'Style' });

@@ -16,7 +16,7 @@ Every directive ActiveMD accepts, with each attribute's kind. [DESIGN.md](DESIGN
 | `?` | Optional. |
 | `a\|b` | One of the listed words. |
 
-**Quotes.** Quote any expression that contains a space or one of `< > = " ' \``: `value="a + b"`, `value='x >= y'`. `value=min(a,b)` needs none. An unquoted value ends at the first space, and one of those characters makes the whole attribute block invalid. An unquoted value with spaces gets a positioned error that shows the quoted spelling.
+**Quotes.** Quote any expression that contains a space or one of `< > = " ' \``, and since 0.19.0 any that contains `{` or `}` (a Calc block): `value="a + b"`, `value='x >= y'`, `max="{ u = 10; u * 100 }"`. `value=min(a,b)` needs none. An unquoted value ends at the first space, and one of those characters makes the whole attribute block invalid. An unquoted value with spaces gets a positioned error that shows the quoted spelling.
 
 **Constant or live.** Whatever defines the page's shape is a `constexpr`: control ranges and steps, option values, labels, chart scales. Whatever shows a result is an `expr`: values, conditions, chart data. Controls and axes never move while the reader works, and saved reader values keep fitting.
 
@@ -27,11 +27,15 @@ For constant chart and control labels, use `{{constexpr}}`. A nested `:value[…
 ```calc
 input inputname = constexpr in constexpr..constexpr
 name = expr
+name = { local = expr; expr }
+fn name(param, …) { local = expr; expr }
 ```
 ````
 
 - `in a..b` is optional for number fields and required for sliders (or give the slider `min` and `max`).
-- Definitions are single assignment and define-before-use.
+- Definitions are single assignment and define-before-use. Statements are separated by newlines or `;`.
+- Blocks (0.19.0): `{ defs; result }` is an expression with immutable local definitions and exactly one result, usable wherever an expression is (definitions, `:value[…]`, `when`, quoted attributes, `{{ … }}`). Locals are visible from their definition to the end of the block. In `{{…}}` put a space before a block: `{{ { y = 2; y } }}`. See [CALC-BLOCKS.md](CALC-BLOCKS.md).
+- Functions (0.20.0): `fn name(params) { … }` is a top-level statement; its body is a block. A call, `name(args)`, is an expression valid in later definitions and in bindings; it must be constant where the site needs a `constexpr`. A body sees its parameters and names defined above the `fn`, and calls only functions defined above it. See [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md).
 
 ## Showing values
 

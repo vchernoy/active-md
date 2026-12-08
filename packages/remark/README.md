@@ -17,8 +17,9 @@ const { html, messages } = renderActive(markdown, { locale: 'en-US' });
 - Numeric choices (0.6.0): `:::select[Label]{input=name}` or `:::radio[Label]{input=name}` with child `::option[Label]{value=number}` directives. The group and option labels are visible, and the calc default must match an option.
 - Native select groups: `:::select[Visible label]{input=name}` with direct `::option[Visible option]{value=10}` children and closing `:::`. Require 1–256 unique finite numeric values, a matching calc default and compatible ranges/domains across controls. See [delivery](../../examples/select-control.md).
 - Legacy `:input[name]` is a number box. Add `{widget=slider}` for a slider, with `min`, `max` and `step` (they may only narrow the input's range) and `label="…"`. An input may have several controls (say a number box and a slider): they stay in sync and must use the same range.
+- Formatted number boxes (0.18.2): `:edit{input=name format=int}` or `format=fixed:N` shows the number with the locale's digit grouping (`1 500 000`) in a text box with `role=spinbutton`.
 - `:value[expr]{format=fixed:2|percent:1|int}`: a read-only view of a value or expression.
-- `{{expr}}` inside `$…$` and `$$…$$` inserts the value; formulas are typeset by KaTeX as MathML (`output: 'htmlAndMathml'` if the page loads KaTeX's CSS). `$$…$$` written inside a line is display math.
+- `{{expr}}` inside `$…$` and `$$…$$` inserts the value; formulas are typeset by KaTeX as MathML (`output: 'htmlAndMathml'` if the page loads KaTeX's CSS). `$$…$$` written inside a line is display math. A Calc block works too (0.19.0), with a space after `{{`: `{{ { y = x * 2; y } }}`; in a run of opening braces a placeholder opens at the last two, so `{{{ y = 2; y }}}` is reported with a hint to add the space. A formula nested more than 100 levels deep (`MAX_TEX_DEPTH`, 0.19.1) is shown as source with an error.
 - `:value[expr]{good=… bad=…}` colors a value and adds ▲ / ▼ when a condition holds; `:mark[text]{color=…}` colors prose.
 - `:::when[expr]` shows its content only while the condition is nonzero (nesting up to 8).
 - Charts: `:::pie[Title]` with `::slice[Label]{value=…}`, and `:::bars[Title]` with `::bar[Label]{value=…}`.
@@ -27,6 +28,8 @@ const { html, messages } = renderActive(markdown, { locale: 'en-US' });
 - Quizzes: `:::question` with `:answer[expr]` or `::choice[Label]`, closed by `::quiz-submit`; rendered as controls only with `quizManifest: true` (see below).
 - GFM, plus callouts `:::note|tip|warning|danger|important|exercise` (optional `[Title]`) and `:::details[Summary]`.
 - Unknown directives (`Note:this`, `:span[x]`) are put back as the text they came from.
+
+Calc expressions anywhere (calc blocks, `:value[…]`, `when`, quoted attributes, `{{…}}`) may use Calc blocks `{ defs; result }` (0.19.0) and (0.20.0) calls to user functions defined with `fn`. Quote an attribute that holds a block: `max="{ u = 10; u * 100 }"`.
 
 Every directive and attribute is listed in [docs/CONTROLS.md](../../docs/CONTROLS.md).
 
@@ -49,6 +52,12 @@ Raw HTML in the Markdown is dropped. Output goes through `rehype-sanitize` (GitH
 ## Output for the runtime
 
 The document is wrapped in `<div class="active-doc" data-active-calc="[…calc sources…]">`. Controls carry `data-active-input`, views `data-active-value` (and `data-active-format`), and math `data-active-tex` with the `{{…}}` template. `@vchernoy/active-runtime` reads these to make the page live.
+
+## Math helpers
+
+- `scanPlaceholders(text, { escapes? })` finds `{{…}}` placeholders the way math and labels do (0.19.0) and returns `{ parts, matches, unclosed?, malformed? }`, where each match is `{ start, end, source }`; blocks are included. `placeholders(tex)` returns just the expressions, without format specs. `PLACEHOLDER` (brace-free placeholders only) is deprecated; use `scanPlaceholders`.
+- `texDepth(tex)` counts how deeply a formula's groups (`{…}`, `\left…\right`, `\begin…\end`) nest, and `MAX_TEX_DEPTH` (100) is the deepest formula handed to KaTeX (0.19.1).
+- `renderKatex(katex, tex, displayMode, output?)` renders with the KaTeX you pass and never throws: a formula deeper than `MAX_TEX_DEPTH`, or one KaTeX can't render, becomes KaTeX's red error with the source as text (0.19.0). `renderTex(tex, displayMode, output?)` does the same with the bundled KaTeX.
 
 ## Using the plugin in your own pipeline
 

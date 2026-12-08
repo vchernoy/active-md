@@ -4,15 +4,16 @@ Status: **implemented** (decisions D1–D5 below). The Calc core (lexer, parser,
 locals, constancy) landed in #224; `{{…}}` placeholders in math and labels share one scanner
 (`scanPlaceholders`, D1) and accept blocks since #234. Records are designed in #216; this note uses
 the brace spelling proposed there (`{ name: value }`) and depends on it for record-valued results.
-Statement separators follow #218 (merged in #219).
+Statement separators follow #218 (merged in #219). Released in 0.19.0. The note was written as the
+design before the implementation; passages about the code before blocks are in the past tense.
 
 Baseline: ActiveMD [`3bfe830`](https://github.com/vchernoy/active-md/tree/3bfe830).
 
 ## Why
 
-Every Calc name is document-wide today. A formula with a few intermediate steps leaves those
-steps as top-level names (`taxable`, `low`, `middle`, …). They can collide with other formulas,
-they show up wherever names are listed, and a second, similar formula needs a fresh set of
+Before blocks, every Calc name was document-wide. A formula with a few intermediate steps left those
+steps as top-level names (`taxable`, `low`, `middle`, …). They could collide with other formulas,
+they showed up wherever names are listed, and a second, similar formula needed a fresh set of
 names. A block groups the steps of one computation and yields one value. Its names stay inside.
 
 ## The form
@@ -27,7 +28,7 @@ z = { y = 2; y^2 } + { 1 }         // 5
 
 Inside a block, newlines and `;` separate statements, as they do at the top level of a calc
 block (#218). Empty segments are ignored, so a trailing `;` is allowed. Inside parentheses,
-newlines continue an expression and `;` is an error, also as today. The lexer keeps a stack of
+newlines continue an expression and `;` is an error, as at the top level. The lexer keeps a stack of
 open brackets instead of one parenthesis depth: the innermost open bracket decides what a
 newline or `;` means.
 
@@ -86,7 +87,7 @@ is not proposed. Rename the local instead.
   (#216) or another block's result. No annotations are needed.
 - Dependencies are the block's **free names**: document names read by any local or by the result,
   directly or through nested blocks. Local names never appear in `Definition.deps`. Changing an
-  input recomputes exactly the definitions and directives that depend on it, as today.
+  input recomputes exactly the definitions and directives that depend on it, as for any definition.
 - **Evaluation follows dependencies from the result** (D2, decided). A local that the result does not
   need is not evaluated, so a failing unused local does not fail the block. This matches the top
   level, where an error spreads only to the names that use it. An unused local gets a warning.
@@ -136,24 +137,26 @@ like any other local.
 Checked on the baseline with `micromark-extension-directive`:
 
 - **Quoted attributes keep braces intact:** `max="{ u = 10; u * 100 }"` arrives as written.
-- **Unquoted attributes stop at `}`:** `max={1}` arrives as `{1`. The existing quoting hint
-  (#163, #172) should also fire for `{` and `}`.
+- **Unquoted attributes stop at `}`:** `max={1}` arrives as `{1`. The quoting hint (#163, #172)
+  also fires for `{` and `}` since #234 and quotes the whole block (`unquoted-attributes.ts`).
 - **Bracket contents keep braces:** `:::when[{ a = x + 2; a > 5 }]` and `:value[{ y = 2; y * 3 }]`
   arrive intact.
 
-Placeholders need a new scanner. Today three places find `{{…}}`, with two different rules:
+Placeholders needed a new scanner. Before blocks, three places found `{{…}}`, with two different
+rules:
 
-- **Math** uses `PLACEHOLDER` in `packages/remark/src/tex.ts` (`/\{\{([^{}]*?)\}\}/`, applied
-  in `plugin.ts` around line 1185). It matches only brace-free text, so extra opening braces
-  before a placeholder stay TeX.
-- **Flow labels and control labels** use `indexOf('{{')` and `indexOf('}}')` loops in
-  `plugin.ts` (around lines 828 and 990). Text with an inner brace is rejected as malformed.
+- **Math** used `PLACEHOLDER` in `packages/remark/src/tex.ts` (`/\{\{([^{}]*?)\}\}/`, applied
+  in `plugin.ts`). It matched only brace-free text, so extra opening braces before a placeholder
+  stayed TeX. `PLACEHOLDER` is still exported, deprecated.
+- **Flow labels and control labels** used `indexOf('{{')` and `indexOf('}}')` loops in
+  `plugin.ts`. Text with an inner brace was rejected as malformed.
 
-Replace all three with one shared scanner:
+All three now use one shared scanner, `scanPlaceholders` in `tex.ts` (#234), with these rules:
 
 - **Where a placeholder opens (D1, decided: option A).** In a run of opening braces, the
   placeholder opens at the last two. Extra braces before them are TeX in math, and literal text
-  in labels. This is today's math rule, so `x^{{{n}}+1}` keeps rendering as `x^{` + value + `+1}`.
+  in labels. This was the math rule before blocks, so `x^{{{n}}+1}` keeps rendering as
+  `x^{` + value + `+1}`.
 - **Where it ends.** After the opening `{{`, count `{`/`}` depth. The placeholder ends at the
   first `}}` at depth zero. The complete text goes to the common Calc parser. A ` | format`
   suffix is split only at depth zero.
@@ -179,16 +182,16 @@ Replace all three with one shared scanner:
 
 ### D1: `{{{` in math (decided: option A)
 
-Today TeX authors can put a TeX group around a placeholder with no spaces. In `x^{{{n}}+1}`,
-the regex skips the first `{` and matches `{{n}}`. A scanner that opened at the first `{{` would
-read `{{` + `{n}` + `}+1}` and report an error, breaking documents that work today. Option A
+Before blocks, TeX authors could put a TeX group around a placeholder with no spaces. In
+`x^{{{n}}+1}`, the regex skipped the first `{` and matched `{{n}}`. A scanner that opened at the
+first `{{` would read `{{` + `{n}` + `}+1}` and report an error, breaking documents that worked. Option A
 keeps them working, and the cost is a space before a block placed directly inside a placeholder.
 The rejected option B opened at the first `{{`, as sketched in #217. It allowed seven braces in
 a row, but needed a scan of published documents and a migration note.
 
-Labels gain a meaning rather than lose one. Today `{{{{base}}}}` in a control label is a
-"malformed interpolation" (`control-labels.test.ts`). Under option A, it shows the value with
-literal braces around it. That test changes when the scanner lands.
+Labels gained a meaning rather than lost one. Before, `{{{{base}}}}` in a control label was a
+"malformed interpolation". Under option A, it shows the value with literal braces around it
+(`{{100}}`); `control-labels.test.ts` changed with the scanner (#234).
 
 ## Errors (worked)
 
@@ -236,8 +239,9 @@ More than five after adjustment.
 **Annual tax: what improves, and what doesn't.** The `tax` block in "The form" above replaces
 four top-level names (`taxable`, `low`, `middle`, `high`) with one. A reader of the calc block
 sees one result with its steps grouped. A second year still needs a second block with the same
-steps; scopes alone don't remove that repetition. Functions or lambdas (out of scope, and #108
-for arrays) would.
+steps; scopes alone don't remove that repetition. User functions do: `fn` with a block body
+([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275; released in 0.20.0).
+Lambdas for arrays are #108.
 
 ## Decisions
 
@@ -257,14 +261,17 @@ for arrays) would.
 
 Keep a block's rules reusable as a function or lambda body: a call would add immutable parameter
 bindings in a new scope and then evaluate the block. That leaves room for user functions, `match`
-or `case` branches, and lambdas for array operations (#108). Out of scope here: user-defined
-functions, arrays, loops/scan, optional types.
+or `case` branches, and lambdas for array operations (#108). User-defined functions were out of
+scope here; they were since built this way ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275;
+released in 0.20.0). Still out of scope: arrays, loops/scan, optional types.
 
-## Test plan (once the spec is agreed)
+## Test plan (historical)
 
-Write the behaviour tests before changing the parser. Run the existing suite as a baseline, and
-check that each new positive test fails for the intended reason. Each negative test asserts its
-diagnostic text and source span.
+The plan written with the design: behaviour tests first, the existing suite as a baseline, each
+new positive test failing for the intended reason, and each negative test asserting its
+diagnostic text and source span. The tests are in `packages/calc/test/blocks.test.ts` and, for
+placeholders and attributes, `packages/remark/test/block-placeholders.test.ts`,
+`control-block-attributes.test.ts` and `unquoted-attributes.test.ts`.
 
 - **Calc:**
   - one-line and multiline blocks give equal results;

@@ -1,0 +1,22 @@
+{
+ "calc": "input h = 20 in 1..1000      // m\ncustomPlace = 0\nearthPlace = 1\nmoonPlace = 2\nmarsPlace = 3\njupiterPlace = 4\ninput planet = earthPlace in customPlace..jupiterPlace\ninput custom = 9.81 in 1..30 // m/s²\nearth = 9.81\nmoon = 1.62\nmars = 3.71\njupiter = 24.79\ng = if(planet == earthPlace, earth, planet == moonPlace, moon, planet == marsPlace, mars, planet == jupiterPlace, jupiter, custom)\nt = sqrt(2 * h / g)          // s\nv = g * t                    // m/s\nkmh = v * 3.6",
+ "bindings": [
+  "h",
+  "earth",
+  "moon",
+  "mars",
+  "jupiter",
+  "planet == customPlace",
+  "t",
+  "v",
+  "kmh",
+  "h",
+  "g",
+  "t",
+  "v",
+  "sqrt(2 * h / earth)",
+  "sqrt(2 * h / moon)",
+  "sqrt(2 * h / mars)",
+  "sqrt(2 * h / jupiter)"
+ ]
+}

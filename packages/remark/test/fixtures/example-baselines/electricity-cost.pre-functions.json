@@ -1,0 +1,22 @@
+{
+ "calc": "input appliance = 1 in 0..5\ninput custom = 1000 in 1..10000    // W\ninput hours = 1.5 in 0..24         // per day\ninput price = 0.30 in 0..2         // $ per kWh\nkettle = 2000\nheater = 1500\nfridge = 150\nlaptop = 50\nbulb = 8\nwatts = if(appliance == 1, kettle, appliance == 2, heater, appliance == 3, fridge, appliance == 4, laptop, appliance == 5, bulb, custom)\nkwhDay = watts * hours / 1000\nperMonth = kwhDay * 30 * price\nperYear = kwhDay * 365 * price",
+ "bindings": [
+  "kettle",
+  "heater",
+  "fridge",
+  "laptop",
+  "bulb",
+  "appliance == 0",
+  "kwhDay",
+  "kwhDay * price",
+  "kwhDay * 30",
+  "perMonth",
+  "kwhDay * 365",
+  "perYear",
+  "kettle * hours * 365 / 1000 * price",
+  "heater * hours * 365 / 1000 * price",
+  "fridge * hours * 365 / 1000 * price",
+  "laptop * hours * 365 / 1000 * price",
+  "bulb * hours * 365 / 1000 * price"
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "calc": "input amount = 250000 in 1000..5000000\ninput rate = 5.5 in 0.1..30        // % per year\ninput years = 25 in 1..40\nr = rate / 100 / 12                  // monthly rate\nn = years * 12                       // number of payments\nfactor = (1 + r) ^ n\nf = r * factor / (factor - 1)\npayment = amount * r * factor / (factor - 1)   // same operation order as the saved baseline\n\ntotal = payment * n\ninterest = total - amount\nfirstInterest = amount * r           // interest in the first payment\nfirstPrincipal = payment - firstInterest\n\n// total interest over other terms, at the same rate\ni10 = {\n  n = 10 * 12\n  factor = (1 + r) ^ n\n  amount * r * n * factor / (factor - 1) - amount\n}\ni15 = {\n  n = 15 * 12\n  factor = (1 + r) ^ n\n  amount * r * n * factor / (factor - 1) - amount\n}\ni20 = {\n  n = 20 * 12\n  factor = (1 + r) ^ n\n  amount * r * n * factor / (factor - 1) - amount\n}\ni30 = {\n  n = 30 * 12\n  factor = (1 + r) ^ n\n  amount * r * n * factor / (factor - 1) - amount\n}",
+ "bindings": [
+  "payment",
+  "total",
+  "interest",
+  "interest / amount",
+  "rate",
+  "r",
+  "years",
+  "n",
+  "amount",
+  "f",
+  "amount * f",
+  "payment",
+  "firstInterest",
+  "firstPrincipal",
+  "firstInterest / payment",
+  "firstInterest > firstPrincipal",
+  "i15",
+  "i30",
+  "i30 / i15"
+ ]
+}

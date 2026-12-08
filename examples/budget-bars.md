@@ -10,9 +10,9 @@ input fun = 300 in 0..20000
 left = income - rent - food - fun
 ```
 
-Income :edit[Income]{input=income step=100}, rent :edit[Rent]{input=rent step=50},
-food :edit[Food]{input=food step=50}, fun :edit[Fun]{input=fun step=50}.
-Left over: **:value[left]{format=fixed:0}**.
+Income :edit[Income]{input=income step=100 format=int}, rent :edit[Rent]{input=rent step=50 format=int},
+food :edit[Food]{input=food step=50 format=int}, fun :edit[Fun]{input=fun step=50 format=int}.
+Left over: **:value[left]{format=int}**.
 
 :::bars[Monthly budget]{format=fixed:0}
 ::bar[Rent]{value=rent}

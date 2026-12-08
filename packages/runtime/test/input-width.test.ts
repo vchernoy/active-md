@@ -14,6 +14,8 @@ describe('number control width', () => {
     ['', '', '10', '1', 8],
     ['0', '', '10', '1', 8],
     ['bad', '100', '10', '1', 8],
+    ['', '', '123456789012', '1', 12],
+    ['', '', '123456789', '1', 10],
   ])('%s..%s starting %s step %s => %s', (min, max, value, step, width) => {
     expect(inputWidth(min, max, value, step)).toBe(width);
   });

@@ -510,7 +510,13 @@ with a fine pointer they show only on hover or focus, and while the box has
 focus a wheel or trackpad event over it steps once, as Chromium does for a
 number box), keeps `aria-valuenow/valuetext` on the last accepted value and
 shows values from peers or the session unrounded when the format would round
-them. Plain `:edit` is unchanged.
+them. Because a formatted box steps from its current value, not from min, its
+`step` need not reach the starting value; a slider or a plain `type="number"`
+box must, since the browser snaps those to the step grid (#261). The box's
+inline-end padding, which keeps the text clear of the step buttons, is
+`!important` in `style.css`, so a document style or host padding can't push
+the text under the buttons; the document styles give formatted and plain boxes
+the same look (#263). Plain `:edit` is unchanged.
 
 ### Slider readout (#142)
 
@@ -1134,7 +1140,7 @@ interest = final - principal
 $$ {{final}} $$
 ````
 
-Optional runtime styles size ranged number controls at mount from min/max, starting value and step precision (3–12 characters, including spare space); unbounded controls keep 8. Width hints are runtime DOM styles, not sanitized renderer output.
+Optional runtime styles size ranged number controls at mount from min/max, starting value and step precision (3–12 characters, including spare space). A control without both bounds takes at least 8 characters, more when its starting value needs it (up to 12). A formatted box uses the same rules on its formatted text, with a 14-character cap for separators, so a plain and a formatted box of the same unbounded value are equally wide (#267). Width hints are runtime DOM styles, not sanitized renderer output.
 
 The optional `@vchernoy/active-runtime/style.css` also sets `.active-doc math` to prefer locally installed "STIX Two Math", "Cambria Math", then "Latin Modern Math", with generic `math` fallback. It includes no font files and makes no font requests. MathML remains renderable with native browser defaults when consumers omit this optional stylesheet.
 

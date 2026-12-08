@@ -1,6 +1,9 @@
 /** Character budget for bounded number controls; unbounded controls keep the CSS default. */
 export function inputWidth(min: string, max: string, value: string, step: string): number {
-  if (!min.trim() || !max.trim() || !Number.isFinite(Number(min)) || !Number.isFinite(Number(max))) return 8;
+  // Without both bounds the box can't know how long a value gets: 8 characters, or more when the start needs it.
+  // A formatted box uses the same rule (boxWidth), so the two kinds of box line up.
+  if (!min.trim() || !max.trim() || !Number.isFinite(Number(min)) || !Number.isFinite(Number(max)))
+    return Math.max(8, Math.min(12, value.trim().length + 1));
   const decimals = (text: string): number => {
     const [mantissa = '', exponent = '0'] = text.toLowerCase().split('e');
     return Math.max(0, (mantissa.split('.')[1]?.length ?? 0) - Number(exponent));

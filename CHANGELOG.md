@@ -2,7 +2,7 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.20.0
 
 - Calc: user functions (#275). `fn name(params) { … }` defines a function whose body is a Calc block: `fn f3(x, y) { z = x + y + 1; x^2 - z }`, then `c = f3(1, 2)`. Functions are defined at the top level of a calc block and called anywhere below them, in later calc blocks and in bindings (`:value[f3(a, 2)]`, `when`, attributes). A body sees its parameters and the document names defined above the function, never the caller's locals; a function may call functions defined above it, so there is no recursion. Arguments are passed by need: one the body doesn't use is never evaluated, and a used one is evaluated once. A call depends on whatever inputs its function reads, so changing one recomputes exactly its callers. Calls whose needed arguments are constant fold to a number, and calls with some constant arguments are specialised. Errors are positioned: arity, unknown or later functions, a function used as a value and duplicate parameters; an unused parameter gets a warning, and an error inside a body names the call (`(in f, called on line 4)`). A function, or a call, that would nest more than 1000 levels deep through the functions it calls is an error at its definition; a host's tighter `maxDepth` is enforced where evaluation actually goes. Design: `docs/CALC-FUNCTIONS.md`.
 - Examples use functions where a formula repeated: the loan payment's interest over other terms (`interestOver(years)`), the running pace's hours, minutes and seconds and Riegel's estimate, the free-fall time on each world (`fallTime(gravity)`) and each appliance's yearly cost (`yearlyCost(w)`). Every value is unchanged; a test compares each definition and binding with the old version across the inputs' ranges.

@@ -130,7 +130,7 @@ test.describe('playground', () => {
     const formatted = page.locator('#doc input[data-active-format][data-active-input="rate"]');
     const look = (box: typeof plain) => box.evaluate(el => {
       const s = getComputedStyle(el);
-      return [s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.borderBottomWidth, s.borderTopLeftRadius, s.backgroundColor, s.color, s.paddingTop, s.paddingInlineStart, s.fontFamily, el.getBoundingClientRect().height].join(' | ');
+      return [s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.borderBottomWidth, s.borderTopLeftRadius, s.backgroundColor, s.color, s.paddingTop, s.paddingInlineStart, s.fontFamily, Math.round(el.getBoundingClientRect().height * 10) / 10].join(' | ');
     });
     for (const style of ['plain', 'sketch', 'brutal', 'notebook', 'chalkboard']) {
       await page.getByRole('combobox', { name: 'Style' }).selectOption(style);

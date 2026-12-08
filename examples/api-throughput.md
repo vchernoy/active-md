@@ -20,9 +20,9 @@ enough = ceil(rateLimit * latencyMs / 1000)  // concurrency that reaches the rat
 
 **Concurrent requests:** :slider[Concurrent requests]{input=concurrency step=1}
 
-- Records: :edit[Records]{input=records step=1 format=int}
-- Records/request: :edit[Records per request]{input=pageSize step=1 format=int}
-- Latency per request (ms): :edit[Latency in milliseconds]{input=latencyMs step=1 format=int}
+- Records: :edit[Records]{input=records step=1000 format=int}
+- Records/request: :edit[Records per request]{input=pageSize step=10 format=int}
+- Latency per request (ms): :edit[Latency in milliseconds]{input=latencyMs step=10 format=int}
 - Rate limit (requests/sec): :edit[Rate limit]{input=rateLimit step=1 format=int}
 
 :::when[seconds < 60]

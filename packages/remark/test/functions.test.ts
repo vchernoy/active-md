@@ -84,6 +84,6 @@ describe('fn errors in documents', () => {
   });
 
   // The call's line is counted inside its own calc block or binding, so a call outside the first
-  // lines of the document still says "line 1". It should name the document line (#284).
+  // lines of the document still says "line 1". It should name the document line (#286).
   it.todo('names the document line of a call in a later calc block or binding');
 });

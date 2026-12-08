@@ -19,3 +19,11 @@ The slider's own number can also be formatted. Stocks in the whole portfolio:
 
 Of the whole portfolio, US stocks are :value[stocks * us / 10000]{format=percent:1} and
 international stocks :value[stocks * intl / 10000]{format=percent:1}.
+
+The whole portfolio as a pie; it follows both sliders. Bonds keep color 3 (green), as in the portfolio pie example.
+
+:::pie[Whole portfolio]{share=percent:1}
+::slice[US stocks]{value="stocks * us"}
+::slice[International stocks]{value="stocks * intl"}
+::slice[Bonds]{value="bonds * 100" color=3}
+:::

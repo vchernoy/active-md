@@ -199,6 +199,8 @@ sign = if(x < 0, -1, x > 0, 1, 0)
 
 Status: proposal. Calc has no user-defined functions; only the built-ins in §4.9 can be called.
 
+The current proposal for user functions is `fn name(params) { … }` with a Calc block as the body: see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md) (#275). It would replace the clause form below and the `cost(n) = …` sketch in §4.2; clause-style matching could come back later as `match` inside a body.
+
 ```calc
 f(0, 0) = 1
 f(1, n) = n
@@ -216,6 +218,8 @@ f(m, n) = m + n      // tried top to bottom; the first clause that matches wins
 ### 4.7 Recursion (v3, optional)
 
 Status: proposal (it needs §4.6 functions first).
+
+The [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md) proposal keeps recursion out: a function calls only functions defined above it, so the call graph has no cycles.
 
 A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). The existing calc `maxDepth` limit (default 200) bounds expression nesting in the parser, not calls. Most documents should not need recursion: lists with `map`, `scan` and `fold` cover loops.
 

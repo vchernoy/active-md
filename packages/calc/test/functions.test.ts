@@ -139,6 +139,20 @@ describe('functions: diagnostics', () => {
     expect(errors(p)).toEqual(['unknown name "missing"']);
     expect(evaluate(p).get('a')).toMatchObject({ kind: 'error', message: 'depends on an error in f' });
   });
+  it('bounds how deeply a chain of functions nests, instead of overflowing the stack', () => {
+    const chain = (n: number) => {
+      const lines = ['input n = 1 in 0..10', 'fn f0(x) { x + 1 }'];
+      for (let i = 1; i < n; i++) lines.push(`fn f${i}(x) { { { { { f${i - 1}(x) + 1 } } } } }`);
+      return prog([...lines, `v = f${n - 1}(n)`, `w = f${n - 1}(2)`].join('\n'));
+    };
+    const ok = chain(100);
+    expect(errors(ok)).toEqual([]);
+    expect(val(evaluate(ok).get('v'))).toBe(101);
+    const deep = chain(900);
+    expect(errors(deep)[0]).toMatch(/^f125 nests too deeply with the functions it calls \(\d+ levels, limit 1000\)$/);
+    expect(deep.diagnostics.find(d => d.name === 'f125')?.span.line).toBe(127);
+    expect(evaluate(deep).get('v')?.kind).toBe('error');
+  });
 });
 
 describe('functions: call by need and runtime errors', () => {

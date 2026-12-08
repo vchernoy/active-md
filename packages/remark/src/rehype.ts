@@ -41,13 +41,19 @@ export function rehypeActiveImages(options: ImageOptions = {}) {
   };
 }
 
-/** Wrap the document in <div class="active-doc" data-active-calc="…"> so the runtime can find its program. */
+/**
+ * Wrap the document in <div class="active-doc" data-active-calc="…"> so the runtime can find its program.
+ * `data-active-calc-lines` gives each block's first document line, so runtime errors name the same lines.
+ */
 export function rehypeActiveWrap() {
   return (tree: Root, file: VFile): void => {
     const blocks = file.data.active?.blocks ?? [];
     const doc: Element = {
       type: 'element', tagName: 'div',
-      properties: { className: ['active-doc'], ...(blocks.length ? { dataActiveCalc: JSON.stringify(blocks.map(b => b.text)) } : {}) },
+      properties: {
+        className: ['active-doc'],
+        ...(blocks.length ? { dataActiveCalc: JSON.stringify(blocks.map(b => b.text)), dataActiveCalcLines: JSON.stringify(blocks.map(b => b.line ?? 1)) } : {}),
+      },
       children: tree.children as ElementContent[],
     };
     tree.children = [doc];

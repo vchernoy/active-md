@@ -104,11 +104,25 @@ type View = { el: HTMLElement; deps: ReadonlySet<string>; update(): void };
 const intersects = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some(x => b.has(x));
 
 /** Read the calc sources the renderer left on the document root. Anything malformed means "no calc". */
-function readBlocks(doc: HTMLElement): { id: string; text: string }[] {
+function readBlocks(doc: HTMLElement): { id: string; text: string; line?: number }[] {
   try {
     const raw: unknown = JSON.parse(doc.dataset.activeCalc ?? '[]');
     if (!Array.isArray(raw)) return [];
-    return raw.filter((t): t is string => typeof t === 'string').map((text, i) => ({ id: `calc-${i + 1}`, text }));
+    const lines = blockLines(doc);
+    return raw.filter((t): t is string => typeof t === 'string').map((text, i) => {
+      const line = lines[i];
+      return { id: `calc-${i + 1}`, text, ...(Number.isSafeInteger(line) && (line as number) >= 1 ? { line: line as number } : {}) };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Each block's first document line (`data-active-calc-lines`, #286), so errors in functions name the renderer's lines. Optional. */
+function blockLines(doc: HTMLElement): unknown[] {
+  try {
+    const lines: unknown = JSON.parse(doc.dataset.activeCalcLines ?? '[]');
+    return Array.isArray(lines) ? lines : [];
   } catch {
     return [];
   }

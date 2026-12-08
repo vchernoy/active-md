@@ -27,7 +27,8 @@ export type ActiveOptions = {
   limits?: Limits;
 };
 
-export type CalcBlock = { id: string; text: string };
+/** `line`: the document line where the block's text starts (after the opening fence). */
+export type CalcBlock = { id: string; text: string; line?: number };
 
 /** What the plugin leaves on `file.data.active`. */
 export type ActiveData = { blocks: CalcBlock[]; program: Program; quiz?: QuizManifest };
@@ -92,9 +93,9 @@ export function remarkActive(options: ActiveOptions = {}) {
         return index;
       }
       const id = `calc-${blocks.length + 1}`;
-      blocks.push({ id, text: (node as Code).value });
       // The block's text starts on the line after the opening fence.
       const first = (node.position?.start.line ?? 1) + 1;
+      blocks.push({ id, text: (node as Code).value, line: first });
       blockStart.set(id, first);
       blockIndent.set(id, (node as Code).value.split('\n').map((text, i) => {
         const line = sourceLines[first - 1 + i] ?? '';

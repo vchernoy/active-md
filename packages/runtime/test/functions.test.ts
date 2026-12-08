@@ -69,3 +69,18 @@ it('leaves a binding alone when the changed input is not read by its function', 
   expect(m.session.get('rate')).toEqual({ kind: 'value', value: 12 });
   m.destroy();
 });
+
+it('names the same document line as the renderer when an error inside a function shows after an update (#286)', () => {
+  const md = '```calc\ninput d = 1 in 0..5\nfn inv(x) { 1 / (x - d) }\n```\n\n:edit{input=d}\n\n```calc\nlate = inv(0)\n```\n\n:value[late] :value[inv(0)]';
+  const { m, set, value } = setup(md);
+  expect(value('late')).not.toContain('division by zero');
+  set('d', '0');
+  expect(value('late')).toContain('division by zero (in inv, called on line 9)');
+  expect(value('inv(0)')).toContain('division by zero (in inv)');
+  expect(value('inv(0)')).not.toContain('called on line');
+  // Exactly what the renderer shows for the same values.
+  const server = document.createElement('div');
+  server.innerHTML = renderActive(md.replace('input d = 1', 'input d = 0'), { locale: 'en-US' }).html;
+  expect(value('late')).toBe(server.querySelector('[data-active-value="late"]')!.textContent);
+  m.destroy();
+});

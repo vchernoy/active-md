@@ -19,4 +19,5 @@ total = 100 + delivery
 Total: **:value[total]**.
 
 The same binding can also be edited numerically: :edit[Delivery cost]{input=delivery}.
+
 Only the listed values are accepted while this document is mounted.

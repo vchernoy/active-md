@@ -289,6 +289,15 @@ describe('functions: static analysis', () => {
     expect(errors(forced)).toEqual([]);
     expect(val(evaluate(forced).get('a'))).toBe(2);
     expect(evaluate(forced, new Map(), tight).get('a')).toMatchObject({ kind: 'error', message: 'the calculation is nested too deeply (limit 15)' });
+    // Nor does a compiled binding or input metadata report a constant the source can't reach.
+    const session = createSession(forced, tight);
+    const compiled = session.compile('f4(1)');
+    expect(compiled.constant).toBeUndefined();
+    expect(compiled.evaluate()).toMatchObject({ kind: 'error', message: 'the calculation is nested too deeply (limit 15)' });
+    expect(createSession(forced).compile('f4(1)').constant).toBe(2);
+    const metadata = parse([{ id: 'b', text: `${chain}input n = f4(1) in 0..9` }], tight);
+    expect(errors(metadata)).toHaveLength(1);
+    expect(errors(parse([{ id: 'b', text: `${chain}input n = f4(1) in 0..9` }]))).toEqual([]);
     for (const text of [`${chain}a = if(0, f4(1), 7)`, `${chain}fn first(x, y) { x }\na = first(7, f4(1))`]) {
       const p = parse([{ id: 'b', text }], tight);
       expect(errors(p)).toEqual([]);

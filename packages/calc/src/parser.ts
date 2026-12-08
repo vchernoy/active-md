@@ -563,7 +563,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
         if (expr.kind === 'neg' && expr.arg.kind === 'num') return -expr.arg.value;
         prepared ??= simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, names, broken, diagnostics }, metadataBudget);
         const result = simplifyExpression(prepared, bindCalls(expr, functions), metadataBudget);
-        if (result.constant !== undefined && metadataBudget.remaining() >= 0) return result.constant;
+        if (result.constant !== undefined && metadataBudget.remaining() >= 0 && (result.expr.sourceDepth ?? 0) <= limits.maxDepth * 5) return result.constant;
         const evaluated = !result.deps.size ? evaluateExpr(result.expr, () => undefined, metadataBudget) : undefined;
         problems.push({ severity: 'error', span: evaluated?.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
           message: evaluated?.kind === 'error' ? evaluated.message : notConstant(roles[index]!, result.deps, expr, names, prepared.definitions) });

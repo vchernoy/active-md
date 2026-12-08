@@ -84,7 +84,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       return {
         deps: c.deps,
         sourceDeps: c.sourceDeps,
-        ...(c.expr?.kind === 'num' && (c.expr.sourceCost ?? 1) <= limits.maxSteps
+        // A constant only if the source fits the host's step and nesting limits (#275) and reads no failed name.
+        ...(c.expr?.kind === 'num' && (c.expr.sourceCost ?? 1) <= limits.maxSteps && (c.expr.sourceDepth ?? 0) <= limits.maxDepth * 5
           && !c.expr.guards?.some(name => lookup(name)?.kind === 'error') ? { constant: c.expr.value } : {}),
         diagnostics: c.diagnostics,
         evaluate: () => c.expr

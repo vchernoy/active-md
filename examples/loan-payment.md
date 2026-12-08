@@ -8,10 +8,10 @@ input rate = 5.5 in 0.1..30        // % per year
 input years = 25 in 1..40
 r = rate / 100 / 12                  // monthly rate
 n = years * 12                       // number of payments
-payment = {
-  factor = (1 + r) ^ n
-  amount * r * factor / (factor - 1)
-}
+factor = (1 + r) ^ n
+f = r * factor / (factor - 1)
+payment = amount * f
+
 total = payment * n
 interest = total - amount
 firstInterest = amount * r           // interest in the first payment
@@ -49,7 +49,16 @@ i30 = {
 | Paid in total | \$:value[total]{format=fixed:0} |
 | Of which interest | \$:value[interest]{format=fixed:0} (:value[interest / amount]{format=percent:0} of the loan) |
 
-$$ M = A\,\frac{r(1+r)^n}{(1+r)^n - 1}, \quad r = \frac{ {{rate}} }{1200}, \; n = {{n}} $$
+$$
+\begin{aligned}
+r &= \frac{ {{rate}} }{12\cdot 100} = {{r}} \\
+n &= {{years}}\cdot 12 = {{n}} \\
+M 
+  &= A\cdot\frac{r\cdot(1+r)^n}{(1+r)^n - 1} \\
+  &= \${{amount|int}} \cdot {{f}} \\
+  &= \${{amount * f | fixed:2}} \\
+\end{aligned}
+$$
 
 :::pie[Where the money goes]{labels=both share=percent:0 format=fixed:0}
 ::slice[Paying back the loan]{value=amount}

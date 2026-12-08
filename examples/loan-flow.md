@@ -10,8 +10,9 @@ enough_income = income >= 3000
 approved = good_score and enough_income
 ```
 
-Credit score :edit[Credit score]{input=score step=10}, monthly income :edit[Monthly income]{input=income step=100}.
-The rule: approve a score above 700 with an income of at least 3,000 (now :value[score] and :value[income]{format=fixed:0}).
+Credit score :edit[Credit score]{input=score step=10}, monthly income :edit[Monthly income]{input=income step=100 format=int}.
+
+The rule: approve a score above 700 with an income of at least \$3,000 (now :value[score] and \$:value[income]{format=int}).
 
 :::flow[Loan decision]{direction=down}
 ::node[Apply]{id=apply shape=round}

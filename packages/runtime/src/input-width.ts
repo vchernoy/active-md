@@ -1,4 +1,8 @@
-/** Character budget for bounded number controls; unbounded controls keep the CSS default. */
+/**
+ * Character budget for a plain number box, set by `mount` as `--active-input-ch` on the element.
+ * With both bounds: the longest bound or starting value plus one, 3..12. Without both: 8, or more
+ * when the starting value needs it, up to 12 (#268). Formatted boxes use `boxWidth`.
+ */
 export function inputWidth(min: string, max: string, value: string, step: string): number {
   // Without both bounds the box can't know how long a value gets: 8 characters, or more when the start needs it.
   // A formatted box uses the same rule (boxWidth), so the two kinds of box line up.

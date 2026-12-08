@@ -235,3 +235,53 @@ describe('step buttons (#197)', () => {
     expect(setup(calc + '::edit[Rate]{input=rate}').host.querySelector('.active-stepper')).toBeNull();
   });
 });
+
+describe('wheel stepping (#269)', () => {
+  const wheel = (target: Element, init: WheelEventInit) => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  };
+  it('steps a focused box, up for a scroll up and down for a scroll down', () => {
+    const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}');
+    box('rate').focus();
+    const up = wheel(box('rate'), { deltaY: -40 });
+    expect(up.defaultPrevented).toBe(true);
+    expect(box('rate').value).toBe('3.0');
+    wheel(box('rate'), { deltaY: 40 });
+    wheel(box('rate'), { deltaY: 40 });
+    expect(box('rate').value).toBe('2.0');
+  });
+  it('also steps when the wheel is over the arrows of the focused box', () => {
+    const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}');
+    box('rate').focus();
+    wheel(box('rate').parentElement!.querySelector('.active-stepper')!, { deltaY: -40 });
+    expect(box('rate').value).toBe('3.0');
+  });
+  it('lets the page scroll when the box is not focused', () => {
+    const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}');
+    const event = wheel(box('rate'), { deltaY: -40 });
+    expect(event.defaultPrevented).toBe(false);
+    expect(box('rate').value).toBe('2.5');
+  });
+  it('leaves pinch zoom, horizontal swipes and zero deltas alone', () => {
+    const { box } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}');
+    box('rate').focus();
+    for (const init of [{ deltaY: -40, ctrlKey: true }, { deltaX: 60, deltaY: -10 }, { deltaY: 0 }]) {
+      expect(wheel(box('rate'), init).defaultPrevented).toBe(false);
+    }
+    expect(box('rate').value).toBe('2.5');
+  });
+  it('removes its wheel listener on destroy', () => {
+    const add = vi.spyOn(HTMLElement.prototype, 'addEventListener');
+    const remove = vi.spyOn(HTMLElement.prototype, 'removeEventListener');
+    try {
+      const { box, handle } = setup(calc + '::edit[Rate]{input=rate format=fixed:1 step=0.5}');
+      const wrap = box('rate').parentElement!;
+      const added = add.mock.calls.find((call, i) => call[0] === 'wheel' && add.mock.contexts[i] === wrap);
+      expect(added?.[2]).toEqual({ passive: false });
+      handle.destroy();
+      expect(remove.mock.calls.some((call, i) => call[0] === 'wheel' && call[1] === added![1] && remove.mock.contexts[i] === wrap)).toBe(true);
+    } finally { add.mockRestore(); remove.mockRestore(); }
+  });
+});

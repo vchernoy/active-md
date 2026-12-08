@@ -57,5 +57,5 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Readable edit and slider controls](readable-controls.md) | Accessible names, inline and standalone controls, and the legacy `:input` spelling |
 | [Delivery select](select-control.md) | A numeric select list synchronized with a number box |
 | [Delivery radio](radio-control.md) | Radio options with named constants and `{{value}}` labels |
-| [Portfolio split](portfolio-split.md) | A slider without its own number (`output=none`); the author formats the values |
+| [Portfolio split](portfolio-split.md) | A slider without its own number (`output=none`); the author formats the values, and a pie of the whole portfolio |
 | [Generous container fences](generous-fences.md) | Conditions combined with `and`, and a callout inside a longer outer fence |

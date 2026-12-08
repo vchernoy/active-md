@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { parseUserNumber } from '@vchernoy/calc';
 import type { ViteDevServer } from 'vite';
 import { createPlaygroundServer } from './playground-server';
+test.use({ locale: 'en-US' });
 let server: ViteDevServer;
 let url: string;
 test.beforeAll(async () => {
@@ -41,6 +43,14 @@ test('a reader checks a quiz, sees the score and per-question feedback, then ret
 });
 
 test('a seeded quiz draws its variant at the start and a new one on Retry (#48)', async ({ page }) => {
+  // Force the upper boundary: its displayed seed includes a grouping separator.
+  await page.addInitScript(() => {
+    const native = crypto.getRandomValues.bind(crypto);
+    crypto.getRandomValues = <T extends ArrayBufferView | null>(values: T): T => {
+      if (values instanceof Uint32Array && values.length === 1) { values[0] = 999; return values; }
+      return native(values);
+    };
+  });
   const seeded = '```calc\ninput variant = 1 in 1..1000\na = randInt(variant, 2, 9)\nb = randInt(variant, 2, 9, 1)\n```\n\n' +
     'Variant :value[variant]: what is :value[a] × :value[b]?\n\n:::question{type=number}\nYour product:\n\n:answer[a * b]\n:::\n\n::quiz-submit[Check]{seed=variant}\n';
   await page.goto(url);
@@ -51,16 +61,18 @@ test('a seeded quiz draws its variant at the start and a new one on Retry (#48)'
   await page.locator('#mode-view').click();
   const doc = page.locator('#doc');
   const outputs = doc.locator('output');
-  const read = async () => (await outputs.allTextContents()).map(Number);
+  const read = async () => (await outputs.allTextContents()).map(text => parseUserNumber(text, 'en-US'));
+  await expect(outputs.first()).toHaveText('1,000');
   const [variant, a, b] = await read();
-  expect(variant).toBeGreaterThanOrEqual(1);
+  expect(variant).toBe(1000);
   await doc.getByRole('textbox', { name: 'Your answer' }).fill(String(a! * b!));
   await doc.getByRole('button', { name: 'Check' }).click();
   await expect(doc.locator('.active-quiz-status')).toHaveText('Score: 1 of 1');
   // Check keeps the variant; Retry draws a different one and the expected answer follows it.
   expect((await read())[0]).toBe(variant);
   await doc.getByRole('button', { name: 'Retry' }).click();
-  await expect.poll(async () => (await read())[0]).not.toBe(variant);
+  // The same draw maps to 1 when Retry excludes the previous seed (1000).
+  await expect.poll(async () => (await read())[0]).toBe(1);
   const [, a2, b2] = await read();
   await doc.getByRole('textbox', { name: 'Your answer' }).fill(String(a2! * b2!));
   await doc.getByRole('button', { name: 'Check' }).click();

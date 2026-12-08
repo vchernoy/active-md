@@ -2,7 +2,7 @@
 
 ```calc
 input rate = 8 in 0..20     // % per year
-input years = 10 in 1..50
+input years = 10 in 1..500
 rule72 = if(rate > 0, 72 / rate, 0)
 exact = if(rate > 0, ln(2) / ln(1 + rate / 100), 0)
 ```
@@ -15,6 +15,7 @@ conditions with `and` instead of nesting two `when` blocks.
 ::::::when[rate > 0 and years >= exact]
 :::note[Your money doubles]
 Doubling takes :value[exact]{format=fixed:3} years, within your :value[years] years.
+
 The Rule of 72 estimates :value[rule72]{format=fixed:1}.
 :::
 ::::::
@@ -22,7 +23,9 @@ The Rule of 72 estimates :value[rule72]{format=fixed:1}.
 ::::::when[rate > 0 and years < exact]
 :::note[Not doubled yet]
 In :value[years] years the money grows by :value[(1 + rate / 100) ^ years - 1]{format=percent:2};
-doubling takes :value[exact]{format=fixed:3} years. The Rule of 72 estimates :value[rule72]{format=fixed:1}.
+doubling takes :value[exact]{format=fixed:3} years. 
+
+The Rule of 72 estimates :value[rule72]{format=fixed:1}.
 :::
 ::::::
 

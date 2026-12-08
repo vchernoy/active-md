@@ -54,6 +54,9 @@ describe('stepBox and boxWidth', () => {
     expect(stepBox(1, -1, 'any', '0', '')).toBe(0);
     expect(stepBox(2.5, 1, '1', '', '')).toBe(3.5);
     expect(stepBox(0.0000001, 1, '1e-7', '', '')).toBe(0.0000002);
+    // Steps count from the current value, not from min, so a start off min's grid stays on its own grid.
+    expect(stepBox(1000000, 1, '1000', '1', '100000000')).toBe(1001000);
+    expect(stepBox(1000000, -1, '1000', '1', '100000000')).toBe(999000);
   });
   it('fits the widest formatted bound', () => {
     const input = document.createElement('input');

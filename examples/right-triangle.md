@@ -12,7 +12,9 @@ alpha = deg(atan2(a, b))   // the angle opposite a, in degrees
 beta = 90 - alpha          // the angle opposite b
 ```
 
-Sides :slider[Side a]{input=a step=0.1} and :slider[Side b]{input=b step=0.1}.
+Sides :slider[Side a]{input=a step=0.1 output=none} :edit{input=a step=0.1}
+
+and :slider[Side b]{input=b step=0.1 output=none} :edit{input=b step=0.1}
 
 ::triangle[The triangle, to scale]{a=a b=b labels="a, b, c" format=fixed:2}
 

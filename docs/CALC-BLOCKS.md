@@ -240,7 +240,7 @@ More than five after adjustment.
 four top-level names (`taxable`, `low`, `middle`, `high`) with one. A reader of the calc block
 sees one result with its steps grouped. A second year still needs a second block with the same
 steps; scopes alone don't remove that repetition. User functions do: `fn` with a block body
-([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275; on main, in the next release after 0.19.2).
+([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275; released in 0.20.0).
 Lambdas for arrays are #108.
 
 ## Decisions
@@ -262,8 +262,8 @@ Lambdas for arrays are #108.
 Keep a block's rules reusable as a function or lambda body: a call would add immutable parameter
 bindings in a new scope and then evaluate the block. That leaves room for user functions, `match`
 or `case` branches, and lambdas for array operations (#108). User-defined functions were out of
-scope here; they were since built this way ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275; on
-main, in the next release after 0.19.2). Still out of scope: arrays, loops/scan, optional types.
+scope here; they were since built this way ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275;
+released in 0.20.0). Still out of scope: arrays, loops/scan, optional types.
 
 ## Test plan (historical)
 

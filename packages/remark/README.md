@@ -29,7 +29,7 @@ const { html, messages } = renderActive(markdown, { locale: 'en-US' });
 - GFM, plus callouts `:::note|tip|warning|danger|important|exercise` (optional `[Title]`) and `:::details[Summary]`.
 - Unknown directives (`Note:this`, `:span[x]`) are put back as the text they came from.
 
-Calc expressions anywhere (calc blocks, `:value[…]`, `when`, quoted attributes, `{{…}}`) may use Calc blocks `{ defs; result }` (0.19.0) and, on main in the next release (after 0.19.2), calls to user functions defined with `fn`. Quote an attribute that holds a block: `max="{ u = 10; u * 100 }"`.
+Calc expressions anywhere (calc blocks, `:value[…]`, `when`, quoted attributes, `{{…}}`) may use Calc blocks `{ defs; result }` (0.19.0) and (0.20.0) calls to user functions defined with `fn`. Quote an attribute that holds a block: `max="{ u = 10; u * 100 }"`.
 
 Every directive and attribute is listed in [docs/CONTROLS.md](../../docs/CONTROLS.md).
 

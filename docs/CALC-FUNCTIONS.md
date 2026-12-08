@@ -1,7 +1,6 @@
 # Calc functions: named blocks with parameters
 
-Status: **implemented on main** (#275), in the next release (after 0.19.2; the CHANGELOG lists it
-under "Unreleased"). Decisions F1–F5 were taken as recommended below; F6 and F7 are deferred.
+Status: **implemented** (#275), released in 0.20.0. Decisions F1–F5 were taken as recommended below; F6 and F7 are deferred.
 The static analysis has no type inference yet, since every value is a number. This note was
 written as the design before the implementation; passages that describe the plan say so, and
 "Implemented" notes record what the code does. It builds on Calc blocks
@@ -9,7 +8,7 @@ written as the design before the implementation; passages that describe the plan
 parameter bindings in a new scope and then evaluate the block". It replaces the sketches in DESIGN
 §4.2 (`cost(n) = n * 1500`) and §4.6 (clauses). Recursion (§4.7) stays out.
 
-Baseline: written against ActiveMD 0.19.2, which does not have functions.
+Baseline: written against ActiveMD 0.19.2, before functions; they shipped in 0.20.0.
 
 ## The form
 

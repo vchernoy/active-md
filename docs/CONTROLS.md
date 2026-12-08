@@ -35,7 +35,7 @@ fn name(param, …) { local = expr; expr }
 - `in a..b` is optional for number fields and required for sliders (or give the slider `min` and `max`).
 - Definitions are single assignment and define-before-use. Statements are separated by newlines or `;`.
 - Blocks (0.19.0): `{ defs; result }` is an expression with immutable local definitions and exactly one result, usable wherever an expression is (definitions, `:value[…]`, `when`, quoted attributes, `{{ … }}`). Locals are visible from their definition to the end of the block. In `{{…}}` put a space before a block: `{{ { y = 2; y } }}`. See [CALC-BLOCKS.md](CALC-BLOCKS.md).
-- Functions (on main, in the next release after 0.19.2): `fn name(params) { … }` is a top-level statement; its body is a block. A call, `name(args)`, is an expression valid in later definitions and in bindings; it must be constant where the site needs a `constexpr`. A body sees its parameters and names defined above the `fn`, and calls only functions defined above it. See [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md).
+- Functions (0.20.0): `fn name(params) { … }` is a top-level statement; its body is a block. A call, `name(args)`, is an expression valid in later definitions and in bindings; it must be constant where the site needs a `constexpr`. A body sees its parameters and names defined above the `fn`, and calls only functions defined above it. See [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md).
 
 ## Showing values
 

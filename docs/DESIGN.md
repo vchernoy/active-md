@@ -1,7 +1,7 @@
 # active-md: design
 
-Status: **design intent, partly implemented** (packages at 0.19.2). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), and the TeX depth limit (0.19.1). User functions, `fn name(params) { … }` ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), are on main, in the next release (after 0.19.2).
-Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, function clauses (§4.6; user functions themselves are on main, in the next release, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
+Status: **design intent, partly implemented** (packages at 0.20.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), and user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275).
+Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
 ## 0. Version 0 (first release)
@@ -93,7 +93,7 @@ It's built for authors writing prose, not for programmers writing code.
 | **Model** | `calc` blocks, read in document order | The program: inputs, definitions, functions |
 | **Input** | `input x: number = 100 in 0..1000` | The reader can change its value. It has a type, an optional default, an optional range and an optional "may be missing". |
 | **Definition** | `y = 10 * x` | An immutable value, recomputed when what it depends on changes |
-| **Function** | `fn f(a, b) { a * b + rate }` | Pure; the body is a Calc block. Can use names defined above it and call only functions defined above it. On main, in the next release ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)). |
+| **Function** | `fn f(a, b) { a * b + rate }` | Pure; the body is a Calc block. Can use names defined above it and call only functions defined above it. Since 0.20.0 ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)). |
 | **Binding** | Markdown directive | Connects a name or expression to a place in the text |
 | **Control** | `:edit{input=x}`, `:slider{input=x}` | An editable binding; several controls may edit the same input |
 | **View** | `:value[y]`, `{{y}}` in math, table cells | Read-only. Any number of them. |
@@ -118,7 +118,7 @@ It's built for authors writing prose, not for programmers writing code.
 - **Names:**
   - letters (Latin and Cyrillic), digits and `_`, not starting with a digit;
   - case-sensitive;
-  - keywords are reserved: `input`, `in`, `if`, `and`, `or`, `not` and `fn` (`RESERVED` in `packages/calc/src/builtins.ts`; `fn` on main, in the next release after 0.19.2). The design also reserves `cond`, `else`, `true`, `false` and `missing` for proposed features; the implementation does not reject them yet.
+  - keywords are reserved: `input`, `in`, `if`, `and`, `or`, `not` and `fn` (`RESERVED` in `packages/calc/src/builtins.ts`; `fn` since 0.20.0). The design also reserves `cond`, `else`, `true`, `false` and `missing` for proposed features; the implementation does not reject them yet.
 - **Numbers in source:**
   - a `.` decimal point: `1500.5`;
   - optional `_` separators: `1_500_000`;
@@ -197,7 +197,7 @@ sign = if(x < 0, -1, x > 0, 1, 0)
 
 ### 4.6 Functions with clauses (v2)
 
-Status: proposal for clauses. User functions are implemented on main, in the next release (after 0.19.2), as `fn name(params) { … }` with a Calc block as the body: see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md) (#275). They replace the `cost(n) = …` sketch in §4.2; clause-style matching could come back later as `match` inside a body.
+Status: proposal for clauses. User functions are implemented (0.20.0) as `fn name(params) { … }` with a Calc block as the body: see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md) (#275). They replace the `cost(n) = …` sketch in §4.2; clause-style matching could come back later as `match` inside a body.
 
 ```calc
 f(0, 0) = 1
@@ -217,7 +217,7 @@ f(m, n) = m + n      // tried top to bottom; the first clause that matches wins
 
 Status: proposal (it needs §4.6 functions first).
 
-User functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), on main, in the next release) keep recursion out: a function calls only functions defined above it, so the call graph has no cycles.
+User functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), 0.20.0) keep recursion out: a function calls only functions defined above it, so the call graph has no cycles.
 
 A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `simplify.ts`). Most documents should not need recursion: lists with `map`, `scan` and `fold` cover loops.
 
@@ -286,7 +286,7 @@ The following v1–v3 entries are proposals unless already described above:
 | Shapes in one drawing | 600 | `visuals.ts` |
 | Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
 
-**Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. User functions are on main, in the next release.
+**Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. User functions are in 0.20.0.
 
 Quiz metadata has its own budgets (§7, normalized quiz metadata).
 
@@ -353,7 +353,7 @@ parse(blocks: readonly { id: string; text: string }[], limits?: Limits): Program
 //          functions?: Map<name, UserFunction> (valid user functions; index is -1 for them),
 //          broken (names whose definition failed), diagnostics
 // Expr includes { kind: 'block', defs: LocalDefinition[], result } (0.19.0);
-// LocalDefinition = { name, nameSpan, expr, span } is exported. 'function' and functions are on main, next release.
+// LocalDefinition = { name, nameSpan, expr, span } is exported. 'function' and functions since 0.20.0.
 evaluate(program, values?: ReadonlyMap<string, number>, limits?): Map<string, Result>   // pure
 // Result: { kind: 'value', value: number } | { kind: 'error', message, span? }
 
@@ -1116,7 +1116,7 @@ This needs a maintainer decision under TypeBridge's AGENTS.md, recorded in the T
 
 ## 12. Version plan
 
-Status: the original plan. Releases took another order (0.1–0.19, see [CHANGELOG.md](../CHANGELOG.md) and the status at the top): numbers only so far, with select and radio controls, scored quizzes with single and multiple choice, charts drawn from scalar values, and Calc blocks (0.19.0). User functions without clauses are on main, in the next release. Booleans, text, missing values, checkbox inputs, lists, tables, function clauses, recursion, the React wrapper, matrix/finance built-ins and units remain planned.
+Status: the original plan. Releases took another order (0.1–0.20, see [CHANGELOG.md](../CHANGELOG.md) and the status at the top): numbers only so far, with select and radio controls, scored quizzes with single and multiple choice, charts drawn from scalar values, Calc blocks (0.19.0) and user functions without clauses (0.20.0). Booleans, text, missing values, checkbox inputs, lists, tables, function clauses, recursion, the React wrapper, matrix/finance built-ins and units remain planned.
 
 | Version | Contents |
 |---|---|

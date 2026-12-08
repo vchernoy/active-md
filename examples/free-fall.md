@@ -16,7 +16,8 @@ moon = 1.62
 mars = 3.71
 jupiter = 24.79
 g = if(planet == earthPlace, earth, planet == moonPlace, moon, planet == marsPlace, mars, planet == jupiterPlace, jupiter, custom)
-t = sqrt(2 * h / g)          // s
+fn fallTime(gravity) { sqrt(2 * h / gravity) }   // s, from height h
+t = fallTime(g)
 v = g * t                    // m/s
 kmh = v * 3.6
 ```
@@ -39,13 +40,13 @@ The stone falls for **:value[t]{format=fixed:2} s** and hits the ground at :valu
 
 $$ h = \frac{g \cdot t^2}{2} \;\Rightarrow\; t = \sqrt{\frac{2h}{g}} = \sqrt{\frac{2 \cdot {{h}} \,\text{m}}{ {{g}} \,\text{m/s²}}} \approx {{t | fixed:2}}\,\text{s} $$
 
-$$ v = g t \approx {{v | fixed:1}}\,\text{m/s} $$
+$$ v = g \cdot t \approx {{v | fixed:1}}\,\text{m/s} $$
 
 :::bars[Fall time from this height, in seconds]{format=fixed:2}
-::bar[Earth]{value="sqrt(2 * h / earth)"}
-::bar[Moon]{value="sqrt(2 * h / moon)" color=4}
-::bar[Mars]{value="sqrt(2 * h / mars)" color=2}
-::bar[Jupiter]{value="sqrt(2 * h / jupiter)" color=6}
+::bar[Earth]{value="fallTime(earth)"}
+::bar[Moon]{value="fallTime(moon)" color=4}
+::bar[Mars]{value="fallTime(mars)" color=2}
+::bar[Jupiter]{value="fallTime(jupiter)" color=6}
 :::
 
 :::tip[Why the Moon is so slow]

@@ -9,8 +9,13 @@ input minutes = 52 in 0..59
 input seconds = 30 in 0..59
 time = max(hours * 3600 + minutes * 60 + seconds, 1)   // s, at least 1 so nothing divides by zero
 pace = time / km                               // s per km
-paceMin = floor(pace / 60)
-paceSec = floor(pace % 60)
+fn wholeMinutes(s) { floor(s / 60) }        // of a time in seconds
+fn restSeconds(s) { floor(s % 60) }         // seconds after the whole minutes
+fn wholeHours(s) { floor(s / 3600) }
+fn restMinutes(s) { floor(s % 3600 / 60) }  // minutes after the whole hours
+fn riegel(d) { time * (d / km) ^ 1.06 }     // Riegel's predicted time for d km, s
+paceMin = wholeMinutes(pace)
+paceSec = restSeconds(pace)
 speed = km / (time / 3600)                     // km/h
 half = 21.0975 * pace                          // s
 marathon = 42.195 * pace                       // s
@@ -26,10 +31,10 @@ $$ \text{pace} = \frac{t}{d} = \frac{ {{time}}\,\text{s} }{ {{km}}\,\text{km} } 
 
 | Distance | Time |
 |---|---|
-| 5 km | :value[floor(5 * pace / 60)] min :value[floor(5 * pace % 60)] s |
-| 10 km | :value[floor(10 * pace / 60)] min :value[floor(10 * pace % 60)] s |
-| Half marathon | :value[floor(half / 3600)] h :value[floor(half % 3600 / 60)] min |
-| Marathon | **:value[floor(marathon / 3600)] h :value[floor(marathon % 3600 / 60)] min** |
+| 5 km | :value[wholeMinutes(5 * pace)] min :value[restSeconds(5 * pace)] s |
+| 10 km | :value[wholeMinutes(10 * pace)] min :value[restSeconds(10 * pace)] s |
+| Half marathon | :value[wholeHours(half)] h :value[restMinutes(half)] min |
+| Marathon | **:value[wholeHours(marathon)] h :value[restMinutes(marathon)] min** |
 
 :::bars[Minutes at this pace]{format=fixed:1}
 ::bar[5 km]{value="5 * pace / 60"}
@@ -42,6 +47,6 @@ $$ \text{pace} = \frac{t}{d} = \frac{ {{time}}\,\text{s} }{ {{km}}\,\text{km} } 
 :::note[Real races are slower]
 Holding one pace for longer gets harder. A common rule of thumb (Riegel's) predicts a time
 $t_2 = t_1 \cdot (d_2 / d_1)^{1.06}$: for a marathon that is about
-**:value[floor(time * (42.195 / km) ^ 1.06 / 3600)] h :value[floor(time * (42.195 / km) ^ 1.06 % 3600 / 60)] min**.
+**:value[wholeHours(riegel(42.195))] h :value[restMinutes(riegel(42.195))] min**.
 :::
 ::::

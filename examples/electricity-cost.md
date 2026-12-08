@@ -16,6 +16,7 @@ watts = if(appliance == 1, kettle, appliance == 2, heater, appliance == 3, fridg
 kwhDay = watts * hours / 1000
 perMonth = kwhDay * 30 * price
 perYear = kwhDay * 365 * price
+fn yearlyCost(w) { w * hours * 365 / 1000 * price }   // $ a year for w watts at these hours
 ```
 
 :::select[Appliance]{input=appliance}
@@ -40,11 +41,11 @@ Used :edit[Hours per day]{input=hours step=0.5} hours a day, at \$:edit[Price pe
 | Per year | :value[kwhDay * 365]{format=int} kWh | **\$:value[perYear]{format=fixed:0}** |
 
 :::bars[Cost per year at these hours and this price, \$]{format=fixed:0}
-::bar[Kettle]{value="kettle * hours * 365 / 1000 * price"}
-::bar[Space heater]{value="heater * hours * 365 / 1000 * price"}
-::bar[Fridge]{value="fridge * hours * 365 / 1000 * price"}
-::bar[Laptop]{value="laptop * hours * 365 / 1000 * price"}
-::bar[LED bulb]{value="bulb * hours * 365 / 1000 * price"}
+::bar[Kettle]{value="yearlyCost(kettle)"}
+::bar[Space heater]{value="yearlyCost(heater)"}
+::bar[Fridge]{value="yearlyCost(fridge)"}
+::bar[Laptop]{value="yearlyCost(laptop)"}
+::bar[LED bulb]{value="yearlyCost(bulb)"}
 :::
 
 A fridge's compressor runs only part of the time: about 8 hours a day is typical.

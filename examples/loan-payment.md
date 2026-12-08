@@ -18,26 +18,15 @@ firstInterest = amount * r           // interest in the first payment
 firstPrincipal = payment - firstInterest
 
 // total interest over other terms, at the same rate
-i10 = {
-  n = 10 * 12
+fn interestOver(years) {
+  n = years * 12
   factor = (1 + r) ^ n
   amount * r * n * factor / (factor - 1) - amount
 }
-i15 = {
-  n = 15 * 12
-  factor = (1 + r) ^ n
-  amount * r * n * factor / (factor - 1) - amount
-}
-i20 = {
-  n = 20 * 12
-  factor = (1 + r) ^ n
-  amount * r * n * factor / (factor - 1) - amount
-}
-i30 = {
-  n = 30 * 12
-  factor = (1 + r) ^ n
-  amount * r * n * factor / (factor - 1) - amount
-}
+i10 = interestOver(10)
+i15 = interestOver(15)
+i20 = interestOver(20)
+i30 = interestOver(30)
 ```
 
 | Loan | |

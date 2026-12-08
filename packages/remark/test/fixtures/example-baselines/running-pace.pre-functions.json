@@ -1,0 +1,26 @@
+{
+ "calc": "input km = 10 in 0.1..100\ninput hours = 0 in 0..10\ninput minutes = 52 in 0..59\ninput seconds = 30 in 0..59\ntime = max(hours * 3600 + minutes * 60 + seconds, 1)   // s, at least 1 so nothing divides by zero\npace = time / km                               // s per km\npaceMin = floor(pace / 60)\npaceSec = floor(pace % 60)\nspeed = km / (time / 3600)                     // km/h\nhalf = 21.0975 * pace                          // s\nmarathon = 42.195 * pace                       // s",
+ "bindings": [
+  "paceMin",
+  "paceSec",
+  "speed",
+  "time",
+  "km",
+  "pace",
+  "floor(5 * pace / 60)",
+  "floor(5 * pace % 60)",
+  "floor(10 * pace / 60)",
+  "floor(10 * pace % 60)",
+  "floor(half / 3600)",
+  "floor(half % 3600 / 60)",
+  "floor(marathon / 3600)",
+  "floor(marathon % 3600 / 60)",
+  "5 * pace / 60",
+  "10 * pace / 60",
+  "half / 60",
+  "marathon / 60",
+  "km < 42.195",
+  "floor(time * (42.195 / km) ^ 1.06 / 3600)",
+  "floor(time * (42.195 / km) ^ 1.06 % 3600 / 60)"
+ ]
+}

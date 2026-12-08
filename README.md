@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.19.2 release documentation (publication is verified through the release workflow). User functions (`fn`, below) are on main, in the next release. Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.20.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 **[Try it live: API throughput and rate limits](https://vchernoy.xyz/active-md/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 
@@ -162,9 +162,9 @@ Tax: :value[tax]{format=fixed:0}, or :value[{ net = income - tax; net / 12 }]{fo
 
 Locals are separated by newlines or `;`, visible from their definition to the end of the block, and may shadow outer names; only the locals the result needs are evaluated, and an unused one gets a warning. Blocks work in calc blocks, `:value[…]`, `when` conditions and quoted attributes (`max="{ u = 10; u * 100 }"`); a constant block can be an input default or range end. In `{{…}}` a block needs a space after the opening braces: `{{ { y = x * 2; y } }}`. See [docs/CALC-BLOCKS.md](docs/CALC-BLOCKS.md).
 
-## Functions (next release)
+## Functions (0.20.0)
 
-On main, in the next release (after 0.19.2): `fn name(params) { … }` defines a function whose body is a Calc block.
+`fn name(params) { … }` defines a function whose body is a Calc block.
 
 ````markdown
 ```calc

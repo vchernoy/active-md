@@ -182,7 +182,7 @@
 /* ---------- Shared control rules (every known style; unknown names stay plain) ---------- */
 
 /* Text fields and dropdowns */
-:is([data-active-style="sketch"], [data-active-style="brutal"], [data-active-style="notebook"], [data-active-style="chalkboard"], .active-sketch) .active-doc :is(.active-input input[type="number"], .active-answer, .active-input select) {
+:is([data-active-style="sketch"], [data-active-style="brutal"], [data-active-style="notebook"], [data-active-style="chalkboard"], .active-sketch) .active-doc :is(.active-input input[type="number"], .active-input input[data-active-format], .active-answer, .active-input select) {
   border: var(--as-border) solid var(--as-ink);
   border-radius: var(--as-shape-1);
   background: var(--as-paper);
@@ -193,7 +193,7 @@
   border-radius: var(--as-shape-2);
 }
 /* Notebook: answers are written on the line. */
-[data-active-style="notebook"] .active-doc :is(.active-input input[type="number"], .active-answer) {
+[data-active-style="notebook"] .active-doc :is(.active-input input[type="number"], .active-input input[data-active-format], .active-answer) {
   border-width: 0 0 var(--as-border);
   border-radius: 0;
   font-family: var(--as-font);

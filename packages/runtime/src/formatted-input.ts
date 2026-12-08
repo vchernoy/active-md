@@ -78,6 +78,9 @@ export function stepBox(value: number, direction: 1 | -1, step: string, min: str
 
 /** Characters needed for the widest value the box can show, plus one, within 3..14. */
 export function boxWidth(box: BoxFormat, min: string, max: string, current: string): number {
-  const lengths = [min, max].filter(text => text.trim() && Number.isFinite(Number(text))).map(text => showBox(Number(text), box).length);
-  return Math.max(3, Math.min(14, Math.max(current.length, ...lengths) + 1));
+  const bounds = [min, max].filter(text => text.trim() && Number.isFinite(Number(text)));
+  const lengths = bounds.map(text => showBox(Number(text), box).length);
+  // Like a plain number box (inputWidth): without both bounds, 8 characters or more when the start needs it.
+  const least = bounds.length < 2 ? 8 : 3;
+  return Math.max(least, Math.min(14, Math.max(current.length, ...lengths) + 1));
 }

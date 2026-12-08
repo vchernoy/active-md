@@ -64,6 +64,11 @@ describe('stepBox and boxWidth', () => {
     input.dataset.activeFormat = 'int';
     const box = boxFormat(input, 'en-US')!;
     expect(boxWidth(box, '0', '100000000', '1,500,000')).toBe('100,000,000'.length + 1);
+    // Without both bounds: at least 8, like a plain number box, so a formatted and a plain 1000 are equally wide.
+    expect(boxWidth(box, '', '', '1,000')).toBe(8);
+    expect(boxWidth(box, '0', '', '1,000')).toBe(8);
+    expect(boxWidth(box, '', '', '123,456,789')).toBe(12);
+    expect(boxWidth(box, '0', '100', '50')).toBe(4);
   });
 });
 

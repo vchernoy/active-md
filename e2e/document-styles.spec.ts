@@ -141,6 +141,18 @@ test.describe('playground', () => {
     }
   });
 
+  test('without a range, a formatted box and a plain box of the same value are equally wide', async ({ page }) => {
+    await page.goto(url);
+    await page.locator('#mode-edit').click();
+    await page.locator('#source').fill('```calc\ninput a = 1000\ninput b = 1000\ninput c = 1000 in 0..10000\ninput d = 1000 in 0..10000\n```\n\n'
+      + ':edit{input=a}\n:edit{input=b format=int}\n\n:edit{input=c}\n:edit{input=d format=int}');
+    await page.locator('#mode-view').click();
+    const width = (name: string) => page.locator(`#doc input[data-active-input="${name}"]`).evaluate(el => el.getBoundingClientRect().width);
+    expect(await width('b')).toBe(await width('a'));
+    // With a range both fit the widest bound; the formatted one also counts its separators ("10,000").
+    expect(await width('d')).toBeGreaterThan(await width('c'));
+  });
+
   test('Style lists every document style, applies the choice and remembers it after reload', async ({ page }) => {
     await page.goto(url);
     const select = page.getByRole('combobox', { name: 'Style' });

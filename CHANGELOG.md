@@ -7,6 +7,7 @@ All three packages share one version.
 - A control whose `step` can't reach the input's starting value now explains why and how to fix it: the step counts from the start of the range, so the message lists the first few values it reaches and suggests starts that would work. For `input records = 1000000 in 1..100000000` with `step=1000` it says to start the range at 0 or 1000, or use another step.
 - A formatted `:edit` box (`format=int` or `format=fixed:N`) no longer requires its `step` to reach the starting value. It is a text box whose arrow keys and step buttons add the step to the current value, so nothing is snapped: `input records = 1000000 in 1..100000000` with `step=1000` now works and steps 1,000,000 → 1,001,000. Sliders and plain number boxes still check, since the browser snaps them to the step.
 - Styles: a formatted `:edit` box (`format=…`) now looks like a plain number box in the playground and in the sketch, brutal, notebook and chalkboard styles. Their rules only matched `input[type="number"]`, so the formatted box, a text box, kept the browser's default dark square border. The room a formatted box keeps for its arrows now wins over any padding a style or host page sets, so long values no longer run under the arrows.
+- A formatted `:edit` box's arrows now behave like a number box's: with a mouse or trackpad they show only while the box is hovered or focused (touch screens still always show them), and while the box has focus the wheel or a trackpad swipe over it steps it. An unfocused box lets the page scroll.
 
 ## 0.19.1
 

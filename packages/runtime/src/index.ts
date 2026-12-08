@@ -655,8 +655,17 @@ function addStepper(input: HTMLInputElement, stepBy: (direction: 1 | -1) => void
   stepper.addEventListener('pointerdown', press);
   for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) stepper.addEventListener(type, stop);
   doc.defaultView?.addEventListener('blur', stop);
+  // Like a number box in Chromium: while the box has focus, the wheel or a trackpad swipe over it steps once per
+  // event, up for away from the reader. An unfocused box lets the page scroll, and pinch-zoom (ctrlKey) passes.
+  const wheel = (event: WheelEvent): void => {
+    if (doc.activeElement !== input || event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    stepBy(event.deltaY < 0 ? 1 : -1);
+  };
+  wrap.addEventListener('wheel', wheel, { passive: false });
   return () => {
     stop();
+    wrap.removeEventListener('wheel', wheel);
     doc.defaultView?.removeEventListener('blur', stop);
     steppers.delete(input);
     wrap.replaceWith(input);

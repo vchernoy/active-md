@@ -505,7 +505,10 @@ re-formats on `change` when that keeps every digit, steps with ArrowUp/ArrowDown
 within min/max, adds two step buttons inside the box's right edge (browsers draw
 arrows only on `type="number"`; a press steps once, holding repeats, the button
 at a bound is disabled; they are skipped by Tab and `aria-hidden` because the
-spin button already steps from the keyboard, and destroy removes them, #197), keeps `aria-valuenow/valuetext` on the last accepted value and
+spin button already steps from the keyboard, and destroy removes them, #197;
+with a fine pointer they show only on hover or focus, and while the box has
+focus a wheel or trackpad event over it steps once, as Chromium does for a
+number box), keeps `aria-valuenow/valuetext` on the last accepted value and
 shows values from peers or the session unrounded when the format would round
 them. Plain `:edit` is unchanged.
 

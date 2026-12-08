@@ -1066,7 +1066,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       // HTML measures steps from min, or from the value attribute when there is no min.
       const base = lo ?? shown;
       if (step !== undefined && !onStep(shown, base, step as number))
-        return fail(`${name} starts at ${shown}, which step ${step} from ${base} can't reach`);
+        return fail(offStepMessage(name, shown, base, step as number));
       const inferred = widget === 'slider' ? sliderStep(lo!, hi!) : undefined;
       const controlStep: number | string = (step as number | undefined) ?? (inferred !== undefined && onStep(shown, base, inferred) ? inferred : 'any');
       // A formatted number box (#190) is a text box that groups digits; it must be able to show every value it can hold.
@@ -1206,6 +1206,22 @@ export function remarkActive(options: ActiveOptions = {}) {
 }
 
 /** Whether value = base + k·step for a whole k (within floating-point noise). */
+/**
+ * Says why an explicit step misses the starting value and how to fix it: the step counts from the range's start,
+ * so show that sequence and the nearest starts that would reach the value.
+ */
+function offStepMessage(name: string, value: number, base: number, step: number): string {
+  const tidy = (n: number) => Number(n.toPrecision(15));
+  const sequence = [0, 1, 2].map(k => tidy(base + k * step)).join(', ');
+  // The starts nearest to the current one that the value is a whole number of steps from: one just above, one just below.
+  const above = value - Math.floor((value - base) / step) * step;
+  // Round away float noise only when the rounded start still reaches the value; suggest only starts that do.
+  const start = (raw: number) => (onStep(value, tidy(raw), step) ? tidy(raw) : raw);
+  const starts = [start(above - step), start(above)].filter(s => s <= value && (base < 0 || s >= 0) && onStep(value, s, step));
+  const fix = starts.length ? `start the range at ${starts.join(' or ')}, or ` : '';
+  return `${name} starts at ${value}, but step ${step} counts from ${base} (${sequence}, …) and never reaches it: ${fix}use a step that does`;
+}
+
 function onStep(value: number, base: number, step: number): boolean {
   const k = (value - base) / step;
   return Math.abs(k - Math.round(k)) < 1e-9;

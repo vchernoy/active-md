@@ -75,6 +75,10 @@
   width: min(200px, 50vw);
   max-width: 100%;
 }
+/* An inline slider's own readout sits on the text baseline, like a :value next to it, instead of
+   centering on the slider and riding a pixel or two below the words around it. */
+.active-doc :not(.active-control) > .active-input-slider:has(> output) { vertical-align: baseline; }
+.active-doc :not(.active-control) > .active-input-slider > output { align-self: baseline; }
 .active-doc .active-input input[aria-invalid="true"] {
   outline: 2px solid currentColor;
   outline-offset: 2px;

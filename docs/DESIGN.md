@@ -530,6 +530,10 @@ error, and `format` together with `output=none` is an error (it would have no
 effect). Without either attribute the output is unchanged. Legacy
 `:input[x]{widget=slider}` keeps its unformatted readout.
 
+Inline, the readout sits on the text baseline, so `:slider{input=x}%` reads like
+`:slider{input=x output=none} :value[x]%`; the slider stays centred on the line
+(#271). In a control group the readout keeps its grid column instead.
+
 ```markdown
 :slider[US share]{input=vti step=5 output=none} US :value[vti]{format=pct}
 :slider[Share]{input=share format=percent:0}

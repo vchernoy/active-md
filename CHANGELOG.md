@@ -9,6 +9,7 @@ All three packages share one version.
 - Styles: a formatted `:edit` box (`format=…`) now looks like a plain number box in the playground and in the sketch, brutal, notebook and chalkboard styles. Their rules only matched `input[type="number"]`, so the formatted box, a text box, kept the browser's default dark square border. The room a formatted box keeps for its arrows now wins over any padding a style or host page sets, so long values no longer run under the arrows.
 - A number box without both bounds (no `in a..b`, `min` or `max`) is now as wide as a formatted box of the same value: both take 8 characters, or more when the starting value needs it (up to 12, or 14 with separators). Before, a plain box always took 8 and a formatted one only its starting value's length, so `:edit{input=x}` and `:edit{input=x format=int}` next to each other differed.
 - A formatted `:edit` box's arrows now behave like a number box's: with a mouse or trackpad they show only while the box is hovered or focused (touch screens still always show them), and while the box has focus the wheel or a trackpad swipe over it steps it. An unfocused box lets the page scroll.
+- An inline slider's own readout now sits on the text baseline, like a `:value` next to a slider with `output=none` (#271). It was centred on the slider, so `:slider{input=x}%` showed the number about a pixel below the `%` after it. The slider itself stays centred on the line; sliders without a readout and sliders in a control group are unchanged.
 
 ## 0.19.1
 

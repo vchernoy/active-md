@@ -36,12 +36,16 @@ function pick(id: string): void {
   picker.dispatchEvent(new Event('change'));
 }
 
-it('offers every bundled example after the placeholder', async () => {
+it('offers every bundled example after the placeholder, in one labelled group per index heading', async () => {
   const { EXAMPLES } = await import('../src/examples');
   await open();
-  const options = [...(document.getElementById('examples') as HTMLSelectElement).options].map(o => [o.value, o.text]);
+  const picker = document.getElementById('examples') as HTMLSelectElement;
+  const options = [...picker.options].map(o => [o.value, o.text]);
   expect(options).toEqual([['', 'Choose…'], ...EXAMPLES.map(e => [e.id, e.label])]);
-  expect(options[1]).toEqual(['compound-interest', 'Compound interest']);
+  expect(options[1]).toEqual(['api-throughput', 'How long will it take to fetch 1 million records?']);
+  const groups = [...picker.querySelectorAll('optgroup')];
+  expect(groups.map(g => g.label)).toEqual(['Tech', 'Finance', 'Math and science', 'Toy examples', 'Controls and syntax']);
+  expect([...groups[1]!.querySelectorAll('option')].map(o => o.value)).toEqual(['compound-interest', 'loan-payment', 'loan-flow', 'portfolio-pie']);
 });
 
 it('restores reader values after reload until Reset values, without touching source', async () => {

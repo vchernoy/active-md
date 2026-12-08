@@ -212,12 +212,21 @@ try {
 setStyle(savedStyle, false);
 styleSelect.addEventListener('change', () => setStyle(activeStyle(styleSelect.value)));
 
-// Examples picker (#203): every file in examples/, labelled and ordered by examples/README.md. On the
+// Examples picker (#203): every file in examples/, labelled, ordered and grouped by examples/README.md. On the
 // regular Playground the default example replaces the draft (after confirmation), as Example always
 // did; any other example opens at its own ?example= address, so the draft is kept. Choosing the
 // example already shown resets it to the authored text.
 const picker = $<HTMLSelectElement>('examples');
-for (const { id, label } of EXAMPLES) picker.add(new Option(label, id));
+// One <optgroup> per index heading: the browser draws each group's name as a separator.
+for (const { id, label, group } of EXAMPLES) {
+  let optgroup = picker.lastElementChild;
+  if (!(optgroup instanceof HTMLOptGroupElement) || optgroup.label !== group) {
+    optgroup = document.createElement('optgroup');
+    (optgroup as HTMLOptGroupElement).label = group;
+    picker.append(optgroup);
+  }
+  optgroup.append(new Option(label, id));
+}
 picker.value = '';
 picker.addEventListener('change', () => {
   const chosen = findExample(picker.value);

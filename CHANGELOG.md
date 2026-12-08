@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Playground: the Examples picker groups the examples under labelled separators, most interesting first: Tech (fetching 1 million records, queue recovery, monitor and cable), Finance, Math and science, Toy examples, then Controls and syntax. Groups and order come from the `##` headings in `examples/README.md` (#290).
 - An error inside a function body now names the document line of the call (#286). Before, the line was counted inside the call's own calc block, so a call in a later block said "line 1". `parse` takes an optional `line` per block (the document line where its text starts); `renderActive` passes it, and the rendered root carries the lines as `data-active-calc-lines` so `mount` names the same ones. A call in a binding (`:value[inv(0)]`, math, `when`), whose error is shown where the call is, now says only the function: "division by zero (in inv)". Spans stay block-relative, so diagnostics are positioned as before. Without block lines (a host calling `parse` directly, or an older renderer), lines count from 1 in each block, as before.
 
 ## 0.20.0

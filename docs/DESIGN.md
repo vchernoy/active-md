@@ -1189,10 +1189,12 @@ source still matches.
 
 The **Examples** picker lists every file in `examples/`, bundled at build time
 (`import.meta.glob` in `apps/playground/src/examples.ts`); nothing is fetched at run time,
-and an unknown `?example=` name resolves to nothing. Labels and order come from the link
-text in `examples/README.md`, which CI already requires to list every example; the
-default, `examples/compound-interest.md`, comes first. It is also what a first visit
-shows; there is no separate built-in sample. The earlier names `?example=sample` and
+and an unknown `?example=` name resolves to nothing. Labels, order and groups come from
+`examples/README.md`, which CI already requires to list every example: each link's text is
+its label, and the `##` heading it is listed under is its group, shown as a labelled
+`<optgroup>` separator (Tech, Finance, Math and science, Toy examples, then Controls and
+syntax). The default, `examples/compound-interest.md` (in Finance), is not listed first,
+but it is what a first visit shows; there is no separate built-in sample. The earlier names `?example=sample` and
 `?example=api-rate-limit` still resolve. On the regular Playground the default example
 replaces the draft in place after confirmation, as the old Example button did. Any other
 example opens at its own `?example=` address, so the regular draft

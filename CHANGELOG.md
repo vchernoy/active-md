@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- A control whose `step` can't reach the input's starting value now explains why and how to fix it: the step counts from the start of the range, so the message lists the first few values it reaches and suggests starts that would work. For `input records = 1000000 in 1..100000000` with `step=1000` it says to start the range at 0 or 1000, or use another step.
+
 ## 0.19.1
 
 - Math: a formula whose groups (`{…}`, `\left…\right`, `\begin…\end`) nest more than 100 levels deep is not handed to KaTeX (#243). It shows the same red error as in 0.19.0, "the formula is nested too deeply", but at a fixed depth instead of wherever the stack runs out. The depth is counted from the source, skipping `%` comments and `\verb` text; nesting built by macros (`\def`, `\newcommand`) is still covered only by the catch (#250). KaTeX's parser has no depth limit; `\frac{` overflowed at about 600 levels in Node and about 300 on half the stack. The author now also gets a positioned error in `renderActive(…).messages`, and a warning when the formula fits now but some values (a negative number before `^` adds 3 levels) would push it past the limit. New exports: `MAX_TEX_DEPTH` and `texDepth`.

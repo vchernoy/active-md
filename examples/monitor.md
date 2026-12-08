@@ -4,13 +4,38 @@ Pick a monitor. See how sharp it is, how big it is, and how much data it needs. 
 DisplayPort link can carry it.
 
 ```calc
+FHD_1920_1080 = 1
+QHD_2560_1440 = 2
+UHD_4K_3840_2160 = 3 
+Resolution_5K_5120_2880 = 4
+Resolution_6K_6016_3384 = 5
+Resolution_8K_7680_4320 = 6
+Ultrawide_3440_1440 = 7
+SuperUltrawide_5120_1440 = 8
+
 input preset = 3 in 1..8
 input diagonal = 27 in 10..65
 input refresh = 60 in 24..500
 input depth = 8 in 8..10
 input crisp = 200 in 100..400
-width = if(preset == 1, 1920, preset == 2, 2560, preset == 3, 3840, preset == 4, 5120, preset == 5, 6016, preset == 6, 7680, preset == 7, 3440, 5120)
-height = if(preset == 1, 1080, preset == 2, 1440, preset == 3, 2160, preset == 4, 2880, preset == 5, 3384, preset == 6, 4320, preset == 7, 1440, 1440)
+width = if(
+    preset == FHD_1920_1080, 1920, 
+    preset == QHD_2560_1440, 2560, 
+    preset == UHD_4K_3840_2160, 3840, 
+    preset == Resolution_5K_5120_2880, 5120, 
+    preset == Resolution_6K_6016_3384, 6016, 
+    preset == Resolution_8K_7680_4320, 7680, 
+    preset == Ultrawide_3440_1440, 3440, 5120
+)
+height = if(
+    preset == FHD_1920_1080, 1080, 
+    preset == QHD_2560_1440, 1440, 
+    preset == UHD_4K_3840_2160, 2160, 
+    preset == Resolution_5K_5120_2880, 2880, 
+    preset == Resolution_6K_6016_3384, 3384, 
+    preset == Resolution_8K_7680_4320, 4320, 
+    preset == Ultrawide_3440_1440, 1440, 1440
+)
 pixelsDiagonal = sqrt(width^2 + height^2)
 ppi = pixelsDiagonal / diagonal
 pitch = 25.4 / ppi
@@ -28,17 +53,17 @@ uhbr20 = 77.37
 ## The monitor
 
 :::select[Resolution]{input=preset}
-::option[Full HD — 1920 × 1080 (16:9)]{value=1}
-::option[QHD — 2560 × 1440 (16:9)]{value=2}
-::option[4K UHD — 3840 × 2160 (16:9)]{value=3}
-::option[5K — 5120 × 2880 (16:9)]{value=4}
-::option[6K — 6016 × 3384 (16:9)]{value=5}
-::option[8K — 7680 × 4320 (16:9)]{value=6}
-::option[Ultrawide — 3440 × 1440 (43:18)]{value=7}
-::option[Super ultrawide — 5120 × 1440 (32:9)]{value=8}
+::option[Full HD — 1920 × 1080 (16:9)]{value=FHD_1920_1080}
+::option[QHD — 2560 × 1440 (16:9)]{value=QHD_2560_1440}
+::option[4K UHD — 3840 × 2160 (16:9)]{value=UHD_4K_3840_2160}
+::option[5K — 5120 × 2880 (16:9)]{value=Resolution_5K_5120_2880}
+::option[6K — 6016 × 3384 (16:9)]{value=Resolution_6K_6016_3384}
+::option[8K — 7680 × 4320 (16:9)]{value=Resolution_8K_7680_4320}
+::option[Ultrawide — 3440 × 1440 (43:18)]{value=Ultrawide_3440_1440}
+::option[Super ultrawide — 5120 × 1440 (32:9)]{value=SuperUltrawide_5120_1440}
 :::
 
-::slider[Diagonal in inches]{input=diagonal step=0.5}
+Diagonal in inches :slider{input=diagonal output=none step=0.5}  :edit{input=diagonal}
 
 :::select[Refresh rate]{input=refresh}
 ::option[{{value}} Hz]{value=60}

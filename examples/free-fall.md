@@ -40,7 +40,7 @@ The stone falls for **:value[t]{format=fixed:2} s** and hits the ground at :valu
 
 $$ h = \frac{g \cdot t^2}{2} \;\Rightarrow\; t = \sqrt{\frac{2h}{g}} = \sqrt{\frac{2 \cdot {{h}} \,\text{m}}{ {{g}} \,\text{m/s²}}} \approx {{t | fixed:2}}\,\text{s} $$
 
-$$ v = g t \approx {{v | fixed:1}}\,\text{m/s} $$
+$$ v = g \cdot t \approx {{v | fixed:1}}\,\text{m/s} $$
 
 :::bars[Fall time from this height, in seconds]{format=fixed:2}
 ::bar[Earth]{value="fallTime(earth)"}

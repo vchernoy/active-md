@@ -31,6 +31,8 @@ export type UserFunction = {
   body: Expr;
   span: Span;
   free: ReadonlySet<string>;
+  /** How deeply evaluating the body nests, with the functions it calls, as the evaluator counts it. */
+  depth: number;
 };
 
 export type Range = { min: number; max: number };

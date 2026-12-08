@@ -464,12 +464,13 @@ function freeNames(refs: Iterable<string>, calls: readonly Call[], functions: Re
 
 /**
  * An upper bound on how deeply evaluating an expression nests, counted as the evaluator counts
- * (#275). A call adds its function's depth, taken from `depths`, to its deepest argument, since
+ * (#275). A call adds its function's depth to its deepest argument, since
  * a parameter's argument is evaluated where the body reads it; a reference to a local adds the
- * local's depth. Functions are measured in definition order, so this never follows a call.
+ * local's depth. Each function's depth is measured once, at its definition, so this never
+ * follows a call.
  */
-function nesting(e: Expr, local: ReadonlyMap<string, number>, depths: ReadonlyMap<string, number>): number {
-  const n = (x: Expr): number => nesting(x, local, depths);
+function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
+  const n = (x: Expr): number => nesting(x, local);
   switch (e.kind) {
     case 'num': return 1;
     case 'ref': return 1 + (local.get(e.name) ?? 0);
@@ -477,13 +478,23 @@ function nesting(e: Expr, local: ReadonlyMap<string, number>, depths: ReadonlyMa
     case 'not': return 1 + n(e.arg);
     case 'if': return 1 + Math.max(...e.args.map(n));
     case 'bin': return 1 + Math.max(n(e.left), n(e.right));
-    case 'call': return 1 + (e.target ? depths.get(e.target.name) ?? 0 : 0) + Math.max(0, ...e.args.map(n));
+    case 'call': return 1 + (e.target?.depth ?? 0) + Math.max(0, ...e.args.map(n));
     case 'block': {
       const scope = new Map(local);
-      for (const d of e.defs) scope.set(d.name, nesting(d.expr, scope, depths));
-      return 1 + nesting(e.result, scope, depths);
+      for (const d of e.defs) scope.set(d.name, nesting(d.expr, scope));
+      return 1 + nesting(e.result, scope);
     }
   }
+}
+
+/**
+ * An expression that calls user functions must stay within the evaluator's nesting limit (#275):
+ * preparation may fold such a call, and the prepared program must fail where the source would.
+ */
+function tooDeep(e: Expr, calls: readonly Call[], maxNesting: number, problems: Diagnostic[]): void {
+  if (!calls.length) return;
+  const depth = nesting(e, new Map());
+  if (depth > maxNesting) problems.push({ severity: 'error', span: e.span, message: `the calculation nests too deeply with the functions it calls (${depth} levels, limit ${maxNesting})` });
 }
 
 /** Link each call to a user function with its definition (#275). Built-in calls are unchanged. */
@@ -532,8 +543,6 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
   const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5);
   const locals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
-  // How deeply each function's body nests, through the functions it calls (#275).
-  const depths = new Map<string, number>();
   const maxNesting = limits.maxDepth * 5;
   for (const r of raws) {
     const prior = names.get(r.name);
@@ -560,6 +569,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
         const calls: Call[] = [];
         collectRefs(expr, refs, problems, { warnings, locals, calls });
         checkCalls(calls, undefined, names, firstAt, functions, problems);
+        if (!problems.length) tooDeep(bindCalls(expr, functions), calls, maxNesting, problems);
         for (const [ref, span] of refs) {
           if (names.get(ref)?.kind === 'function') { problems.push({ severity: 'error', span, message: functionAsValue(ref) }); continue; }
           if (names.has(ref) || (!firstAt.has(ref) && constant(ref) !== undefined)) continue;
@@ -626,13 +636,10 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
       });
     }
     checkCalls(calls, r.kind === 'function' ? r.name : undefined, names, firstAt, functions, problems);
-    let body: Expr | undefined;
-    if (r.kind === 'function' && !problems.length) {
-      body = bindCalls(r.body, functions);
-      const depth = nesting(body, new Map(r.params.map(param => [param, 0])), depths);
-      if (depth > maxNesting) problems.push({ severity: 'error', name: r.name, span: r.nameSpan, message: `${r.name} nests too deeply with the functions it calls (${depth} levels, limit ${maxNesting})` });
-      else depths.set(r.name, depth);
-    }
+    const bound = bindCalls(r.kind === 'function' ? r.body : r.expr, functions);
+    const depth = nesting(bound, new Map(r.kind === 'function' ? r.params.map(param => [param, 0]) : []));
+    if (r.kind === 'function' && !problems.length && depth > maxNesting) problems.push({ severity: 'error', name: r.name, span: r.nameSpan, message: `${r.name} nests too deeply with the functions it calls (${depth} levels, limit ${maxNesting})` });
+    if (r.kind === 'value' && !problems.length) tooDeep(bound, calls, maxNesting, problems);
     const kind = r.kind === 'function' ? 'function' : 'value';
     if (problems.length) {
       names.set(r.name, { kind, span: r.nameSpan, index: -1 });
@@ -642,11 +649,11 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
     }
     if (r.kind === 'function') {
       names.set(r.name, { kind, span: r.nameSpan, index: -1 });
-      functions.set(r.name, { name: r.name, params: r.params, paramSpans: r.paramSpans, body: body!, span: r.span, free: freeNames(refs.keys(), calls, functions) });
+      functions.set(r.name, { name: r.name, params: r.params, paramSpans: r.paramSpans, body: bound, span: r.span, free: freeNames(refs.keys(), calls, functions), depth });
       continue;
     }
     names.set(r.name, { kind, span: r.nameSpan, index: definitions.length });
-    definitions.push({ kind: 'value', name: r.name, expr: bindCalls(r.expr, functions), span: r.span, deps: freeNames(refs.keys(), calls, functions) });
+    definitions.push({ kind: 'value', name: r.name, expr: bound, span: r.span, deps: freeNames(refs.keys(), calls, functions) });
   }
   return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, names, broken, diagnostics });
 }
@@ -715,8 +722,10 @@ export function parseExpression(program: Program, text: string, id = 'expression
     else if (program.names.get(ref)!.kind === 'function') diagnostics.push({ severity: 'error', message: functionAsValue(ref), span });
   }
   checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);
+  const bound = bindCalls(expr, program.functions);
+  if (!diagnostics.length) tooDeep(bound, calls, limits.maxDepth * 5, diagnostics);
   const sourceDeps = freeNames(refs.keys(), calls, program.functions);
   if (diagnostics.length) return { deps: sourceDeps, sourceDeps, diagnostics };
-  const prepared = simplifyExpression(program, bindCalls(expr, program.functions));
+  const prepared = simplifyExpression(program, bound);
   return { expr: prepared.expr, deps: prepared.deps, sourceDeps, diagnostics };
 }

@@ -237,10 +237,43 @@ describe('functions: static analysis', () => {
     expect(deps(p, 'v')).toEqual(['rate']);
     expect(deps(p, 'w')).toEqual([]);
     expect(expr(p, 'w')).toMatchObject({ kind: 'num', value: 3 });
+    // Source validation and source dependencies still see every argument.
+    expect([...p.source!.definitions.find(d => d.name === 'w')!.deps]).toEqual(['rate']);
+    const binding = parseExpression(p, 'first(1, rate)');
+    expect([...binding.sourceDeps]).toEqual(['rate']);
+    expect([...binding.deps]).toEqual([]);
     for (let maxSteps = 0; maxSteps < 30; maxSteps++) {
       const limits = { ...DEFAULT_LIMITS, maxSteps };
       expect(evaluate(p, new Map(), limits)).toEqual(evaluate(p.source!, new Map(), limits));
     }
+  });
+
+  it('matches the original program at every tight depth limit', () => {
+    const chain = 'fn f0(x) { x + 1 }\nfn f1(x) { f0(x) }\nfn f2(x) { f1(x) }\nfn f3(x) { f2(x) }\nfn f4(x) { f3(x) }\n';
+    const texts = [
+      `${chain}a = f4(1)`,
+      `${chain}input n = 1 in 0..9\na = f4(n) + { t = f2(2); t * f1(n) }`,
+      'fn sq(x) { x * x }\nfn hyp(a, b) { s = sq(a) + sq(b); { r = sqrt(s); r } }\nh = hyp(3, 4)',
+    ];
+    const outcome = (r: Result | undefined) => (r?.kind === 'error' ? r.message : r);
+    for (const text of texts) {
+      for (let maxDepth = 1; maxDepth <= 6; maxDepth++) {
+        const limits = { ...DEFAULT_LIMITS, maxDepth };
+        const p = parse([{ id: 'b', text }], limits);
+        const prepared = evaluate(p, new Map(), limits);
+        const source = evaluate(p.source ?? p, new Map(), limits);
+        for (const name of ['a', 'h']) expect(outcome(prepared.get(name))).toEqual(outcome(source.get(name)));
+        const binding = parseExpression(p, 'f4(2) + 1', 'binding', limits);
+        if (!binding.expr) continue;
+        const original = parseExpression(p.source ?? p, 'f4(2) + 1', 'binding', limits).expr!.source ?? binding.expr;
+        expect(outcome(evaluateExpr(binding.expr, () => undefined, new Budget(limits.maxSteps, maxDepth * 5))))
+          .toEqual(outcome(evaluateExpr(original, () => undefined, new Budget(limits.maxSteps, maxDepth * 5))));
+      }
+    }
+    const tight = prog(`${chain}a = f4(1)`);
+    expect(errors(parse([{ id: 'b', text: `${chain}a = f4(1)` }], { ...DEFAULT_LIMITS, maxDepth: 3 })))
+      .toEqual(['the calculation nests too deeply with the functions it calls (17 levels, limit 15)']);
+    expect(val(evaluate(tight).get('a'))).toBe(2);
   });
 
   it('matches the original program at every restrictive step budget', () => {

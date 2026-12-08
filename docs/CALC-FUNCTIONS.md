@@ -1,12 +1,15 @@
 # Calc functions: named blocks with parameters
 
-Status: **implemented** (#275) with decisions F1–F5 as recommended below; F6 and F7 are deferred.
-The static analysis has no type inference yet, since every value is a number. It builds on Calc blocks
+Status: **implemented on main** (#275), in the next release (after 0.19.2; the CHANGELOG lists it
+under "Unreleased"). Decisions F1–F5 were taken as recommended below; F6 and F7 are deferred.
+The static analysis has no type inference yet, since every value is a number. This note was
+written as the design before the implementation; passages that describe the plan say so, and
+"Implemented" notes record what the code does. It builds on Calc blocks
 ([CALC-BLOCKS.md](CALC-BLOCKS.md), #217), which planned for this reuse: "a call would add immutable
 parameter bindings in a new scope and then evaluate the block". It replaces the sketches in DESIGN
 §4.2 (`cost(n) = n * 1500`) and §4.6 (clauses). Recursion (§4.7) stays out.
 
-Baseline: ActiveMD 0.19.2.
+Baseline: written against ActiveMD 0.19.2, which does not have functions.
 
 ## The form
 
@@ -23,8 +26,9 @@ fn f3(x, y) { z = x + y + 1; x^2 - z }
   valid, subject to that site's type and constancy rules (see "Where calls can appear").
 - A function definition is a top-level statement of a calc block, like `input`. It can't appear
   inside a block, `when` or an expression (F4).
-- `fn` becomes a reserved word. No bundled example or test document uses `fn` as a name today.
-  A document that does gets the existing "`fn` is a reserved word" error at that name.
+- `fn` is a reserved word (`RESERVED` in `packages/calc/src/builtins.ts`). No bundled example or
+  test document used `fn` as a name when it was added. A document that does gets the existing
+  "`fn` is a reserved word" error at that name.
 
 Why a keyword instead of `f2(x) = x + 5`: the statement is recognised by its first token, so a
 call on the left of `=` never has to be told apart from a definition. Readers can also scan a
@@ -51,9 +55,9 @@ calc block for `fn` (F1).
    a = { rate = 100; g(1) }   // 6 with the default: g reads the input rate, not the local
    ```
 
-   Implementation note: today a block's evaluation frame points to its parent (caller) frame.
-   A call frame must **not** point to the caller's frame. It holds only the parameters, and its
-   lookups go from parameters and locals straight to document names.
+   Implemented: a block's evaluation frame points to its parent frame, but a call frame has no
+   parent. It holds only the parameters, and its lookups go from parameters and locals straight
+   to document names (`Frame` in `evaluate.ts`).
 
 3. **Parameters behave like locals.** A parameter may shadow a document name, input included
    (CALC-BLOCKS D3). Duplicate parameters are an error. A body local can't reuse a parameter
@@ -72,8 +76,9 @@ Calc values are all numbers today, so every parameter and every result is a numb
 inference reduces to three checks: arity (`f2()` is "f2 takes 1 argument, got 0"), function versus
 value (rule 5), and the existing numeric checks inside the body.
 
-The inference should still be written as a real pass, so that typed inputs (`bool`, `text`,
-DESIGN §4.3) and records (#216) can be added later without redoing it:
+Plan, not implemented: once there is more than one type, the inference should be a real pass,
+so that typed inputs (`bool`, `text`, DESIGN §4.3) and records (#216) can be added without
+redoing it:
 
 - Constraints come from the body: arithmetic and comparisons need numbers, `and`/`or`/`not` need
   booleans once there is a separate bool type, `r.field` needs a record with that field, and both
@@ -89,7 +94,10 @@ DESIGN §4.3) and records (#216) can be added later without redoing it:
 
 ## What the analysis derives
 
-For each function, one pass in document order computes a **summary**:
+As designed, one pass in document order computes a **summary** for each function. Implemented:
+`UserFunction` keeps `free` (after preparation, only the live names) and `depth`, unused
+parameters get a warning, and the other items are worked out where they are needed, while
+preparing each call:
 
 | Item | Meaning |
 | --- | --- |
@@ -138,15 +146,16 @@ reassociation and no identities like `x * 0`, and domain errors are not folded.
   | `g(3)` | `6 + rate` (`3 * k` folded) | `rate` |
 
 - **Hygiene.** A specialised body must keep its own scope. If `g(3)` is inlined into a block that
-  has a local `rate`, the inlined `rate` must still mean the input. The residual form is
-  therefore an *isolated* block (a block node marked so that its frame does not chain to the
-  enclosing one) or a call to a specialised copy. It is never a plain block pasted into the
-  caller.
+  has a local `rate`, the inlined `rate` must still mean the input. The design allowed an
+  *isolated* block (a block node marked so that its frame does not chain to the enclosing one)
+  or a call to a specialised copy, never a plain block pasted into the caller. Implemented: a
+  call to a specialised copy of the function, with the constant parameters substituted.
 - **Size.** Inlining can grow exponentially: `f` calls `g` twice, `g` calls `h` twice, and so
-  on. Specialisation draws on preparation's shared work budget, plus a cap on the inlined size per
-  expression. Past either limit the call stays an ordinary call, which is always correct.
-- **Errors keep their position.** An error inside a function body reports where it happened and
-  at which call: "division by zero in f3 (line 4), called at line 9". Specialised and folded forms
+  on. Specialisation draws on preparation's shared work budget, plus a cap per expression
+  (implemented: at most 64 specialised copies, `MAX_SPECIALISATIONS` in `simplify.ts`). Past
+  either limit the call stays an ordinary call, which is always correct.
+- **Errors keep their position.** An error inside a function body is reported where it happened
+  and names the call: "division by zero (in f3, called on line 9)". Specialised and folded forms
   keep the original expression as a fallback, as prepared expressions already do (`source`,
   `guards`).
 
@@ -167,8 +176,13 @@ apart from values.
   frame, and evaluates it on first use like a local. Call by value is simpler, but it would make
   an unused parameter behave differently from an unused local.
 - **Limits.** A call charges steps like any node, plus its body. Each call nests the evaluation
-  depth (`Budget.enter`), and with no recursion that depth is bounded by the chain of functions.
-  Functions count toward `maxDefinitions`. No call cache in the first version.
+  depth (`Budget.enter`, at most 5 × `maxDepth`, 1000 by default), and with no recursion that
+  depth is bounded by the chain of functions. Each function's nesting, with the functions it
+  calls, is measured at its definition: a function, or an expression calling one, that would nest
+  more than 1000 levels (`MAX_NESTING` in `simplify.ts`) is an error there, "f nests too deeply
+  with the functions it calls (… levels, limit 1000)". A host's tighter `maxDepth` is enforced
+  where evaluation actually goes. Functions count toward `maxDefinitions`. No call cache in the
+  first version.
 - **Determinism** is unchanged: no clock and no randomness, and `rand(seed)` stays a pure function
   of its arguments, so a call with the same arguments always gives the same value.
 
@@ -194,8 +208,11 @@ All positioned:
 - Order: a body using a name defined later; calling a function defined later, which covers
   recursion: "`f` can't call itself; functions can call only functions defined above them".
 - Arity; a function used as a value; a value used as a function.
-- Warnings: unused parameter; unused local; a function that is never called (optional).
-- Runtime errors inside a body carry both the body position and the call position.
+- Nesting: a function, or a call, that would nest more than 1000 levels through the functions it
+  calls (see "Limits").
+- Warnings: unused parameter; unused local. A warning for a function that is never called was
+  optional and is not implemented.
+- Runtime errors inside a body keep the body position and name the call: `(in f, called on line 4)`.
 
 ## Decisions
 
@@ -221,7 +238,10 @@ F1–F5 were taken as recommended. F6 and F7 are open.
   "f3(x, y) → number; depends on x, y; folds when both are constant" or "g reads input rate".
   It is cheap once the summary exists. Not needed for the first version.
 
-## Test plan (once the spec is agreed)
+## Test plan (historical)
+
+The plan written with the design. The tests that implement it are in
+`packages/calc/test/functions.test.ts`.
 
 - **Parse:**
   - the three example forms;

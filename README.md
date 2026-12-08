@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.19.2 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.19.2 release documentation (publication is verified through the release workflow). User functions (`fn`, below) are on main, in the next release. Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 **[Try it live: API throughput and rate limits](https://vchernoy.xyz/active-md/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 
@@ -141,6 +141,42 @@ Outer fences may be longer than required. Start with five or six colons (`::::::
 ## Math functions (0.3)
 
 `ln(x)` is natural log; `log(x)` is base 10 and `log(x, base)` selects a base. Use `exp`, `sin`/`cos`/`tan`, `asin`/`acos`/`atan`/`atan2(y, x)`, and `deg`/`rad` for unit conversion. Trig functions use radians. `pi` and `e` are constants; a document definition shadows either with a positioned warning and ordinary define-before-use rules. Invalid domains and nonfinite results are positioned error values. Engines can differ in the last bit: compare approximate results with `abs(a - b) < 1e-9` rather than exact equality.
+
+## Calc blocks (0.19.0)
+
+`{ defs; result }` is an expression with immutable local definitions, so the steps of one formula stay inside it instead of becoming document-wide names:
+
+````markdown
+```calc
+input income = 85000 in 0..1000000
+tax = {
+  taxable = max(0, income - 14600)
+  low = min(taxable, 11600)
+  high = max(taxable - 11600, 0)
+  low * 0.10 + high * 0.12
+}
+```
+
+Tax: :value[tax]{format=fixed:0}, or :value[{ net = income - tax; net / 12 }]{format=fixed:0} a month after tax.
+````
+
+Locals are separated by newlines or `;`, visible from their definition to the end of the block, and may shadow outer names; only the locals the result needs are evaluated, and an unused one gets a warning. Blocks work in calc blocks, `:value[…]`, `when` conditions and quoted attributes (`max="{ u = 10; u * 100 }"`); a constant block can be an input default or range end. In `{{…}}` a block needs a space after the opening braces: `{{ { y = x * 2; y } }}`. See [docs/CALC-BLOCKS.md](docs/CALC-BLOCKS.md).
+
+## Functions (next release)
+
+On main, in the next release (after 0.19.2): `fn name(params) { … }` defines a function whose body is a Calc block.
+
+````markdown
+```calc
+input rate = 5 in 0..20     // % per year
+fn grow(amount, years) { factor = (1 + rate / 100) ^ years; amount * factor }
+five = grow(1000, 5)
+```
+
+1000 grows to :value[five]{format=fixed:2} in 5 years and :value[grow(1000, 10)]{format=fixed:2} in 10.
+````
+
+Functions are defined at the top level of a calc block and called in the definitions below them and in bindings (`:value[…]`, `when`, attributes). A body sees its parameters and the document names defined above the function (here the input `rate`), never the caller's locals. A function can call only functions defined above it, so there is no recursion. An argument the body doesn't use is never evaluated. Changing an input a function reads recomputes exactly its callers; a call whose arguments are constant and whose function reads no input folds to a number. See [docs/CALC-FUNCTIONS.md](docs/CALC-FUNCTIONS.md).
 
 ## Packages
 

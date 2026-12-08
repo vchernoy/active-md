@@ -1,7 +1,7 @@
 /** A position in one calc block (or in a binding expression). Offsets are UTF-16 indices. */
 export type Span = { block: string; start: number; end: number; line: number; column: number };
 
-type Preparation = { steps?: number; source?: Expr; sourceCost?: number; guards?: readonly string[] };
+type Preparation = { steps?: number; source?: Expr; sourceCost?: number; sourceDepth?: number; guards?: readonly string[] };
 
 export type Expr = Preparation & (
   | { kind: 'num'; value: number; span: Span }

@@ -14,6 +14,8 @@ export class Budget {
   enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); } }
   leave(): void { if (this.depth > 0) this.depth--; }
   remaining(): number { return this.max - this.used; }
+  /** Nesting levels still available. */
+  room(): number { return this.maxNesting - this.depth; }
   step(count = 1): void { if ((this.used += count) > this.max) throw new EvalError({ kind: 'error', message: `the calculation took too many steps (limit ${this.max})` }); }
 }
 
@@ -140,7 +142,8 @@ function binary(expr: Extract<Expr, { kind: 'bin' }>, a: number, b: number): num
 /** Evaluate one expression. Never throws for calc errors; returns an error result instead. */
 export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Result {
   try {
-    if (expr.source && (budget.remaining() < (expr.sourceCost ?? Infinity) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
+    // A tight budget, a nesting limit the source might reach (#275), or a failed name: evaluate the original.
+    if (expr.source && (budget.remaining() < (expr.sourceCost ?? Infinity) || budget.room() < (expr.sourceDepth ?? 0) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
     return { kind: 'value', value: evalExpr(expr, lookup, budget) };
   } catch (e) {
     if (e instanceof EvalError) return e.result;

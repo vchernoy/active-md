@@ -1,4 +1,4 @@
-import { simplifyExpression, simplifyProgram } from './simplify.js';
+import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { Budget, evaluateExpr } from './evaluate.js';
 import { builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
@@ -463,40 +463,9 @@ function freeNames(refs: Iterable<string>, calls: readonly Call[], functions: Re
 }
 
 /**
- * An upper bound on how deeply evaluating an expression nests, counted as the evaluator counts
- * (#275). A call adds its function's depth to its deepest argument, since
- * a parameter's argument is evaluated where the body reads it; a reference to a local adds the
- * local's depth. Unused locals count too, since the simplifier's passes walk them; the result is
- * also a bound on how deeply those passes recurse. Each function's depth is measured once, at its definition, so this never
- * follows a call.
- */
-function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
-  const n = (x: Expr): number => nesting(x, local);
-  switch (e.kind) {
-    case 'num': return 1;
-    case 'ref': return 1 + (local.get(e.name) ?? 0);
-    case 'neg':
-    case 'not': return 1 + n(e.arg);
-    case 'if': return 1 + Math.max(...e.args.map(n));
-    case 'bin': return 1 + Math.max(n(e.left), n(e.right));
-    case 'call': return 1 + (e.target?.depth ?? 0) + Math.max(0, ...e.args.map(n));
-    case 'block': {
-      // An unused local is never evaluated, but static passes (cost, preparation) still walk it.
-      const scope = new Map(local);
-      let deepest = 0;
-      for (const d of e.defs) {
-        const depth = nesting(d.expr, scope);
-        scope.set(d.name, depth);
-        deepest = Math.max(deepest, depth);
-      }
-      return 1 + Math.max(deepest, nesting(e.result, scope));
-    }
-  }
-}
-
-/**
- * An expression that calls user functions must stay within the evaluator's nesting limit (#275):
- * preparation may fold such a call, and the prepared program must fail where the source would.
+ * An expression that calls user functions must stay within a fixed structural depth (#275), so
+ * that preparation, cost and evaluation never exhaust the JS stack. The host's own, possibly
+ * tighter, nesting limit is enforced at evaluation: see `sourceDepth`.
  */
 function tooDeep(e: Expr, calls: readonly Call[], maxNesting: number, problems: Diagnostic[]): void {
   if (!calls.length) return;
@@ -550,7 +519,7 @@ export function parse(blocks: readonly { id: string; text: string }[], limits: L
   const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5);
   const locals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
-  const maxNesting = limits.maxDepth * 5;
+  const maxNesting = MAX_NESTING;
   for (const r of raws) {
     const prior = names.get(r.name);
     if (prior) {
@@ -730,7 +699,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
   }
   checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);
   const bound = bindCalls(expr, program.functions);
-  if (!diagnostics.length) tooDeep(bound, calls, limits.maxDepth * 5, diagnostics);
+  if (!diagnostics.length) tooDeep(bound, calls, MAX_NESTING, diagnostics);
   const sourceDeps = freeNames(refs.keys(), calls, program.functions);
   if (diagnostics.length) return { deps: sourceDeps, sourceDeps, diagnostics };
   const prepared = simplifyExpression(program, bound);

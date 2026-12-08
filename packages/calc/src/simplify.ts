@@ -5,6 +5,50 @@ import { DEFAULT_LIMITS, type Expr, type Program, type Range, type UserFunction 
 type Fact = { value?: number; range?: Range };
 type Simplified = { expr: Expr; deps: ReadonlySet<string>; constant?: number };
 const facts = new WeakMap<Program, ReadonlyMap<string, Fact>>();
+/**
+ * The deepest a function, or an expression calling one, may nest (#275): the default evaluation
+ * limit. It is structural, independent of a host's limits, and keeps every pass within the stack.
+ */
+export const MAX_NESTING = DEFAULT_LIMITS.maxDepth * 5;
+
+/**
+ * An upper bound on how deeply evaluating an expression nests, counted as the evaluator counts
+ * (#275). A call adds its function's depth to its deepest argument, since
+ * a parameter's argument is evaluated where the body reads it; a reference to a local adds the
+ * local's depth. Unused locals count too, since the simplifier's passes walk them; the result is
+ * also a bound on how deeply those passes recurse. Each function's depth is measured once, at its definition, so this never
+ * follows a call.
+ */
+export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
+  const n = (x: Expr): number => nesting(x, local);
+  switch (e.kind) {
+    case 'num': return 1;
+    case 'ref': return 1 + (local.get(e.name) ?? 0);
+    case 'neg':
+    case 'not': return 1 + n(e.arg);
+    case 'if': return 1 + Math.max(...e.args.map(n));
+    case 'bin': return 1 + Math.max(n(e.left), n(e.right));
+    case 'call': return 1 + (e.target?.depth ?? 0) + Math.max(0, ...e.args.map(n));
+    case 'block': {
+      // An unused local is never evaluated, but static passes (cost, preparation) still walk it.
+      const scope = new Map(local);
+      let deepest = 0;
+      for (const d of e.defs) {
+        const depth = nesting(d.expr, scope);
+        scope.set(d.name, depth);
+        deepest = Math.max(deepest, depth);
+      }
+      return 1 + Math.max(deepest, nesting(e.result, scope));
+    }
+  }
+}
+
+/** Whether an expression calls a user function. */
+function callsFunction(e: Expr): boolean {
+  if (e.kind === 'call' && e.target) return true;
+  if (e.kind === 'block') return e.defs.some(d => callsFunction(d.expr)) || callsFunction(e.result);
+  return children(e).some(callsFunction);
+}
 /** Functions prepared against a program's constants (#275), shared by its definitions and bindings. */
 const preparedFunctions = new WeakMap<Program, Map<string, UserFunction>>();
 /** At most this many specialised copies per expression; further calls keep the prepared function. */
@@ -182,7 +226,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
   // The original is a fallback for tight budgets or failed referenced names.
   // This preserves step-limit errors and dependency errors, even after a ref
   // to a compile-time constant has disappeared from the live dependency graph.
-  const expr: Expr = { ...simplified, source, sourceCost: cost(source), guards: [...references(source)] };
+  // A call may fold away nesting the source would reach: keep the bound to check against the host's limit.
+  const expr: Expr = { ...simplified, source, sourceCost: cost(source), guards: [...references(source)], ...(callsFunction(source) ? { sourceDepth: nesting(source, new Map()) } : {}) };
   return { expr, deps: references(simplified), ...(simplified.kind === 'num' ? { constant: simplified.value } : {}) };
 }
 

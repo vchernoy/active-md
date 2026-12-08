@@ -262,15 +262,20 @@ describe('functions: static analysis', () => {
       `${chain}a = f4(1)`,
       `${chain}input n = 1 in 0..9\na = f4(n) + { t = f2(2); t * f1(n) }`,
       'fn sq(x) { x * x }\nfn hyp(a, b) { s = sq(a) + sq(b); { r = sqrt(s); r } }\nh = hyp(3, 4)',
+      `${chain}a = if(0, f4(1), 7)`,
+      `${chain}fn first(x, y) { x }\na = first(7, f4(1))`,
     ];
     const outcome = (r: Result | undefined) => (r?.kind === 'error' ? r.message : r);
     for (const text of texts) {
       for (let maxDepth = 1; maxDepth <= 6; maxDepth++) {
         const limits = { ...DEFAULT_LIMITS, maxDepth };
+        // Parsed under the same limits, or under the defaults and evaluated under tighter ones.
+        for (const p of [parse([{ id: 'b', text }], limits), parse([{ id: 'b', text }])]) {
+          const prepared = evaluate(p, new Map(), limits);
+          const source = evaluate(p.source ?? p, new Map(), limits);
+          for (const name of ['a', 'h']) expect(outcome(prepared.get(name))).toEqual(outcome(source.get(name)));
+        }
         const p = parse([{ id: 'b', text }], limits);
-        const prepared = evaluate(p, new Map(), limits);
-        const source = evaluate(p.source ?? p, new Map(), limits);
-        for (const name of ['a', 'h']) expect(outcome(prepared.get(name))).toEqual(outcome(source.get(name)));
         const binding = parseExpression(p, 'f4(2) + 1', 'binding', limits);
         if (!binding.expr) continue;
         const original = parseExpression(p.source ?? p, 'f4(2) + 1', 'binding', limits).expr!.source ?? binding.expr;
@@ -278,10 +283,17 @@ describe('functions: static analysis', () => {
           .toEqual(outcome(evaluateExpr(original, () => undefined, new Budget(limits.maxSteps, maxDepth * 5))));
       }
     }
-    const tight = prog(`${chain}a = f4(1)`);
-    expect(errors(parse([{ id: 'b', text: `${chain}a = f4(1)` }], { ...DEFAULT_LIMITS, maxDepth: 3 })))
-      .toEqual(['the calculation nests too deeply with the functions it calls (17 levels, limit 15)']);
-    expect(val(evaluate(tight).get('a'))).toBe(2);
+    // The host's limit is checked where evaluation goes, not statically: work never done is fine.
+    const tight = { ...DEFAULT_LIMITS, maxDepth: 3 };
+    const forced = prog(`${chain}a = f4(1)`);
+    expect(errors(forced)).toEqual([]);
+    expect(val(evaluate(forced).get('a'))).toBe(2);
+    expect(evaluate(forced, new Map(), tight).get('a')).toMatchObject({ kind: 'error', message: 'the calculation is nested too deeply (limit 15)' });
+    for (const text of [`${chain}a = if(0, f4(1), 7)`, `${chain}fn first(x, y) { x }\na = first(7, f4(1))`]) {
+      const p = parse([{ id: 'b', text }], tight);
+      expect(errors(p)).toEqual([]);
+      expect(val(evaluate(p, new Map(), tight).get('a'))).toBe(7);
+    }
   });
 
   it('matches the original program at every restrictive step budget', () => {

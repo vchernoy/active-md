@@ -3,7 +3,8 @@
 // unknown ?example= name can never become a request path.
 const files = import.meta.glob('../../../examples/*.md', { query: '?raw', import: 'default', eager: true });
 
-export type Example = { readonly id: string; readonly label: string; readonly text: string };
+/** `group` is the examples index heading the example is listed under (the picker's separators). */
+export type Example = { readonly id: string; readonly label: string; readonly group: string; readonly text: string };
 
 /** The example a first visit shows, and what the regular Playground resets to. */
 export const DEFAULT_EXAMPLE = 'compound-interest';
@@ -16,19 +17,31 @@ const sources = new Map(Object.entries(files).map(([path, text]) => [fileId(path
 const index = sources.get('README') ?? '';
 sources.delete('README');
 
-/** Labels and order come from the examples index (README.md), which CI requires to list every example. */
-const listed = [...index.matchAll(/\[([^\]]+)\]\(([\w-]+)\.md\)/g)].map(([, label, id]) => [id!, label!] as const);
+/**
+ * Labels, order and groups come from the examples index (README.md), which CI requires to list every
+ * example: each link's label, in order, under the nearest `## ` heading above it.
+ */
 const labels = new Map<string, string>();
-for (const [id, label] of listed) if (sources.has(id) && !labels.has(id)) labels.set(id, label);
+const groups = new Map<string, string>();
+let section = '';
+for (const line of index.split('\n')) {
+  const heading = /^##[ \t]+(.+?)[ \t#]*$/.exec(line);
+  if (heading) { section = heading[1]!; continue; }
+  for (const [, label, id] of line.matchAll(/\[([^\]]+)\]\(([\w-]+)\.md\)/g)) {
+    if (sources.has(id!) && !labels.has(id!)) { labels.set(id!, label!); groups.set(id!, section); }
+  }
+}
+/** Examples the index doesn't list (CI fails on them) still open, at the end. */
+const OTHER = 'More';
 
 function heading(text: string): string | undefined {
   return /^#[ \t]+(.+?)[ \t#]*$/m.exec(text)?.[1];
 }
 
-const order = [DEFAULT_EXAMPLE, ...labels.keys(), ...[...sources.keys()].sort()];
+const order = [...labels.keys(), ...[...sources.keys()].sort()];
 export const EXAMPLES: readonly Example[] = [...new Set(order)]
   .filter(id => sources.has(id))
-  .map(id => ({ id, label: labels.get(id) ?? heading(sources.get(id)!) ?? id, text: sources.get(id)! }));
+  .map(id => ({ id, label: labels.get(id) ?? heading(sources.get(id)!) ?? id, group: groups.get(id) || OTHER, text: sources.get(id)! }));
 
 const byId = new Map(EXAMPLES.map(example => [example.id, example]));
 

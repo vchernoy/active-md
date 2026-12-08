@@ -10,7 +10,7 @@ r = rate / 100 / 12                  // monthly rate
 n = years * 12                       // number of payments
 factor = (1 + r) ^ n
 f = r * factor / (factor - 1)
-payment = amount * f
+payment = amount * r * factor / (factor - 1)   // same operation order as the saved baseline
 
 total = payment * n
 interest = total - amount

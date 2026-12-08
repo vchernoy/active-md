@@ -211,6 +211,11 @@ describe('review fixes (#4, third round)', () => {
     // The case from the API throughput example: a range from 1 with a step of 1000.
     expect(render(calc('input records = 1000000 in 1..100000000') + ':edit[Records]{input=records step=1000 format=int}').messages.map(e => e.message))
       .toEqual(["records starts at 1000000, but step 1000 counts from 1 (1, 1001, 2001, …) and never reaches it: start the range at 0 or 1000, or use a step that does"]);
+    // Every suggested start must pass the same check, even past 12 significant digits.
+    const big = render(calc('input x = 1000000000000.5 in 1000000000000..1000000000010') + ':input[x]{step=1}').messages.map(e => e.message)[0]!;
+    expect(big).toBe('x starts at 1000000000000.5, but step 1 counts from 1000000000000 (1000000000000, 1000000000001, 1000000000002, …) and never reaches it: start the range at 999999999999.5 or 1000000000000.5, or use a step that does');
+    for (const start of /start the range at (.+), or/.exec(big)![1]!.split(' or '))
+      expect(render(calc(`input x = 1000000000000.5 in ${start}..1000000000010`) + ':input[x]{step=1}').messages).toEqual([]);
     expect(m(':input[x]{widget=slider step=0.25}')).toEqual([]);
     expect(m(':input[x]{widget=slider min=0.1 max=0.9 step=0.2}')).toEqual([]);
   });

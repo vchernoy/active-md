@@ -1211,12 +1211,13 @@ export function remarkActive(options: ActiveOptions = {}) {
  * so show that sequence and the nearest starts that would reach the value.
  */
 function offStepMessage(name: string, value: number, base: number, step: number): string {
-  const tidy = (n: number) => Number(n.toPrecision(12));
+  const tidy = (n: number) => Number(n.toPrecision(15));
   const sequence = [0, 1, 2].map(k => tidy(base + k * step)).join(', ');
   // The starts nearest to the current one that the value is a whole number of steps from: one just above, one just below.
-  const above = tidy(value - Math.floor((value - base) / step) * step);
-  const below = tidy(above - step);
-  const starts = [below, above].filter(s => s <= value && (base < 0 || s >= 0));
+  const above = value - Math.floor((value - base) / step) * step;
+  // Round away float noise only when the rounded start still reaches the value; suggest only starts that do.
+  const start = (raw: number) => (onStep(value, tidy(raw), step) ? tidy(raw) : raw);
+  const starts = [start(above - step), start(above)].filter(s => s <= value && (base < 0 || s >= 0) && onStep(value, s, step));
   const fix = starts.length ? `start the range at ${starts.join(' or ')}, or ` : '';
   return `${name} starts at ${value}, but step ${step} counts from ${base} (${sequence}, …) and never reaches it: ${fix}use a step that does`;
 }

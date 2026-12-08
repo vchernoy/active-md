@@ -1061,16 +1061,18 @@ export function remarkActive(options: ActiveOptions = {}) {
       // The browser would silently clamp a value outside the control, and the page would disagree with the model.
       if ((lo !== undefined && shown < lo) || (hi !== undefined && shown > hi))
         return fail(`${name} starts at ${shown}, outside this control's range ${lo ?? '…'}..${hi ?? '…'}`);
-      // A control whose step can't land on the starting value would snap it, and the page would disagree
-      // with the model. An explicit step must fit; an inferred slider step falls back to "any".
+      // A formatted number box (#190) is a text box that groups digits; it must be able to show every value it can hold.
+      const boxSpec = widget === 'number' && node.name === 'edit' ? attrs.format ?? undefined : undefined;
+      // A slider or number box whose step can't land on the starting value would snap it, and the page would
+      // disagree with the model. An explicit step must fit; an inferred slider step falls back to "any".
       // HTML measures steps from min, or from the value attribute when there is no min.
+      // A formatted box is a text box: the arrow keys and step buttons add the step to the current value (stepBox),
+      // so nothing snaps and any start is fine.
       const base = lo ?? shown;
-      if (step !== undefined && !onStep(shown, base, step as number))
+      if (step !== undefined && !boxSpec && !onStep(shown, base, step as number))
         return fail(offStepMessage(name, shown, base, step as number));
       const inferred = widget === 'slider' ? sliderStep(lo!, hi!) : undefined;
       const controlStep: number | string = (step as number | undefined) ?? (inferred !== undefined && onStep(shown, base, inferred) ? inferred : 'any');
-      // A formatted number box (#190) is a text box that groups digits; it must be able to show every value it can hold.
-      const boxSpec = widget === 'number' && node.name === 'edit' ? attrs.format ?? undefined : undefined;
       const boxFormat = boxSpec ? parseFormat(boxSpec) as Format : undefined;
       if (boxFormat) {
         const digits = boxFormat.kind === 'fixed' ? boxFormat.digits : 0;

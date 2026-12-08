@@ -2,7 +2,7 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.19.2
 
 - A control whose `step` can't reach the input's starting value now explains why and how to fix it: the step counts from the start of the range, so the message lists the first few values it reaches and suggests starts that would work. For `input records = 1000000 in 1..100000000` with `step=1000` it says to start the range at 0 or 1000, or use another step.
 - A formatted `:edit` box (`format=int` or `format=fixed:N`) no longer requires its `step` to reach the starting value. It is a text box whose arrow keys and step buttons add the step to the current value, so nothing is snapped: `input records = 1000000 in 1..100000000` with `step=1000` now works and steps 1,000,000 → 1,001,000. Sliders and plain number boxes still check, since the browser snaps them to the step.

@@ -34,8 +34,13 @@ order:
 - **Dependencies would be unaffected.** A call depends on its function's free names; a
   self-reference adds none, and recomputation stays one forward pass (`session.ts`).
 - **Functions are pure.** `rand`/`randInt` are seeded hashes with no state, and there is no clock.
-  Within one evaluation pass a function's result depends only on its arguments and live names, so
-  memoising by argument values within a pass would be safe.
+  Within one evaluation pass a function's numerical result depends only on its arguments and live
+  names. This permits result reuse, but does not by itself make memoisation safe under Calc's
+  observable evaluation rules. Building a cache key must not force unused arguments: for example,
+  `fn first(a, b) { a }; first(2, 1/0)` must still return 2. Cache hits also need the intended step
+  and depth accounting; bypassing work can turn a `maxSteps` error into success. Lazy cache keys
+  and budget accounting remain design questions, not consequences of purity (CALC-FUNCTIONS F2
+  and the simplifier's source/guard fallback for tight budgets).
 
 ## The stack
 

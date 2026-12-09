@@ -3,7 +3,7 @@ import { Budget, evaluateExpr } from './evaluate.js';
 import { builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Span, type UserFunction } from './types.js';
-import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, type DocTypes, type Type } from './records.js';
+import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, UNREAD, type DocTypes, type Type } from './records.js';
 
 type Raw =
   | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span }
@@ -379,7 +379,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         const prior = scope.names.get(d.name);
         if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${prior.line})` });
         else scope.names.set(d.name, d.nameSpan);
-        if (context.locals && !context.locals.has(d.name)) context.locals.set(d.name, d.nameSpan);
+        if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD)) context.locals.set(d.name, d.nameSpan);
       }
       const inner: RefContext = { ...context, scope };
       for (const d of expr.defs) {
@@ -392,6 +392,8 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       // A record local (#298) is one local per field, named "local.field": warn once, if no field is read.
       const warned = new Set<string>();
       for (const d of expr.defs) {
+        // A literal's unread fields (#298) are kept only to be checked.
+        if (d.name.startsWith(UNREAD)) continue;
         const dot = d.name.indexOf('.');
         const local = dot < 0 ? d.name : d.name.slice(0, dot);
         if (warned.has(local)) continue;

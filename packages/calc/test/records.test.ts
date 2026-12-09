@@ -260,6 +260,28 @@ describe('diagnostics', () => {
     expect(onlyError('a = { x: 1 }\nb = a == a').message).toMatch(/can't be compared yet/);
   });
 
+  it('checks the fields a literal access does not read, without evaluating them (#300 review)', () => {
+    const later = 'x = { bad: later, good: 2 }.good\nlater = 1';
+    expect(onlyError(later)).toMatchObject({ message: expect.stringMatching(/used before it is defined/), span: { start: at(later, 'later') } });
+    expect(onlyError('x = { bad: nope(), good: 2 }.good').message).toMatch(/unknown function "nope"/);
+    expect(onlyError('x = { bad: sqrt(), good: 2 }.good').message).toMatch(/sqrt takes 1 argument/);
+    expect(onlyError('x = { a: { p: zz }, b: 1 }.b').message).toMatch(/unknown name "zz"/);
+    expect(onlyError('x = if(1, { a: zz, b: 1 }, { a: 2, b: 3 }).b').message).toMatch(/unknown name "zz"/);
+    // Still lazy and still constant: unread fields are checked, never evaluated, and add no dependency.
+    const p = program('input r = 1 in 0..5\nx = { t = 1; { a: t, b: 2, c: 1/0 }.b }\ninput n = 1 in 0..{ max: 100, step: r }.max');
+    expect(p.diagnostics).toEqual([]);
+    expect(value(p, 'x')).toEqual(num(2));
+    expect(p.definitions.find(d => d.name === 'x')?.deps).toEqual(new Set());
+    expect(createSession(p).compile('{ a: r, b: 2 }.b').constant).toBe(2);
+  });
+
+  it('a call to a record local that hides a function (#300 review)', () => {
+    const text = 'fn f(x) { x + 1 }\ny = { f = { a: 3 }; f(2) }';
+    expect(onlyError(text)).toMatchObject({ message: '"f" is a record here, not a function', span: { start: at(text, 'f(2)') } });
+    const before = 'fn f(x) { x + 1 }\ny = { u = f(2); f = { a: 3 }; u }';
+    expect(onlyError(before)).toMatchObject({ message: '"f" is a record here, not a function', span: { start: at(before, 'f(2)') } });
+  });
+
   it('reports a name used before a record defines it', () => {
     const text = 'b = a.x\na = { x: 1 }';
     expect(onlyError(text).message).toMatch(/used before it is defined/);

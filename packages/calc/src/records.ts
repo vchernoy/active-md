@@ -58,7 +58,7 @@ type Layer = {
   /** A block's locals, defined or not yet (rules 5 and 6 of CALC-BLOCKS). */
   declared?: Map<string, Span>;
   /** References to a local of this block before its definition; an error if that local is a record. */
-  early?: { name: string; span: Span; self: boolean }[];
+  early?: { name: string; span: Span; self: boolean; call?: boolean }[];
   current?: string;
   /** The function whose parameters this layer holds. */
   fn?: string;
@@ -116,17 +116,36 @@ function lookup(name: string, span: Span, cx: Context): Type {
   return cx.doc(name) ?? 'unknown';
 }
 
-/** `form.field`, where `type` is that field's type in the form's shape. */
-function project(form: Form, field: string, type: 'number' | Shape, span: Span, label?: string): Resolved {
+/** Prefix of the locals that keep a literal's unread fields for checking (#298): no user name can start with it. */
+export const UNREAD = '#';
+
+/**
+ * `form.field`, where `type` is that field's type in the form's shape. With `keep`, a literal's
+ * other fields stay as unused locals around the result: never evaluated (D2), but still checked
+ * for names, calls and scope like any source text.
+ */
+function project(form: Form, field: string, type: 'number' | Shape, span: Span, label?: string, keep = false): Resolved {
   const sub = label ? `${label}.${field}` : undefined;
   switch (form.k) {
-    case 'lit': return form.fields.get(field)!;
+    case 'lit': {
+      const chosen = form.fields.get(field)!;
+      if (!keep) return chosen;
+      const defs: LocalDefinition[] = [];
+      for (const [name, other] of form.fields) {
+        if (name === field) continue;
+        const exprs = other.t === 'record' ? fieldsOf(name, other).map(([, e]) => e) : [other.expr];
+        for (const expr of exprs) defs.push({ name: `${UNREAD}${defs.length}`, nameSpan: expr.span, expr, span: expr.span });
+      }
+      if (!defs.length) return chosen;
+      if (chosen.t === 'record') return { ...chosen, form: { k: 'block', defs, result: chosen.form } };
+      return { t: chosen.t, expr: { kind: 'block', defs, result: chosen.expr, span: chosen.expr.span } };
+    }
     case 'ref': {
       const name = `${form.name}.${field}`;
       return isShape(type) ? { t: 'record', shape: type, form: { k: 'ref', name }, span, label: name } : { t: 'number', expr: { kind: 'ref', name, span } };
     }
     case 'if': {
-      const values = form.values.map(v => project(v, field, type, span, sub));
+      const values = form.values.map(v => project(v, field, type, span, sub, keep));
       if (isShape(type)) return { t: 'record', shape: type, form: { k: 'if', conds: form.conds, values: values.map(v => (v as Extract<Resolved, { t: 'record' }>).form) }, span, ...(sub ? { label: sub } : {}) };
       const args: Expr[] = [];
       form.conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
@@ -134,7 +153,7 @@ function project(form: Form, field: string, type: 'number' | Shape, span: Span, 
       return { t: 'number', expr: { kind: 'if', args, span } };
     }
     case 'block': {
-      const inner = project(form.result, field, type, span, sub);
+      const inner = project(form.result, field, type, span, sub, keep);
       if (inner.t === 'record') return { ...inner, form: { k: 'block', defs: form.defs, result: inner.form } };
       return { t: inner.t, expr: { kind: 'block', defs: form.defs, result: inner.expr, span } };
     }
@@ -149,7 +168,7 @@ function access(of: Extract<Resolved, { t: 'record' }>, field: string, nameSpan:
     cx.problems.push({ severity: 'error', span: nameSpan, message: `${of.label ? `"${of.label}"` : 'the record'} has no field "${field}"${close ? `; did you mean "${close}"?` : ';'} It has ${fieldList(of.shape)}` });
     return { t: 'unknown', expr: { kind: 'num', value: 0, span } };
   }
-  const r = project(of.form, field, type, span, of.label);
+  const r = project(of.form, field, type, span, of.label, true);
   return r.t === 'number' && unknownFields.get(of.shape)?.has(field) ? { t: 'unknown', expr: r.expr } : r;
 }
 
@@ -183,6 +202,16 @@ function resolve(e: Expr, cx: Context): Resolved {
       return { t: 'number', expr: { ...e, left: numeric(left, cx), right: numeric(right, cx) } };
     }
     case 'call': {
+      // A record local of the same name hides the function (#298); flattening removes it from later scope checks, so check here.
+      for (let i = cx.layers.length - 1; i >= 0; i--) {
+        const layer = cx.layers[i]!;
+        const t = layer.vars.get(e.fn);
+        if (t !== undefined) {
+          if (isShape(t)) cx.problems.push({ severity: 'error', span: e.span, message: `"${e.fn}" is a record here, not a function` });
+          break;
+        }
+        if (layer.declared?.has(e.fn)) { layer.early!.push({ name: e.fn, span: e.span, self: false, call: true }); break; }
+      }
       const message = builtin(e.fn) ? undefined : 'records can\'t be passed to a function yet';
       return { t: 'number', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx, message)) } };
     }
@@ -271,7 +300,7 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
   cx.layers.pop();
   for (const early of layer.early!) {
     if (!isShape(layer.vars.get(early.name) ?? 'number')) continue;
-    cx.problems.push({ severity: 'error', span: early.span, message: early.self ? `"${early.name}" can't refer to itself`
+    cx.problems.push({ severity: 'error', span: early.span, message: early.call ? `"${early.name}" is a record here, not a function` : early.self ? `"${early.name}" can't refer to itself`
       : `"${early.name}" is used before its definition in this block (line ${declared.get(early.name)!.line})` });
   }
   if (result.t === 'record') return { ...result, form: { k: 'block', defs, result: result.form }, span: e.span };

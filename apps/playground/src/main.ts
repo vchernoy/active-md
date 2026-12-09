@@ -261,9 +261,15 @@ $('reset-values').addEventListener('click', () => {
   say('Reader values reset to authored defaults.');
 });
 
-/** The values the reader sees now: the live page's, else the ones kept for the next View. */
+/**
+ * The values the reader sees now: the live page's, else the ones kept for the next View. Quiz seeds
+ * are left out: the reader never sets them, and every visit (like Retry) draws a fresh variant.
+ */
 function currentInputs(): ReadonlyMap<string, number> | undefined {
-  return live?.session.inputValues() ?? readerInputs ?? savedInputs(source.value);
+  const values = live?.session.inputValues() ?? readerInputs ?? savedInputs(source.value);
+  if (!values) return undefined;
+  const seeds = new Set(renderActive(source.value, { locale, output, quizManifest: true }).quiz?.groups.flatMap(group => group.seed ?? []) ?? []);
+  return new Map([...values].filter(([name]) => !seeds.has(name)));
 }
 
 // Off on every visit (#293): a reader's numbers can be personal, so they travel only when asked.

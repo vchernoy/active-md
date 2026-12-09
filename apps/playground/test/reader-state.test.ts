@@ -109,3 +109,20 @@ it('refuses to share values that would not fit, and says how to share anyway (#2
   expect(writes).toHaveLength(0);
   expect(location.hash).toBe('');
 });
+
+it('leaves quiz seeds out of shared values: each visit draws its own variant (#293)', async () => {
+  const text = '```calc\ninput x = 2 in 1..10\ninput variant = 1 in 1..1000\np = randInt(variant, 1, 9)\n```\n\n:input[x]\n\n:::question{type=number}\nWhat is :value[p]?\n\n:answer[p]\n:::\n\n::quiz-submit[Check]{seed=variant}';
+  localStorage.setItem('active-md.playground.source.v1', text);
+  const writes: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t); } } });
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  document.getElementById('mode-view')!.click();
+  const control = document.querySelector<HTMLInputElement>('[data-active-input="x"]')!;
+  control.value = '6'; control.dispatchEvent(new Event('input'));
+  (document.getElementById('share-values') as HTMLInputElement).checked = true;
+  document.getElementById('share')!.click();
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  const { decodeShare } = await import('../src/share');
+  expect((await decodeShare(new URL(writes[0]!).hash))?.inputs).toEqual(new Map([['x', 6]]));
+});

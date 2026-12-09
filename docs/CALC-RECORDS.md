@@ -1,7 +1,7 @@
 # Calc records: immutable named fields
 
-Status: **design decided (R1–R10), implementation in phases.** Nothing is implemented yet; the
-first phase is #298. This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which
+Status: **design decided (R1–R10), implementation in phases.** Phase 1, literals and field
+access, is implemented (#298, unreleased); phases 2–5 are not. This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which
 reserved the brace spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
 plan this extends). The decisions are listed under "Decisions"; "Phases" says what ships when.
 
@@ -226,6 +226,11 @@ positioned diagnostics and tests.
    arguments or results, `with`, `==`.
    - Because of that resolution, a block that returns a record is evaluated once per field read,
      not once per record. Calc is pure, so only the step count changes.
+   - Implemented: reading one field of a literal keeps the other fields as unused locals, so they
+     are checked (names, calls, scope) but never evaluated. A record's fields share the record's
+     source dependencies, so a control label (#128) can't read a constant field of a record that
+     also holds an input, while `max="limits.max"` still accepts that constant. In `{{…}}`, a
+     record literal anywhere inside counts as Calc: `{{ 2 * ({ a: 10 }.a) }}`.
 2. **Records and functions.** Field constraints on parameters, records as arguments and results,
    checked at each call.
 3. **Derive.** `with` and `with new`.

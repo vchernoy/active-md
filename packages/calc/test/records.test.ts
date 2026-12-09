@@ -143,6 +143,14 @@ describe('evaluation', () => {
     expect(changed).toEqual([['r', 'rec.a', 'x']]);
   });
 
+  it('keeps the record\'s source dependencies on every field, and each field\'s own after simplification (#300 review)', () => {
+    const p = program('input rate = 5 in 0..20\nlimits = { max: 100, step: rate }');
+    const source = (name: string) => (p.source ?? p).definitions.find(d => d.name === name)?.deps;
+    expect(source('limits.max')).toEqual(new Set(['rate']));
+    expect(p.definitions.find(d => d.name === 'limits.max')?.deps).toEqual(new Set());
+    expect(createSession(p).compile('limits.max').constant).toBe(100);
+  });
+
   it('compiles bindings that read fields', () => {
     const p = program('input r = 1 in 0..5\nrec = { a: r * 2 }');
     const s = createSession(p);

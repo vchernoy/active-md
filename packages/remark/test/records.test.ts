@@ -42,6 +42,34 @@ describe('records in documents', () => {
     expect(render(calc + ':::when[student]\nx\n:::').messages[0]?.message).toMatch(/"student" is a record/);
   });
 
+  it('recognises a record literal used as an operand or argument inside a placeholder (#300 review)', () => {
+    const r = render(calc + '$$ a = {{ 2 * ({ a: 10 }.a) }}, b = {{ min({ a: 10 }.a, 3) }} $$');
+    expect(r.messages).toEqual([]);
+    expect(text(r.html)).toContain('a = 20 , b = 3');
+    const label = render(calc + ':edit[Twice {{ 2 * ({ a: 10 }.a) }}]{input=rate}');
+    expect(label.messages).toEqual([]);
+    expect(label.html).toContain('aria-label="Twice 20"');
+    // A record can't be passed to a function yet (phase 2), and now Calc says so instead of the scanner skipping it.
+    expect(render(calc + '```calc\nfn id(x) { x }\n```\n\n$$ {{ id({ a: 10 }).a }} $$').messages[0]?.message).toMatch(/can't be passed to a function yet/);
+  });
+
+  it('keeps TeX grouping with inner braces as TeX', () => {
+    for (const tex of ['\\sqrt{{a^{2}}}', '\\frac{{x_{1}}}{2}', 'x^{{n_{k}}}']) {
+      const r = render(`$$ ${tex} $$`);
+      expect(r.messages).toEqual([]);
+      expect(r.html).not.toContain('katex-error');
+    }
+  });
+
+  it('a control label rejects a constant field of a record that also holds an input, while an attribute accepts it (#128, #300 review)', () => {
+    const doc = '```calc\ninput rate = 5 in 0..20\ninput cap = 50 in 0..1000\nlimits = { max: 100, step: rate }\n```\n\n';
+    const label = render(doc + ':edit[Limit {{ limits.max }}]{input=rate}');
+    expect(label.messages).toMatchObject([{ severity: 'error', message: expect.stringMatching(/depends on a Calc input/) }]);
+    const attribute = render(doc + ':slider[Cap]{input=cap max="limits.max"}');
+    expect(attribute.messages).toEqual([]);
+    expect(attribute.html).toMatch(/max="100"/);
+  });
+
   it('allows a constant field in a control label', () => {
     const r = render(calc + ':edit[Age {{student.age}}]{input=rate}');
     expect(r.messages).toEqual([]);

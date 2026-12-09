@@ -7,7 +7,8 @@ import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolve
 
 type Raw =
   | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span }
-  | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span }
+  /** `record`: the record-valued name this numeric field belongs to (#298). */
+  | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string }
   | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span }
   /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
   | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
@@ -612,7 +613,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[]): Raw[]
     if (problems.length) { failed(r, problems); continue; }
     types.set(r.name, result.shape);
     out.push({ kind: 'record', name: r.name, nameSpan: r.nameSpan, span: r.span, shape: result.shape, nested });
-    for (const [name, expr] of fields) out.push({ kind: 'value', name, nameSpan: r.nameSpan, expr, span: r.span });
+    for (const [name, expr] of fields) out.push({ kind: 'value', name, nameSpan: r.nameSpan, expr, span: r.span, record: r.name });
   }
   return out;
 }
@@ -649,6 +650,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const locals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
   const records = new Map<string, Shape>();
+  /** Positions in `definitions` of each record's numeric fields. */
+  const recordFields = new Map<string, number[]>();
   const maxNesting = MAX_NESTING;
   for (const r of raws) {
     const prior = names.get(r.name);
@@ -765,7 +768,16 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       continue;
     }
     names.set(r.name, { kind, span: r.nameSpan, index: definitions.length });
+    if (r.kind === 'value' && r.record) recordFields.set(r.record, [...(recordFields.get(r.record) ?? []), definitions.length]);
     definitions.push({ kind: 'value', name: r.name, expr: bound, span: r.span, deps: freeNames(refs.keys(), calls, functions) });
+  }
+  // A record's fields share their source dependencies (#298): what reads one field reads the
+  // record as written, so a control label (#128) can't take a constant field of a record that
+  // also holds an input. Simplification still computes each field's own, narrower dependencies.
+  for (const indices of recordFields.values()) {
+    const deps = new Set<string>();
+    for (const i of indices) for (const d of definitions[i]!.deps) deps.add(d);
+    for (const i of indices) definitions[i] = { ...definitions[i]!, deps };
   }
   return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), names, broken, diagnostics });
 }

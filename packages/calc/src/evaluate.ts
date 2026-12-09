@@ -91,6 +91,8 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): nu
       for (const d of expr.defs) if (!defs.has(d.name)) defs.set(d.name, d.expr);
       return evalExpr(expr.result, lookup, budget, { defs, values: new Map(), ...(frame ? { parent: frame } : {}) });
     }
+    case 'record':
+    case 'field': throw new Error('records are resolved by the parser (#298)');
   }
 }
 

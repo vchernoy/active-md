@@ -40,6 +40,8 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
       }
       return 1 + Math.max(deepest, nesting(e.result, scope));
     }
+    case 'record':
+    case 'field': throw new Error('records are resolved by the parser (#298)');
   }
 }
 
@@ -213,7 +215,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       next = { ...e, args, target: fn };
       // A call whose function reads only constants and whose arguments are all constant folds below.
       if (references(next).size) next = specialise(e, fn, args) ?? next;
-    } else next = { ...e, args: e.args.map(a => visit(a, scope)) };
+    } else if (e.kind === 'call') next = { ...e, args: e.args.map(a => visit(a, scope)) };
+    else throw new Error('records are resolved by the parser (#298)');
     // Fold only successful closed expressions using the language evaluator.
     // Errors remain expressions, retaining their original diagnostic spans.
     if (!references(next).size) {

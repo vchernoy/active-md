@@ -33,6 +33,16 @@ export function tokenize(block: string, text: string): Token[] {
     if (c === ';' && !inParens()) { tokens.push({ t: 'sep', value: ';', span: span(i, i + 1) }); i++; continue; }
     if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
     if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
+    // Field access (#298): a `.` right after a name, `)` or `}`, and not part of `..`.
+    if (c === '.' && text[i + 1] !== '.') {
+      const prev = tokens[tokens.length - 1];
+      if (prev && prev.span.end === i && (prev.t === 'name' || (prev.t === 'op' && (prev.value === ')' || prev.value === '}')))) {
+        if (NAME_START.test(text[i + 1] ?? '')) tokens.push({ t: 'op', value: '.', span: span(i, i + 1) });
+        else tokens.push({ t: 'bad', message: 'expected a field name after "."', span: span(i, i + 1) });
+        i++;
+        continue;
+      }
+    }
     if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(text[i + 1] ?? ''))) {
       const start = i;
       while (i < text.length && /[0-9_]/.test(text[i]!)) i++;

@@ -203,27 +203,17 @@ describe('block scope rules', () => {
     expect(errors(p.diagnostics)[0]?.span).toMatchObject({ ...pos(text, at(text, '{')), end: text.length });
   });
 
-  it('rejects a record `{ name: value }` for now, with a positioned error that mentions records', () => {
-    const text = 'a = { x: 3 }';
-    const p = program(text);
-    const errs = errors(p.diagnostics);
-    expect(errs).toHaveLength(1);
-    expect(errs[0]?.message).toMatch(/record/i);
-    expect(errs[0]?.span).toMatchObject({ block: 'blk', line: 1 });
-    // At the opening brace, the field name or the colon: the spec does not fix which.
-    expect(errs[0]!.span.start).toBeGreaterThanOrEqual(at(text, '{'));
-    expect(errs[0]!.span.start).toBeLessThanOrEqual(at(text, ':'));
-    expect(p.broken.has('a')).toBe(true);
+  it('reads `{ name: value }` as a record, not a block (records, #298)', () => {
+    const p = program('a = { x: 3 }\nb = a.x');
+    expect(errors(p.diagnostics)).toEqual([]);
+    expect(p.records?.get('a')).toEqual(new Map([['x', 'number']]));
+    expect(value(p, 'b')).toEqual({ kind: 'value', value: 3 });
   });
 
-  it('rejects a block returning a record `{ { x: 3 } }` for now', () => {
-    const text = 'x = 1\na = { { x: 3 } }';
-    const p = program(text);
-    const errs = errors(p.diagnostics);
-    expect(errs).toHaveLength(1);
-    expect(errs[0]?.message).toMatch(/record/i);
-    expect(errs[0]!.span.start).toBeGreaterThanOrEqual(at(text, '{', 1));
-    expect(errs[0]!.span.start).toBeLessThanOrEqual(at(text, ':'));
+  it('reads `{ { x: 3 } }` as a block returning a record (records, #298)', () => {
+    const p = program('x = 1\na = { { x: 3 } }\nb = a.x + x');
+    expect(errors(p.diagnostics)).toEqual([]);
+    expect(value(p, 'b')).toEqual({ kind: 'value', value: 4 });
   });
 
   it('rejects a duplicate local at the second definition', () => {

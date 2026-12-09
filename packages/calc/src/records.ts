@@ -1,0 +1,363 @@
+import { builtin, constant } from './builtins.js';
+import type { Diagnostic, Expr, LocalDefinition, Shape, Span } from './types.js';
+
+/**
+ * Records, phase 1 (#298): `{ field: expr, … }` and `expr.field`.
+ *
+ * Records exist only here. Every field access is resolved to that field's own expression, and a
+ * record-valued name becomes one numeric name per field, named with dots (`q.state.balance`).
+ * What leaves this module is an ordinary numeric expression, so the simplifier, the evaluator,
+ * sessions and hosts are unchanged. Fields are lazy (an unread field is never evaluated) and
+ * constants fold per field, both for free.
+ */
+
+/** At most this many fields in one record literal. */
+export const MAX_FIELDS = 64;
+/** At most this many expression nodes after resolving one statement or binding, so that projecting through blocks and `if` can't blow up. */
+export const MAX_RESOLVED_NODES = 100_000;
+
+/**
+ * At most this many numeric fields in one record, nested ones included. Nested records can share
+ * a shape (`{ a: r, b: r }`), so without this a few short lines could describe millions of fields.
+ */
+export const MAX_LEAVES = 2000;
+const leafCounts = new WeakMap<Shape, number>();
+function leaves(shape: Shape): number {
+  let n = leafCounts.get(shape);
+  if (n === undefined) {
+    n = 0;
+    for (const t of shape.values()) n += typeof t === 'string' ? 1 : leaves(t);
+    leafCounts.set(shape, n);
+  }
+  return n;
+}
+
+/** Fields whose type is unknown because their expression reads a name with an error: reading them reports nothing more. */
+const unknownFields = new WeakMap<Shape, Set<string>>();
+
+/** What an expression is, as far as records go. `unknown` is a name with an error or not defined yet; other checks report it. */
+export type Type = 'number' | 'unknown' | Shape;
+
+/** A record-valued expression, kept apart until a field is read. */
+type Form =
+  | { k: 'lit'; fields: ReadonlyMap<string, Resolved> }
+  /** A record-valued name; its numeric fields are the names `name.field…`. */
+  | { k: 'ref'; name: string }
+  | { k: 'if'; conds: Expr[]; values: Form[] }
+  | { k: 'block'; defs: LocalDefinition[]; result: Form };
+
+export type Resolved =
+  | { t: 'number' | 'unknown'; expr: Expr }
+  | { t: 'record'; shape: Shape; form: Form; span: Span; label?: string };
+
+/** Document names as the resolver sees them: a type, or undefined when the name isn't defined (yet). */
+export type DocTypes = (name: string) => Type | undefined;
+
+type Layer = {
+  vars: Map<string, Type>;
+  /** A block's locals, defined or not yet (rules 5 and 6 of CALC-BLOCKS). */
+  declared?: Map<string, Span>;
+  /** References to a local of this block before its definition; an error if that local is a record. */
+  early?: { name: string; span: Span; self: boolean; call?: boolean }[];
+  current?: string;
+  /** The function whose parameters this layer holds. */
+  fn?: string;
+};
+
+type Context = { doc: DocTypes; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[] };
+
+const isShape = (t: Type | 'number' | Shape): t is Shape => typeof t !== 'string';
+const fieldList = (shape: Shape): string => [...shape.keys()].join(', ');
+
+/** "a.b.c" for a name or a chain of field accesses on a name, `f(…)` for a call, otherwise undefined. */
+function describe(e: Expr): string | undefined {
+  if (e.kind === 'ref') return e.name;
+  if (e.kind === 'field') { const base = describe(e.of); return base && !base.endsWith(')') ? `${base}.${e.name}` : undefined; }
+  if (e.kind === 'call') return `${e.fn}(…)`;
+  return undefined;
+}
+
+function distance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j]! + 1, row[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = row;
+  }
+  return prev[b.length]!;
+}
+
+function recordAsNumber(r: Extract<Resolved, { t: 'record' }>): string {
+  const first = r.shape.keys().next().value as string;
+  return r.label
+    ? `"${r.label}" is a record { ${fieldList(r.shape)} }; use a field, such as ${r.label}.${first}`
+    : `this is a record { ${fieldList(r.shape)} }; use one of its fields, such as .${first}`;
+}
+
+/** The numeric expression of `r`, or a placeholder after reporting why it isn't a number. */
+function numeric(r: Resolved, cx: Context, message?: string): Expr {
+  if (r.t !== 'record') return r.expr;
+  cx.problems.push({ severity: 'error', span: r.span, message: message ?? recordAsNumber(r) });
+  return { kind: 'num', value: 0, span: r.span };
+}
+
+function lookup(name: string, span: Span, cx: Context): Type {
+  for (let i = cx.layers.length - 1; i >= 0; i--) {
+    const layer = cx.layers[i]!;
+    const t = layer.vars.get(name);
+    if (t !== undefined) return t;
+    if (layer.declared?.has(name)) {
+      layer.early!.push({ name, span, self: layer.current === name });
+      return 'unknown';
+    }
+  }
+  if (name === cx.current) { cx.selfRef ??= span; return 'unknown'; }
+  // A built-in constant (pi, e) is a number unless a document name shadows it.
+  return cx.doc(name) ?? (constant(name) !== undefined ? 'number' : 'unknown');
+}
+
+/** Prefix of the locals that keep a literal's unread fields for checking (#298): no user name can start with it. */
+export const UNREAD = '#';
+
+/**
+ * `form.field`, where `type` is that field's type in the form's shape. With `keep`, a literal's
+ * other fields stay as unused locals around the result: never evaluated (D2), but still checked
+ * for names, calls and scope like any source text.
+ */
+function project(form: Form, field: string, type: 'number' | Shape, span: Span, label?: string, keep = false): Resolved {
+  const sub = label ? `${label}.${field}` : undefined;
+  switch (form.k) {
+    case 'lit': {
+      const chosen = form.fields.get(field)!;
+      if (!keep) return chosen;
+      const defs: LocalDefinition[] = [];
+      for (const [name, other] of form.fields) {
+        if (name === field) continue;
+        const exprs = other.t === 'record' ? fieldsOf(name, other).map(([, e]) => e) : [other.expr];
+        for (const expr of exprs) defs.push({ name: `${UNREAD}${defs.length}`, nameSpan: expr.span, expr, span: expr.span });
+      }
+      if (!defs.length) return chosen;
+      if (chosen.t === 'record') return { ...chosen, form: { k: 'block', defs, result: chosen.form } };
+      return { t: chosen.t, expr: { kind: 'block', defs, result: chosen.expr, span: chosen.expr.span } };
+    }
+    case 'ref': {
+      const name = `${form.name}.${field}`;
+      return isShape(type) ? { t: 'record', shape: type, form: { k: 'ref', name }, span, label: name } : { t: 'number', expr: { kind: 'ref', name, span } };
+    }
+    case 'if': {
+      const values = form.values.map(v => project(v, field, type, span, sub, keep));
+      if (isShape(type)) return { t: 'record', shape: type, form: { k: 'if', conds: form.conds, values: values.map(v => (v as Extract<Resolved, { t: 'record' }>).form) }, span, ...(sub ? { label: sub } : {}) };
+      const args: Expr[] = [];
+      form.conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
+      args.push((values[values.length - 1] as { expr: Expr }).expr);
+      return { t: 'number', expr: { kind: 'if', args, span } };
+    }
+    case 'block': {
+      const inner = project(form.result, field, type, span, sub, keep);
+      if (inner.t === 'record') return { ...inner, form: { k: 'block', defs: form.defs, result: inner.form } };
+      return { t: inner.t, expr: { kind: 'block', defs: form.defs, result: inner.expr, span } };
+    }
+  }
+}
+
+/** `of.field`, reporting an unknown field. */
+function access(of: Extract<Resolved, { t: 'record' }>, field: string, nameSpan: Span, span: Span, cx: Context): Resolved {
+  const type = of.shape.get(field);
+  if (type === undefined) {
+    const close = [...of.shape.keys()].filter(f => distance(f, field) <= 2).sort((a, b) => distance(a, field) - distance(b, field))[0];
+    cx.problems.push({ severity: 'error', span: nameSpan, message: `${of.label ? `"${of.label}"` : 'the record'} has no field "${field}"${close ? `; did you mean "${close}"?` : ';'} It has ${fieldList(of.shape)}` });
+    return { t: 'unknown', expr: { kind: 'num', value: 0, span } };
+  }
+  const r = project(of.form, field, type, span, of.label, true);
+  return r.t === 'number' && unknownFields.get(of.shape)?.has(field) ? { t: 'unknown', expr: r.expr } : r;
+}
+
+function sameShape(a: Shape, b: Shape): string | undefined {
+  for (const [name, t] of a) {
+    const u = b.get(name);
+    if (u === undefined) return `only one has "${name}"`;
+    if (isShape(t) !== isShape(u)) return `"${name}" is a record in one and a number in the other`;
+    if (isShape(t) && isShape(u)) { const inner = sameShape(t, u); if (inner) return `in "${name}", ${inner}`; }
+  }
+  for (const name of b.keys()) if (!a.has(name)) return `only one has "${name}"`;
+  return undefined;
+}
+
+function resolve(e: Expr, cx: Context): Resolved {
+  const num = (x: Expr): Expr => numeric(resolve(x, cx), cx);
+  switch (e.kind) {
+    case 'num': return { t: 'number', expr: e };
+    case 'ref': {
+      const t = lookup(e.name, e.span, cx);
+      return isShape(t) ? { t: 'record', shape: t, form: { k: 'ref', name: e.name }, span: e.span, label: e.name } : { t, expr: e };
+    }
+    case 'neg':
+    case 'not': return { t: 'number', expr: { ...e, arg: num(e.arg) } };
+    case 'bin': {
+      const left = resolve(e.left, cx), right = resolve(e.right, cx);
+      if ((e.op === '==' || e.op === '!=') && (left.t === 'record' || right.t === 'record')) {
+        cx.problems.push({ severity: 'error', span: e.span, message: 'records can\'t be compared yet; compare their fields' });
+        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      }
+      return { t: 'number', expr: { ...e, left: numeric(left, cx), right: numeric(right, cx) } };
+    }
+    case 'call': {
+      // A record local of the same name hides the function (#298); flattening removes it from later scope checks, so check here.
+      for (let i = cx.layers.length - 1; i >= 0; i--) {
+        const layer = cx.layers[i]!;
+        const t = layer.vars.get(e.fn);
+        if (t !== undefined) {
+          if (isShape(t)) cx.problems.push({ severity: 'error', span: e.span, message: `"${e.fn}" is a record here, not a function` });
+          break;
+        }
+        if (layer.declared?.has(e.fn)) { layer.early!.push({ name: e.fn, span: e.span, self: false, call: true }); break; }
+      }
+      const message = builtin(e.fn) ? undefined : 'records can\'t be passed to a function yet';
+      return { t: 'number', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx, message)) } };
+    }
+    case 'if': {
+      const all = e.args.map(a => resolve(a, cx));
+      const conds: Expr[] = [], values: Resolved[] = [];
+      all.forEach((r, i) => (i % 2 === 0 && i < all.length - 1 ? conds.push(numeric(r, cx)) : values.push(r)));
+      const records = values.filter((v): v is Extract<Resolved, { t: 'record' }> => v.t === 'record');
+      if (!records.length) {
+        const args: Expr[] = [];
+        conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
+        args.push((values[values.length - 1] as { expr: Expr }).expr);
+        return { t: 'number', expr: { ...e, args } };
+      }
+      const other = values.find(v => v.t !== 'record');
+      if (other) {
+        cx.problems.push({ severity: 'error', span: e.span, message: 'the branches of if must all be records with the same fields, or all numbers' });
+        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      }
+      const shape = records[0]!.shape;
+      for (const r of records.slice(1)) {
+        const why = sameShape(shape, r.shape);
+        if (why) {
+          cx.problems.push({ severity: 'error', span: r.span, message: `the branches of if give records with different fields: { ${fieldList(shape)} } and { ${fieldList(r.shape)} }; ${why}` });
+          return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        }
+      }
+      return { t: 'record', shape, form: { k: 'if', conds, values: records.map(r => r.form) }, span: e.span };
+    }
+    case 'block': return resolveBlock(e, cx);
+    case 'record': {
+      const fields = new Map<string, Resolved>();
+      const shape = new Map<string, 'number' | Shape>();
+      for (const f of e.fields) {
+        const r = resolve(f.expr, cx);
+        fields.set(f.name, r);
+        shape.set(f.name, r.t === 'record' ? r.shape : 'number');
+        if (r.t === 'unknown') { if (!unknownFields.has(shape)) unknownFields.set(shape, new Set()); unknownFields.get(shape)!.add(f.name); }
+      }
+      if (leaves(shape) > MAX_LEAVES) {
+        cx.problems.push({ severity: 'error', span: e.span, message: `this record has ${leaves(shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})` });
+        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      }
+      return { t: 'record', shape, form: { k: 'lit', fields }, span: e.span };
+    }
+    case 'field': {
+      const of = resolve(e.of, cx);
+      if (of.t === 'unknown') return of;
+      if (of.t !== 'record') {
+        const what = describe(e.of);
+        cx.problems.push({ severity: 'error', span: e.of.span, message: `${what ? `"${what}"` : 'this value'} is a number, not a record, so it has no field "${e.name}"` });
+        return { t: 'unknown', expr: of.expr };
+      }
+      return access(of, e.name, e.nameSpan, e.span, cx);
+    }
+  }
+}
+
+function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolved {
+  const declared = new Map<string, Span>();
+  for (const d of e.defs) if (!declared.has(d.name)) declared.set(d.name, d.nameSpan);
+  const layer: Layer = { vars: new Map(), declared, early: [] };
+  cx.layers.push(layer);
+  const defs: LocalDefinition[] = [];
+  const recordLocals = new Map<string, Span>();
+  for (const d of e.defs) {
+    layer.current = d.name;
+    const r = resolve(d.expr, cx);
+    delete layer.current;
+    if (r.t === 'record') {
+      const param = cx.layers.find(l => l.fn && l.vars.has(d.name));
+      if (param) cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already a parameter of ${param.fn}` });
+      if (recordLocals.has(d.name) || layer.vars.has(d.name))
+        cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${declared.get(d.name)!.line})` });
+      recordLocals.set(d.name, d.nameSpan);
+      for (const [name, expr] of fieldsOf(d.name, r)) defs.push({ name, nameSpan: d.nameSpan, expr, span: d.span });
+      layer.vars.set(d.name, r.shape);
+    } else {
+      if (recordLocals.has(d.name))
+        cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${recordLocals.get(d.name)!.line})` });
+      defs.push({ ...d, expr: r.expr });
+      if (!layer.vars.has(d.name)) layer.vars.set(d.name, r.t);
+    }
+  }
+  const result = resolve(e.result, cx);
+  cx.layers.pop();
+  for (const early of layer.early!) {
+    if (!isShape(layer.vars.get(early.name) ?? 'number')) continue;
+    cx.problems.push({ severity: 'error', span: early.span, message: early.call ? `"${early.name}" is a record here, not a function` : early.self ? `"${early.name}" can't refer to itself`
+      : `"${early.name}" is used before its definition in this block (line ${declared.get(early.name)!.line})` });
+  }
+  if (result.t === 'record') return { ...result, form: { k: 'block', defs, result: result.form }, span: e.span };
+  return { t: result.t, expr: { ...e, defs, result: result.expr } };
+}
+
+/** Every numeric field of a record value, as `[prefix.path, expression]`, in written order. */
+export function fieldsOf(prefix: string, r: Extract<Resolved, { t: 'record' }>, nested?: [string, Shape][]): [string, Expr][] {
+  const out: [string, Expr][] = [];
+  const walk = (name: string, rec: Extract<Resolved, { t: 'record' }>): void => {
+    for (const [field, type] of rec.shape) {
+      const child = project(rec.form, field, type, rec.span, undefined);
+      const path = `${name}.${field}`;
+      if (child.t === 'record') { nested?.push([path, child.shape]); walk(path, child); }
+      else out.push([path, child.expr]);
+    }
+  };
+  walk(prefix, r);
+  return out;
+}
+
+/** How many nodes `exprs` have, counting shared subtrees each time; stops past `limit`. */
+export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): number {
+  let n = 0;
+  const stack = [...exprs];
+  while (stack.length && n <= limit) {
+    const e = stack.pop()!;
+    n++;
+    switch (e.kind) {
+      case 'neg': case 'not': stack.push(e.arg); break;
+      case 'bin': stack.push(e.left, e.right); break;
+      case 'if': case 'call': stack.push(...e.args); break;
+      case 'block': stack.push(...e.defs.map(d => d.expr), e.result); break;
+      case 'record': stack.push(...e.fields.map(f => f.expr)); break;
+      case 'field': stack.push(e.of); break;
+      default: break;
+    }
+  }
+  return n;
+}
+
+/**
+ * Resolve the records in one statement or binding (#298). `current` is the document name being
+ * defined; `params` are the parameters of the function whose body this is (numbers, in phase 1).
+ */
+export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; params?: readonly string[]; fn?: string } = {}): { result: Resolved; problems: Diagnostic[] } {
+  const cx: Context = { doc, layers: [], problems: [], ...(options.current ? { current: options.current } : {}) };
+  if (options.params) cx.layers.push({ vars: new Map(options.params.map(p => [p, 'number' as const])), ...(options.fn ? { fn: options.fn } : {}) });
+  const result = resolve(e, cx);
+  if (cx.selfRef && result.t === 'record') cx.problems.push({ severity: 'error', span: cx.selfRef, message: `"${options.current}" can't refer to itself` });
+  return { result, problems: cx.problems };
+}
+
+/** The numeric expression of a resolved statement or binding, or a problem if it is a record. */
+export function asNumber(r: Resolved, problems: Diagnostic[], message?: string): Expr {
+  if (r.t !== 'record') return r.expr;
+  problems.push({ severity: 'error', span: r.span, message: message ?? recordAsNumber(r) });
+  return { kind: 'num', value: 0, span: r.span };
+}

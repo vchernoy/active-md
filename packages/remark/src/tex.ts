@@ -27,9 +27,10 @@ export type PlaceholderScan = {
  * - In a run of opening braces the placeholder opens at the last two; braces before them are text,
  *   so `x^{{{n}}+1}` is `x^{` + `{{n}}` + `+1}`. A block right after `{{` therefore needs a space.
  * - Inside, `{` and `}` nest; the placeholder ends at the first `}}` at depth zero.
- * - Inner braces count only for a Calc block, recognised by its shape: the first non-space
- *   character after `{{` is `{`, or the text has a `;`. Otherwise the braces are TeX grouping, as
- *   before blocks, so `\sqrt{{a^{2}}}` and `\frac{{x_{1}}}{2}` stay TeX (labels: malformed).
+ * - Inner braces count only for a Calc block or record, recognised by its shape: the first
+ *   non-space character after `{{` is `{`, the text has a `;`, or a `{` inside opens a record
+ *   literal (`{ name:`, #298), as in `{{ 2 * ({ a: 10 }.a) }}`. Otherwise the braces are TeX
+ *   grouping, as before blocks, so `\sqrt{{a^{2}}}` and `\frac{{x_{1}}}{2}` stay TeX (labels: malformed).
  * - In math, a `}` at depth zero that doesn't start `}}` means the braces are TeX grouping, not a
  *   placeholder (`{{x}^2}}`), as before. In labels it leaves the placeholder unclosed.
  * - `escapes` (labels): `\{{` is a literal `{{`.
@@ -46,15 +47,20 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
     else if (text[i] === '}' && stack.length) match[stack.pop()!] = i;
   }
   // Prefix counts and the next non-space offset keep the block-shape test O(1) per candidate.
-  const braces = new Int32Array(text.length + 1), semicolons = new Int32Array(text.length + 1);
+  const braces = new Int32Array(text.length + 1), semicolons = new Int32Array(text.length + 1), records = new Int32Array(text.length + 1);
+  // `{ name :` opens a record literal (#298). The name part is scanned once per `{`, so this stays linear.
+  const recordOpen = /\{\s*[A-Za-z_\u0400-\u04FF][A-Za-z0-9_\u0400-\u04FF]*\s*:/y;
   for (let i = 0; i < text.length; i++) {
     braces[i + 1] = braces[i]! + (text[i] === '{' ? 1 : 0);
     semicolons[i + 1] = semicolons[i]! + (text[i] === ';' ? 1 : 0);
+    let opens = 0;
+    if (text[i] === '{') { recordOpen.lastIndex = i; opens = recordOpen.test(text) ? 1 : 0; }
+    records[i + 1] = records[i]! + opens;
   }
   const nonSpace = new Int32Array(text.length + 1).fill(text.length);
   for (let i = text.length - 1; i >= 0; i--) nonSpace[i] = /\s/.test(text[i]!) ? nonSpace[i + 1]! : i;
   const blockShaped = (from: number, to: number): boolean =>
-    braces[to]! === braces[from]! || text[nonSpace[from]!] === '{' || semicolons[to]! > semicolons[from]!;
+    braces[to]! === braces[from]! || text[nonSpace[from]!] === '{' || semicolons[to]! > semicolons[from]! || records[to]! > records[from]!;
   let cursor = 0, from = 0;
   const literal = (end: number, extra = ''): void => {
     const t = text.slice(cursor, end) + extra;

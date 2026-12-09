@@ -37,7 +37,7 @@ order:
   Within one evaluation pass a function's numerical result depends only on its arguments and live
   names. This permits result reuse, but does not by itself make memoisation safe under Calc's
   observable evaluation rules. Building a cache key must not force unused arguments: for example,
-  `fn first(a, b) { a }; first(2, 1/0)` must still return 2. Cache hits also need the intended step
+  `fn first(a, b) { a }; y = first(2, 1/0)` must still give `y` the value 2. Cache hits also need the intended step
   and depth accounting; bypassing work can turn a `maxSteps` error into success. Lazy cache keys
   and budget accounting remain design questions, not consequences of purity (CALC-FUNCTIONS F2
   and the simplifier's source/guard fallback for tight budgets).

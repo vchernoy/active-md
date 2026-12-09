@@ -93,3 +93,19 @@ it('opens a link with damaged values using authored defaults, and says so (#293)
   expect(document.querySelector<HTMLInputElement>('[data-active-input="x"]')!.value).toBe('2');
   expect(document.getElementById('status')!.textContent).toContain('values are damaged');
 });
+
+it('refuses to share values that would not fit, and says how to share anyway (#293)', async () => {
+  const text = '```calc\n' + Array.from({ length: 1001 }, (_, i) => `input v${i} = ${i}`).join('\n') + '\n```';
+  localStorage.setItem('active-md.playground.source.v1', text);
+  const writes: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t); } } });
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  document.getElementById('mode-view')!.click();
+  (document.getElementById('share-values') as HTMLInputElement).checked = true;
+  document.getElementById('share')!.click();
+  await vi.waitFor(() => expect(document.getElementById('status')!.textContent).toContain('too many values'));
+  expect(document.getElementById('status')!.textContent).toContain('untick Include my values');
+  expect(writes).toHaveLength(0);
+  expect(location.hash).toBe('');
+});

@@ -4,7 +4,7 @@ import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
-import { decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, shareLink } from './share';
+import { decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, shareLink, ValuesTooLarge } from './share';
 import '@vchernoy/active-runtime/style.css';
 import '@vchernoy/active-runtime/styles.css';
 import './style.css';
@@ -292,7 +292,9 @@ $('share').addEventListener('click', async () => {
   } catch (e) {
     say(e instanceof DocumentTooLarge
       ? `This document is too large for a link (${e.bytes.toLocaleString(locale)} bytes; the limit is ${MAX_DOCUMENT_BYTES.toLocaleString(locale)}).`
-      : 'This browser can\'t make share links.');
+      : e instanceof ValuesTooLarge
+        ? `This document has too many values to include in a link (${e.count.toLocaleString(locale)}); untick Include my values to share it with authored defaults.`
+        : 'This browser can\'t make share links.');
   }
 });
 

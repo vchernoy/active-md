@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeDocument, decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, MAX_SHARED_INPUTS, shareLink } from '../src/share.js';
+import { decodeDocument, decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, MAX_SHARED_INPUTS, shareLink, ValuesTooLarge } from '../src/share.js';
 
 describe('share links', () => {
   it('round-trips documents, including non-Latin text', async () => {
@@ -71,6 +71,16 @@ describe('reader values in share links (#293)', () => {
   it('drops values that are not finite numbers when making a link', async () => {
     const hash = await encodeDocument('# Doc', new Map([['x', NaN], ['y', Infinity], ['z', 3]]));
     expect((await decodeShare(hash))?.inputs).toEqual(new Map([['z', 3]]));
+  });
+
+  it('refuses to make a link that could not carry every value, instead of dropping some', async () => {
+    const many = new Map(Array.from({ length: MAX_SHARED_INPUTS + 1 }, (_, i) => [`v${i}`, i]));
+    await expect(encodeDocument('# Doc', many)).rejects.toMatchObject({ count: MAX_SHARED_INPUTS + 1 });
+    await expect(encodeDocument('# Doc', many)).rejects.toBeInstanceOf(ValuesTooLarge);
+    const exactly = new Map([...many].slice(0, MAX_SHARED_INPUTS));
+    expect((await decodeShare(await encodeDocument('# Doc', exactly)))?.inputs).toEqual(exactly);
+    const long = new Map(Array.from({ length: 300 }, (_, i) => [`${'n'.repeat(200)}${i}`, i]));
+    await expect(encodeDocument('# Doc', long)).rejects.toBeInstanceOf(ValuesTooLarge);
   });
 
   it('opens the document with authored defaults when the values are damaged', async () => {

@@ -45,14 +45,23 @@ export class DocumentTooLarge extends Error {
 export const MAX_SHARED_INPUTS = 1000;
 export const MAX_INPUTS_CHARS = 64_000;
 
-/** Throws DocumentTooLarge for documents that a link couldn't open again (see MAX_DOCUMENT_BYTES). */
+/** The values would not fit in a link; nothing is dropped silently, so the link isn't made. */
+export class ValuesTooLarge extends Error {
+  constructor(readonly count: number) { super('too many reader values to share'); }
+}
+
+/**
+ * Throws DocumentTooLarge for documents that a link couldn't open again (see MAX_DOCUMENT_BYTES),
+ * and ValuesTooLarge for values it couldn't carry whole (see MAX_SHARED_INPUTS, MAX_INPUTS_CHARS).
+ */
 export async function encodeDocument(markdown: string, inputs?: ReadonlyMap<string, number>): Promise<string> {
   const bytes = new TextEncoder().encode(markdown);
   if (bytes.byteLength > MAX_DOCUMENT_BYTES) throw new DocumentTooLarge(bytes.byteLength);
-  const packed = await pipe(bytes, new CompressionStream('deflate-raw'));
-  const values = [...inputs ?? []].filter(([, value]) => Number.isFinite(value)).slice(0, MAX_SHARED_INPUTS);
+  const values = [...inputs ?? []].filter(([, value]) => Number.isFinite(value));
   const part = values.length ? INPUTS + toBase64Url(new TextEncoder().encode(JSON.stringify(Object.fromEntries(values)))) : '';
-  return PREFIX + toBase64Url(packed) + (part.length <= MAX_INPUTS_CHARS ? part : '');
+  if (values.length > MAX_SHARED_INPUTS || part.length - INPUTS.length > MAX_INPUTS_CHARS) throw new ValuesTooLarge(values.length);
+  const packed = await pipe(bytes, new CompressionStream('deflate-raw'));
+  return PREFIX + toBase64Url(packed) + part;
 }
 
 export type SharedDocument = {

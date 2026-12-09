@@ -1177,7 +1177,8 @@ never rewrite source. Share links carry authored defaults unless the sender tick
 values** (#293), which is off on every visit so personal numbers never travel by accident. Then
 the link adds the accepted values after the document: `#doc=<document>&in=<values>`, where the
 values are base64url of a JSON object `{ name: number }` (at most 1,000 values and 64,000
-characters). Links without `&in=` read as before. The recipient opens with those values through
+characters; Share link refuses, with a message, rather than drop values that would not fit). Links
+without `&in=` read as before. The recipient opens with those values through
 the runtime's `initialInputs` validation, which drops values that no longer fit; damaged values
 are ignored and the status line says so. Opening a link never overwrites the values saved in the
 recipient's browser, and Reset values restores the authored defaults. The playground keeps its

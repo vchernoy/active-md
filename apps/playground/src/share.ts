@@ -1,5 +1,10 @@
-/** Documents in share links: deflate-raw, then base64url, in `#doc=…`. Nothing leaves the browser. */
+/**
+ * Documents in share links: deflate-raw, then base64url, in `#doc=…`. Nothing leaves the browser.
+ * The sender may add their reader values (#293): `&in=` and base64url of a JSON object
+ * `{ name: number }`. base64url never contains `&`, so links without values read as before.
+ */
 const PREFIX = '#doc=';
+const INPUTS = '&in=';
 
 function toBase64Url(bytes: Uint8Array): string {
   let s = '';
@@ -36,19 +41,60 @@ export class DocumentTooLarge extends Error {
   constructor(readonly bytes: number) { super('the document is too large to share'); }
 }
 
+/** Reader values a link may carry; more, or a longer part, and the values are ignored. */
+export const MAX_SHARED_INPUTS = 1000;
+export const MAX_INPUTS_CHARS = 64_000;
+
 /** Throws DocumentTooLarge for documents that a link couldn't open again (see MAX_DOCUMENT_BYTES). */
-export async function encodeDocument(markdown: string): Promise<string> {
+export async function encodeDocument(markdown: string, inputs?: ReadonlyMap<string, number>): Promise<string> {
   const bytes = new TextEncoder().encode(markdown);
   if (bytes.byteLength > MAX_DOCUMENT_BYTES) throw new DocumentTooLarge(bytes.byteLength);
   const packed = await pipe(bytes, new CompressionStream('deflate-raw'));
-  return PREFIX + toBase64Url(packed);
+  const values = [...inputs ?? []].filter(([, value]) => Number.isFinite(value)).slice(0, MAX_SHARED_INPUTS);
+  const part = values.length ? INPUTS + toBase64Url(new TextEncoder().encode(JSON.stringify(Object.fromEntries(values)))) : '';
+  return PREFIX + toBase64Url(packed) + (part.length <= MAX_INPUTS_CHARS ? part : '');
+}
+
+export type SharedDocument = {
+  text: string;
+  /** The sender's reader values, if the link carries them. */
+  inputs?: Map<string, number>;
+  /** The link carried values that could not be read; the document opens with authored defaults. */
+  damagedInputs?: true;
+};
+
+/** Values from a link's `&in=` part, or undefined if they are damaged or too many. */
+function decodeInputs(part: string): Map<string, number> | undefined {
+  if (part.length > MAX_INPUTS_CHARS) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fromBase64Url(part)));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    const entries = Object.entries(parsed);
+    if (entries.length > MAX_SHARED_INPUTS) return undefined;
+    const values = new Map<string, number>();
+    for (const [name, value] of entries) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+      values.set(name, value);
+    }
+    return values;
+  } catch { return undefined; }
+}
+
+/** The document (and values) in a hash, undefined if there is none; throws if the document is damaged. */
+export async function decodeShare(hash: string): Promise<SharedDocument | undefined> {
+  if (!hash.startsWith(PREFIX)) return undefined;
+  const body = hash.slice(PREFIX.length);
+  const cut = body.indexOf(INPUTS);
+  const raw = await pipe(fromBase64Url(cut < 0 ? body : body.slice(0, cut)), new DecompressionStream('deflate-raw'), MAX_DOCUMENT_BYTES);
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  if (cut < 0) return { text };
+  const inputs = decodeInputs(body.slice(cut + INPUTS.length));
+  return inputs ? { text, inputs } : { text, damagedInputs: true };
 }
 
 /** The document in a hash, undefined if there is none; throws if the link is damaged. */
 export async function decodeDocument(hash: string): Promise<string | undefined> {
-  if (!hash.startsWith(PREFIX)) return undefined;
-  const raw = await pipe(fromBase64Url(hash.slice(PREFIX.length)), new DecompressionStream('deflate-raw'), MAX_DOCUMENT_BYTES);
-  return new TextDecoder('utf-8', { fatal: true }).decode(raw);
+  return (await decodeShare(hash))?.text;
 }
 
 /**

@@ -1173,8 +1173,16 @@ and reset clear the message. Destroy removes runtime-owned messages and descript
 Accepted numeric inputs (including model-only inputs) stay in memory across Edit/View
 remounts while source is unchanged. Reset values restores authored defaults and clears
 validation. Editing source or loading an example in place discards reader state. Reader values
-never rewrite source or travel in share links; the share UI explicitly describes
-authored-default semantics.
+never rewrite source. Share links carry authored defaults unless the sender ticks **Include my
+values** (#293), which is off on every visit so personal numbers never travel by accident. Then
+the link adds the accepted values after the document: `#doc=<document>&in=<values>`, where the
+values are base64url of a JSON object `{ name: number }` (at most 1,000 values and 64,000
+characters). Links without `&in=` read as before. The recipient opens with those values through
+the runtime's `initialInputs` validation, which drops values that no longer fit; damaged values
+are ignored and the status line says so. Opening a link never overwrites the values saved in the
+recipient's browser, and Reset values restores the authored defaults. The playground keeps its
+deflate-raw format rather than TypeBridge's brotli v3: its decoder would add several hundred KB
+for links about 12% shorter.
 
 Since #203 accepted values also survive a reload in the same browser. They are kept in
 localStorage under one key per context (`active-md.playground.inputs.v1:draft` and one

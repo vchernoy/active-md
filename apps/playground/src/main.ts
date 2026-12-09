@@ -4,7 +4,7 @@ import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
-import { decodeDocument, DocumentTooLarge, MAX_DOCUMENT_BYTES, shareLink } from './share';
+import { decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, shareLink } from './share';
 import '@vchernoy/active-runtime/style.css';
 import '@vchernoy/active-runtime/styles.css';
 import './style.css';
@@ -86,8 +86,9 @@ function saveInputs(text: string, values: ReadonlyMap<string, number>): void {
 }
 
 /**
- * A shared link always opens with authored defaults, even in a browser that saved values for the
- * same text; values are remembered again once the reader edits it or loads an example.
+ * A shared link opens with authored defaults, or with the values its sender chose to include (#293),
+ * even in a browser that saved values for the same text; it never overwrites those saved values.
+ * Values are remembered again once the reader edits the text or loads an example.
  */
 let rememberInputs = true;
 
@@ -143,7 +144,7 @@ function showView(): void {
   // The runtime validates them against the current schema and controls, ignoring stale ones.
   const initialInputs = readerInputs ?? savedInputs(text);
   const mounted = live = mount(doc, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}), loadKatex: async () => katex });
-  // Remember accepted reader values only; the source and share links keep authored defaults.
+  // Remember accepted reader values only; the source keeps authored defaults.
   mounted.session.subscribe(() => saveInputs(text, mounted.session.inputValues()));
   stopMathScroll = watchMathScroll(doc, $('math-scroll-hint'));
 }
@@ -260,20 +261,33 @@ $('reset-values').addEventListener('click', () => {
   say('Reader values reset to authored defaults.');
 });
 
+/** The values the reader sees now: the live page's, else the ones kept for the next View. */
+function currentInputs(): ReadonlyMap<string, number> | undefined {
+  return live?.session.inputValues() ?? readerInputs ?? savedInputs(source.value);
+}
+
+// Off on every visit (#293): a reader's numbers can be personal, so they travel only when asked.
+const shareValues = $<HTMLInputElement>('share-values');
+shareValues.checked = false;
+
 $('share').addEventListener('click', async () => {
   try {
-    const hash = await shareLink(source.value, () => revision);
+    const inputs = shareValues.checked ? currentInputs() : undefined;
+    const hash = await shareLink(source.value, () => revision, text => encodeDocument(text, inputs));
     if (hash === undefined) {
       say('The text changed while making the link; press Share link again.');
       return;
     }
     history.replaceState(null, '', hash);
     const url = location.href;
+    const what = !shareValues.checked ? 'It opens with authored defaults; tick Include my values to send yours.'
+      : hash.includes('&in=') ? 'It includes your current values.'
+      : 'There were no values to include, so it opens with authored defaults.';
     try {
       await navigator.clipboard.writeText(url);
-      say(`Link copied (${url.length.toLocaleString(locale)} characters). The link includes authored defaults, not current reader values.`);
+      say(`Link copied (${url.length.toLocaleString(locale)} characters). ${what}`);
     } catch {
-      say('Link is in the address bar; copy it from there. It includes authored defaults, not current reader values.');
+      say(`Link is in the address bar; copy it from there. ${what}`);
     }
   } catch (e) {
     say(e instanceof DocumentTooLarge
@@ -288,21 +302,34 @@ async function start(): Promise<void> {
   source.value = saved ?? example;
   const before = revision;
   let fromLink: string | undefined;
+  let sharedInputs: Map<string, number> | undefined;
+  let damagedInputs = false;
   let damagedLink = false;
   try {
-    fromLink = await decodeDocument(location.hash);
+    const shared = await decodeShare(location.hash);
+    fromLink = shared?.text;
+    sharedInputs = shared?.inputs;
+    damagedInputs = shared?.damagedInputs === true;
   } catch {
     damagedLink = true;
     say(isDemo ? 'That share link is damaged; showing the demo example instead. Your regular Playground draft is kept.' : 'That share link is damaged; showing your last document instead.');
   }
   // If the reader typed or loaded the example meanwhile, their text wins (their edit already dropped the hash).
   if (revision !== before) return;
-  if (fromLink !== undefined) { stopView(false); rememberInputs = false; source.value = fromLink; }
+  if (fromLink !== undefined) {
+    stopView(false);
+    rememberInputs = false;
+    source.value = fromLink;
+    // The runtime's initialInputs validation drops values that don't fit this document.
+    readerInputs = sharedInputs;
+  }
   // A shared link and a first visit (the example) open as a page, so newcomers see the
   // document working before its source; a document you saved in this browser opens for editing.
   setMode(fromLink !== undefined || saved === null ? 'view' : 'edit', false);
-  if (isDemo && !damagedLink) say('Demo edits stay in this tab. Your regular Playground draft is kept. Use Share link to keep a copy.');
-  else if (fromLink !== undefined) say('Opened a shared document. Editing it replaces the document saved in this browser.');
+  const values = sharedInputs ? ' It opened with the sender\'s values; Reset values restores the authored defaults.'
+    : damagedInputs ? ' Its values are damaged, so it shows the authored defaults.' : '';
+  if (isDemo && !damagedLink) say(`Demo edits stay in this tab. Your regular Playground draft is kept. Use Share link to keep a copy.${values}`);
+  else if (fromLink !== undefined) say(`Opened a shared document. Editing it replaces the document saved in this browser.${values}`);
 }
 
 void start();

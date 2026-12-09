@@ -169,6 +169,16 @@ class ExprParser {
   private record(open: Token, depth: number): Expr {
     const fields: RecordField[] = [];
     const seen = new Map<string, Span>();
+    // Newlines directly inside a record are spaces, as inside parentheses, so a field's value can
+    // span lines. Nested braces keep theirs: a block needs them as statement separators, and a
+    // nested record drops its own when it is parsed. One pass to the matching `}`.
+    for (let i = this.p, depth = 0; i < this.tokens.length; i++) {
+      const t = this.tokens[i]!;
+      if (t.t === 'eof') break;
+      if (this.isOp(t, '{')) depth++;
+      else if (this.isOp(t, '}')) { if (depth === 0) break; depth--; }
+      else if (t.t === 'nl' && depth === 0) { this.tokens.splice(i, 1); i--; }
+    }
     const skipLines = (): void => { while (this.peek().t === 'nl') this.next(); };
     for (;;) {
       skipLines();

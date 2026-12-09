@@ -91,6 +91,14 @@ describe('literals and access', () => {
     expect(value(p, 'd')).toEqual(num(1));
   });
 
+  it('lets a field value span lines, while a nested block keeps its statement lines (#300 review)', () => {
+    const p = program('r = { a: 1 +\n  2, b: max(3,\n 4), c: {\n  t = 5\n  t * 2\n}, d: {\n  e: 6 *\n  7 } }\nv = r.a + r.b + r.c + r.d.e');
+    expect(p.diagnostics).toEqual([]);
+    expect(value(p, 'v')).toEqual(num(3 + 4 + 10 + 42));
+    // An expression in a block still ends at its newline: this block has two statements, not 5 + t.
+    expect(onlyError('r = { a: {\n  t = 5\n  t\n  + 1 } }').message).toMatch(/result must be its last statement/);
+  });
+
   it('keeps field names apart from document names, built-ins and inputs', () => {
     const p = program('input rate = 5 in 0..20\nr = { rate: rate, sqrt: 2, pi: 3 }\nv = r.rate + r.sqrt + r.pi');
     expect(p.diagnostics).toEqual([]);

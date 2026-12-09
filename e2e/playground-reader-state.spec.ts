@@ -10,7 +10,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await server?.close(); });
 
-test('mode switches preserve accepted values; reset and recipients use authored defaults', async ({ page, context }) => {
+test('mode switches preserve accepted values; reset and recipients use authored defaults unless values are included', async ({ page, context }) => {
   await page.goto(url);
   await expect(page.locator('#source')).not.toHaveValue('');
   const source = await page.locator('#source').inputValue();
@@ -30,6 +30,21 @@ test('mode switches preserve accepted values; reset and recipients use authored 
   await recipient.goto(page.url());
   await expect(recipient.locator('[data-active-input="years"]')).toHaveValue('10');
   await recipient.close();
+  // Include my values (#293) is off by default; ticked, the recipient sees the sender's numbers.
+  await expect(page.locator('#share-values')).not.toBeChecked();
+  await page.locator('#share-values').check();
+  await page.locator('#share').click();
+  await expect(page.locator('#status')).toContainText('includes your current values');
+  const withValues = await context.newPage();
+  await withValues.goto(page.url());
+  await expect(withValues.locator('[data-active-input="years"]')).toHaveValue('20');
+  await expect(withValues.locator('output[data-active-value="final"]')).toContainText('46');
+  await expect(withValues.locator('#status')).toContainText('sender\'s values');
+  await expect(withValues.locator('#share-values')).not.toBeChecked();
+  await withValues.locator('#reset-values').click();
+  await expect(withValues.locator('[data-active-input="years"]')).toHaveValue('10');
+  await withValues.close();
+  await page.locator('#share-values').uncheck();
   await page.locator('#reset-values').click();
   await expect(years).toHaveValue('10');
   await years.fill('20');

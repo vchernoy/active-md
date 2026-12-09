@@ -1,9 +1,9 @@
 # Calc records: immutable named fields
 
-Status: **draft design for #216, no decisions yet.** Nothing here is implemented. It builds on
-Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which reserved the brace spelling) and functions
-([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type plan names records). The open choices are
-listed as R1–R9 under "Decisions", each with a recommendation.
+Status: **design decided (R1–R10), implementation in phases.** Nothing is implemented yet; the
+first phase is #298. This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which
+reserved the brace spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
+plan this extends). The decisions are listed under "Decisions"; "Phases" says what ships when.
 
 Baseline: ActiveMD `7ccd3b1` (0.20.0, after functions).
 
@@ -26,32 +26,45 @@ y2 = year(y1, rate)
 ```
 
 Records are plain data: named fields, no methods, no mutation, no identity. Two records with the
-same fields and values are interchangeable.
+same fields and values are interchangeable: they are equal, and they hash the same (R7).
 
 ## The form
 
 ```calc
 student = { age: 25, income: 100000 }
-age = student.age                              // 25
-older = { student with age: student.age + 1 }  // a new record; student.age is still 25
+age = student.age                                 // 25
+older = student with { age: student.age + 1 }     // a new record; student.age is still 25
+taxed = student with new { tax: 20 }              // a new record with one more field
 q = { name: 1, state: { balance: 5, rate: 2 } }
-b = q.state.balance                            // nested access
+b = q.state.balance                               // nested access
 ```
 
-- **Literal:** `{ field: expr, field: expr }`. After `{`, `name :` starts a record (CALC-BLOCKS
-  already decided this); anything else starts a block. Fields are separated by `,` (R2). A trailing
-  `,` is allowed. Newlines inside are ignored, as inside parentheses.
+- **Literal:** `{ field: expr, field: expr }`. Fields are separated by `,` (R2). A trailing `,` is
+  allowed. Newlines inside are ignored, as inside parentheses.
+- **Braces (R10):** after `{`, `name :` starts a record literal; anything else starts a block.
+  There is no third brace form: `with` is an operator outside the braces. Future sets and
+  dictionaries don't use braces (see R10).
 - **Field names** follow Calc name rules. They live in the record, not in the document's
   namespace, so `{ rate: rate }` is fine and a field may share a name with a built-in or input.
   A field name can't be a reserved word.
 - **Access:** `expr.field`, left to right, binding tighter than any operator (like a call):
   `-p.x^2` is `-((p.x)^2)`. It works on any expression of record type: a name, a call result
   (`year(start, 5).tax`), a block result, or a literal (`{ a: 1 }.a`).
-- **Derive (R3):** `{ base with field: expr, … }` is a new record with the same fields as `base`,
-  some of them replaced. Every replaced field must already exist in `base`, and keep its type. New
-  fields can't be added this way (R4).
+- **Derive (R3, R4):** `base with record` is an infix operator. It returns a new record: `base`'s
+  fields, with the right side's values replacing them.
+  - `with` **replaces only.** Every field on the right must already exist in `base`, with the same
+    type. `student with { incme: 5 }` is an error: "student has no field `incme`; did you mean
+    `income`? Use `with new` to add a field".
+  - `with new` **adds only.** Every field on the right must be new. `student with new { age: 3 }`
+    is an error: "student already has `age`; use `with` to replace it".
+  - The right side is any record expression: a literal, a name, a call or a block.
+  - It chains left to right: `y with z with new w` is `(y with z) with new w`.
+  - Nested changes compose: `q with { state: q.state with { balance: 0 } }`.
+  - Precedence: below arithmetic, above comparisons. `y with z == w` is `(y with z) == w`. Access
+    binds tighter, so `(y with { a: 1 }).a` needs the parentheses.
 - **Empty record:** `{}` stays rejected, as CALC-BLOCKS decided.
 - **No shorthand:** `{ x }` is a block that returns `x` (decided in #217), never `{ x: x }`.
+- **Reserved words:** `with` and `new`. No calc block in `examples/` uses either as a name.
 
 ### Lexing
 
@@ -68,15 +81,29 @@ real. Types are inferred; nothing is annotated.
   `{ age: number, income: number }`. Shapes are structural: two records with the same fields
   and field types have the same type, wherever they were written. Field order doesn't matter for
   the type. Display and error messages use the order written in the literal.
-- **Exact shapes (R4).** A record has exactly its fields. `{ a: 1 }` and `{ a: 1, b: 2 }` are
-  different types. This is the rule #216 suggests for `if`: both branches must give the same
-  field set, with compatible field types, recursively.
-- **Functions.** A parameter that is only accessed (`fn f(s) { s.age * 2 }`) must work for any
-  record with an `age` field of type number. This needs a small extension to the
-  let-polymorphism that CALC-FUNCTIONS F6 recommends: a field constraint "s has `age: number`"
-  (row polymorphism in its simplest form). Each call checks its argument against the
-  function's field constraints. Functions are not recursive and not first-class, so this always
-  terminates (R5).
+- **Exact shapes (R4).** A record value has exactly its fields. `{ a: 1 }` and `{ a: 1, b: 2 }`
+  are different types, and both branches of an `if` must give the same shape. Only `with new`
+  makes a wider record, and only on purpose.
+- **Functions infer constraints from their bodies (R5).** A parameter's type is whatever its uses
+  require, collected as constraints on a type variable. The call adds the concrete argument types
+  and checks them against those constraints:
+
+  ```calc
+  fn h(x) { x * 3 }           // x: any T with T * number; the result has h's result type for T
+  fn older(s) { s with { age: s.age + 1 } }   // s: any record with age: number
+  fn same(x, y, z) { x == y or x == z }       // x, y, z: one T with ==
+  ```
+
+  The constraints are a closed, built-in set: arithmetic operators (with their result types),
+  `==` and hashing, ordering `<`, and "has field `f: T`". There are no user-defined traits or
+  interfaces. Today every operator needs numbers, so the operator constraints only matter once
+  strings, lists or other types arrive (DESIGN §4.3, §4.8); the field constraint matters now.
+- **Generics are implicit.** `fn h(x) { x * 3 }` works for every argument type that satisfies its
+  constraints, with no annotation. Functions are not recursive and not first-class, so checking
+  each call against its function's constraints always terminates. Errors point at the call and
+  name the requirement: "h needs `x * 3`; records don't support `*` (h, line 4)". A body whose
+  constraints no type can meet (for example `x * 3` and `x.age` on the same `x`) is an error at
+  the function.
 - **Where a number is needed, a record is an error,** and the message names a field:
 
   ```
@@ -84,7 +111,7 @@ real. Types are inferred; nothing is annotated.
   ```
 
   This covers `:value[…]`, math `{{…}}`, `when` conditions, chart values, control attributes,
-  arithmetic, comparisons and `if` conditions.
+  arithmetic, ordering and `if` conditions.
 - **No record inputs.** `input` stays numeric. A record can hold inputs:
   `person = { age: age, income: income }`.
 
@@ -95,6 +122,7 @@ real. Types are inferred; nothing is annotated.
 | Definitions, block locals and results, `if` branches | yes | `best = if(a.tax < b.tax, a, b)` |
 | Function arguments and results | yes | `year(start, rate).balance` |
 | Fields of other records | yes | `{ now: y1, before: start }` |
+| `==` and `!=` | yes, with the same shape on both sides | `a == b` |
 | `:value`, math `{{…}}`, `when`, charts, control attributes | only a numeric field | `:value[student.age]` |
 | Input defaults and ranges, control `min`/`max`/`step`, labels | a static numeric field | `input n = 1 in 0..limits.max` |
 
@@ -109,32 +137,34 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
   once per record value. This matches lazy block locals (CALC-BLOCKS D2) and call-by-need
   arguments (CALC-FUNCTIONS F2): with `p = { a: 1, b: 1/0 }`, `p.a` is 1. Names in an unread
   field are still checked statically.
-- **Derive shares unchanged fields.** `{ p with b: 2 }` reuses `p`'s thunk for `a`, so nothing is
-  evaluated twice.
-- **Constants fold per field.** The simplifier rewrites the projection of a known literal to the
-  field's expression: `{ a: 10, b: x }.a` is 10, and stays a constant even though `b` depends on
-  an input. Through a definition, `limits = { max: 100, step: rate }` makes `limits.max` a
-  constant. Without this, a record holding a single live field would make all its fields live.
-- **Dependencies** stay per name: `age = student.age` depends on `student`, and so on everything
-  `student`'s fields use. Per-field dependency tracking is a possible refinement, not needed for
-  correctness.
-- **Limits:** a literal counts one step plus its fields' steps; field access counts one step.
-  Proposed new limit: at most 64 fields per record. Nesting is bounded by the existing depth
-  budget (`Budget.enter`).
+- **Derive shares unchanged fields.** `p with { b: 2 }` reuses `p`'s field `a` as it is, so
+  nothing is evaluated twice.
+- **Constants fold per field.** `{ a: 10, b: x }.a` is 10, and stays a constant even though `b`
+  depends on an input. Through a definition, `limits = { max: 100, step: rate }` makes
+  `limits.max` a constant.
+- **Dependencies** are per field where the analysis can see the field, and per name otherwise.
+- **Limits:** at most 64 fields per record literal. A literal counts one step plus its fields'
+  steps; field access counts one step. Nesting is bounded by the existing depth budget.
 - **Determinism** is unchanged.
 
-## Equality and other operations
+## Equality and hashing (R7)
 
-- `==` and `!=` on records (R7): rejected in the first version, "records can't be compared; compare
-  their fields". Structural equality is easy to add later; it is hard to remove.
-- Arithmetic, comparisons and formats on whole records are type errors.
-- No field enumeration, no dynamic field names (`p[name]`), no methods.
+- `==` and `!=` compare records structurally: equal when they have the same fields and every
+  field is equal. Comparing records with different shapes is a type error, not `false`; it
+  catches mistakes such as comparing `a with new { tax: 1 }` to `a`.
+- Every data value is hashable, so that a future immutable dictionary can use any value as a
+  key, records included. The hash agrees with `==`: `0` and `-0` are the same key.
+- `==` and hashing read every field, so they force lazy fields: `{ a: 1, b: 1/0 } == x` is an
+  error, while `.a` alone is not.
+- Ordering (`<`) is not defined on records.
+- If functions ever become values (for example lambdas for `scan`), they will be the one kind of
+  value that is not hashable.
 
 ## Host API
 
-- `session.get(name)` returns a `Result`, which today holds a number. A record-valued name needs
-  a new result kind (R8), for example `{ kind: 'record', fields: string[] }`, without the values,
-  so that hosts can show "this is a record" without forcing lazy fields.
+- `session.get(name)` returns a `Result`, which today holds a number. A record-valued name gets
+  a new result kind (R8), `{ kind: 'record', fields: string[] }`, without the values, so that
+  hosts can show "this is a record" without forcing lazy fields.
 - The runtime only binds numeric sites, so the DOM side does not change.
 
 ## Diagnostics
@@ -145,11 +175,12 @@ All positioned:
   fields;
 - access: unknown field, with the shape and a close match ("student has no field `agee`; did you
   mean `age`? It has age, income"); access on a number ("rate is a number, not a record");
-- derive: a field not in the base ("`{ p with z: … }`: p has no field z; derive can only replace
-  fields"); a replaced field changing its type;
+- derive: `with` naming a field the base lacks; `with new` naming a field the base has; a
+  replaced field changing its type; either side not a record;
 - `if`: branches with different shapes, naming the first differing field;
+- `==` on records with different shapes;
 - a record where a number is needed (see "Types");
-- function calls: an argument missing a field the function reads.
+- function calls: an argument that doesn't meet a constraint the function's body imposes.
 
 ## Before and after
 
@@ -172,7 +203,7 @@ input rate = 5 in 0..20
 start = { balance: 10000, basis: 10000, tax: 0 }
 fn year(prev) {
   balance = prev.balance * (1 + rate / 100)
-  { prev with balance: balance, tax: (balance - prev.balance) * 0.15 }
+  prev with { balance: balance, tax: (balance - prev.balance) * 0.15 }
 }
 y1 = year(start)
 y2 = year(y1)
@@ -182,43 +213,65 @@ A schedule of many years still needs one name per year. Removing that needs iter
 (docs/CALC-RECURSION.md, #295), which in turn need records for state with several values.
 Records come first.
 
+## Phases
+
+Each phase is its own issue and pull request. Each one is complete for what it covers, with
+positioned diagnostics and tests.
+
+1. **Literals and access (#298).** `{ f: e }`, `e.f`, records in definitions, block locals, block
+   results and `if` branches, constants folding per field, and the "record where a number is
+   needed" error. Records stay inside the calc analysis: the parser resolves every field access
+   to the field's own expression, so the evaluator, the simplifier and the host see only numbers.
+   A record-valued name is not a definition the host can read. Not yet: records as function
+   arguments or results, `with`, `==`.
+   - Because of that resolution, a block that returns a record is evaluated once per field read,
+     not once per record. Calc is pure, so only the step count changes.
+2. **Records and functions.** Field constraints on parameters, records as arguments and results,
+   checked at each call.
+3. **Derive.** `with` and `with new`.
+4. **Equality and hashing.** Structural `==` and `!=`, and the hash.
+5. **Host result kind (R8)** and record values at runtime, if a later phase (`scan`, lists) needs
+   records to exist outside the parser's resolution.
+
 ## Decisions
 
-- **R1, the literal and access syntax:** `{ field: expr }` and `expr.field`, as above.
-  Recommended, since CALC-BLOCKS already reserved the brace form.
-- **R2, field separator:** `,` (recommended, as in JSON and JavaScript) or `;`/newline (as in
-  blocks). A comma keeps `{ a: 1; 2 }` an error instead of a confusing mix of record and block.
-- **R3, the derive form:**
-  - A. `{ base with field: expr }` (recommended): one construct, F#/OCaml style, reads as
-    "base, with this changed";
-  - B. a spread, `{ ...base, field: expr }`: familiar from JavaScript, but it suggests adding
-    fields, which R4 forbids;
-  - C. no derive; write every field. Simplest, but derive is one of #216's goals.
-  - Nested derive (`{ q with state.balance: 0 }`) is deferred; `{ q with state: { q.state with
-    balance: 0 } }` works without it.
-- **R4, exact shapes:** a record has exactly its fields, and derive can't add one (recommended).
-  The alternative, width subtyping (a record with extra fields fits where fewer are needed),
-  makes `if` branch types and error messages harder.
-- **R5, functions taking records:** field constraints on parameters (recommended), or checking
-  the body again at each call site with the argument types. Both terminate; constraints give
-  error messages at the function, which is better.
-- **R6, lazy or strict fields:** lazy (recommended), for consistency with D2 and F2.
-- **R7, equality:** rejected in the first version (recommended).
-- **R8, the host result kind:** `{ kind: 'record', fields }` without values (recommended).
-- **R9, display:** none in the first version: a whole record can't be shown. A future
+- **R1, the literal and access syntax:** decided: `{ field: expr }` and `expr.field`.
+- **R2, field separator:** decided: `,`. It keeps `{ a: 1; 2 }` an error instead of a confusing mix
+  of record and block.
+- **R3, the derive form:** decided: the infix operator `base with record`, left-associative and
+  chainable. It replaced the earlier `{ base with field: expr }` draft, which needed a third brace
+  form. A spread (`{ ...base, f: e }`) was rejected. Nested derive needs no syntax of its own:
+  `q with { state: q.state with { balance: 0 } }`.
+- **R4, shapes:** decided: values have exact shapes. `with` replaces only and `with new` adds only,
+  so adding a field is always explicit, and each mistake is a positioned error instead of a
+  near-miss warning. No width subtyping on values; functions get flexibility from field
+  constraints (R5).
+- **R5, function types:** decided: constraints inferred from the body (built-in operators, `==`,
+  ordering, field access), checked at each call. Generics are implicit. No user-defined traits.
+- **R6, lazy or strict fields:** decided: lazy, for consistency with D2 and F2.
+- **R7, equality:** decided: structural `==` and `!=`, with a hash that agrees; different shapes
+  are a type error. Every data value is hashable.
+- **R8, the host result kind:** decided: `{ kind: 'record', fields }` without values.
+- **R9, display:** decided: none in the first version: a whole record can't be shown. A future
   `:::table` or `:value[record]` that lists fields can be designed with lists (DESIGN §4.8).
+- **R10, braces:** decided: braces are for blocks and records only. Future dictionaries and sets
+  get their own spelling, for example `dict(k: v, …)` and `set(1, 2, 3)`, or `[k: v]` for a
+  dictionary, so that `{ x: 1 }` never has to be told apart from a dictionary keyed by `x`, and
+  `{x}` stays a block rather than a one-element set.
 
 ## Out of scope
 
 Optional or missing fields, `None`/`Option`, mutable fields, methods, arrays and lists, loops,
-recursion, record inputs, dynamic field names, record equality, and nested derive.
+recursion, record inputs, dynamic field names, and ordering on records.
 
-## Test plan (once the decisions are made)
+## Test plan
 
 - **Calc:** literals, nested literals, access chains, access on call and block results and on a
-  literal; derive with one and several fields; lazy fields (`{ a: 1, b: 1/0 }.a`); constant
-  folding per field; every diagnostic above with its span; `if` with matching and mismatched
-  shapes; functions taking, returning and deriving records; the 64-field limit.
+  literal; `with` and `with new` with one and several fields, chained; lazy fields
+  (`{ a: 1, b: 1/0 }.a`); constant folding per field; every diagnostic above with its span; `if`
+  with matching and mismatched shapes; functions taking, returning and deriving records, and
+  calls that fail a constraint; `==` on equal, unequal and differently shaped records; the
+  64-field limit.
 - **Lexer:** `p.x`, `f(1).x`, `{ a: 1 }.a`, `1.5`, `.5`, `1..10`, `a..b`, `p.5`.
 - **Host:** the #216 integration cases: `{{ { a: { b: 10 } }.a.b }}`, adjacent closing braces,
   consecutive placeholders, a malformed literal in a placeholder; a constant projection in

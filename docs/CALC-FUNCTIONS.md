@@ -76,7 +76,7 @@ inference reduces to three checks: arity (`f2()` is "f2 takes 1 argument, got 0"
 value (rule 5), and the existing numeric checks inside the body.
 
 Plan, not implemented: once there is more than one type, the inference should be a real pass,
-so that typed inputs (`bool`, `text`, DESIGN §4.3) and records (#216) can be added without
+so that typed inputs (`bool`, `text`, DESIGN §4.3) and records (#216, [CALC-RECORDS.md](CALC-RECORDS.md)) can be added without
 redoing it:
 
 - Constraints come from the body: arithmetic and comparisons need numbers, `and`/`or`/`not` need

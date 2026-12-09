@@ -217,7 +217,7 @@ f(m, n) = m + n      // tried top to bottom; the first clause that matches wins
 
 Status: proposal (it needs §4.6 functions first).
 
-User functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), 0.20.0) keep recursion out: a function calls only functions defined above it, so the call graph has no cycles.
+User functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), 0.20.0) keep recursion out: a function calls only functions defined above it, so the call graph has no cycles. Options for adding it, measured against the code and real documents, are in [CALC-RECURSION.md](CALC-RECURSION.md).
 
 A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `simplify.ts`). Most documents should not need recursion: lists with `map`, `scan` and `fold` cover loops.
 

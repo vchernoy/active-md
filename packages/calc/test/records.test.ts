@@ -275,6 +275,16 @@ describe('diagnostics', () => {
     expect(createSession(p).compile('{ a: r, b: 2 }.b').constant).toBe(2);
   });
 
+  it('a field read on a built-in constant, unless a document record shadows it (#300 review)', () => {
+    expect(onlyError('x = pi.missing').message).toMatch(/"pi" is a number, not a record/);
+    expect(onlyError('x = { a: pi }.a.missing').message).toMatch(/is a number, not a record/);
+    const p = program('x = 1');
+    expect(parseExpression(p, 'pi.missing').diagnostics[0]?.message).toMatch(/"pi" is a number, not a record/);
+    const shadowed = program('pi = { v: 3 }\nx = pi.v');
+    expect(errors(shadowed.diagnostics)).toEqual([]);
+    expect(value(shadowed, 'x')).toEqual(num(3));
+  });
+
   it('a call to a record local that hides a function (#300 review)', () => {
     const text = 'fn f(x) { x + 1 }\ny = { f = { a: 3 }; f(2) }';
     expect(onlyError(text)).toMatchObject({ message: '"f" is a record here, not a function', span: { start: at(text, 'f(2)') } });

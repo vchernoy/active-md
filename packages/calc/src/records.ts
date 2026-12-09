@@ -1,4 +1,4 @@
-import { builtin } from './builtins.js';
+import { builtin, constant } from './builtins.js';
 import type { Diagnostic, Expr, LocalDefinition, Shape, Span } from './types.js';
 
 /**
@@ -113,7 +113,8 @@ function lookup(name: string, span: Span, cx: Context): Type {
     }
   }
   if (name === cx.current) { cx.selfRef ??= span; return 'unknown'; }
-  return cx.doc(name) ?? 'unknown';
+  // A built-in constant (pi, e) is a number unless a document name shadows it.
+  return cx.doc(name) ?? (constant(name) !== undefined ? 'number' : 'unknown');
 }
 
 /** Prefix of the locals that keep a literal's unread fields for checking (#298): no user name can start with it. */

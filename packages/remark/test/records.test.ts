@@ -1,0 +1,50 @@
+// Calc records, phase 1 (#298) in documents: bindings, math placeholders, conditions, control
+// attributes and labels, with the #216 integration cases and their positioned errors.
+import { describe, expect, it } from 'vitest';
+import { renderActive } from '../src/index.js';
+
+const calc = '```calc\ninput rate = 5 in 0..20\nstudent = { age: 25, income: 100000 }\nlimits = { lim: 10, live: rate }\n```\n\n';
+const render = (md: string) => renderActive(md, { locale: 'en-US' });
+const text = (html: string) => html.replace(/<annotation[^>]*>.*?<\/annotation>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+describe('records in documents', () => {
+  it('shows a field in :value, and a whole record is a positioned error', () => {
+    expect(text(render(calc + 'Age :value[student.age].').html)).toContain('Age 25');
+    const r = render(calc + 'Bad :value[student].');
+    expect(r.messages).toMatchObject([{ severity: 'error', message: '"student" is a record { age, income }; use a field, such as student.age', line: 7 }]);
+  });
+
+  it('reads nested literals and fields inside {{…}} placeholders (#216)', () => {
+    const r = render(calc + '$$ a = {{ { a: { b: 10 } }.a.b }}, i = {{ student.income | int }} $$\n\n$$ {{ { x: 1 }.x }}{{ { y: 2 }.y }} $$');
+    expect(r.messages).toEqual([]);
+    expect(text(r.html)).toContain('a = 10 , i = 100,000');
+    expect(text(r.html)).toMatch(/100,000 12$/);
+  });
+
+  it('reports a malformed literal and an unknown field inside a placeholder', () => {
+    expect(render(calc + '$$ {{ { a: 1 }.b }} $$').messages[0]?.message).toMatch(/has no field "b"; did you mean "a"\?/);
+    expect(render(calc + '$$ {{ { a: 1 b: 2 }.a }} $$').messages[0]?.message).toMatch(/expected "," or "}"/);
+  });
+
+  it('accepts a constant projection in a quoted attribute and rejects a live one', () => {
+    const ok = render(calc + ':slider[Rate]{input=rate max="{ lim: 10 }.lim"} :slider[Rate]{input=rate max="limits.lim"}');
+    expect(ok.messages).toEqual([]);
+    expect(ok.html).toMatch(/max="10"/);
+    const live = render(calc + ':slider[Rate]{input=rate max="limits.live"}');
+    expect(live.messages).toHaveLength(1);
+    expect(live.messages[0]).toMatchObject({ severity: 'error', line: 7 });
+  });
+
+  it('uses a live projection in when, and rejects a whole record there', () => {
+    const r = render(calc + ':::when[limits.live > 3]\nFast\n:::');
+    expect(r.messages).toEqual([]);
+    expect(r.html).toContain('data-active-when="limits.live > 3"');
+    expect(render(calc + ':::when[student]\nx\n:::').messages[0]?.message).toMatch(/"student" is a record/);
+  });
+
+  it('allows a constant field in a control label', () => {
+    const r = render(calc + ':edit[Age {{student.age}}]{input=rate}');
+    expect(r.messages).toEqual([]);
+    expect(r.html).toContain('aria-label="Age 25"');
+  });
+});

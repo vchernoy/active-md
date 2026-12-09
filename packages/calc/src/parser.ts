@@ -2,12 +2,15 @@ import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './sim
 import { Budget, evaluateExpr } from './evaluate.js';
 import { builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Span, type UserFunction } from './types.js';
+import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, type DocTypes, type Type } from './records.js';
 
 type Raw =
   | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span }
   | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span }
   | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span }
+  /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
+  | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic };
 
@@ -73,7 +76,18 @@ class ExprParser {
     if (t.t === 'op' && t.value === '+') { this.next(); return this.expr(7, depth + 1); }
     return this.primary(depth);
   }
+  /** An atom followed by any field accesses, `e.a.b` (#298). */
   private primary(depth: number): Expr {
+    let e = this.atom(depth);
+    while (this.isOp(this.peek(), '.')) {
+      this.next();
+      const name = this.next();
+      if (name.t !== 'name') throw new ParseError('expected a field name after "."', name.span);
+      e = this.node({ kind: 'field', of: e, name: name.value, nameSpan: name.span, span: join(e.span, name.span) }, e);
+    }
+    return e;
+  }
+  private atom(depth: number): Expr {
     const t = this.next();
     if (t.t === 'num') return { kind: 'num', value: t.value, span: t.span };
     if (t.t === 'bad') throw new ParseError(t.message, t.span);
@@ -116,7 +130,10 @@ class ExprParser {
   private block(open: Token, depth: number): Expr {
     const first = this.peek();
     if (this.isOp(first, '}')) throw new ParseError('an empty record has no fields', join(open.span, this.next().span));
-    if (first.t === 'name' && this.isOp(this.tokens[this.p + 1]!, ':')) throw new ParseError('records are not supported yet', open.span);
+    // A record may start on the next line: `{` newline `name:` (#298).
+    let k = this.p;
+    while (this.tokens[k]!.t === 'nl') k++;
+    if (this.tokens[k]!.t === 'name' && this.isOp(this.tokens[k + 1]!, ':')) return this.record(open, depth);
     const defs: LocalDefinition[] = [];
     let result: Expr | undefined;
     for (;;) {
@@ -145,6 +162,33 @@ class ExprParser {
       }
       result = this.expr(0, depth + 1);
       this.endOfStatement();
+    }
+  }
+  /** `{ field: expr, … }` (#298). `{` has been read and the next tokens are `name :`. */
+  private record(open: Token, depth: number): Expr {
+    const fields: RecordField[] = [];
+    const seen = new Map<string, Span>();
+    const skipLines = (): void => { while (this.peek().t === 'nl') this.next(); };
+    for (;;) {
+      skipLines();
+      const name = this.next();
+      if (this.isOp(name, '}') && fields.length) return this.node({ kind: 'record', fields, span: join(open.span, name.span) }, ...fields.map(f => f.expr));
+      if (name.t === 'eof') throw new ParseError(`missing "}" for the record opened on line ${open.span.line}`, name.span);
+      if (name.t !== 'name') throw new ParseError('expected a field name in the record', name.span);
+      if (RESERVED.has(name.value)) throw new ParseError(`"${name.value}" is a reserved word`, name.span);
+      const prior = seen.get(name.value);
+      if (prior) throw new ParseError(`the field "${name.value}" is already in this record (line ${prior.line})`, name.span);
+      if (fields.length === MAX_FIELDS) throw new ParseError(`a record can have at most ${MAX_FIELDS} fields`, name.span);
+      seen.set(name.value, name.span);
+      this.expectOp(':');
+      const expr = this.expr(0, depth + 1);
+      fields.push({ name: name.value, nameSpan: name.span, expr });
+      skipLines();
+      const sep = this.next();
+      if (this.isOp(sep, ',')) continue;
+      if (this.isOp(sep, '}')) return this.node({ kind: 'record', fields, span: join(open.span, sep.span) }, ...fields.map(f => f.expr));
+      if (sep.t === 'eof') throw new ParseError(`missing "}" for the record opened on line ${open.span.line}`, sep.span);
+      throw new ParseError(sep.t === 'sep' ? 'record fields are separated by ","' : 'expected "," or "}" after a record field', sep.span);
     }
   }
   /** Inside a block a statement ends at a newline, `;` or the closing brace. */
@@ -327,6 +371,8 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       for (const a of expr.args) visit(a);
       return;
     }
+    case 'record':
+    case 'field': throw new Error('records are resolved before names are checked (#298)');
     case 'block': {
       const scope: Scope = { names: new Map(), visible: new Set(), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
       for (const d of expr.defs) {
@@ -343,8 +389,16 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       }
       delete scope.current;
       collectRefs(expr.result, refs, problems, inner);
+      // A record local (#298) is one local per field, named "local.field": warn once, if no field is read.
+      const warned = new Set<string>();
       for (const d of expr.defs) {
-        if (!scope.used.has(d.name)) context.warnings?.push({ severity: 'warning', span: d.nameSpan, message: `the local "${d.name}" is not used by the block's result` });
+        const dot = d.name.indexOf('.');
+        const local = dot < 0 ? d.name : d.name.slice(0, dot);
+        if (warned.has(local)) continue;
+        const used = dot < 0 ? scope.used.has(d.name) : expr.defs.some(x => x.name.startsWith(`${local}.`) && scope.used.has(x.name));
+        if (used) continue;
+        warned.add(local);
+        context.warnings?.push({ severity: 'warning', span: d.nameSpan, message: `the local "${local}" is not used by the block's result` });
       }
     }
   }
@@ -487,11 +541,78 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
     case 'if': return { ...e, args: e.args.map(bind) };
     case 'bin': return { ...e, left: bind(e.left), right: bind(e.right) };
     case 'block': return { ...e, defs: e.defs.map(d => ({ ...d, expr: bind(d.expr) })), result: bind(e.result) };
+    case 'record':
+    case 'field': throw new Error('records are resolved before calls are bound (#298)');
     case 'call': {
       const target = builtin(e.fn) ? undefined : functions.get(e.fn);
       return { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
     }
   }
+}
+
+/**
+ * Resolve records in every statement (#298), in document order. A record-valued definition
+ * becomes a `record` statement followed by one `value` statement per numeric field; everything
+ * after this sees only numeric expressions. A statement whose records don't check becomes
+ * `broken`, with its other problems reported directly.
+ */
+function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[]): Raw[] {
+  const types = new Map<string, Type>();
+  const doc: DocTypes = name => types.get(name);
+  const out: Raw[] = [];
+  const failed = (r: Raw, problems: Diagnostic[]): void => {
+    types.set(r.name, 'unknown');
+    for (const d of problems.slice(1)) diagnostics.push({ ...d, name: r.name });
+    out.push({ kind: 'broken', name: r.name, nameSpan: r.nameSpan, error: problems[0]! });
+  };
+  const tooLarge = (r: Raw, exprs: readonly Expr[], problems: Diagnostic[]): void => {
+    if (countNodes(exprs) > MAX_RESOLVED_NODES)
+      problems.push({ severity: 'error', span: r.nameSpan, message: `"${r.name}" is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
+  };
+  for (const r of raws) {
+    // A repeated name is reported as such and never analysed.
+    if (types.has(r.name) || r.kind === 'broken' || r.kind === 'record') { if (!types.has(r.name)) types.set(r.name, 'unknown'); out.push(r); continue; }
+    const problems: Diagnostic[] = [];
+    const number = (e: Expr, options: Parameters<typeof resolveRecords>[2] = {}, message?: string): Expr => {
+      const { result, problems: found } = resolveRecords(e, doc, options);
+      problems.push(...found);
+      return asNumber(result, problems, message);
+    };
+    if (r.kind === 'input') {
+      const def = number(r.default);
+      const range = r.range ? { min: number(r.range.min), max: number(r.range.max) } : undefined;
+      tooLarge(r, [def, ...(range ? [range.min, range.max] : [])], problems);
+      if (problems.length) { failed(r, problems); continue; }
+      types.set(r.name, 'number');
+      out.push({ ...r, default: def, ...(range ? { range } : {}) });
+      continue;
+    }
+    if (r.kind === 'function') {
+      const body = number(r.body, { params: r.params, fn: r.name }, `${r.name} returns a record; functions can't return records yet`);
+      tooLarge(r, [body], problems);
+      if (problems.length) { failed(r, problems); continue; }
+      types.set(r.name, 'unknown');
+      out.push({ ...r, body });
+      continue;
+    }
+    const { result, problems: found } = resolveRecords(r.expr, doc, { current: r.name });
+    problems.push(...found);
+    if (result.t !== 'record') {
+      tooLarge(r, [result.expr], problems);
+      if (problems.length) { failed(r, problems); continue; }
+      types.set(r.name, 'number');
+      out.push({ ...r, expr: result.expr });
+      continue;
+    }
+    const nested: [string, Shape][] = [];
+    const fields = problems.length ? [] : fieldsOf(r.name, result, nested);
+    tooLarge(r, fields.map(([, e]) => e), problems);
+    if (problems.length) { failed(r, problems); continue; }
+    types.set(r.name, result.shape);
+    out.push({ kind: 'record', name: r.name, nameSpan: r.nameSpan, span: r.span, shape: result.shape, nested });
+    for (const [name, expr] of fields) out.push({ kind: 'value', name, nameSpan: r.nameSpan, expr, span: r.span });
+  }
+  return out;
 }
 
 /**
@@ -510,7 +631,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     diagnostics.push({ severity: 'error', message: `calc source is too long (${total} characters, limit ${limits.maxSourceLength})`, span: emptySpan });
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
   }
-  const raws = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1));
+  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1)), diagnostics);
   if (raws.length > limits.maxDefinitions) {
     diagnostics.push({ severity: 'error', message: `too many definitions (${raws.length}, limit ${limits.maxDefinitions})`, span: emptySpan });
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
@@ -525,6 +646,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5);
   const locals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
+  const records = new Map<string, Shape>();
   const maxNesting = MAX_NESTING;
   for (const r of raws) {
     const prior = names.get(r.name);
@@ -534,6 +656,12 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       continue;
     }
     if (constant(r.name) !== undefined) diagnostics.push({ severity: 'warning', name: r.name, message: `"${r.name}" shadows the built-in constant`, span: r.nameSpan });
+    if (r.kind === 'record') {
+      names.set(r.name, { kind: 'record', span: r.nameSpan, index: -1 });
+      records.set(r.name, r.shape);
+      for (const [name, shape] of r.nested) records.set(name, shape);
+      continue;
+    }
     if (r.kind === 'broken') {
       diagnostics.push({ ...r.error, name: r.name });
       names.set(r.name, { kind: 'value', span: r.nameSpan, index: -1 });
@@ -637,7 +765,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     names.set(r.name, { kind, span: r.nameSpan, index: definitions.length });
     definitions.push({ kind: 'value', name: r.name, expr: bound, span: r.span, deps: freeNames(refs.keys(), calls, functions) });
   }
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, names, broken, diagnostics });
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), names, broken, diagnostics });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */
@@ -656,6 +784,8 @@ function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bo
     case 'if':
     case 'call': return { ...e, args: e.args.map(sub) };
     case 'bin': return { ...e, left: sub(e.left), right: sub(e.right) };
+    case 'record':
+    case 'field': throw new Error('records are resolved before constants are substituted (#298)');
     case 'block': {
       const inner = new Set(bound);
       const defs = e.defs.map(d => { const expr = substituteConstants(d.expr, constants, inner); inner.add(d.name); return { ...d, expr }; });
@@ -683,6 +813,16 @@ export function parseExpression(program: Program, text: string, id = 'expression
   } catch (e) {
     if (!(e instanceof ParseError)) throw e;
     return { deps: new Set(), sourceDeps: new Set(), diagnostics: [{ severity: 'error', message: e.message, span: e.span }] };
+  }
+  {
+    // Records (#298): a binding shows a number, so a record must be read through a field.
+    const doc: DocTypes = name => constants?.has(name) ? 'number' : program.records?.get(name)
+      ?? (program.broken.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
+    const { result, problems } = resolveRecords(expr, doc);
+    expr = asNumber(result, problems);
+    if (!problems.length && countNodes([expr]) > MAX_RESOLVED_NODES)
+      problems.push({ severity: 'error', span: expr.span, message: `the expression is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
+    if (problems.length) return { deps: new Set(), sourceDeps: new Set(), diagnostics: problems };
   }
   const refs = new Map<string, Span>();
   const locals = new Map<string, Span>();

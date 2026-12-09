@@ -15,7 +15,18 @@ export type Expr = Preparation & (
   | { kind: 'call'; fn: string; args: Expr[]; span: Span; target?: UserFunction; site?: number }
   /** `{ defs; result }` (#217): immutable locals visible from their definition to the end of the block. */
   | { kind: 'block'; defs: LocalDefinition[]; result: Expr; span: Span }
+  /**
+   * `{ field: expr, … }` and `expr.field` (#298). The parser resolves both before analysis
+   * (`records.ts`), so the simplifier, the evaluator and hosts never see them.
+   */
+  | { kind: 'record'; fields: RecordField[]; span: Span }
+  | { kind: 'field'; of: Expr; name: string; nameSpan: Span; span: Span }
 );
+
+export type RecordField = { name: string; nameSpan: Span; expr: Expr };
+
+/** A record's shape: its fields in written order, each a number or a nested record (#298). */
+export type Shape = ReadonlyMap<string, 'number' | Shape>;
 
 export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: Span };
 
@@ -45,8 +56,8 @@ export type Definition =
 export type Severity = 'error' | 'warning';
 export type Diagnostic = { severity: Severity; message: string; span: Span; name?: string };
 
-/** `index` is the position in `definitions`, or -1 for a broken definition and for functions (see `Program.functions`). */
-export type NameInfo = { kind: 'input' | 'value' | 'function'; span: Span; index: number };
+/** `index` is the position in `definitions`, or -1 for a broken definition, functions (see `Program.functions`) and records (see `Program.records`). */
+export type NameInfo = { kind: 'input' | 'value' | 'function' | 'record'; span: Span; index: number };
 
 export type Program = {
   /** Original dependency graph, retained for restrictive host evaluation budgets. */
@@ -54,6 +65,11 @@ export type Program = {
   /** Valid definitions, in document order (which is also a valid evaluation order). */
   definitions: readonly Definition[];
   inputs: readonly Extract<Definition, { kind: 'input' }>[];
+  /**
+   * Record-valued names (#298), including nested ones (`q.state`), with their shapes. A record is
+   * not a definition: each numeric field is one, named with dots (`q.state.balance`).
+   */
+  records?: ReadonlyMap<string, Shape>;
   /** Valid user functions (#275), in document order. Functions have no result of their own. */
   functions?: ReadonlyMap<string, UserFunction>;
   names: ReadonlyMap<string, NameInfo>;

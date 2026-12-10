@@ -3,7 +3,7 @@ import type { QuizGroup } from '@vchernoy/remark-active';
 import { checkQuizGroup, type QuizGroupCheck } from './quiz-check.js';
 import { compileQuizManifest } from './quiz-compile.js';
 import { completedQuizAttempt, type CompletedQuizAttempt } from './quiz-attempt.js';
-import { freezeGroupState, MAX_RESPONSE_TEXT, quizFingerprint, stateEntries, type QuizGroupState, type QuizResponseState, type QuizState } from './quiz-state.js';
+import { freezeGroupState, MAX_RESPONSE_TEXT, questionContent, quizFingerprint, stateEntries, type QuizGroupState, type QuizResponseState, type QuizState } from './quiz-state.js';
 
 let nextQuizRadioName = 0;
 
@@ -59,6 +59,8 @@ type PlannedGroup = {
   questions: HTMLElement[];
   answers: ReadonlyMap<string, HTMLInputElement>;
   choices: ReadonlyMap<string, HTMLInputElement[]>;
+  /** Each question's content as authored (`questionContent`), read before anything changes it; part of the fingerprint. */
+  content: string[];
   bounds: { min: number; size: number } | undefined;
 };
 
@@ -135,7 +137,7 @@ export function planQuizzes(doc: HTMLElement, manifest: unknown, session: Sessio
     for (const el of elements) claimed.add(el);
     if (seed !== undefined) seeds.add(seed);
     plan.groups.push({
-      group, submit, button, status, questions: elements, bounds,
+      group, submit, button, status, questions: elements, bounds, content: elements.map(questionContent),
       answers: new Map(group.questions.flatMap(question => {
         const el = question.type === 'number' ? answers.find(input => input.dataset.activeAnswer === question.id) : undefined;
         return el ? [[question.id, el] as const] : [];
@@ -224,7 +226,7 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
     for (const question of group.questions) for (const name of compiled.answers.get(question.id)?.deps ?? []) read.add(name);
     if (seed !== undefined) read.add(seed);
     const inputs = inputsRead(groupSession.program, read);
-    const fingerprint = quizFingerprint(group, inputs, host.calc);
+    const fingerprint = quizFingerprint(group, inputs, host.calc, planned.content);
     const answerEl = (id: string) => planned.answers.get(id);
     const choiceEls = (id: string) => planned.choices.get(id) ?? [];
     const doc = submit.ownerDocument;

@@ -1021,8 +1021,9 @@ after Start, an answer typed or chosen, Check, Retake and Reset (not on mount, r
 (`idle` / `started` / `checked`), `inputs` (the snapshot as `[name, value][]`, seed included) and
 `responses` (raw text for numeric fields, so unfinished entries survive; choice ids for choice questions).
 The fingerprint hashes everything a saved attempt depends on: the whole manifest group (questions, types,
-points, expected expressions, tolerance, choices with labels and correct flags, conditions, seed), the inputs
-it reads and the document's calc source. Source positions are left out, so moving the quiz or editing prose
+points, expected expressions, tolerance, choices with labels and correct flags, conditions, seed), each
+question's content as authored (its text, with live elements replaced by their expressions and formats, so
+values, locale and choice order don't matter), the inputs it reads and the document's calc source. Source positions are left out, so moving the quiz or editing prose
 elsewhere keeps the state; editing an answer, a choice, a definition or an input range drops it. The hash
 covers the answer key but reveals nothing new: restoring needs the manifest, or in a shared document its
 source, which already contains the key. Restoring is per group: an entry with another fingerprint, a

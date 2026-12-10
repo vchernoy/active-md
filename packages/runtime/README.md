@@ -137,8 +137,8 @@ const state: QuizState = live.quizState();
 `QuizState` is `{ version: 1, groups }`, one entry per mounted group:
 
 - `group`: the group id; `fingerprint`: a hash of everything the attempt depends on (the manifest group
-  with its answers, choices and conditions, the inputs it reads, and the document's calc source, without
-  source positions), so state from an edited document is dropped instead of misapplied;
+  with its answers, choices and conditions, each question's text and binding expressions, the inputs it reads,
+  and the document's calc source, without source positions), so state from an edited document is dropped instead of misapplied;
 - `status`: `'idle'`, `'started'` or `'checked'`;
 - `inputs`: the snapshot as `[name, value][]`, seed included (empty while idle);
 - `responses`: per question, `{ questionId, type: 'number', text }` with the raw text the reader typed (an

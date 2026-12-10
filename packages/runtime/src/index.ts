@@ -149,7 +149,8 @@ function blockLines(doc: HTMLElement): unknown[] {
 export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   const doc = root.matches('.active-doc') ? root : root.querySelector<HTMLElement>('.active-doc');
   if (!doc) throw new Error('active-md: no .active-doc element to mount');
-  const program = parse(readBlocks(doc), options.limits);
+  const blocks = readBlocks(doc);
+  const program = parse(blocks, options.limits);
   const session = createSession(program, options.limits);
   const controls = new Map<string, Control[]>();
   const problems = new Map<Control, HTMLElement>();
@@ -368,7 +369,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   }
 
   const quizzes = plan ? mountQuizzes(plan, {
-    program, session, limits: options.limits, source: options.quizSeedSource, onAttempt: options.onQuizAttempt, onState: options.onQuizState,
+    program, calc: blocks.map(block => block.text), session, limits: options.limits, source: options.quizSeedSource, onAttempt: options.onQuizAttempt, onState: options.onQuizState,
     scope: (roots, groupSession) => {
       const scope = buildScope(roots, groupSession, ctx, () => true);
       groupScopes.push(scope);

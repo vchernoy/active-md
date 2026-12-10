@@ -38,15 +38,19 @@ function hash(text: string): string {
 }
 
 /**
- * A stable fingerprint of a group: its id, seed input, question ids and types, each choice question's choice ids,
- * and the inputs it reads. Expected answers and correct flags are left out on purpose: the state is saved and shared
- * where the reader can see it, and a hash of a short answer key (a few choice flags, a small number) is easy to invert.
- * A changed answer that reads other inputs still changes the fingerprint through `inputs`.
+ * A fingerprint of everything a saved attempt depends on, so state from an edited document is dropped, never
+ * misapplied (#301): the whole manifest group (questions, types, points, expected expressions, tolerance, choices with
+ * their labels and correct flags, conditions, seed), the inputs it reads, and the document's calc source (definitions
+ * the answers use, input ranges). Source positions are left out, so moving the quiz or editing prose elsewhere keeps
+ * the state; any calc edit drops it.
+ *
+ * The hash covers the answer key. That reveals nothing new: restoring needs the manifest (or, in a shared document,
+ * its source), which already contains it. It only detects edits; it is not a secret.
  */
-export function quizFingerprint(group: QuizGroup, inputs: readonly string[]): string {
-  return 'v1-' + hash(JSON.stringify([group.id, group.seed ?? null,
-    group.questions.map(question => [question.id, question.type, question.type === 'number' ? [] : question.choices.map(choice => choice.id)]),
-    [...inputs].sort()]));
+export function quizFingerprint(group: QuizGroup, inputs: readonly string[], calc: readonly string[]): string {
+  const withoutPositions = (key: string, value: unknown) =>
+    key === 'source' && value !== null && typeof value === 'object' && 'line' in value ? undefined : value;
+  return 'v2-' + hash(JSON.stringify([group, [...inputs].sort(), calc], withoutPositions));
 }
 
 /** Deeply frozen, detached copy. */

@@ -136,15 +136,16 @@ const state: QuizState = live.quizState();
 
 `QuizState` is `{ version: 1, groups }`, one entry per mounted group:
 
-- `group`: the group id; `fingerprint`: a hash of the group's id, seed input, question ids and types,
-  choice ids and the names of the inputs it reads, so state from an edited document is dropped instead of
-  misapplied;
+- `group`: the group id; `fingerprint`: a hash of everything the attempt depends on (the manifest group
+  with its answers, choices and conditions, the inputs it reads, and the document's calc source, without
+  source positions), so state from an edited document is dropped instead of misapplied;
 - `status`: `'idle'`, `'started'` or `'checked'`;
 - `inputs`: the snapshot as `[name, value][]`, seed included (empty while idle);
 - `responses`: per question, `{ questionId, type: 'number', text }` with the raw text the reader typed (an
   unfinished entry such as `1.` survives) or `{ questionId, type, choices }` with the chosen choice ids.
 
-The state holds no answer key: neither expected answers nor correct flags, not even hashed. `onQuizState` is
+The state holds no answer key in readable form. The fingerprint hashes it, which reveals nothing new: restoring
+needs the manifest (or the document source), which already contains it. `onQuizState` is
 synchronous; debounce your own saving. It is not called on mount or restore, nor for a Check that is refused
 (text that is not a number). Restoring is per group and untrusted: an entry whose fingerprint does not match,
 whose snapshot does not name exactly the group's inputs (with values the inputs accept and a seed in range),

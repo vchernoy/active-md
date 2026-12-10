@@ -315,7 +315,8 @@ it('ignores stale and invalid entries per group', () => {
   first.live.destroy();
   document.body.innerHTML = '';
   const variants: [string, unknown][] = [
-    ['stale fingerprint', { ...saved.groups[0], fingerprint: 'v1-0000000000000000' }],
+    ['stale fingerprint', { ...saved.groups[0], fingerprint: 'v2-0000000000000000' }],
+    ['old fingerprint version', { ...saved.groups[0], fingerprint: 'v1-' + String(saved.groups[0]!.fingerprint).slice(3) }],
     ['unknown status', { ...saved.groups[0], status: 'done' }],
     ['missing input', { ...saved.groups[0], inputs: [['price', 40]] }],
     ['extra input', { ...saved.groups[0], inputs: [['price', 40], ['variant', 4], ['bonus', 1]] }],
@@ -349,25 +350,67 @@ it('ignores stale and invalid entries per group', () => {
   }
 });
 
-it('fingerprints are stable across mounts and change when the group changes', () => {
-  const a = setup().live.quizState().groups.map(group => group.fingerprint);
-  document.body.innerHTML = '';
-  const b = setup().live.quizState().groups.map(group => group.fingerprint);
-  expect(a).toEqual(b);
-  expect(a[0]).toMatch(/^v1-[0-9a-f]{16}$/);
-  document.body.innerHTML = '';
-  // Another choice changes the fingerprint.
-  const choice = setup({}, source.replace('::choice[Wrong]', '::choice[Wrong]\n::choice[Also wrong]'));
-  const c = choice.live.quizState().groups.map(group => group.fingerprint);
-  expect(c[0]).not.toBe(a[0]);
-  expect(c[1]).toBe(a[1]);
-  document.body.innerHTML = '';
-  // So does an answer that reads another input, while the same inputs and another expected value do not.
-  const reads = setup({}, source.replace(':answer[4]', ':answer[price / 10]')).live.quizState().groups[1]!.fingerprint;
-  expect(reads).not.toBe(a[1]);
-  document.body.innerHTML = '';
-  const same = setup({}, source.replace(':answer[4]', ':answer[5]')).live.quizState().groups[1]!.fingerprint;
-  expect(same).toBe(a[1]);
+it('fingerprints are stable across mounts, ignore positions, and change with anything an attempt depends on', () => {
+  const prints = (text = source) => { const ui = setup({}, text); const fp = ui.live.quizState().groups.map(group => group.fingerprint); ui.live.destroy(); document.body.innerHTML = ''; return fp; };
+  const a = prints();
+  expect(prints()).toEqual(a);
+  expect(a[0]).toMatch(/^v2-[0-9a-f]{16}$/);
+  // Moving the quiz or editing prose elsewhere keeps the state.
+  expect(prints('Intro paragraph.\n\n' + source.replace('Between the questions.', 'Text between.'))).toEqual(a);
+  // Each of these is an edit a saved attempt can't survive.
+  const edits: [string, string, string][] = [
+    ['another choice', '::choice[Wrong]', '::choice[Wrong]\n::choice[Also wrong]'],
+    ['a choice label', '::choice[Wrong]', '::choice[Not right]'],
+    ['the correct choice', '::choice[Right]{correct}\n::choice[Wrong]', '::choice[Right]\n::choice[Wrong]{correct}'],
+    ['an expected value', ':answer[price / 10 + bonus]', ':answer[price / 10 + bonus + 1]'],
+    ['a tolerance', ':answer[price / 10 + bonus]', ':answer[price / 10 + bonus]{tolerance=0.5}'],
+    ['a calc definition', 'bonus = randInt(variant, 1, 5)', 'bonus = randInt(variant, 1, 6)'],
+    ['an input range', 'input variant = 1 in 1..9', 'input variant = 1 in 1..8'],
+  ];
+  for (const [label, from, to] of edits) expect([label, prints(source.replace(from, to))[0] === a[0]]).toEqual([label, false]);
+  // The second group changes with its own constant answer, while the first keeps its fingerprint.
+  const other = prints(source.replace(':answer[4]', ':answer[5]'));
+  expect(other[1]).not.toBe(a[1]);
+  expect(other[0]).toBe(a[0]);
+});
+
+it('drops a saved attempt when the answer, the correct choice or a definition it uses changed (#301 review)', () => {
+  const save = () => {
+    const ui = setup();
+    ui.button().click();
+    ui.choice('question-2', 'choice-1').checked = true;
+    ui.choice('question-2', 'choice-1').dispatchEvent(new Event('change', { bubbles: true }));
+    ui.button().click();
+    ui.button('quiz-2').click();
+    ui.answer('question-3').value = '4';
+    ui.answer('question-3').dispatchEvent(new Event('input', { bubbles: true }));
+    ui.button('quiz-2').click();
+    expect(ui.status('quiz-2')).toBe('Score: 1 of 1');
+    const state = ui.live.quizState();
+    ui.live.destroy();
+    document.body.innerHTML = '';
+    return state;
+  };
+  const saved = save();
+  expect(saved.groups.map(group => group.status)).toEqual(['checked', 'checked']);
+  const restore = (text: string) => setup({ quizState: saved }, text);
+  // The reviewer's case: the same question checked against :answer[4], restored against :answer[5].
+  const answer = restore(source.replace(':answer[4]', ':answer[5]'));
+  expect([answer.live.quizState().groups[1]!.status, answer.button('quiz-2').textContent, answer.status('quiz-2'), answer.question('question-3').hidden])
+    .toEqual(['idle', 'Begin', '', true]);
+  expect(answer.live.quizState().groups[0]!.status).toBe('checked');
+  answer.live.destroy(); document.body.innerHTML = '';
+  const correct = restore(source.replace('::choice[Right]{correct}\n::choice[Wrong]', '::choice[Right]\n::choice[Wrong]{correct}'));
+  expect(correct.live.quizState().groups.map(group => group.status)).toEqual(['idle', 'checked']);
+  correct.live.destroy(); document.body.innerHTML = '';
+  const definition = restore(source.replace('bonus = randInt(variant, 1, 5)', 'bonus = randInt(variant, 2, 5)'));
+  // A calc edit drops every group's attempt in that document.
+  expect(definition.live.quizState().groups.map(group => group.status)).toEqual(['idle', 'idle']);
+  definition.live.destroy(); document.body.innerHTML = '';
+  // Unchanged, both come back checked.
+  const same = restore(source);
+  expect(same.live.quizState()).toEqual(saved);
+  expect(same.status('quiz-2')).toBe('Score: 1 of 1');
 });
 
 it('evaluates when blocks inside a question from the snapshot', () => {

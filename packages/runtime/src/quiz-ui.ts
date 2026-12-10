@@ -148,6 +148,8 @@ export function planQuizzes(doc: HTMLElement, manifest: unknown, session: Sessio
 
 export type QuizHost = {
   program: Program;
+  /** The document's calc sources, part of each group's fingerprint. */
+  calc: readonly string[];
   /** The document session: snapshots are taken from it, and it is never written. */
   session: Session;
   limits: Limits | undefined;
@@ -222,7 +224,7 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
     for (const question of group.questions) for (const name of compiled.answers.get(question.id)?.deps ?? []) read.add(name);
     if (seed !== undefined) read.add(seed);
     const inputs = inputsRead(groupSession.program, read);
-    const fingerprint = quizFingerprint(group, inputs);
+    const fingerprint = quizFingerprint(group, inputs, host.calc);
     const answerEl = (id: string) => planned.answers.get(id);
     const choiceEls = (id: string) => planned.choices.get(id) ?? [];
     const doc = submit.ownerDocument;

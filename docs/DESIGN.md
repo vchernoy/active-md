@@ -1018,10 +1018,12 @@ after Start, an answer typed or chosen, Check, Retake and Reset (not on mount, r
 `mount(root, { quizState })` restores. Each group entry has `group`, a `fingerprint`, `status`
 (`idle` / `started` / `checked`), `inputs` (the snapshot as `[name, value][]`, seed included) and
 `responses` (raw text for numeric fields, so unfinished entries survive; choice ids for choice questions).
-The fingerprint hashes the group id, seed input, question ids and types, choice ids and the names of the
-inputs the group reads. It deliberately leaves out expected answers and correct flags: hosts save and share
-the state where the reader can read it, and a hash of a short answer key is easy to invert. An answer edit
-that reads other inputs still changes it. Restoring is per group: an entry with another fingerprint, a
+The fingerprint hashes everything a saved attempt depends on: the whole manifest group (questions, types,
+points, expected expressions, tolerance, choices with labels and correct flags, conditions, seed), the inputs
+it reads and the document's calc source. Source positions are left out, so moving the quiz or editing prose
+elsewhere keeps the state; editing an answer, a choice, a definition or an input range drops it. The hash
+covers the answer key but reveals nothing new: restoring needs the manifest, or in a shared document its
+source, which already contains the key. Restoring is per group: an entry with another fingerprint, a
 snapshot that does not name exactly the group's inputs (finite values the inputs accept, seed an integer in
 range) or responses that do not fit is ignored and the group starts Not started; a `checked` entry recomputes
 feedback without calling `onQuizAttempt`, and one that no longer grades is ignored.

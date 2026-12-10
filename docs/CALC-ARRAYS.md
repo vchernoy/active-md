@@ -25,10 +25,25 @@ arr = [10, "abc", [1, 2, 3]]
 arr3 = map(arr, mul3)
 ```
 
-`mul3` works for any argument that supports `* 3`. `arr` holds a number, a text and an array.
-None of these is wrong: every element supports the operation `mul3` needs. A type system that
-demands one element type per array (or a single parameter type per function) would reject a
-program that can never fail.
+`mul3` works for any argument that supports `* 3`. Whether this program is valid depends on
+the operator table, which questions 1 and 2 leave open:
+
+- **If text supports `* number`** (repetition, the alternative in question 2), every element of
+  `arr` supports what `mul3` needs. The program can never fail, yet a type system that demands
+  one element type per array, or one parameter type per function, would reject it.
+- **Under this note's recommendations** (question 1 element-wise, question 2 an error), `c` and
+  `arr3` are author-time errors that name the member: "`mul3` needs `x * 3`; text doesn't
+  support `* number`". The same program without the text,
+
+  ```calc
+  arr = [10, [1, 2, 3]]          // elements: number | number[]
+  arr3 = map(arr, mul3)          // [30, [3, 6, 9]]
+  ```
+
+  is valid, and is still rejected by a one-type-per-array rule.
+
+The examples below use the full table (text with `* number`) only to show how the checks work;
+each says where the recommendations would reject it.
 
 ## The model: sets of types, checked per operation
 
@@ -40,12 +55,15 @@ Analysis works with **the set of types a value can have** (a union), not one typ
   "x supports `* number`". The constraints are a closed, built-in set: arithmetic operators with
   their result types, `==` and hashing, ordering, and "has field `f`".
 - **A call is checked for every member of the argument's union.** `map(arr, mul3)` checks `mul3`
-  with `number`, `text` and `number[]` in turn; each must meet the constraints. The result is the
-  union of the results: `arr3` has elements `number | text | number[]`.
+  with `number`, `text` and `number[]` in turn; each must meet the constraints. With text
+  repetition the result is the union of the results, and `arr3` has elements
+  `number | text | number[]`. Under question 2's recommendation the `text` check fails, so the
+  call is an error naming text.
 - **At run time, each value carries its type,** and the operation is chosen by the actual
   value: `10 * 3` multiplies, `"abc" * 3` does what question 2 decides, and `[1, 2, 3] * 3` does
   what question 1 decides.
-- **An operation that doesn't fit every member is an error at author time,** naming the member:
+- **An operation that doesn't fit every member is an error at author time,** naming the member.
+  With the full table, where `arr3` can hold text:
 
   ```
   d = map(arr3, (x) => x + 1)
@@ -80,14 +98,20 @@ Checking the lambda for each member gives `{ age: number, name: text }` for a nu
 Specialising the lambda per member produces the first form naturally (question 5). Either way:
 
 - `x.name` is allowed;
-- `x.age * 2` is allowed if text supports `* number` (question 2);
+- `x.age * 2` is allowed if text supports `* number`; under question 2's recommendation it is an error naming text;
 - `x.age + 1` and `:value[people.age]` are errors: "age can be text".
 
 ### No implicit conversion
 
 `"25"` is text, not a number. `"25" + 1` is an error, not `26` or `"251"` as in JavaScript.
-Turning text into a number takes an explicit function (question 6). `13 == "13"` is `false`;
-see question 7.
+Turning text into a number takes an explicit function (question 6).
+
+Comparison follows question 7:
+
+- `13 == "13"`, with literal operands, is a **type error**: `number` and `text` can never be equal,
+  just as `number` and a record can't.
+- `x == 13`, where `x` is `number | text`, is allowed, since `x` can be a number. When `x` holds
+  text at run time, the result is `false`, with no conversion.
 
 ## Lambdas stay second-class
 
@@ -143,7 +167,7 @@ zero today:
 
 | | Rule | Verdict |
 | --- | --- | --- |
-| A | **Homogeneous arrays:** every element has the same type | Simple, but rejects `[10, "abc"]` with `mul3`, which can't fail |
+| A | **Homogeneous arrays:** every element has the same type | Simple, but rejects `map([10, [1, 2, 3]], mul3)`, which can't fail under the recommended operator table |
 | B | **Common fields only:** an array of records gets the fields all elements share | Statically safe, but a missing field silently drops it from the type. Subsumed by the model above, which reports it at the access |
 | C | **Unions with an operation that must fit every member** (the model above) | Recommended |
 | D | **Run-time checks only:** an unsupported operation is an error value | The reader finds the error, at some slider value, instead of the author. Against the project's aim |
@@ -165,9 +189,10 @@ zero today:
    exact, and show it to authors as a record of unions when no field depends on another.
 6. **Text to number:** an explicit `number(x)`? It gives an error value for text that isn't a
    number. Recommended: yes, with the same number syntax as Calc literals and edit boxes.
-7. **`==` across types:** `13 == "13"` is `false` when the two types can overlap (`number | text`
-   against `number`); comparing types that can never be equal (`number` against a record) is a
-   type error, as in CALC-RECORDS R7. Recommended as stated.
+7. **`==` across types:** allowed when the two operands' type sets overlap. `x == 13` with
+   `x: number | text` is `false` whenever `x` holds text. It is a type error when they can't
+   overlap, as in CALC-RECORDS R7: `13 == "13"` (number against text) and a number against a
+   record. Recommended as stated.
 8. **Argument order of `map`, `filter`, `reduce` and `scan`:** the array first, then the function,
    as in Excel's `MAP(array, lambda)`. It reads left to right and chains well. DESIGN §4.8's
    `scan(months, 0, (b, m) => …)` already has this order. Recommended. The lambda arrow stays `=>`,

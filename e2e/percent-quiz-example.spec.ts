@@ -5,10 +5,14 @@ let server: ViteDevServer;
 test.beforeAll(async () => { server = await createPlaygroundServer(); await server.listen(); });
 test.afterAll(async () => { await server?.close(); });
 
-// The percentages practice example: a seeded quiz that a reader can answer correctly, then retry.
+// The percentages practice example: a seeded quiz that a reader starts, answers correctly, then retakes.
 test('the percent quiz example grades correct answers for the drawn variant', async ({ page }) => {
   await page.goto(server.resolvedUrls!.local[0]! + '?example=percent-quiz');
   const doc = page.locator('#doc');
+  // Before Start the questions are hidden behind one intro line (#301).
+  await expect(doc.getByText('Quiz · 4 questions')).toBeVisible();
+  await expect(doc.getByRole('group', { name: 'Question 1' })).toBeHidden();
+  await doc.getByRole('button', { name: 'Start' }).click();
   await expect(doc.getByRole('button', { name: 'Check' })).toBeEnabled();
   const read = async (name: string) => Number((await doc.locator(`output[data-active-value="${name}"]`).first().textContent())!.replace(/[^\d.]/g, ''));
   const p = await read('p'); const d = await read('d'); const r = await read('r');
@@ -22,7 +26,7 @@ test('the percent quiz example grades correct answers for the drawn variant', as
   }
   await doc.getByRole('button', { name: 'Check' }).click();
   await expect(doc.locator('.active-quiz-status')).toHaveText('Score: 5 of 5');
-  await doc.getByRole('button', { name: 'Retry' }).click();
+  await doc.getByRole('button', { name: 'Retake' }).click();
   await expect(doc.getByRole('button', { name: 'Check' })).toBeEnabled();
   // The answer key never reaches the page.
   expect(await doc.innerHTML()).not.toContain('p * (1 - d / 100)');

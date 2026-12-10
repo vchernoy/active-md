@@ -1,6 +1,6 @@
 # Percentages: practice
 
-Try the calculator, then check yourself. Each attempt draws new numbers; **Retry** gives you another set.
+Try the calculator, then check yourself. **Start** draws numbers for the quiz; **Retake** gives you another set.
 
 ```calc
 input price = 80 in 1..1000

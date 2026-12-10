@@ -258,4 +258,5 @@ buttons under a visible legend. Both choice controls use calc defaults for reset
 and for saved values no longer offered. Version 0.9.0 accepts proven constant expressions in input defaults, range endpoints, option values and numeric control attributes. Version 0.10.0 also accepts constant `{{expression}}` in bracket labels. Control labels also accept the same optional format suffix as math, for example `{{base | fixed:2}}`. Inside an option label, `{{value}}` refers to that option’s declared number. See the [radio example](examples/radio-control.md) and [trip-splitting example](examples/splitting-trip.md).
 
 Checkbox collections and button assignment actions remain proposals. Quizzes have Check / Retry
-since 0.7.0; draft/checked-attempt restore remains future work (#48).
+since 0.7.0; unreleased, each group has Start / Check / Retake with its own snapshot of the inputs it
+reads, and hosts can save and restore quiz state (#301).

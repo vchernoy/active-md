@@ -1,6 +1,6 @@
 # active-md: design
 
-Status: **design intent, partly implemented** (packages at 0.20.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), and records with field access, phase 1 (unreleased, [CALC-RECORDS.md](CALC-RECORDS.md), #298).
+Status: **design intent, partly implemented** (packages at 0.20.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, unreleased, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), and records with field access, phase 1 (unreleased, [CALC-RECORDS.md](CALC-RECORDS.md), #298).
 Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
@@ -784,8 +784,8 @@ expansion limit still applies.
    - the page is complete without JavaScript.
 3. **Runtime (`@vchernoy/active-runtime`):**
    - `mount(root, options?): Mounted` reads the calc sources from the rendered `.active-doc` (`data-active-calc`), creates a session and attaches to the controls;
-   - options: `locale`, `output` and `limits` (match the render), `initialInputs`, `loadKatex`, and for quizzes `quiz` (the manifest from `renderActive(…, { quizManifest: true })`), `quizSeedSource` and `onQuizAttempt`;
-   - `Mounted`: `session`, `program`, `settled()`, `resetInputs()`, `destroy()`;
+   - options: `locale`, `output` and `limits` (match the render), `initialInputs`, `loadKatex`, and for quizzes `quiz` (the manifest from `renderActive(…, { quizManifest: true })`), `quizSeedSource`, `onQuizAttempt`, `quizState` and `onQuizState` (§8, #301);
+   - `Mounted`: `session`, `program`, `settled()`, `resetInputs()`, `quizState()`, `destroy()`;
    - on each change, `session.set(...)` updates only the views that changed, and re-renders only the KaTeX formulas whose values changed;
    - plain DOM, no framework.
 4. **Hosts:** course-platform calls `renderActive` on the server and `mount` in the browser; the playground calls both in the browser. The planned React wrapper (`@vchernoy/active-react`) does not exist and is not needed for that.
@@ -971,7 +971,7 @@ Valid quiz directives render as literal source unless the host opts in with
 
 ## 8. Quizzes and tests (course-platform)
 
-### Rendered quizzes with Check / Retry (0.7.0, #48)
+### Rendered quizzes: Start / Check / Retake (0.7.0, #48; snapshots #301)
 
 With `renderActive(source, { quizManifest: true })` and an error-free manifest:
 - `:::question` renders as `<fieldset class="active-question" data-active-question="question-N"
@@ -979,57 +979,89 @@ With `renderActive(source, { quizManifest: true })` and an error-free manifest:
 - `:answer[...]` renders as an empty text input (`inputmode=decimal`, accessible name "Your answer");
 - `::choice[...]` renders as a radio (single) or checkbox (multiple) inside a `<label>` that keeps
   its rich label;
-- `::quiz-submit[label]` renders as a disabled Check button plus a polite status region, keyed
-  `data-active-quiz-group="quiz-N"`.
+- `::quiz-submit[label]{start="…" retake="…"}` renders as a disabled button showing the Check label
+  (`data-active-quiz-label`, plus optional `data-active-quiz-start` / `data-active-quiz-retake`) and a polite
+  status region, keyed `data-active-quiz-group="quiz-N"`. Without JavaScript the page is as before.
 
 Capture records each directive node's manifest id, so HTML and manifest identities cannot drift.
 **Only identities enter the HTML:** expected answers, tolerances and correct flags stay in the
 separately returned manifest. The host passes it to `mount(root, { quiz })`, which compiles it
 against the mounted session (`compileQuizManifest`), names each single-choice question's radios per
-mount and enables Check. Check grades one group with `checkQuizGroup` against live calc values,
-shows text feedback per question (`Correct (1 of 1)` / `Not correct (0 of 2)`, with colour only as
-reinforcement), the score (`Score: 3 of 4`) and freezes that group. Retry clears and reopens only
-that group and focuses its first control; other groups and calculator controls are untouched.
-Text that is not a number is reported, not graded. A missing or incompatible manifest (including
-one whose ids match but whose controls differ) leaves the controls inert with a notice.
+mount and enables the group's button. A missing or incompatible manifest (including one whose ids match
+but whose controls differ) leaves the controls inert with a notice, driven by the document as before.
 
-**Seeded variants (0.8.0).** A group closed by `::quiz-submit[...]{seed=name}` owns that declared
-calc input. When the attempt starts (mount) the runtime draws a uniform integer within the input's
-declared range, clamped to calc's seed domain `0..4294967295` (the whole domain without a range), and
-sets it through the session, so `rand`/`randInt` expressions, their indirect dependents, bindings and
-math update. Check never writes the seed. Retry draws again, uniformly among the *other* values when
-the range has more than one, so the variant always changes; it writes only that group's input, and an
-unbound group never writes any. Entropy comes from `crypto.getRandomValues` with rejection sampling
+**One button, three states (#301).** *Not started*: the group's questions are hidden (`hidden`); where the
+group begins, a plain-text line (`Quiz · 4 questions`, singular for one) and the submit block with the
+**Start** button stand in for them (the submit block moves there, and a comment marks its authored place).
+*Started*: the questions show with open fields, the submit block is back in its authored place, the button
+says the Check label and focus moves to the first field. *Checked*: Check grades the group with
+`checkQuizGroup`, shows text feedback per question (`Correct (1 of 1)` / `Not correct (0 of 2)`, with colour
+only as reinforcement) and the score (`Score: 3 of 4`), locks the fields and the button says **Retake**.
+Retake starts a new attempt (new snapshot, new seed, empty fields) for that group only and focuses its first
+field. Text that is not a number is reported, not graded. Labels: the submit's label is the Check label;
+`start` / `retake` override "Start" / "Retake".
+
+**Snapshots (#301).** Mounted groups own their questions: the document session never binds views, math or
+`when` blocks inside them. Each group has its own calc session from the same program. Its dependencies are
+the inputs read, directly or through definitions, by every binding inside its questions, its answer
+expressions, its enclosing `when` conditions and its seed. At Start and Retake the group copies the document's
+current values of those inputs (and draws its seed) into its session; its questions, expected answers,
+conditions and choice order all come from that snapshot, so they stay consistent while the reader, another
+tab or the host changes document inputs. When a document value the group reads differs from its snapshot
+(the seed aside), the group shows "This quiz uses the values from when you started. Retake to use the new
+ones." A group that reads no inputs has an empty snapshot. `resetInputs()` returns document inputs to their
+defaults and every group to Not started (answers, feedback and snapshot dropped; focus moves to the Start
+button only if it was inside the group).
+
+**Quiz state (#301).** `mounted.quizState()` returns `{ version: 1, groups }`; `onQuizState(state)` fires
+after Start, an answer typed or chosen, Check, Retake and Reset (not on mount, restore or a refused Check);
+`mount(root, { quizState })` restores. Each group entry has `group`, a `fingerprint`, `status`
+(`idle` / `started` / `checked`), `inputs` (the snapshot as `[name, value][]`, seed included) and
+`responses` (raw text for numeric fields, so unfinished entries survive; choice ids for choice questions).
+The fingerprint hashes the group id, seed input, question ids and types, choice ids and the names of the
+inputs the group reads. It deliberately leaves out expected answers and correct flags: hosts save and share
+the state where the reader can read it, and a hash of a short answer key is easy to invert. An answer edit
+that reads other inputs still changes it. Restoring is per group: an entry with another fingerprint, a
+snapshot that does not name exactly the group's inputs (finite values the inputs accept, seed an integer in
+range) or responses that do not fit is ignored and the group starts Not started; a `checked` entry recomputes
+feedback without calling `onQuizAttempt`, and one that no longer grades is ignored.
+
+**Seeded variants (0.8.0; snapshot #301).** A group closed by `::quiz-submit[...]{seed=name}` owns that declared
+calc input. At Start the runtime draws a uniform integer within the input's
+declared range, clamped to calc's seed domain `0..4294967295` (the whole domain without a range), into the
+group's snapshot, so the group's `rand`/`randInt` expressions, their indirect dependents, bindings and
+math update. The seed is never written to the document session (before #301 it was) and `initialInputs`
+does not set it. Check never draws. Retake draws again, uniformly among the *other* values when
+the range has more than one, so the variant always changes. Entropy comes from `crypto.getRandomValues` with rejection sampling
 (at most 64 words, never a biased fallback);
 hosts may pass `mount(root, { quizSeedSource })` (a uniform integer in `[0, size)`) for reproducible
 attempts. A failed draw (exhausted, throwing or out-of-range source) never starts
-an attempt: at mount the group stays inert, and a failed Retry keeps the checked result and asks again. A seed range with no integer leaves the group inert.
+an attempt: a failed Start leaves the group Not started and asks again, and a failed Retake keeps the checked result and asks again. A seed range with no integer leaves the group inert.
 
 **Choice order (0.8.0).** In a seeded group, each choice question shows its options in the order
-`shuffleChoiceIds(ids, seed, 2^30 + 4096 × questionIndex)` gives for the attempt's seed. The runtime recomputes
-the order after each successful draw (first attempt and Retry). The shuffle uses high counters
+`shuffleChoiceIds(ids, seed, 2^30 + 4096 × questionIndex)` gives for the snapshot's seed. The runtime recomputes
+the order after each successful draw (Start and Retake) and on restore. The shuffle uses high counters
 so it leaves ordinary low-numbered draws available to author formulas. These counters are not
 reserved: `rand` and `randInt` can use them too and draw from the same sequence for the same seed.
 The options move as a block to where the question's first choice was; grading is keyed by choice identity,
-so it is unaffected. A repeated permutation on Retry is allowed. Unseeded groups keep the authored
+so it is unaffected. A repeated permutation on Retake is allowed. Unseeded groups keep the authored
 order.
 
 **Completed-attempt notification (0.9.0).** Hosts may supply
 `mount(root, { quiz, onQuizAttempt })`. After successful Check has shown feedback, frozen the
-controls and entered Retry state, the synchronous callback receives one detached, deeply frozen
+controls and entered Retake state, the synchronous callback receives one detached, deeply frozen
 `CompletedQuizAttempt`: schema `version: 1`, `manifestVersion: 1`, group identity, actual bound
-seed (`{ input, value }` or null), accepted responses by question identity/type, earned/max score,
+seed (`{ input, value }` or null), the snapshot `inputs` (`[name, value][]`, #301), accepted responses by question identity/type, earned/max score,
 and per-question correct/points/earned rows. Numeric unanswered is null; choice unanswered is an
-empty identity array. It contains no raw text, answer key, source or DOM. Initialization,
-invalid/hidden checks, Retry (including failed draws) and destroy emit nothing. Later inputs,
-responses or Retry cannot mutate an earlier completion. Callback exceptions cannot break the
+empty identity array. It contains no raw text, answer key, source or DOM. Initialization, Start,
+invalid/hidden checks, Retake (including failed draws), restore and destroy emit nothing. Later inputs,
+responses or Retake cannot mutate an earlier completion. Callback exceptions cannot break the
 checked UI; asynchronous host work handles its own errors.
 
 The callback reports self-check output, not authoritative grading. Version and positional IDs
-are not proof of compatibility with changed source. Seed alone cannot reproduce grading that
-depends on other live inputs. No draft/checked-attempt restore, getter, persistence or consumer
-integration is implied; those need a separate compatibility/restore design under #48 and
-TypeBridge #327. Runtime notification performs no storage or network work.
+are not proof of compatibility with changed source. The snapshot `inputs` hold everything the
+group read; restoring what the reader sees uses the quiz state above. Runtime notification performs
+no storage or network work; host integration (TypeBridge, course-platform, the playground) is a follow-up.
 
 The runtime below beyond that is design intent tracked in #48.
 The source-order/conditional validation prerequisite above is implemented.
@@ -1053,11 +1085,12 @@ b = randInt(quizSeed, 2, 9, 1)
 - Each submit groups preceding questions. Planned answer modes are numeric checks
   (optional tolerance), single choice (any accepted choice) and multiple choice
   (exact accepted set), with points defaulting to one.
-- Draft answers reveal no correctness. Check freezes answers, the variant and score;
-  Retry starts a fresh attempt only for that group. Optional seed bindings initialize
-  a runtime-owned declared calc input on first attempt and Retry, never on Check.
-- The runtime reports completed attempts to hosts through `onQuizAttempt` (0.9.0, above);
-  there is no getter or restore API. Hosts own persistence, progress and authoritative grading.
+- Draft answers reveal no correctness. Start takes a snapshot; Check freezes answers, the variant and score;
+  Retake starts a fresh attempt only for that group. Optional seed bindings draw a runtime-owned
+  declared calc input into the group's snapshot at Start and Retake, never on Check.
+- The runtime reports completed attempts to hosts through `onQuizAttempt` (0.9.0, above) and exposes
+  the quiz state through `quizState()`, `onQuizState` and `mount(…, { quizState })` (#301). Hosts own
+  persistence, progress and authoritative grading.
 - Numeric `checkAnswer` and seeded calc draws are implemented prerequisites; grouping
   validation checks question types/control counts, and compiles answer expressions, and validates seed bindings, and validates accepted-choice flags and question points.
 

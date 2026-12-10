@@ -18,7 +18,7 @@ test.beforeAll(async () => {
 type Host = { ActiveRuntime: { mount(root: HTMLElement, options: MountOptions): Mounted };
   live: Mounted; attempts: CompletedQuizAttempt[]; first: string; frozen: boolean };
 
-test('a host receives immutable completed self-checks, never drafts or Retry', async ({ page }) => {
+test('a host receives immutable completed self-checks, never drafts or Retake', async ({ page }) => {
   const source = '```calc\ninput price = 3\n```\n\n:::question{type=number}\nFour shirts?\n\n:answer[4 * price]\n:::\n\n' +
     ':::question{type=single points=2}\nChoose?\n\n::choice[Yes]{correct}\n::choice[No]\n:::\n\n::quiz-submit[Check]\n';
   const rendered = renderActive(source, { quizManifest: true });
@@ -36,6 +36,7 @@ test('a host receives immutable completed self-checks, never drafts or Retry', a
       },
     });
   }, rendered.quiz);
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
   await page.getByRole('textbox', { name: 'Your answer' }).fill('12');
   await page.getByRole('radio', { name: 'Yes', exact: true }).check();
   expect(await page.evaluate(() => (window as unknown as Host).attempts.length)).toBe(0);
@@ -45,11 +46,12 @@ test('a host receives immutable completed self-checks, never drafts or Retry', a
     return { attempt: host.attempts[0], frozen: host.frozen };
   });
   expect(first.frozen).toBe(true);
-  expect(first.attempt).toMatchObject({ version: 1, manifestVersion: 1, seed: null, earned: 3, max: 3,
+  expect(first.attempt).toMatchObject({ version: 1, manifestVersion: 1, seed: null, inputs: [['price', 3]], earned: 3, max: 3,
     responses: [{ questionId: 'question-1', type: 'number', value: 12 },
       { questionId: 'question-2', type: 'single', value: ['choice-1'] }] });
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await page.evaluate(() => (window as unknown as Host).live.session.set('price', 5));
+  // Retake takes the new price into a new snapshot (#301).
+  await page.getByRole('button', { name: 'Retake', exact: true }).click();
   expect(await page.evaluate(() => (window as unknown as Host).attempts.length)).toBe(1);
   await page.getByRole('textbox', { name: 'Your answer' }).fill('20');
   await page.getByRole('radio', { name: 'Yes', exact: true }).check();

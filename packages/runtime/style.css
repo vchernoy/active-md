@@ -305,6 +305,15 @@
   margin: 0;
   font-weight: 600;
 }
+/* Start / Check / Retake (#301): the line that stands for the hidden questions, and the changed-inputs note. */
+.active-doc .active-quiz-intro {
+  margin: 1em 0 0;
+  font-weight: 600;
+}
+.active-doc .active-quiz-note {
+  margin: 0.5em 0;
+  font-style: italic;
+}
 
 /* Pie charts (#143). Slice colors are CSS variables so hosts and styles can restyle them; the
    default palette is color-blind-friendly (Okabe–Ito based). The legend is the text alternative. */

@@ -18,8 +18,12 @@ export type QuizCompilation = {
   message?: string;
 };
 
-/** Prepare unknown metadata against a trusted calc Session, without evaluating or changing inputs. */
-export function compileQuizManifest(value: unknown, session: Session): QuizCompilation {
+/**
+ * Prepare unknown metadata against a trusted calc Session, without evaluating or changing inputs.
+ * With `onlyGroup`, the whole manifest is still validated but only that group's expressions are compiled
+ * (each mounted quiz group binds its expressions to its own snapshot session, #301).
+ */
+export function compileQuizManifest(value: unknown, session: Session, onlyGroup?: string): QuizCompilation {
   const checked = inspectQuizManifest(value);
   if (checked.kind === 'invalid') return checked;
   if (session.program.diagnostics.some(diagnostic => diagnostic.severity === 'error')) return { kind: 'invalid', reason: 'program' };
@@ -34,6 +38,7 @@ export function compileQuizManifest(value: unknown, session: Session): QuizCompi
   const answers = new Map<string, CompiledExpression>();
   for (const group of checked.manifest.groups) {
     if (group.seed !== undefined && !inputs.has(group.seed)) return { kind: 'invalid', reason: 'seed', groupId: group.id, source: group.source };
+    if (onlyGroup !== undefined && group.id !== onlyGroup) continue;
     const compiledConditions: CompiledExpression[] = [];
     for (const condition of group.conditions) {
       const expression = compile(condition.expression);

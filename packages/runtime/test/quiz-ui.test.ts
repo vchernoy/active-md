@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderActive } from '@vchernoy/remark-active';
-import { shuffleChoiceIds } from '@vchernoy/calc';
+import { createSession, shuffleChoiceIds, type Program } from '@vchernoy/calc';
 import { mount } from '../src/index.js';
 
-// #48: Check / Retry for rendered quiz groups; the manifest comes from the host.
+// #48, #301: Start / Check / Retake for rendered quiz groups; the manifest comes from the host.
 const quiz = (n: number, answer: string) => `:::question{type=number}\nQ${n}?\n\n:answer[${answer}]\n:::\n\n`;
 const source = '```calc\ninput a = 3\nb = a * 4\n```\n\n' + quiz(1, 'b') +
   ':::question{type=single points=2}\nBigger?\n\n::choice[1024]{correct}\n::choice[1000]\n:::\n\n' +
@@ -24,13 +24,16 @@ function setup(manifest?: unknown) {
   const answer = (q: string) => root.querySelector<HTMLInputElement>(`input[data-active-answer="${q}"]`)!;
   const choice = (q: string, c: string) => root.querySelector<HTMLInputElement>(`input[data-active-choice="${q}"][value="${c}"]`)!;
   const feedback = (q: string) => root.querySelector(`[data-active-question="${q}"] .active-question-feedback`)?.textContent ?? null;
-  return { root, live, button, status, answer, choice, feedback };
+  const start = (id: string) => { expect(button(id).textContent).toBe('Start'); button(id).click(); };
+  return { root, live, button, status, answer, choice, feedback, start };
 }
 afterEach(() => { document.body.innerHTML = ''; });
 
-it('grades a group on Check, freezes it, and Retry reopens only that group', () => {
+it('grades a group on Check, freezes it, and Retake reopens only that group', () => {
   const ui = setup();
   expect(ui.button('quiz-1').disabled).toBe(false);
+  ui.start('quiz-1');
+  ui.start('quiz-2');
   ui.answer('question-1').value = '12';
   ui.choice('question-2', 'choice-1').checked = true;
   ui.choice('question-3', 'choice-1').checked = true; // Missing choice-3: incorrect.
@@ -44,7 +47,7 @@ it('grades a group on Check, freezes it, and Retry reopens only that group', () 
   expect(ui.feedback('question-3')).toBe('Not correct (0 of 1)');
   expect(ui.answer('question-1').disabled).toBe(true);
   expect(ui.choice('question-3', 'choice-2').disabled).toBe(true);
-  expect(ui.button('quiz-1').textContent).toBe('Retry');
+  expect(ui.button('quiz-1').textContent).toBe('Retake');
   // The other group and the calculator are untouched.
   expect(ui.answer('question-4').disabled).toBe(false);
   expect(ui.status('quiz-2')).toBe('');
@@ -54,11 +57,12 @@ it('grades a group on Check, freezes it, and Retry reopens only that group', () 
   expect(ui.answer('question-4').value).toBe('7');
 });
 
-it('checks expected answers against the live calculator values', () => {
+it('checks expected answers against the calculator values taken at Start', () => {
   const ui = setup();
   const a = ui.root.querySelector<HTMLInputElement>('input[data-active-input="a"]')!;
   a.value = '5';
   a.dispatchEvent(new Event('input', { bubbles: true }));
+  ui.start('quiz-1');
   ui.answer('question-1').value = '20';
   ui.button('quiz-1').click();
   expect(ui.feedback('question-1')).toBe('Correct (1 of 1)');
@@ -66,6 +70,7 @@ it('checks expected answers against the live calculator values', () => {
 
 it('asks for a number instead of grading text that is not one', () => {
   const ui = setup();
+  ui.start('quiz-1');
   ui.answer('question-1').value = 'twelve';
   ui.button('quiz-1').click();
   expect(ui.status('quiz-1')).toBe('Enter a number for each numeric answer, or leave it empty.');
@@ -124,8 +129,15 @@ const scripted = (...offsets: number[]) => (size: number) => {
 };
 
 const seededSource = '```calc\ninput variant = 1 in 1..1000\nx = randInt(variant, 1, 100)\ny = x * 2\ninput other = 5 in 1..1000\n```\n\n' +
-  'Double :value[x]: (:value[y] is the answer)\n\n:::question{type=number}\nQ?\n\n:answer[y]\n:::\n\n::quiz-submit[Check]{seed=variant}\n\n' +
+  ':::question{type=number}\nDouble :value[x]: (:value[y] is the answer)\n\n:answer[y]\n:::\n\n::quiz-submit[Check]{seed=variant}\n\n' +
   ':::question{type=number}\nPlain?\n\n:answer[1]\n:::\n\n::quiz-submit[Check plain]\n';
+
+/** `y` for a seed, from a fresh session of the same program. */
+const yFor = (program: Program, seed: number): number => {
+  const session = createSession(program);
+  session.set('variant', seed);
+  return (session.get('y') as { value: number }).value;
+};
 
 function seeded(source: (size: number) => number | undefined) {
   const rendered = renderActive(seededSource, { quizManifest: true });
@@ -136,45 +148,52 @@ function seeded(source: (size: number) => number | undefined) {
   const live = mount(root, { quiz: rendered.quiz, quizSeedSource: source });
   const [first, second] = [...root.querySelectorAll<HTMLElement>('[data-active-quiz-group]')];
   const answer = (q: string) => root.querySelector<HTMLInputElement>(`input[data-active-answer="${q}"]`)!;
-  return { root, live, first: first!, second: second!, answer, value: (name: string) => live.session.inputValues().get(name) };
+  /** The seed in the first group's snapshot (it is never in the document session). */
+  const seed = () => live.quizState().groups[0]!.inputs.find(([name]) => name === 'variant')?.[1];
+  /** The question's own `y` binding. */
+  const shown = () => root.querySelectorAll('[data-active-question="question-1"] output')[1]?.textContent;
+  return { root, live, first: first!, second: second!, answer, seed, shown, value: (name: string) => live.session.inputValues().get(name) };
 }
 
-it('draws the seed when the attempt starts, keeps it on Check, and redraws only it on Retry (#48)', () => {
+it('draws the seed at Start, keeps it on Check, and redraws only it on Retake (#48, #301)', () => {
   const ui = seeded(scripted(6, 41));
-  // The first attempt drew variant = 1 + 6 inside its declared range 1..1000.
-  expect(ui.value('variant')).toBe(7);
-  const y = ui.live.session.get('y');
-  expect(y?.kind).toBe('value');
-  // A dependent binding shows the drawn variant's value, not the default's.
-  expect(ui.root.querySelectorAll('output')[1]!.textContent).toBe(String((y as { value: number }).value));
-  ui.answer('question-1').value = String((y as { value: number }).value);
+  // Nothing is drawn before Start.
+  expect(ui.seed()).toBeUndefined();
+  ui.first.querySelector('button')!.click();
+  // Start drew variant = 1 + 6 inside its declared range 1..1000, in the group's snapshot only.
+  expect(ui.seed()).toBe(7);
+  expect(ui.value('variant')).toBe(1);
+  const y = yFor(ui.live.program, 7);
+  // A binding inside the question shows the drawn variant's value, not the default's.
+  expect(ui.shown()).toBe(String(y));
+  ui.answer('question-1').value = String(y);
   ui.first.querySelector('button')!.click();
   expect(ui.root.querySelector('[data-active-question="question-1"] .active-question-feedback')!.textContent).toBe('Correct (1 of 1)');
-  expect(ui.value('variant')).toBe(7);
-  // Retry draws among the other 999 values: offset 41 is 42, which skips past the old 7 to 43.
+  expect(ui.seed()).toBe(7);
+  // Retake draws among the other 999 values: offset 41 is 42, which skips past the old 7 to 43.
   ui.first.querySelector('button')!.click();
-  expect(ui.value('variant')).toBe(43);
-  expect(ui.value('other')).toBe(5);
+  expect(ui.seed()).toBe(43);
+  expect([ui.value('variant'), ui.value('other')]).toEqual([1, 5]);
   expect(ui.answer('question-1').value).toBe('');
-  const redrawn = ui.live.session.get('y') as { value: number };
-  expect(ui.root.querySelectorAll('output')[1]!.textContent).toBe(String(redrawn.value));
+  expect(ui.shown()).toBe(String(yFor(ui.live.program, 43)));
 });
 
-it('Retry always changes the variant when the range allows, even if the draw repeats', () => {
+it('Retake always changes the variant when the range allows, even if the draw repeats', () => {
   // Offset 6 first (variant 7), then offset 6 among the remaining values skips past 7 to 8.
   const ui = seeded(scripted(6, 6));
-  expect(ui.value('variant')).toBe(7);
+  ui.first.querySelector('button')!.click();
+  expect(ui.seed()).toBe(7);
   ui.first.querySelector('button')!.click();
   ui.first.querySelector('button')!.click();
-  expect(ui.value('variant')).toBe(8);
+  expect(ui.seed()).toBe(8);
 });
 
-it('an unbound group never writes a calc input', () => {
-  const ui = seeded(scripted(0));
+it('no group ever writes a document input', () => {
+  const ui = seeded(scripted(0, 3));
   const before = new Map(ui.live.session.inputValues());
+  for (const group of [ui.first, ui.second]) group.querySelector('button')!.click();
   ui.answer('question-2').value = '1';
-  ui.second.querySelector('button')!.click();
-  ui.second.querySelector('button')!.click();
+  for (let i = 0; i < 2; i++) for (const group of [ui.first, ui.second]) group.querySelector('button')!.click();
   expect(ui.live.session.inputValues()).toEqual(before);
 });
 
@@ -189,30 +208,36 @@ it('a seed input whose range holds no integer leaves its group inert', () => {
   expect(root.querySelector<HTMLButtonElement>('[data-active-quiz-group] button')!.disabled).toBe(true);
   expect(root.querySelector('.active-quiz-status')!.textContent).toBe('This quiz cannot be checked here.');
   expect(live.session.inputValues().get('variant')).toBe(0.5);
+  // An inert group keeps today's server HTML: no Start step, questions visible.
+  expect(root.querySelector('.active-quiz-intro')).toBeNull();
+  expect(root.querySelector<HTMLElement>('[data-active-question]')!.hidden).toBe(false);
 });
 
 it('a failing or misbehaving seed source never starts an attempt (#117 review)', () => {
   for (const bad of [() => { throw new Error('no entropy'); }, () => undefined, () => 2.5, () => -1, (size: number) => size]) {
     document.body.innerHTML = '';
     const ui = seeded(bad as (size: number) => number);
-    expect(ui.first.querySelector('button')!.disabled).toBe(true);
-    expect(ui.first.querySelector('.active-quiz-status')!.textContent).toBe('This quiz cannot be checked here.');
-    expect(ui.value('variant')).toBe(1);
+    const button = ui.first.querySelector('button')!;
+    button.click();
+    expect(ui.first.querySelector('.active-quiz-status')!.textContent).toBe('Could not start the quiz. Try Start again.');
+    expect([button.textContent, button.disabled, ui.seed(), ui.live.quizState().groups[0]!.status]).toEqual(['Start', false, undefined, 'idle']);
+    expect(ui.root.querySelector<HTMLElement>('[data-active-question="question-1"]')!.hidden).toBe(true);
     // The unseeded group is unaffected.
-    expect(ui.second.querySelector('button')!.disabled).toBe(false);
+    ui.second.querySelector('button')!.click();
+    expect(ui.second.querySelector('button')!.textContent).toBe('Check plain');
   }
 });
 
-it('a failed Retry draw keeps the checked attempt and says so', () => {
+it('a failed Retake draw keeps the checked attempt and says so', () => {
   let calls = 0;
   const ui = seeded(() => (calls++ === 0 ? 6 : undefined));
+  ui.first.querySelector('button')!.click();
   ui.answer('question-1').value = '0';
   ui.first.querySelector('button')!.click();
-  const checkedStatus = ui.first.querySelector('.active-quiz-status')!.textContent;
-  expect(checkedStatus).toBe('Score: 0 of 1');
+  expect(ui.first.querySelector('.active-quiz-status')!.textContent).toBe('Score: 0 of 1');
   ui.first.querySelector('button')!.click();
-  expect(ui.first.querySelector('.active-quiz-status')!.textContent).toBe('Could not start a new attempt. Try Retry again.');
-  expect([ui.value('variant'), ui.answer('question-1').disabled, ui.first.querySelector('button')!.textContent]).toEqual([7, true, 'Retry']);
+  expect(ui.first.querySelector('.active-quiz-status')!.textContent).toBe('Could not start a new attempt. Try Retake again.');
+  expect([ui.seed(), ui.answer('question-1').disabled, ui.first.querySelector('button')!.textContent]).toEqual([7, true, 'Retake']);
 });
 
 it('the platform source gives up after a bounded number of rejections instead of looping or biasing', () => {
@@ -220,8 +245,9 @@ it('the platform source gives up after a bounded number of rejections instead of
   const spy = vi.spyOn(crypto, 'getRandomValues').mockImplementation(array => { (array as Uint32Array)[0] = 0xffffffff; return array; });
   try {
     const ui = seeded(undefined as unknown as (size: number) => number);
-    expect(ui.first.querySelector('button')!.disabled).toBe(true);
-    expect(ui.value('variant')).toBe(1);
+    expect(spy.mock.calls.length).toBe(0);
+    ui.first.querySelector('button')!.click();
+    expect(ui.seed()).toBeUndefined();
     expect(spy.mock.calls.length).toBe(64);
   } finally {
     spy.mockRestore();
@@ -230,7 +256,8 @@ it('the platform source gives up after a bounded number of rejections instead of
 
 it('the default seed source is the platform CSPRNG, within range', () => {
   const ui = seeded(undefined as unknown as (size: number) => number);
-  const value = ui.value('variant')!;
+  ui.first.querySelector('button')!.click();
+  const value = ui.seed()!;
   expect(Number.isInteger(value) && value >= 1 && value <= 1000).toBe(true);
 });
 
@@ -248,23 +275,27 @@ function shuffleFixture(source: (size: number) => number | undefined) {
   const live = mount(root, { quiz: rendered.quiz, quizSeedSource: source });
   const order = (q: string) => [...root.querySelectorAll<HTMLInputElement>(`[data-active-question="${q}"] input[data-active-choice]`)].map(el => el.value);
   const button = (n: number) => root.querySelectorAll<HTMLButtonElement>('[data-active-quiz-group] button')[n]!;
-  return { root, live, order, button };
+  const seed = () => live.quizState().groups[0]!.inputs[0]?.[1];
+  return { root, live, order, button, seed };
 }
 const ids = ['choice-1', 'choice-2', 'choice-3', 'choice-4', 'choice-5'];
 const expected = (seed: number) => { const r = shuffleChoiceIds(ids, seed, SHUFFLE_BASE); if (r.kind !== 'shuffled') throw new Error(r.message); return r.ids; };
 
-it('shows a seeded question\'s choices in the order derived from the attempt seed, and reshuffles on Retry (#48)', () => {
+it('shows a seeded question\'s choices in the order derived from the snapshot seed, and reshuffles on Retake (#48)', () => {
   const ui = shuffleFixture(scripted(6, 41));
-  expect(ui.live.session.inputValues().get('variant')).toBe(7);
+  ui.button(0).click();
+  expect(ui.seed()).toBe(7);
   expect(ui.order('question-1')).toEqual(expected(7));
+  // Start focuses the first choice as shown.
+  expect((document.activeElement as HTMLInputElement).value).toBe(expected(7)[0]);
   // Grading follows identity, not position: the prime (choice-3) is correct wherever it sits.
   ui.root.querySelector<HTMLInputElement>('input[data-active-choice="question-1"][value="choice-3"]')!.checked = true;
   ui.button(0).click();
   expect(ui.root.querySelector('[data-active-question="question-1"] .active-question-feedback')!.textContent).toBe('Correct (1 of 1)');
   ui.button(0).click();
-  expect(ui.live.session.inputValues().get('variant')).toBe(43);
+  expect(ui.seed()).toBe(43);
   expect(ui.order('question-1')).toEqual(expected(43));
-  // Retry focuses the first choice as shown.
+  // Retake focuses the first choice as shown.
   expect((document.activeElement as HTMLInputElement).value).toBe(expected(43)[0]);
   // Choices stay together, after the question text.
   const question = ui.root.querySelector('[data-active-question="question-1"]')!;
@@ -273,15 +304,18 @@ it('shows a seeded question\'s choices in the order derived from the attempt see
 
 it('keeps the authored order in unseeded groups, and the same seed gives the same order', () => {
   const first = shuffleFixture(scripted(6));
+  first.button(0).click(); first.button(1).click();
   expect(first.order('question-2')).toEqual(['choice-1', 'choice-2', 'choice-3']);
   const firstOrder = first.order('question-1');
   document.body.innerHTML = '';
   const again = shuffleFixture(scripted(6));
+  again.button(0).click();
   expect(again.order('question-1')).toEqual(firstOrder);
 });
 
-it('destroy removes the Check handlers', () => {
+it('destroy removes the Start / Check handlers', () => {
   const ui = setup();
+  ui.start('quiz-1');
   ui.live.destroy();
   ui.answer('question-1').value = '12';
   ui.button('quiz-1').click();

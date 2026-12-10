@@ -315,7 +315,8 @@ it('ignores stale and invalid entries per group', () => {
   first.live.destroy();
   document.body.innerHTML = '';
   const variants: [string, unknown][] = [
-    ['stale fingerprint', { ...saved.groups[0], fingerprint: 'v2-0000000000000000' }],
+    ['stale fingerprint', { ...saved.groups[0], fingerprint: 'v3-0000000000000000' }],
+    ['previous fingerprint version', { ...saved.groups[0], fingerprint: 'v2-' + String(saved.groups[0]!.fingerprint).slice(3) }],
     ['old fingerprint version', { ...saved.groups[0], fingerprint: 'v1-' + String(saved.groups[0]!.fingerprint).slice(3) }],
     ['unknown status', { ...saved.groups[0], status: 'done' }],
     ['missing input', { ...saved.groups[0], inputs: [['price', 40]] }],
@@ -354,7 +355,7 @@ it('fingerprints are stable across mounts, ignore positions, and change with any
   const prints = (text = source) => { const ui = setup({}, text); const fp = ui.live.quizState().groups.map(group => group.fingerprint); ui.live.destroy(); document.body.innerHTML = ''; return fp; };
   const a = prints();
   expect(prints()).toEqual(a);
-  expect(a[0]).toMatch(/^v2-[0-9a-f]{16}$/);
+  expect(a[0]).toMatch(/^v3-[0-9a-f]{16}$/);
   // Moving the quiz or editing prose elsewhere keeps the state.
   expect(prints('Intro paragraph.\n\n' + source.replace('Between the questions.', 'Text between.'))).toEqual(a);
   // Each of these is an edit a saved attempt can't survive.
@@ -366,6 +367,11 @@ it('fingerprints are stable across mounts, ignore positions, and change with any
     ['a tolerance', ':answer[price / 10 + bonus]', ':answer[price / 10 + bonus]{tolerance=0.5}'],
     ['a calc definition', 'bonus = randInt(variant, 1, 5)', 'bonus = randInt(variant, 1, 6)'],
     ['an input range', 'input variant = 1 in 1..9', 'input variant = 1 in 1..8'],
+    // The question itself (#304): its prompt, a binding, a format, a math template.
+    ['the prompt', 'What is 10% of', 'What is 20% of'],
+    ['a binding', 'Then add :value[bonus].', 'Then add :value[bonus + 1].'],
+    ['a format', 'What is 10% of :value[price]?', 'What is 10% of :value[price]{format=fixed:1}?'],
+    ['a math template', '$x = {{price}}$', '$x = {{price + 1}}$'],
   ];
   for (const [label, from, to] of edits) expect([label, prints(source.replace(from, to))[0] === a[0]]).toEqual([label, false]);
   // The second group changes with its own constant answer, while the first keeps its fingerprint.
@@ -452,4 +458,37 @@ it('restores the authored submit position and removes generated layout before re
   again.destroy();
   expect(ui.root.querySelectorAll('.active-quiz-intro, .active-quiz-note')).toHaveLength(0);
   expect(ui.group().previousElementSibling?.textContent).toBe('Between the questions.');
+});
+
+it('reads question content before values, locale or choice order change it, and drops an attempt when a binding changed (#304)', () => {
+  const fingerprints = (text: string, locale: string) => {
+    const rendered = renderActive(text, { quizManifest: true, locale });
+    const root = document.createElement('div');
+    root.innerHTML = rendered.html;
+    document.body.append(root);
+    const live = mount(root, { quiz: rendered.quiz, locale, quizSeedSource: scripted(4).source });
+    const ui = live.quizState().groups.map(group => group.fingerprint);
+    live.destroy();
+    document.body.innerHTML = '';
+    return ui;
+  };
+  // Values are rendered per locale ("1,234.5" or "1 234,5"); the fingerprint reads expressions, not values.
+  const big = source.replace('input price = 40 in 0..100', 'input price = 1234.5 in 0..10000');
+  expect(fingerprints(big, 'ru-RU')).toEqual(fingerprints(big, 'en-US'));
+  // A checked attempt saved before a binding in its question changed comes back Not started.
+  const first = setup();
+  first.button().click();
+  first.answer().value = '9';
+  first.answer().dispatchEvent(new Event('input', { bubbles: true }));
+  first.button().click();
+  const saved = first.live.quizState();
+  expect(saved.groups[0]!.status).toBe('checked');
+  first.live.destroy();
+  document.body.innerHTML = '';
+  const edited = setup({ quizState: saved }, source.replace('Then add :value[bonus].', 'Then add :value[bonus + 1].'));
+  expect([edited.live.quizState().groups[0]!.status, edited.button().textContent, edited.question('question-1').hidden]).toEqual(['idle', 'Start', true]);
+  edited.live.destroy();
+  document.body.innerHTML = '';
+  // Unchanged, it comes back checked, with the shuffled choices restored as they were.
+  expect(setup({ quizState: saved }).live.quizState()).toEqual(saved);
 });

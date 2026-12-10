@@ -47,10 +47,38 @@ function hash(text: string): string {
  * The hash covers the answer key. That reveals nothing new: restoring needs the manifest (or, in a shared document,
  * its source), which already contains it. It only detects edits; it is not a secret.
  */
-export function quizFingerprint(group: QuizGroup, inputs: readonly string[], calc: readonly string[]): string {
+export function quizFingerprint(group: QuizGroup, inputs: readonly string[], calc: readonly string[], content: readonly string[] = []): string {
   const withoutPositions = (key: string, value: unknown) =>
     key === 'source' && value !== null && typeof value === 'object' && 'line' in value ? undefined : value;
-  return 'v2-' + hash(JSON.stringify([group, [...inputs].sort(), calc], withoutPositions));
+  return 'v3-' + hash(JSON.stringify([group, [...inputs].sort(), calc, content], withoutPositions));
+}
+
+/** Markers of a question's structure and conditions: their content is authored text, so it is read. */
+const STRUCTURAL = new Set(['data-active-question', 'data-active-answer', 'data-active-choice', 'data-active-when', 'data-active-when-id', 'data-active-when-constant', 'data-active-when-disabled']);
+
+/**
+ * What a question shows, independent of values, locale and choice order (#304): its text, with every live element
+ * (a `:value`, math with `{{…}}`, a chart, a control) replaced by its `data-active-*` attributes, which hold the
+ * expressions and formats it renders from. Read before the runtime updates or shuffles anything. Part of the
+ * fingerprint, so editing a question's prompt or a binding in it drops a saved attempt.
+ */
+export function questionContent(question: HTMLElement): string {
+  const parts: string[] = [];
+  const visit = (node: Node, live: boolean): void => {
+    if (node.nodeType === 3) {
+      if (!live) { const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim(); if (text) parts.push(text); }
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    // MathML and SVG elements have no dataset: read the attributes themselves.
+    const el = node as Element;
+    const attrs = el.getAttributeNames().filter(name => name.startsWith('data-active-')).sort();
+    if (attrs.length) parts.push(`<${el.tagName.toLowerCase()} ${attrs.map(name => `${name}=${JSON.stringify(el.getAttribute(name))}`).join(' ')}>`);
+    const rendered = live || attrs.some(name => !STRUCTURAL.has(name));
+    for (const child of el.childNodes) visit(child, rendered);
+  };
+  visit(question, false);
+  return parts.join('\n');
 }
 
 /** Deeply frozen, detached copy. */

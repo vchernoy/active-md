@@ -297,23 +297,27 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
      * (reproducible, keyed by choice identity, so grading is unaffected). Labels move as a block to where the
      * question's first choice was. Unseeded groups keep the authored order.
      */
+    /** Put a choice question's labels in `ids` order, as a block where its first choice label is now. */
+    const placeChoices = (index: number, ids: readonly string[]): void => {
+      const question = group.questions[index]!;
+      const container = questions[index]!;
+      const labelOf = (id: string) => choiceEls(question.id).find(el => el.value === id)?.closest('label') ?? undefined;
+      const labels = ids.map(labelOf);
+      if (labels.some(label => !label)) return;
+      const first = [...container.querySelectorAll('label')].find(label => labels.includes(label));
+      if (!first) return;
+      const place = doc.createComment('');
+      first.before(place);
+      for (const label of labels) place.before(label!);
+      place.remove();
+    };
     const orderChoices = (): void => {
       const seedValue = seed === undefined ? undefined : snapshot?.get(seed);
       if (seedValue === undefined) return;
       group.questions.forEach((question, index) => {
         if (question.type === 'number' || question.choices.length < 2) return;
         const shuffled = shuffleChoiceIds(question.choices.map(choice => choice.id), seedValue, SHUFFLE_DRAW_BASE + index * SHUFFLE_DRAW_STRIDE);
-        const container = questions[index]!;
-        if (shuffled.kind !== 'shuffled') return;
-        const labelOf = (id: string) => choiceEls(question.id).find(el => el.value === id)?.closest('label') ?? undefined;
-        const labels = shuffled.ids.map(labelOf);
-        if (labels.some(label => !label)) return;
-        const first = [...container.querySelectorAll('label')].find(label => labels.includes(label));
-        if (!first) return;
-        const place = doc.createComment('');
-        first.before(place);
-        for (const label of labels) place.before(label!);
-        place.remove();
+        if (shuffled.kind === 'shuffled') placeChoices(index, shuffled.ids);
       });
     };
     const clearFeedback = (): void => {
@@ -324,6 +328,14 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
         answerEl(question.id)?.removeAttribute('aria-invalid');
       });
     };
+    // Leave the questions as authored when this mount ends (#307): feedback removed and choices in their authored
+    // order, so a host mounting the same DOM again reads the same content, and its fingerprint, as the first time.
+    cleanups.push(() => {
+      clearFeedback();
+      group.questions.forEach((question, index) => {
+        if (question.type !== 'number' && question.choices.length > 1) placeChoices(index, question.choices.map(choice => choice.id));
+      });
+    });
     const clearControls = (): void => {
       for (const control of controls()) {
         control.disabled = false;

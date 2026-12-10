@@ -492,3 +492,32 @@ it('reads question content before values, locale or choice order change it, and 
   // Unchanged, it comes back checked, with the shuffled choices restored as they were.
   expect(setup({ quizState: saved }).live.quizState()).toEqual(saved);
 });
+
+it('restores a checked seeded group after destroy and a remount of the same DOM (#307)', () => {
+  const rendered = renderActive(source, { quizManifest: true });
+  const root = document.createElement('div');
+  root.innerHTML = rendered.html;
+  document.body.append(root);
+  const authored = (id: string) => [...root.querySelectorAll<HTMLInputElement>(`input[data-active-choice="${id}"]`)].map(input => input.value);
+  const before = authored('question-2');
+  const first = mount(root, { quiz: rendered.quiz, quizSeedSource: scripted(3).source });
+  const button = () => root.querySelector<HTMLButtonElement>('[data-active-quiz-group="quiz-1"] button')!;
+  button().click();
+  const right = root.querySelector<HTMLInputElement>('input[data-active-choice="question-2"][value="choice-1"]')!;
+  right.checked = true;
+  right.dispatchEvent(new Event('change', { bubbles: true }));
+  button().click();
+  const shuffled = authored('question-2');
+  const saved = first.quizState();
+  expect(saved.groups[0]!.status).toBe('checked');
+  first.destroy();
+  // The DOM is left as authored: no feedback, choices back in their authored order.
+  expect(root.querySelectorAll('.active-question-feedback')).toHaveLength(0);
+  expect(authored('question-2')).toEqual(before);
+  const second = mount(root, { quiz: rendered.quiz, quizState: saved, quizSeedSource: () => { throw new Error('must not draw'); } });
+  cleanups.push(() => second.destroy());
+  expect(second.quizState()).toEqual(saved);
+  expect(authored('question-2')).toEqual(shuffled);
+  expect(root.querySelectorAll('[data-active-question="question-2"] .active-question-feedback')).toHaveLength(1);
+  expect(button().textContent).toBe('Retake');
+});

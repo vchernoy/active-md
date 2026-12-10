@@ -13,6 +13,8 @@ export type CompletedQuizAttempt = Readonly<{
   manifestVersion: 1;
   groupId: string;
   seed: Readonly<{ input: string; value: number }> | null;
+  /** The group's snapshot (#301): every input it reads, seed included, as `[name, value]` in declaration order. */
+  inputs: readonly (readonly [string, number])[];
   responses: readonly CompletedQuizResponse[];
   earned: number;
   max: number;
@@ -21,7 +23,8 @@ export type CompletedQuizAttempt = Readonly<{
 
 /** Detached, deeply frozen data only: never retain controls, manifest entries or the response map. */
 export function completedQuizAttempt(group: QuizGroup, manifestVersion: 1, responses: QuizResponses,
-  result: Extract<QuizGroupCheck, { kind: 'checked' }>, seedValue: number | undefined): CompletedQuizAttempt {
+  result: Extract<QuizGroupCheck, { kind: 'checked' }>, seedValue: number | undefined,
+  inputs: readonly (readonly [string, number])[] = []): CompletedQuizAttempt {
   const accepted = group.questions.map((question): CompletedQuizResponse => {
     const given = responses.get(question.id);
     return question.type === 'number'
@@ -31,6 +34,7 @@ export function completedQuizAttempt(group: QuizGroup, manifestVersion: 1, respo
   return Object.freeze({
     version: 1, manifestVersion, groupId: group.id,
     seed: group.seed === undefined ? null : Object.freeze({ input: group.seed, value: seedValue! }),
+    inputs: Object.freeze(inputs.map(([name, value]) => Object.freeze([name, value] as const))),
     responses: Object.freeze(accepted), earned: result.earned, max: result.max,
     results: Object.freeze(result.results.map(row => Object.freeze({ ...row }))),
   });

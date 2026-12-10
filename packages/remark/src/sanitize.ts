@@ -15,7 +15,7 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
   // JSON, which rehypeActivePies checks strictly (isDrawing) before turning it into SVG.
   'dataActiveSvg', 'dataActiveMin', 'dataActiveMax', 'dataActiveTicks', 'dataActivePoint', 'dataActiveFrom', 'dataActiveTo', 'dataActiveColor',
   'dataActiveMeter', 'dataActiveGrid', 'dataActiveGridTotal', 'dataActiveShape', 'dataActiveArgs', 'dataActiveLabels', 'dataActiveGood', 'dataActiveBad',
-  'dataActiveQuestion', 'dataActiveAnswer', 'dataActiveChoice', 'dataActiveQuizGroup', 'dataActiveQuizLabel'];
+  'dataActiveQuestion', 'dataActiveAnswer', 'dataActiveChoice', 'dataActiveQuizGroup', 'dataActiveQuizLabel', 'dataActiveQuizStart', 'dataActiveQuizRetake'];
 
 /**
  * GitHub's sanitize schema plus the elements and attributes active-md emits.

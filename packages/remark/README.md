@@ -78,5 +78,5 @@ only for an error-free render. It preserves source-order/hidden groups, generate
 identities, original locations, conditions, seed names, normalized weights and numeric
 answer options or stable choice IDs/correct flags. Choice `labelSource` is untrusted
 Markdown, not HTML. The manifest is not embedded in HTML. With `quizManifest: true`, quiz
-directives render as controls (0.7.0); passing the manifest to `mount(root, { quiz })` enables Check / Retry. Default callers have no quiz property; invalid or
+directives render as controls (0.7.0); passing the manifest to `mount(root, { quiz })` enables Start / Check / Retake (#301). `::quiz-submit[Check]{start="Begin" retake="Try again"}` overrides the Start and Retake labels; they reach the HTML as `data-active-quiz-start` / `data-active-quiz-retake` on the button (sanitized text attributes), while the button's text stays the Check label so the page without JavaScript is unchanged. Default callers have no quiz property; invalid or
 oversized metadata is omitted atomically. See the [normalized quiz metadata contract](../../docs/DESIGN.md) for limits and identity/visibility scope.

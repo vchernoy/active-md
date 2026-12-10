@@ -21,6 +21,9 @@ function setup(source = mixed, options: MountOptions = {}) {
   const button = (group = 'quiz-1') => root.querySelector<HTMLButtonElement>(`[data-active-quiz-group="${group}"] button`)!;
   const answer = (id = 'question-1') => root.querySelector<HTMLInputElement>(`input[data-active-answer="${id}"]`)!;
   const choose = (id: string, choice: string) => { root.querySelector<HTMLInputElement>(`input[data-active-choice="${id}"][value="${choice}"]`)!.checked = true; };
+  /** Start every group (#301): Check exists only after Start. */
+  const start = () => { for (const el of root.querySelectorAll<HTMLButtonElement>('[data-active-quiz-group] button')) if (el.textContent === 'Start') el.click(); };
+  start();
   return { root, live, attempts, button, answer, choose };
 }
 
@@ -32,7 +35,7 @@ it('notifies once after a successful Check with accepted responses and frozen we
   expect(ui.attempts).toEqual([]);
   ui.button().click();
   expect(ui.attempts).toEqual([{
-    version: 1, manifestVersion: 1, groupId: 'quiz-1', seed: null, earned: 4, max: 4,
+    version: 1, manifestVersion: 1, groupId: 'quiz-1', seed: null, inputs: [['price', 3]], earned: 4, max: 4,
     responses: [
       { questionId: 'question-1', type: 'number', value: 12 },
       { questionId: 'question-2', type: 'single', value: ['choice-2'] },
@@ -44,15 +47,15 @@ it('notifies once after a successful Check with accepted responses and frozen we
       { questionId: 'question-3', correct: true, points: 1, earned: 1 },
     ],
   }]);
-  expect(ui.button().textContent).toBe('Retry');
+  expect(ui.button().textContent).toBe('Retake');
   expect(ui.answer().disabled).toBe(true);
   // Unanswered is explicit and the second group does not include the first group's answers.
   ui.button('quiz-2').click();
   expect(ui.attempts[1]).toMatchObject({ groupId: 'quiz-2', earned: 0, max: 1,
-    responses: [{ questionId: 'question-4', type: 'number', value: null }] });
+    inputs: [], responses: [{ questionId: 'question-4', type: 'number', value: null }] });
 });
 
-it('keeps deeply frozen copies unchanged after host mutation, Retry, DOM and live input changes', () => {
+it('keeps deeply frozen copies unchanged after host mutation, Retake, DOM and live input changes', () => {
   const ui = setup(); ui.answer().value = '12'; ui.button().click();
   const first = ui.attempts[0]!;
   const before = JSON.stringify(first);
@@ -66,11 +69,13 @@ it('keeps deeply frozen copies unchanged after host mutation, Retry, DOM and liv
   expect(() => (first.responses[1]!.value as string[]).push('choice-1')).toThrow(TypeError);
   expect(first.responses[1]!.value).toEqual([]);
   ui.live.session.set('price', 5);
-  ui.button().click(); // Retry emits nothing.
+  ui.button().click(); // Retake emits nothing; it takes price = 5 into a new snapshot.
   expect(ui.attempts).toHaveLength(1);
   ui.answer().value = '20'; ui.button().click();
   expect(ui.attempts).toHaveLength(2);
   expect(ui.attempts[1]!.results[0]!.correct).toBe(true);
+  expect(ui.attempts[1]!.inputs).toEqual([['price', 5]]);
+  expect(first.inputs).toEqual([['price', 3]]);
   expect(JSON.stringify(first)).toBe(before);
   expect(JSON.stringify(first)).not.toMatch(/4 \* price|expected|tolerance|labelSource/);
 });
@@ -85,17 +90,18 @@ it('does not notify for invalid, hidden, failed-evaluation or incompatible check
   const bad = setup(mixed, { quiz: null }); bad.button().click(); expect(bad.attempts).toEqual([]);
 });
 
-it('captures the actual bound seed and emits nothing for failed Retry or destroy', () => {
+it('captures the actual bound seed and emits nothing for failed Retake or destroy', () => {
   const draws = [4, undefined, 5];
   const ui = setup('```calc\ninput variant = 1 in 0..9\nn = randInt(variant, 1, 100)\n```\n\n' +
     numeric('n') + '::quiz-submit[Check]{seed=variant}\n', { quizSeedSource: () => draws.shift() });
   expect(ui.attempts).toEqual([]); // Initialization emits nothing.
   ui.button().click();
   expect(ui.attempts[0]!.seed).toEqual({ input: 'variant', value: 4 });
+  expect(ui.attempts[0]!.inputs).toEqual([['variant', 4]]);
   const first = JSON.stringify(ui.attempts[0]);
   ui.button().click(); // Failed draw keeps the completed attempt, no notification.
-  expect(ui.button().textContent).toBe('Retry'); expect(ui.attempts).toHaveLength(1);
-  ui.button().click(); // Successful Retry also emits nothing.
+  expect(ui.button().textContent).toBe('Retake'); expect(ui.attempts).toHaveLength(1);
+  ui.button().click(); // Successful Retake also emits nothing.
   expect(ui.button().textContent).toBe('Check'); expect(ui.attempts).toHaveLength(1);
   ui.button().click();
   expect(ui.attempts[1]!.seed).toEqual({ input: 'variant', value: 6 });
@@ -112,7 +118,7 @@ it('calls the host after freezing the UI and contains synchronous callback error
   const ui = setup(mixed, { onQuizAttempt: callback });
   expect(() => ui.button().click()).not.toThrow();
   expect(callback).toHaveBeenCalledTimes(1);
-  expect(observed).toEqual([[true, 'Retry']]);
+  expect(observed).toEqual([[true, 'Retake']]);
   ui.button().click(); expect(callback).toHaveBeenCalledTimes(1);
   expect(ui.answer().disabled).toBe(false);
 });

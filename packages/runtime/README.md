@@ -66,8 +66,8 @@ this API does not introduce quizzes, event initializers, or a persistence layer.
 
 `live.resetInputs()` returns every input to its authored default as one model reset,
 synchronizes controls and clears unfinished invalid control text even when the model
-already equals defaults. Await `live.settled()` for math updates. Reset does nothing after
-`destroy()`. Hosts own storage deletion/reset policy and lifecycle cancellation.
+already equals defaults. It also returns every quiz group to Not started (#301). Await
+`live.settled()` for math updates. Reset does nothing after `destroy()`. Hosts own storage deletion/reset policy and lifecycle cancellation.
 
 ## Quiz metadata inspection (0.6.0)
 
@@ -90,20 +90,67 @@ This helper does not prove source/DOM provenance or enable quiz attempts.
 host-parsed numeric responses or choice-ID arrays. It returns `hidden`, `invalid`, or
 `checked` with detached weighted result rows. It applies current session conditions and
 expected answers without changing inputs or enabling quiz UI. This self-check
-helper does not manage attempts, Retry, persistence or authoritative grading.
+helper does not manage attempts, Retake, persistence or authoritative grading.
 
-## Quizzes with Check / Retry (0.7.0, #48)
+## Quizzes: Start, Check, Retake (#48, #301)
 
 Render with `renderActive(source, { quizManifest: true })` and pass the returned `quiz` to
-`mount(root, { quiz })`. Each `::quiz-submit` group gets a working Check button: it grades the
-group against live calc values, shows per-question feedback and the score, and freezes the group;
-Retry reopens only that group. The HTML carries only identities; answers stay in the manifest.
-Without the option or with an incompatible manifest, quiz controls stay inert. A group bound to
-`seed=name` draws `name` within its declared range when the attempt starts and again on Retry (never
-on Check), so `rand`/`randInt` questions get a fresh variant and choice questions show their options
-in a seed-derived order (grading is by choice identity); pass `quizSeedSource` for reproducible
-draws. Completed-attempt notification is available since 0.9.0, as below;
-draft/checked-attempt restore is not implemented.
+`mount(root, { quiz })`. Each `::quiz-submit` group gets one button that moves through three states:
+
+| State | Button | The reader sees |
+|---|---|---|
+| Not started | **Start** | The group's questions are hidden. Where the group begins, a line says it is a quiz (`Quiz · 4 questions`), followed by the Start button. |
+| Started | **Check** | The questions, with open fields. The button is back where the author put `::quiz-submit`, and focus moves to the first field. |
+| Checked | **Retake** | Per-question feedback and the score; fields are locked. Retake starts again with empty fields and focuses the first one. |
+
+**Snapshot.** At Start (and Retake) the group takes a snapshot of every input it reads: the inputs read by
+the bindings and math inside its questions, its answer expressions and its enclosing `when` conditions,
+directly or through definitions. A group bound to `seed=name` draws `name` into the snapshot, within the
+input's declared range (on Retake, a value other than the last one when the range allows); pass
+`quizSeedSource` for reproducible draws. The group's questions are bound to their own calc session that
+holds the snapshot, and Check grades against it, so the questions, the expected answers and the feedback
+always agree, whatever the reader, another tab or the host does to the document's inputs afterwards. The seed
+is never written to the document session (its authored default stays there, and `initialInputs` cannot set
+it). When a document input the group reads differs from its snapshot, a note says: "This quiz uses the values
+from when you started. Retake to use the new ones." A group that reads no inputs has an empty snapshot and the
+same flow. Seeded groups show choice options in an order derived from the snapshot's seed; grading is by choice
+identity.
+
+`resetInputs()` also returns every group to Not started: answers, feedback and snapshot are dropped and the
+questions are hidden again. Without the manifest, or with one that does not fit the HTML, the groups stay
+inert and keep the server HTML, as before. The HTML carries only identities; answers stay in the manifest.
+
+Labels: the `::quiz-submit[Check]` text is the Check label; Start and Retake default to "Start" and "Retake",
+and the remark attributes `start="…"` and `retake="…"` override them.
+
+### Quiz state: save, restore, share (#301)
+
+```ts
+const live = mount(root, {
+  quiz: rendered.quiz,
+  quizState: saved,                         // optional: from an earlier quizState() / onQuizState
+  onQuizState(state) { saveSoon(state); },  // after Start, an answer, Check, Retake and Reset
+});
+const state: QuizState = live.quizState();
+```
+
+`QuizState` is `{ version: 1, groups }`, one entry per mounted group:
+
+- `group`: the group id; `fingerprint`: a hash of everything the attempt depends on (the manifest group
+  with its answers, choices and conditions, the inputs it reads, and the document's calc source, without
+  source positions), so state from an edited document is dropped instead of misapplied;
+- `status`: `'idle'`, `'started'` or `'checked'`;
+- `inputs`: the snapshot as `[name, value][]`, seed included (empty while idle);
+- `responses`: per question, `{ questionId, type: 'number', text }` with the raw text the reader typed (an
+  unfinished entry such as `1.` survives) or `{ questionId, type, choices }` with the chosen choice ids.
+
+The state holds no answer key in readable form. The fingerprint hashes it, which reveals nothing new: restoring
+needs the manifest (or the document source), which already contains it. `onQuizState` is
+synchronous; debounce your own saving. It is not called on mount or restore, nor for a Check that is refused
+(text that is not a number). Restoring is per group and untrusted: an entry whose fingerprint does not match,
+whose snapshot does not name exactly the group's inputs (with values the inputs accept and a seed in range),
+or whose responses don't fit the questions is ignored and that group starts Not started. Restoring a
+`checked` group recomputes its feedback from the snapshot and responses without calling `onQuizAttempt`.
 
 ### Completed-attempt notification (0.9.0)
 
@@ -120,25 +167,24 @@ const live = mount(root, {
 ```
 
 `onQuizAttempt` is synchronous and runs once after each successful Check, after feedback,
-control freezing and the Retry state are installed. Initialization, invalid/hidden checks,
-Retry (successful or failed) and destroy emit nothing. A later successful Check after Retry
-produces a new snapshot. Synchronous callback exceptions are contained so checking still works;
+control freezing and the Retake state are installed. Initialization, Start, invalid/hidden checks,
+Retake (successful or failed), restoring a checked group and destroy emit nothing. A later successful
+Check after Retake produces a new attempt. Synchronous callback exceptions are contained so checking still works;
 hosts must handle failures of their own asynchronous work.
 
 The exported `CompletedQuizAttempt` is a detached, deeply frozen JSON-compatible object:
-`version: 1`, `manifestVersion: 1`, `groupId`, `seed` (null or `{ input, value }`),
-`responses`, `earned`, `max`, and `results`. Responses carry question identity/type plus a
+`version: 1`, `manifestVersion: 1`, `groupId`, `seed` (null or `{ input, value }`), `inputs`
+(the group's snapshot as `[name, value][]`, seed included; added in #301), `responses`, `earned`, `max`,
+and `results`. Responses carry question identity/type plus a
 finite numeric `value` (null when unanswered) or an array of selected choice identities
 (empty when unanswered). Result rows carry `questionId`, `correct`, `points`, and `earned`.
 No raw input text, expected answer/expression, tolerance, label, source or DOM enters it.
-Later calc changes, DOM edits, Retry and other groups cannot mutate an earlier snapshot.
+Later calc changes, DOM edits, Retake and other groups cannot mutate an earlier attempt.
 
 This is client-side self-check output, not authoritative grading. Schema versions and positional
 identities describe the data; they do not prove source compatibility or provide a restore token.
-In particular a seed alone does not reconstruct grading against other live inputs. There is no
-attempt getter, draft notification, restore API or persistence in this slice. Hosts decide
-consent, compatibility, identifiers and storage themselves; TypeBridge attempt persistence remains
-deferred until a separately designed restore contract exists.
+For saving and restoring what the reader sees, use the quiz state above; the runtime itself stores
+nothing. Hosts decide consent, compatibility, identifiers and storage themselves.
 
 
 ## Numeric choice controls (0.6.0)

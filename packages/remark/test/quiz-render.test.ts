@@ -55,3 +55,23 @@ it('renders a group inside a when block, and two groups with their own ids', () 
   expect([...doc.querySelectorAll('[data-active-quiz-group]')].map(el => el.getAttribute('data-active-quiz-group'))).toEqual(['quiz-1', 'quiz-2']);
   expect(doc.querySelector('[data-active-when] [data-active-quiz-group="quiz-1"]')).not.toBeNull();
 });
+
+it('passes authored Start and Retake labels to the button through sanitizing (#301)', () => {
+  const button = (submit: string) => {
+    const result = renderActive(':::question{type=number}\nQ?\n\n:answer[1]\n:::\n\n' + submit + '\n', { quizManifest: true });
+    expect(result.messages).toEqual([]);
+    return new JSDOM(result.html).window.document.querySelector('button.active-quiz-check')!;
+  };
+  const labelled = button('::quiz-submit[Check]{start="Begin the quiz" retake="Try again"}');
+  expect([labelled.getAttribute('data-active-quiz-label'), labelled.getAttribute('data-active-quiz-start'), labelled.getAttribute('data-active-quiz-retake')])
+    .toEqual(['Check', 'Begin the quiz', 'Try again']);
+  // The server HTML still shows the Check label (no JS: inert, as before).
+  expect(labelled.textContent).toBe('Check');
+  // Missing or blank labels are left out, so the runtime uses Start and Retake.
+  const plain = button('::quiz-submit[Check]{start=" " }');
+  expect([plain.hasAttribute('data-active-quiz-start'), plain.hasAttribute('data-active-quiz-retake')]).toEqual([false, false]);
+  // Labels are text, never markup.
+  const markup = button('::quiz-submit[Check]{start="<b>Go</b>"}');
+  expect(markup.getAttribute('data-active-quiz-start')).toBe('<b>Go</b>');
+  expect(markup.querySelector('b')).toBeNull();
+});

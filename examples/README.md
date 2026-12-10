@@ -2,7 +2,7 @@
 
 Real documents that show what active-md is for. Each one is plain Markdown: open it in the [playground](https://vchernoy.xyz/active-md/) or in a compatible host such as TypeBridge (Documents → Format → Markdown) and change the numbers.
 
-Every example uses the readable edit and slider syntax (0.6.0). **Needs** is the earliest ActiveMD release with every feature an example uses, with the feature that sets it. The 1-million-records example's formatted boxes use a `step` that doesn't reach their starting value, which formatted boxes allow since 0.19.2. The quiz also needs `quizManifest: true` in the host for Check / Retry.
+Every example uses the readable edit and slider syntax (0.6.0). **Needs** is the earliest ActiveMD release with every feature an example uses, with the feature that sets it. The 1-million-records example's formatted boxes use a `step` that doesn't reach their starting value, which formatted boxes allow since 0.19.2. The quiz also needs `quizManifest: true` in the host for Start / Check / Retake.
 
 Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and must have no errors or warnings. The Playground's Examples picker lists them in the order below, grouped by these headings.
 

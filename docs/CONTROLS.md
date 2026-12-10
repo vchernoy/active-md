@@ -186,12 +186,12 @@ Rendered as controls only when the host passes `quizManifest: true` and the docu
 ::choice[Label]{correct?}
 :::
 
-::quiz-submit[Label?]{seed=inputname?}
+::quiz-submit[Label?]{seed=inputname?  start="text"?  retake="text"?}
 ```
 
 - `type=number` needs exactly one `:answer` and no choices. `single`/`multiple` need at least one `::choice` and no `:answer`; `single` also needs at least one `correct` choice.
-- The submit button says "Check" unless it has a label.
-- `:answer`'s expected value is computed from the current inputs when the reader checks.
+- One button per group moves through Start → Check → Retake (#301). Before Start the questions are hidden behind a "Quiz · N questions" line. The Check label is the submit's label ("Check" without one); `start` and `retake` set the other two labels (defaults "Start" and "Retake").
+- At Start the group takes a snapshot of the inputs its questions, answers and conditions read; its questions and `:answer`'s expected value are computed from that snapshot, so later input changes don't affect a started quiz (a note says the inputs changed; Retake takes the new ones).
 - `relative` and `correct` are flags: bare or `true` turns them on, `false` off.
 - `points` defaults to 1; the older `:answer[…]{points=literal}` is an alias for the question's points.
-- `seed` names an input without a reader control; each submit group has its own.
+- `seed` names an input without a reader control; each submit group has its own. It is drawn into the group's snapshot at Start and Retake and never changes the document's inputs.

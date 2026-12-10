@@ -36,8 +36,15 @@ export function renderQuizNode(node: QuizDirective, tag: QuizNodeTag): void {
     }
     case 'submit': {
       const label = toString(node).trim() || 'Check';
+      // Optional Start / Retake labels (#301); empty or missing ones fall back to the runtime defaults.
+      const extra = (name: 'start' | 'retake'): string | undefined => {
+        const value = node.attributes?.[name];
+        return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+      };
+      const start = extra('start'), retake = extra('retake');
       const children: ElementContent[] = [
-        { type: 'element', tagName: 'button', properties: { type: 'button', className: ['active-quiz-check'], disabled: true, dataActiveQuizLabel: label }, children: [{ type: 'text', value: label }] },
+        { type: 'element', tagName: 'button', properties: { type: 'button', className: ['active-quiz-check'], disabled: true, dataActiveQuizLabel: label,
+          ...(start === undefined ? {} : { dataActiveQuizStart: start }), ...(retake === undefined ? {} : { dataActiveQuizRetake: retake }) }, children: [{ type: 'text', value: label }] },
         { type: 'element', tagName: 'p', properties: { className: ['active-quiz-status'], role: 'status', ariaLive: 'polite' }, children: [] },
       ];
       node.data = { hName: 'div', hProperties: { className: ['active-quiz-submit'], dataActiveQuizGroup: tag.groupId }, hChildren: children };

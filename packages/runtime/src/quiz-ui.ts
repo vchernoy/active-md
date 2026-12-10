@@ -294,22 +294,26 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
     };
     /**
      * A seeded group shows each choice question's options in an order derived from the snapshot's seed
-     * (reproducible, keyed by choice identity, so grading is unaffected). Labels move as a block to where the
-     * question's first choice was. Unseeded groups keep the authored order.
+     * (reproducible, keyed by choice identity, so grading is unaffected). Labels move between their authored
+     * slots, preserving any prose between choices. Unseeded groups keep the authored order.
      */
-    /** Put a choice question's labels in `ids` order, as a block where its first choice label is now. */
+    const choiceSlots = group.questions.map((question, index) => {
+      if (question.type === 'number') return [];
+      const labels = choiceEls(question.id).map(input => input.closest('label'));
+      return [...questions[index]!.querySelectorAll('label')].filter(label => labels.includes(label)).map(label => {
+        const marker = doc.createComment(' active-quiz-choice ');
+        label.before(marker);
+        return { marker, label };
+      });
+    });
+    /** Put a choice question's labels in `ids` order, one per original slot (#309). */
     const placeChoices = (index: number, ids: readonly string[]): void => {
       const question = group.questions[index]!;
-      const container = questions[index]!;
       const labelOf = (id: string) => choiceEls(question.id).find(el => el.value === id)?.closest('label') ?? undefined;
       const labels = ids.map(labelOf);
-      if (labels.some(label => !label)) return;
-      const first = [...container.querySelectorAll('label')].find(label => labels.includes(label));
-      if (!first) return;
-      const place = doc.createComment('');
-      first.before(place);
-      for (const label of labels) place.before(label!);
-      place.remove();
+      const slots = choiceSlots[index]!;
+      if (labels.some(label => !label) || labels.length !== slots.length) return;
+      slots.forEach(({ marker }, i) => marker.after(labels[i]!));
     };
     const orderChoices = (): void => {
       const seedValue = seed === undefined ? undefined : snapshot?.get(seed);
@@ -332,9 +336,10 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
     // order, so a host mounting the same DOM again reads the same content, and its fingerprint, as the first time.
     cleanups.push(() => {
       clearFeedback();
-      group.questions.forEach((question, index) => {
-        if (question.type !== 'number' && question.choices.length > 1) placeChoices(index, question.choices.map(choice => choice.id));
-      });
+      for (const slots of choiceSlots) for (const { marker, label } of slots) {
+        marker.after(label);
+        marker.remove();
+      }
     });
     const clearControls = (): void => {
       for (const control of controls()) {

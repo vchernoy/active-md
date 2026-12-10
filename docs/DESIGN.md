@@ -1048,9 +1048,10 @@ an attempt: a failed Start leaves the group Not started and asks again, and a fa
 the order after each successful draw (Start and Retake) and on restore. The shuffle uses high counters
 so it leaves ordinary low-numbered draws available to author formulas. These counters are not
 reserved: `rand` and `randInt` can use them too and draw from the same sequence for the same seed.
-The options move as a block to where the question's first choice was; grading is keyed by choice identity,
-so it is unaffected. A repeated permutation on Retake is allowed. Unseeded groups keep the authored
-order.
+The options move between the question's original choice positions, preserving any prose between them;
+grading is keyed by choice identity, so it is unaffected. On destroy, each label returns to its exact
+authored position and the position markers are removed, so same-DOM remounts retain the original content
+fingerprint. A repeated permutation on Retake is allowed. Unseeded groups keep the authored order.
 
 **Completed-attempt notification (0.9.0).** Hosts may supply
 `mount(root, { quiz, onQuizAttempt })`. After successful Check has shown feedback, frozen the

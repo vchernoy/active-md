@@ -436,3 +436,20 @@ it('does not move focus on Reset when it was outside the quiz', () => {
   ui.live.resetInputs();
   expect(document.activeElement).toBe(outside);
 });
+
+it('restores the authored submit position and removes generated layout before remounting (#304)', () => {
+  const ui = setup();
+  ui.live.destroy();
+  expect(ui.root.querySelectorAll('.active-quiz-intro, .active-quiz-note')).toHaveLength(0);
+  expect(ui.group().previousElementSibling?.textContent).toBe('Between the questions.');
+  const again = mount(ui.root, { quiz: ui.rendered.quiz });
+  cleanups.push(() => again.destroy());
+  expect(ui.root.querySelectorAll('.active-quiz-intro')).toHaveLength(2);
+  expect(ui.root.querySelectorAll('.active-quiz-note')).toHaveLength(2);
+  ui.button().click();
+  expect(ui.group().previousElementSibling?.textContent).toBe('Between the questions.');
+  expect(ui.question('question-1').hidden).toBe(false);
+  again.destroy();
+  expect(ui.root.querySelectorAll('.active-quiz-intro, .active-quiz-note')).toHaveLength(0);
+  expect(ui.group().previousElementSibling?.textContent).toBe('Between the questions.');
+});

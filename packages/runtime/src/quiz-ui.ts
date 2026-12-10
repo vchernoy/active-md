@@ -241,6 +241,14 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
     note.setAttribute('aria-live', 'polite');
     note.hidden = true;
     questions[0]!.before(intro, note);
+    // Restore the authored submit position before a host mounts this same DOM again (#304).
+    // Keep the marker until after moving the submit: idle layout has moved it before the questions.
+    cleanups.push(() => {
+      marker.after(submit);
+      marker.remove();
+      intro.remove();
+      note.remove();
+    });
 
     const checkLabel = button.dataset.activeQuizLabel || button.textContent || 'Check';
     const startLabel = button.dataset.activeQuizStart || 'Start';

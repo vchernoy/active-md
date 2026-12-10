@@ -521,3 +521,31 @@ it('restores a checked seeded group after destroy and a remount of the same DOM 
   expect(root.querySelectorAll('[data-active-question="question-2"] .active-question-feedback')).toHaveLength(1);
   expect(button().textContent).toBe('Retake');
 });
+
+for (const seeded of [false, true]) it(`preserves prose between choice slots on shuffle, destroy and restore (${seeded ? 'seeded' : 'unseeded'}, #309)`, () => {
+  const text = (seeded ? '```calc\ninput variant = 1 in 1..9\n```\n\n' : '') +
+    ':::question{type=single}\nPick one.\n\n::choice[Right]{correct}\n\nBetween choices.\n\n::choice[Wrong]\n:::\n\n::quiz-submit[Check]' + (seeded ? '{seed=variant}' : '');
+  const ui = setup({}, text);
+  const question = ui.question('question-1');
+  const authored = question.textContent;
+  const slots = () => {
+    const labels = [...question.querySelectorAll('label')];
+    const prose = [...question.querySelectorAll('p')].find(el => el.textContent === 'Between choices.')!;
+    expect(labels[0]!.compareDocumentPosition(prose) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(prose.compareDocumentPosition(labels[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  };
+  ui.button().click();
+  slots();
+  ui.choice('question-1', 'choice-1').checked = true;
+  ui.button().click();
+  const saved = ui.live.quizState();
+  ui.live.destroy();
+  expect(question.textContent).toBe(authored);
+  slots();
+  const again = mount(ui.root, { quiz: ui.rendered.quiz, quizState: saved, quizSeedSource: () => { throw new Error('must restore without a draw'); } });
+  cleanups.push(() => again.destroy());
+  expect(again.quizState()).toEqual(saved);
+  slots();
+  again.destroy();
+  expect(question.textContent).toBe(authored);
+});

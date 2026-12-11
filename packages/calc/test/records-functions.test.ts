@@ -88,6 +88,14 @@ describe('1. requirements', () => {
     expect(value(p, 'z')).toMatchObject({ kind: 'error', message: expect.stringMatching(/depends on an error in bad/) });
   });
 
+  it('rejects a field that would have to contain its own record (#320 review)', () => {
+    const text = 'fn same(x, y) { if(1, x, y.a) }\nfn impossible(r) { same(r, r) }';
+    expect(onlyError(text)).toMatchObject({ name: 'impossible', message: 'argument 2 of same would need a field "a" that contains the record itself', span: { start: at(text, 'r)', 1) } });
+    const flipped = 'fn same(x, y) { if(1, x.a, y) }\nfn impossible(r) { same(r, r) }';
+    expect(onlyError(flipped).message).toMatch(/^argument 2 of same would have to contain itself$/);
+    expect(onlyError('fn f(r) { if(1, r, r.a) }').message).toMatch(/contain/);
+  });
+
   it('keeps the phase-1 checks of the names in a body', () => {
     expect(onlyError('fn f(r) { { a: r.x, b: nope } }').message).toMatch(/unknown name "nope"/);
     expect(onlyError('fn f(r) { { a: r.x, b: nope(1) }.a }').message).toMatch(/unknown function "nope"/);
@@ -206,6 +214,40 @@ describe('3. evaluation and hosts', () => {
     expect(createSession(p).compile('wrap(a).value.q * 2').constant).toBe(6);
     const text = 'fn wrap(x) { { value: x } }\nb = wrap(2) * 3';
     expect(onlyError(text)).toMatchObject({ name: 'b', message: expect.stringMatching(/this is a record \{ value \}/), span: { start: at(text, 'wrap(2)') } });
+  });
+
+  it('an error in a field read after the call returned names the function (#320 review)', () => {
+    const p = program('input rate = 0 in 0..20\nfn make(x) { { v: 1/x } }\nfn forward(x) { make(x) }\nfn twice(x) { r = make(x); r.v * 2 }\na = forward(rate).v\nb = make(rate).v\nc = twice(rate)');
+    expect(p.diagnostics).toEqual([]);
+    const r = evaluate(p);
+    // `forward` calls `make` on line 3, as for any nested call.
+    for (const [name, line] of [['a', 3], ['b', 6], ['c', 4]] as const)
+      expect(r.get(name)).toMatchObject({ kind: 'error', message: expect.stringMatching(new RegExp(`^division by zero \\(in make, called on line ${line}\\)$`)) });
+    const s = createSession(p);
+    // In a binding the call is where the error is shown, so a direct call names only the function.
+    for (const [text, message] of [['forward(rate).v', 'division by zero (in make, called on line 3)'], ['forward(rate).v + 1', 'division by zero (in make, called on line 3)'], ['make(rate).v', 'division by zero (in make)']])
+      expect(s.compile(text!).evaluate()).toMatchObject({ kind: 'error', message });
+    // Still lazy: an unread failing field is never evaluated.
+    expect(createSession(program('fn make(x) { { v: 1/x, w: 2 } }\nfn forward(x) { make(x) }')).compile('forward(0).w').constant).toBe(2);
+  });
+
+  it('projects nested fields through copies of functions correctly', () => {
+    const p = program('fn d0(r) { { a: r, b: r } }\nfn d1(r) { d0(d0(r)) }\nfn pair(x, y) { { l: x, r: y } }\nfn swap(p) { pair(p.r, p.l) }\nx = d1(7).a.b\ny = swap(swap(pair(1, 2))).r - swap(pair(1, 2)).r * 10');
+    expect(p.diagnostics).toEqual([]);
+    expect([value(p, 'x'), value(p, 'y')]).toEqual([num(7), num(-8)]);
+  });
+
+  it('keeps a field constant through a function that passes its record through (#320 review)', () => {
+    const text = 'input rate = 5 in 0..20\nfn pass(r) { r }\nfn deeper(r) { pass(pass(r)) }\ninput n = 1 in 0..pass({ max: 100, other: rate }).max\ninput m = 1 in 0..deeper({ max: 50, other: rate }).max';
+    const p = program(text);
+    expect(p.diagnostics).toEqual([]);
+    expect(p.inputs.find(i => i.name === 'n')?.range).toEqual({ min: 0, max: 100 });
+    expect(p.inputs.find(i => i.name === 'm')?.range).toEqual({ min: 0, max: 50 });
+    const live = 'input rate = 5 in 0..20\nfn pass(r) { r }\ninput n = 1 in 0..pass({ max: 100, other: rate }).other';
+    expect(onlyError(live)).toMatchObject({ name: 'n', message: expect.stringMatching(/depends on input "rate"/) });
+    const s = createSession(p);
+    expect(s.compile('pass({ max: 100, other: rate }).max').constant).toBe(100);
+    expect(s.compile('pass({ max: 100, other: rate }).other').deps).toEqual(new Set(['rate']));
   });
 
   it('a 530A year step: balance, basis and tax pass together with the same results', () => {

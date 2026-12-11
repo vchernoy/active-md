@@ -279,9 +279,12 @@ positioned diagnostics and tests.
        run time, so a field is computed only where it is read.
      - The evaluator has internal record values whose fields are evaluated on first read, where
        the record was written, then reused. A statement or binding still gives a number.
-     - The simplifier projects a field of a record literal, and a field of a call to a function
-       that returns a record literal (`pair(5, r).c` reads only what `c` reads), so a constant
-       field next to a live one stays constant, as in phase 1.
+     - The simplifier projects a field of a record literal and a field of a call: the call goes
+       to a copy of the function that computes only that field (`pair(5, r).c` reads only what
+       `c` reads), and a function that passes a parameter through (`fn pass(r) { r }`) reads the
+       field of the argument. A constant field next to a live one stays constant, as in phase 1.
+     - An error in a field that is read after its function returned still names the function and
+       the call, as an error inside the call does (#286).
      - The acceptance tests of #316 are in `packages/calc/test/records-functions.test.ts`, with
        host checks in the remark and runtime record tests.
 3. **Derive.** `with` and `with new`.

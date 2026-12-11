@@ -129,10 +129,12 @@ function bind(store: Store, v: Extract<T, { k: 'var' }>, t: T, flipped: boolean,
     store.bound.set(v.id, t);
     return undefined;
   }
-  // Two variables: the target takes over the fields both need.
+  // Two variables: the target takes over the fields both need. A field that would contain the
+  // merged variable itself (`same(r, r)` with `fn same(x, y) { if(1, x, y.a) }`) has no finite type.
   store.bound.set(v.id, t);
   const target = store.needsOf(t);
   for (const [name, need] of needs ?? []) {
+    if (occurs(store, t.id, need)) return `would need a field "${name}" that contains the record itself`;
     const have = target.get(name);
     if (!have) { target.set(name, need); continue; }
     const why = unify(store, have, need, seen, depth + 1);

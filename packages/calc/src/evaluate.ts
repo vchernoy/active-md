@@ -1,7 +1,8 @@
 import { builtin, constant } from './builtins.js';
 import { DEFAULT_LIMITS, type Expr, type Limits, type Program, type Result, type Span, type UserFunction } from './types.js';
 
-class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>) { super(result.message); } }
+/** `inFunction`: the message already names the function whose body the error is in (#286). */
+class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
 
 export type Lookup = (name: string) => Result | undefined;
 
@@ -29,7 +30,7 @@ function finite(x: number, expr: Expr): number {
  * A call frame (#275) holds a function's parameters. It has no parent, so a body never sees the
  * caller's locals, and each argument is evaluated in the caller's frame on first use (call by need).
  */
-type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, Value>; parent?: Frame; call?: { caller: Frame | undefined } };
+type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, Value>; parent?: Frame; call?: { caller: Frame | undefined; fn: UserFunction; expr: Extract<Expr, { kind: 'call' }> } };
 
 /**
  * A record at run time (#316): each field is evaluated where the record was written, on first
@@ -114,7 +115,16 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       const of = value(expr.of);
       const field = typeof of === 'number' ? undefined : of.fields.get(expr.name);
       if (!field) throw new Error(`no field "${expr.name}" at run time`);
-      if (field.value === undefined) field.value = evalExpr(field.expr, lookup, budget, field.frame);
+      if (field.value === undefined) {
+        // A field of a function's result may be read after the call returned: an error in it
+        // still names that function and call.
+        try { field.value = evalExpr(field.expr, lookup, budget, field.frame); }
+        catch (e) {
+          let f = field.frame;
+          while (f && !f.call) f = f.parent;
+          throw f?.call ? inFunction(e, f.call.fn, f.call.expr) : e;
+        }
+      }
       return field.value;
     }
   }
@@ -129,15 +139,21 @@ function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: L
   if (expr.args.length !== fn.params.length) throw new EvalError({ kind: 'error', message: `${fn.name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
   const defs = new Map(fn.params.map((p, i) => [p, expr.args[i]!] as const));
   try {
-    return evalExpr(fn.body, lookup, budget, { defs, values: new Map(), call: { caller } });
+    return evalExpr(fn.body, lookup, budget, { defs, values: new Map(), call: { caller, fn, expr } });
   } catch (e) {
-    // An error inside the body says which call reached it: the call's line when it is in a calc block,
-    // otherwise (a binding, shown where the call is) only the function (#286). Errors in the arguments
-    // are the caller's own.
-    if (e instanceof EvalError && within(e.result.span, fn.span))
-      throw new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}${expr.site !== undefined ? `, called on line ${expr.site}` : ''})` });
-    throw e;
+    throw inFunction(e, fn, expr);
   }
+}
+
+/**
+ * An error inside a function's body says which call reached it: the call's line when it is in a
+ * calc block, otherwise (a binding, shown where the call is) only the function (#286). Errors in
+ * the arguments are the caller's own. The innermost function names it, once.
+ */
+function inFunction(e: unknown, fn: UserFunction, expr: Extract<Expr, { kind: 'call' }>): unknown {
+  if (e instanceof EvalError && !e.inFunction && within(e.result.span, fn.span))
+    return new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}${expr.site !== undefined ? `, called on line ${expr.site}` : ''})` }, true);
+  return e;
 }
 
 function binary(expr: Extract<Expr, { kind: 'bin' }>, a: number, b: number): number {

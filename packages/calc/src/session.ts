@@ -66,7 +66,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   };
   // A record's fields come from its source, so its entry never changes (and is never in a change set).
   const records = new Map<string, NameResult>();
-  for (const [name, shape] of program.records ?? []) records.set(name, { kind: 'record', fields: Object.freeze([...shape.keys()]) });
+  // Shared by every get: frozen, so a host can't change what later calls return.
+  for (const [name, shape] of program.records ?? []) records.set(name, Object.freeze({ kind: 'record', fields: Object.freeze([...shape.keys()]) }));
   return {
     program,
     get: name => lookup(name) ?? records.get(name),

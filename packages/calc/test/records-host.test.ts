@@ -55,7 +55,11 @@ describe('session.get for a record name', () => {
     s.reset();
     expect(s.get('rec')).toBe(before);
     expect(changed).toEqual([['r', 'rec.live'], ['r', 'rec.live']]);
+    // Shared by every get, so frozen as a whole (#335 review).
+    expect(Object.isFrozen(s.get('rec'))).toBe(true);
     expect(Object.isFrozen((s.get('rec') as RecordResult).fields)).toBe(true);
+    expect(() => { (s.get('rec') as { kind: string }).kind = 'value'; }).toThrow(TypeError);
+    expect(s.get('rec')).toEqual(record('live', 'fixed'));
   });
 });
 

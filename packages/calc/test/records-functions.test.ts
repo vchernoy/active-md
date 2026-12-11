@@ -257,6 +257,10 @@ describe('4. limits', () => {
     const local = [...fns, 'z = { t = d6(1); t.a.a.a }'].join('\n');
     expect(onlyError(local)).toMatchObject({ name: 'z', message: expect.stringMatching(/^"t" would be a record with/), span: { start: at(local, 'd6(1)') } });
     expect(onlyError(big)).toMatchObject({ name: 'big', message: expect.stringMatching(/^"big" would be a record with \d+ numeric fields in all, nested ones included \(limit 2000\); read only the fields you need$/), span: { start: at(big, 'd6(1)') } });
+    // Two such results in a document-level if are compared once per pair of subshapes (#320 review).
+    const branches = program([...fns, 'fn e6(r) { d6(r) }', 'input c = 1 in 0..1', `x = if(c, d6(1), e6(2))${'.a'.repeat(64)}`].join('\n'));
+    expect(branches.diagnostics).toEqual([]);
+    expect(value(branches, 'x')).toEqual(num(1));
     // d7 would nest 128 levels: an error at d7, and everything that calls it depends on that error.
     const deeper = [...fns, 'fn d7(r) { d6(d6(r)) }', 'fn d8(r) { d7(d7(r)) }', 'y = d8(1).a'].join('\n');
     const p = program(deeper);

@@ -179,12 +179,19 @@ function access(of: Extract<Resolved, { t: 'record' }>, field: string, nameSpan:
   return r.t === 'number' && unknownFields.get(of.shape)?.has(field) ? { t: 'unknown', expr: r.expr } : r;
 }
 
-function sameShape(a: Shape, b: Shape): string | undefined {
+/**
+ * Why two shapes differ, or undefined. Shapes from function results can share subshapes and
+ * describe exponentially many fields (#316), so each pair of subshapes is compared once.
+ */
+function sameShape(a: Shape, b: Shape, seen = new Map<Shape, Set<Shape>>()): string | undefined {
+  if (a === b || seen.get(a)?.has(b)) return undefined;
+  if (!seen.has(a)) seen.set(a, new Set());
+  seen.get(a)!.add(b);
   for (const [name, t] of a) {
     const u = b.get(name);
     if (u === undefined) return `only one has "${name}"`;
     if (isShape(t) !== isShape(u)) return `"${name}" is a record in one and a number in the other`;
-    if (isShape(t) && isShape(u)) { const inner = sameShape(t, u); if (inner) return `in "${name}", ${inner}`; }
+    if (isShape(t) && isShape(u)) { const inner = sameShape(t, u, seen); if (inner) return `in "${name}", ${inner}`; }
   }
   for (const name of b.keys()) if (!a.has(name)) return `only one has "${name}"`;
   return undefined;

@@ -269,8 +269,10 @@ describe('diagnostics', () => {
     expect(warnings(program('t = { s = { p: 2, q: 3 }; s.p }').diagnostics)).toEqual([]);
   });
 
-  it('does not compare records yet', () => {
-    expect(onlyError('a = { x: 1 }\nb = a == a').message).toMatch(/can't be compared yet/);
+  it('compares records structurally (#327; details in records-equality.test.ts)', () => {
+    const p = program('a = { x: 1 }\nb = a == a\nc = a != { x: 2 }');
+    expect(p.diagnostics).toEqual([]);
+    expect([value(p, 'b'), value(p, 'c')]).toEqual([num(1), num(1)]);
   });
 
   it('checks the fields a literal access does not read, without evaluating them (#300 review)', () => {

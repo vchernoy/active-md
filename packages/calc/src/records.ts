@@ -34,6 +34,22 @@ export function leaves(shape: Shape): number {
   return n;
 }
 
+/**
+ * How many field comparisons `==` makes on records of this shape: one per field, nested fields
+ * included, counting a shared sub-shape each time it is compared (#327). Infinity past a bound.
+ */
+const comparisonCounts = new WeakMap<Shape, number>();
+export function comparisons(shape: Shape): number {
+  let n = comparisonCounts.get(shape);
+  if (n === undefined) {
+    n = 0;
+    for (const t of shape.values()) n += 1 + (typeof t === 'string' ? 0 : comparisons(t));
+    if (n > Number.MAX_SAFE_INTEGER) n = Infinity;
+    comparisonCounts.set(shape, n);
+  }
+  return n;
+}
+
 /** Fields whose type is unknown because their expression reads a name with an error: reading them reports nothing more. */
 const unknownFields = new WeakMap<Shape, Set<string>>();
 /** Mark a field whose type is unknown because of an error elsewhere (#316: a function result). */
@@ -215,9 +231,21 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'not': return { t: 'number', expr: { ...e, arg: num(e.arg) } };
     case 'bin': {
       const left = resolve(e.left, cx), right = resolve(e.right, cx);
+      // Records compare structurally at run time (#327); their shapes must match.
       if ((e.op === '==' || e.op === '!=') && (left.t === 'record' || right.t === 'record')) {
-        cx.problems.push({ severity: 'error', span: e.span, message: 'records can\'t be compared yet; compare their fields' });
-        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        const fail = (message: string): Resolved => {
+          cx.problems.push({ severity: 'error', span: e.span, message });
+          return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        };
+        if (left.t === 'unknown' || right.t === 'unknown')
+          return { t: 'unknown', expr: { ...e, left: left.t === 'record' ? toExpr(left) : left.expr, right: right.t === 'record' ? toExpr(right) : right.expr } };
+        if (left.t !== 'record' || right.t !== 'record') {
+          const r = (left.t === 'record' ? left : right) as Extract<Resolved, { t: 'record' }>;
+          return fail(`${r.label ? `"${r.label}"` : 'a record'} { ${fieldList(r.shape)} } can't be compared with a number`);
+        }
+        const why = sameShape(left.shape, right.shape);
+        if (why) return fail(`records with different fields can't be compared: { ${fieldList(left.shape)} } and { ${fieldList(right.shape)} }; ${why}`);
+        return { t: 'number', expr: { ...e, left: toExpr(left), right: toExpr(right), compareSteps: comparisons(left.shape) } };
       }
       return { t: 'number', expr: { ...e, left: numeric(left, cx), right: numeric(right, cx) } };
     }

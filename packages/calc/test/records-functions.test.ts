@@ -81,7 +81,7 @@ describe('1. requirements', () => {
     const literal = 'fn bad(x) { { a: x }.b }';
     expect(onlyError(literal)).toMatchObject({ message: 'the record has no field "b"; did you mean "a"? It has a', span: { start: at(literal, 'b }') } });
     const compare = 'fn bad(x) { x.a == x }';
-    expect(onlyError(compare).message).toMatch(/can't be compared yet/);
+    expect(onlyError(compare)).toMatchObject({ message: 'the two sides of == must have the same type: the right side would have to contain itself', span: { start: at(compare, 'x }') } });
     // A function with an error is reported once, at the function; its calls depend on the error.
     const p = program(`${text}\nz = bad({ a: 1 })`);
     expect(errors(p.diagnostics)).toHaveLength(1);
@@ -254,7 +254,7 @@ describe('3. evaluation and hosts', () => {
     const cases = [
       ['bad = { q: 1 } + 1\nfn f() { { a: bad } }\nx = f().a.q + 1', 'bad'],
       ['bad = if(1, { a: 1 }, { b: 1 })\nfn f() { { a: bad } }\nx = f().a.q + 1', 'bad'],
-      ['fn g() { { a: 1 } == { a: 1 } }\nfn f() { { a: g(), b: 2 } }\nx = f().a.q + 1', 'g'],
+      ['fn g() { { a: 1 } with { b: 1 } }\nfn f() { { a: g(), b: 2 } }\nx = f().a.q + 1', 'g'],
     ] as const;
     for (const [text, broken] of cases) {
       const p = program(text);

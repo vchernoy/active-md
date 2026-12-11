@@ -1,7 +1,7 @@
 # Calc functions: named blocks with parameters
 
 Status: **implemented** (#275), released in 0.20.0. Decisions F1–F6 were taken as recommended below; F6 is implemented with records phase 2 (#316, unreleased). F7 is optional.
-The static analysis has no type inference yet, since every value is a number. This note was
+Since records phase 2 (#316), function signatures are inferred from their bodies (F6, `infer.ts`). This note was
 written as the design before the implementation; passages that describe the plan say so, and
 "Implemented" notes record what the code does. It builds on Calc blocks
 ([CALC-BLOCKS.md](CALC-BLOCKS.md), #217), which planned for this reuse: "a call would add immutable

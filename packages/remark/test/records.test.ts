@@ -88,4 +88,10 @@ describe('records in documents', () => {
     expect(bad.messages).toMatchObject([{ severity: 'error', message: 'argument 1 of yearly has no field "income"', line: 12 }]);
     expect(render(calc + fns + 'Whole :value[wrap(1)].').messages[0]?.message).toMatch(/this is a record \{ value \}/);
   });
+
+  it('renders a document whose function reads a name with an error (#320 review)', () => {
+    const r = render('```calc\nbad = { q: 1 } + 1\nfn f() { { a: bad, b: 2 } }\nx = f().a.q + 1\n```\n\nX :value[x] B :value[f().b]');
+    expect(r.messages.map(m => m.message)).toEqual(['this is a record { q }; use one of its fields, such as .q']);
+    expect(text(r.html)).toContain('B 2');
+  });
 });

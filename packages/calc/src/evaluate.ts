@@ -45,16 +45,19 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
   finally { budget.leave(); }
 }
 
-/** The type checker (#316) proves which values are numbers; a mismatch here is a bug, never silent. */
-function num(v: Value): number {
-  if (typeof v !== 'number') throw new Error('a record where a number was expected');
+/**
+ * The type checker (#316) proves which values are numbers. Where a name with an error left a type
+ * open, evaluation reaches that error first; this is defence in depth, so evaluation never throws.
+ */
+function num(v: Value, e: Expr): number {
+  if (typeof v !== 'number') throw new EvalError({ kind: 'error', message: 'this is a record; use one of its fields', span: e.span });
   return v;
 }
 
 function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.step(expr.steps ?? 1);
   const value = (e: Expr): Value => evalExpr(e, lookup, budget, frame);
-  const ev = (e: Expr): number => num(value(e));
+  const ev = (e: Expr): number => num(value(e), e);
   switch (expr.kind) {
     case 'num': return expr.value;
     case 'ref': {
@@ -114,7 +117,7 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
     case 'field': {
       const of = value(expr.of);
       const field = typeof of === 'number' ? undefined : of.fields.get(expr.name);
-      if (!field) throw new Error(`no field "${expr.name}" at run time`);
+      if (!field) throw new EvalError({ kind: 'error', message: typeof of === 'number' ? `this is a number, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
       if (field.value === undefined) {
         // A field of a function's result may be read after the call returned: an error in it
         // still names that function and call.

@@ -146,8 +146,8 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
   depends on an input. Through a definition, `limits = { max: 100, step: rate }` makes
   `limits.max` a constant.
 - **Dependencies** are per field where the analysis can see the field, and per name otherwise.
-- **Limits:** at most 64 fields per record literal. A literal counts one step plus its fields'
-  steps; field access counts one step. Nesting is bounded by the existing depth budget. A record
+- **Limits:** at most 64 fields per record literal. Building a record value counts one step;
+  each field is charged when it is first read, and a field access counts one step. Nesting is bounded by the existing depth budget. A record
   that becomes names (a definition or a block local) has at most 2000 numeric fields, nested
   ones included. An inferred type nests at most 64 records deep and a function's signature has
   at most 2000 parts (#316): types can double at every call, so both bounds are needed.

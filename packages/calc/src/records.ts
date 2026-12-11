@@ -36,6 +36,12 @@ export function leaves(shape: Shape): number {
 
 /** Fields whose type is unknown because their expression reads a name with an error: reading them reports nothing more. */
 const unknownFields = new WeakMap<Shape, Set<string>>();
+/** Mark a field whose type is unknown because of an error elsewhere (#316: a function result). */
+export function isUnknown(shape: Shape, field: string): boolean { return !!unknownFields.get(shape)?.has(field); }
+export function markUnknown(shape: Shape, field: string): void {
+  if (!unknownFields.has(shape)) unknownFields.set(shape, new Set());
+  unknownFields.get(shape)!.add(field);
+}
 
 /** What an expression is, as far as records go. `unknown` is a name with an error or not defined yet; other checks report it. */
 export type Type = 'number' | 'unknown' | Shape;
@@ -284,7 +290,8 @@ function resolve(e: Expr, cx: Context): Resolved {
     }
     case 'field': {
       const of = resolve(e.of, cx);
-      if (of.t === 'unknown') return of;
+      // A name with an error, reported elsewhere: keep the read, so evaluation reaches that error.
+      if (of.t === 'unknown') return { t: 'unknown', expr: { ...e, of: of.expr } };
       if (of.t !== 'record') {
         const what = describe(e.of);
         cx.problems.push({ severity: 'error', span: e.of.span, message: `${what ? `"${what}"` : 'this value'} is a number, not a record, so it has no field "${e.name}"` });

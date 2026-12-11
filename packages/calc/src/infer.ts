@@ -1,5 +1,5 @@
 import { builtin, constant } from './builtins.js';
-import { describe, distance, fieldList, type DocTypes, type Type } from './records.js';
+import { describe, distance, fieldList, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
 import type { Diagnostic, Expr, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
 
 /**
@@ -193,21 +193,27 @@ function instantiate(store: Store, sig: Signature): { params: T[]; result: T } {
   return { params: sig.params.map(go), result: go(sig.result) };
 }
 
-function fromShape(shape: Shape, memo = new Map<Shape, T>(), depth = 0): T {
+/** A resolver shape as a store type; a field left open by an error elsewhere is a fresh variable. */
+function fromShape(store: Store, shape: Shape, memo = new Map<Shape, T>(), depth = 0): T {
   if (depth > MAX_TYPE_DEPTH) tooLarge();
   const done = memo.get(shape);
   if (done) return done;
   const fields = new Map<string, T>();
   const out: T = { k: 'rec', fields };
   memo.set(shape, out);
-  for (const [name, t] of shape) fields.set(name, typeof t === 'string' ? NUM : fromShape(t, memo, depth + 1));
+  for (const [name, t] of shape) fields.set(name, isUnknown(shape, name) ? store.fresh() : typeof t === 'string' ? NUM : fromShape(store, t, memo, depth + 1));
   return out;
 }
 function fromType(store: Store, t: Type): T {
-  return t === 'number' ? NUM : t === 'unknown' ? store.fresh() : fromShape(t);
+  return t === 'number' ? NUM : t === 'unknown' ? store.fresh() : fromShape(store, t);
 }
 
-/** A store type as a resolver type: a number, an exact shape, or unknown if anything is still open. */
+/**
+ * A store type as a resolver type: a number, an exact shape, or unknown if it is still open. A
+ * type stays open only because of an error elsewhere (a name or function with an error). An open
+ * field keeps its record's shape: it is marked unknown, so reading it reports nothing more and
+ * evaluation reaches that error.
+ */
 function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type {
   if (depth > MAX_TYPE_DEPTH) tooLarge();
   t = store.prune(t);
@@ -219,8 +225,8 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
   memo.set(t, fields);
   for (const [name, f] of t.fields) {
     const ft = toType(store, f, memo, depth + 1);
-    if (ft === 'unknown') { memo.set(t, 'unknown'); return 'unknown'; }
-    fields.set(name, ft);
+    if (ft === 'unknown') { fields.set(name, 'number'); markUnknown(fields, name); }
+    else fields.set(name, ft);
   }
   return fields;
 }
@@ -248,12 +254,17 @@ export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { 
   }
 }
 
+/** Record expressions built by `recordFromFields`: reading a field of one is that field's name. */
+const built = new WeakSet<Expr>();
+
 /** A record value built from a document record's numeric fields (`acct.balance`, …), for use at run time. */
 export function recordFromFields(name: string, shape: Shape, span: Span): Expr {
-  return {
+  const e: Expr = {
     kind: 'record', span,
     fields: [...shape].map(([field, t]) => ({ name: field, nameSpan: span, expr: typeof t === 'string' ? { kind: 'ref', name: `${name}.${field}`, span } : recordFromFields(`${name}.${field}`, t, span) })),
   };
+  built.add(e);
+  return e;
 }
 
 type Walked = { t: T; e: Expr };
@@ -288,7 +299,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         if (local) return { t: local, e };
         if (local === null) return { t: store.fresh(), e };
         const t = doc(e.name);
-        if (t !== undefined && typeof t !== 'string') return { t: fromShape(t), e: recordFromFields(e.name, t, e.span) };
+        if (t !== undefined && typeof t !== 'string') return { t: fromShape(store, t), e: recordFromFields(e.name, t, e.span) };
         if (t === 'number' || (t === undefined && constant(e.name) !== undefined)) return { t: NUM, e };
         // A name with an error, or one not defined yet: other checks report it.
         return { t: store.fresh(), e };
@@ -367,8 +378,10 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           fail(e.of.span, `${what(e.of)} is a number, not a record, so it has no field "${e.name}"`);
           return { t: store.fresh(), e: { kind: 'num', value: 0, span: e.span } };
         }
-        // A field read on a record literal stays a field node, so the parser still checks the other
-        // fields' names; the simplifier projects it.
+        // A field of a document record is its own name (`acct.balance`), so a read never copies
+        // the whole record. A field read on a record literal stays a field node, so the parser
+        // still checks the other fields' names; the simplifier projects it.
+        if (built.has(of.e) && of.e.kind === 'record') return { t: ft, e: of.e.fields.find(f => f.name === e.name)!.expr };
         return { t: ft, e: { ...e, of: of.e } };
       }
     }

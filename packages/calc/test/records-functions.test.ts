@@ -250,6 +250,35 @@ describe('3. evaluation and hosts', () => {
     expect(s.compile('pass({ max: 100, other: rate }).other').deps).toEqual(new Set(['rate']));
   });
 
+  it('a name with an error in a function body never makes evaluation throw (#320 review)', () => {
+    const cases = [
+      ['bad = { q: 1 } + 1\nfn f() { { a: bad } }\nx = f().a.q + 1', 'bad'],
+      ['bad = if(1, { a: 1 }, { b: 1 })\nfn f() { { a: bad } }\nx = f().a.q + 1', 'bad'],
+      ['fn g() { { a: 1 } == { a: 1 } }\nfn f() { { a: g(), b: 2 } }\nx = f().a.q + 1', 'g'],
+    ] as const;
+    for (const [text, broken] of cases) {
+      const p = program(text);
+      // Only the original error is reported; the reader of the call gets "depends on" at run time.
+      expect(errors(p.diagnostics).map(d => d.name)).toEqual([broken]);
+      expect(() => evaluate(p)).not.toThrow();
+      expect(value(p, 'x')).toMatchObject({ kind: 'error', message: expect.stringMatching(new RegExp(`depends on an error in ${broken}`)) });
+    }
+    // The fields that don't depend on the error keep their types and values.
+    const p = program('bad = { q: 1 } + 1\nfn f() { { a: bad, b: 2 } }\nx = f().b\ny = f()\nw = y.b\nfn need(r) { r.a.q + r.b }\nz = need(y)');
+    expect(errors(p.diagnostics).map(d => d.name)).toEqual(['bad']);
+    expect([value(p, 'x'), value(p, 'w')]).toEqual([num(2), num(2)]);
+    expect(value(p, 'y.a')).toMatchObject({ kind: 'error', message: expect.stringMatching(/depends on an error in bad/) });
+    expect(value(p, 'z')).toMatchObject({ kind: 'error' });
+  });
+
+  it('reads a field of a large document record in a body by its name (#320 review)', () => {
+    const row = (i: number) => `g${i}: { ${Array.from({ length: 60 }, (_, j) => `f${j}: ${i + j}`).join(', ')} }`;
+    const reads = Array.from({ length: 60 }, (_, i) => `big.g${i % 30}.f${i}`).join(' + ');
+    const p = program(`big = { ${Array.from({ length: 30 }, (_, i) => row(i)).join(', ')} }\nfn sum() { ${reads} }\nx = sum()`);
+    expect(p.diagnostics).toEqual([]);
+    expect(value(p, 'x')).toEqual(num(Array.from({ length: 60 }, (_, i) => (i % 30) + i).reduce((a, b) => a + b, 0)));
+  });
+
   it('a 530A year step: balance, basis and tax pass together with the same results', () => {
     const numeric = program([
       'input rate = 7 in 0..20',

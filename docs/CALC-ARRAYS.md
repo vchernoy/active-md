@@ -219,8 +219,10 @@ Proposed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/21
   table, for example one row per year.
 - **Callbacks go only to built-ins,** as DESIGN §4.8 says.
 
-This slice needs records to exist as values at run time (CALC-RECORDS phases 2 and 5). The
-union model above, and questions 1, 2, 3, 5 and 7, matter only once mixed arrays are allowed.
+This slice needs internal record values at run time, which may arrive with CALC-RECORDS phase 2
+(see its representation decision). It does not need the public host result for records
+(phase 5, R8). The union model above, and questions 1, 2, 3, 5 and 7, matter only once mixed
+arrays are allowed.
 
 ## Prior art
 

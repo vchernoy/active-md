@@ -28,9 +28,10 @@ export type Expr = Preparation & (
   /**
    * `base with rec` replaces fields; `base with new rec` adds them (#323). `opSpan`: the `with` (and
    * `new`). `names`: the right side's fields, known from its type, so that each side is evaluated
-   * only when a field it supplies is read.
+   * only when a field it supplies is read. `all`: every field of the result, in order, when the
+   * base's fields are known too (not an open parameter), so `==` needn't evaluate the base (#328).
    */
-  | { kind: 'with'; base: Expr; rec: Expr; add: boolean; opSpan: Span; span: Span; names?: readonly string[] }
+  | { kind: 'with'; base: Expr; rec: Expr; add: boolean; opSpan: Span; span: Span; names?: readonly string[]; all?: readonly string[] }
 );
 
 export type RecordField = { name: string; nameSpan: Span; expr: Expr };

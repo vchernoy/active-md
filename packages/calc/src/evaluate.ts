@@ -142,7 +142,13 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       const names = expr.names ? new Set(expr.names) : undefined;
       return {
         cell: name => (names ? (names.has(name) ? rec().cell(name) : base().cell(name)) : rec().cell(name) ?? base().cell(name)),
-        names: () => { const all = base().names(); for (const n of names ?? rec().names()) if (!all.includes(n)) all.push(n); return all; },
+        // The fields are known from the types unless the base is an open parameter: then ask the base.
+        names: () => {
+          if (expr.all) return [...expr.all];
+          const all = base().names();
+          for (const n of names ?? rec().names()) if (!all.includes(n)) all.push(n);
+          return all;
+        },
       };
     }
     case 'field': {

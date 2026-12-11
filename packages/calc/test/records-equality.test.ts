@@ -119,6 +119,20 @@ describe('3. evaluation', () => {
     expect(value(program('x = { a: 1, b: 1/0 } == { a: 2, b: 1 }'), 'x')).toMatchObject({ kind: 'error', message: 'division by zero' });
   });
 
+  it('compares a derived record without evaluating a base it doesn\'t read, like the document (#328 review)', () => {
+    const fn = 'input n = 0 in 0..5\nfn f(n) { (if(1 / n, { a: 1 }, { a: 2 }) with { a: 3 }) == { a: 3 } }\nx = f(n)\nfn g(n) { (if(1 / n, { a: 1 }, { a: 2 }) with new { b: 3 }) == { a: 1, b: 3 } }\ny = g(n)';
+    const doc = 'input n = 0 in 0..5\nx = (if(1 / n, { a: 1 }, { a: 2 }) with { a: 3 }) == { a: 3 }';
+    expect(value(program(doc), 'x')).toEqual(num(1));
+    const p = program(fn);
+    expect(p.diagnostics).toEqual([]);
+    expect(value(p, 'x')).toEqual(num(1));
+    // A field the base supplies is read, so its error is reported, in the function.
+    expect(value(p, 'y')).toMatchObject({ kind: 'error', message: 'division by zero (in g, called on line 5)' });
+    // An open parameter's fields are only known from its value.
+    const open = program('fn h(s) { (s with { a: 3 }) == s }\nz = h({ a: 3, b: 1 })\nw = h({ a: 1, b: 1 })');
+    expect([value(open, 'z'), value(open, 'w')]).toEqual([num(1), num(0)]);
+  });
+
   it('keeps a host\'s step limit when a comparison of records is prepared (#328 review)', () => {
     const run = (text: string, maxSteps: number) => evaluate(program(text), new Map(), { ...DEFAULT_LIMITS, maxSteps }).get('x');
     // { a: 1 } == { a: 1 }: three nodes, two literals' fields, one field comparison.

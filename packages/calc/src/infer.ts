@@ -383,6 +383,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           return broken();
         }
         out.names = [...r.fields.keys()];
+        if (b.k === 'rec') out.all = e.add ? [...b.fields.keys(), ...r.fields.keys()] : [...b.fields.keys()];
         const label = describe(e.base) ? `"${describe(e.base)}"` : 'the record';
         const at = (name: string): Span => (e.rec.kind === 'record' ? e.rec.fields.find(f => f.name === name)?.nameSpan ?? e.rec.span : e.rec.span);
         if (e.add) {

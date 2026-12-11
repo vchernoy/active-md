@@ -158,8 +158,10 @@ function project(form: Form, field: string, type: 'number' | Shape, span: Span, 
       const defs: LocalDefinition[] = [];
       for (const [name, other] of form.fields) {
         if (name === field) continue;
-        const exprs = other.t === 'record' ? fieldsOf(name, other).map(([, e]) => e) : [other.expr];
-        for (const expr of exprs) defs.push({ name: `${UNREAD}${defs.length}`, nameSpan: expr.span, expr, span: expr.span });
+        // A record-valued sibling is kept whole, as one record expression, never flattened: a
+        // call's result can have far more numeric fields than its source has nodes (#332).
+        const expr = other.t === 'record' ? toExpr(other) : other.expr;
+        defs.push({ name: `${UNREAD}${defs.length}`, nameSpan: expr.span, expr, span: expr.span });
       }
       if (!defs.length) return chosen;
       if (chosen.t === 'record') return { ...chosen, form: { k: 'block', defs, result: chosen.form } };
@@ -348,7 +350,7 @@ function literalFields(form: Form, name: string): Expr[] {
   switch (form.k) {
     case 'lit': {
       const old = form.fields.get(name);
-      return !old ? [] : old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr];
+      return !old ? [] : old.t === 'record' ? [toExpr(old)] : [old.expr];
     }
     case 'if': return form.values.flatMap(v => literalFields(v, name));
     // The block's locals are in scope for its result: keep their names around each expression,
@@ -405,9 +407,10 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     if (why) return fail(fieldSpan(e.rec, name), `with can't change the type of "${name}": ${why}`);
   }
   const shape: Shape = e.add ? new Map([...base.shape, ...rec.shape]) : base.shape;
-  // Both forms: a replacing `with` keeps the base's whole shape, and a non-literal base (a call,
-  // an if or a block) is flattened field by field below, so its size must be bounded here too.
-  if (leaves(shape) > MAX_LEAVES) return fail(e.span, `this record has ${leaves(shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})`);
+  // Deriving never flattens a record: each field keeps its form, and a field read keeps the other
+  // fields whole (#332). Only `with new` makes a shape larger than its sides, so only it is bounded
+  // here; a derived record that becomes names is bounded where it does, like any other.
+  if (e.add && leaves(shape) > MAX_LEAVES) return fail(e.span, `this record has ${leaves(shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})`);
   const fields = new Map<string, Resolved>();
   for (const [name, type] of shape) {
     const own = rec.shape.get(name);

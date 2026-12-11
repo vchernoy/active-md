@@ -34,6 +34,7 @@
       <button type="button" id="reset-values" hidden>Reset values</button>
       <button type="button" id="share" aria-describedby="reader-state-help" title="Copy a link to this document">Share link</button>
       <label class="share-values" title="Add the values you see now to the link. Off by default: your numbers stay out of links unless you tick this."><input type="checkbox" id="share-values" autocomplete="off"> Include my values</label>
+      <label class="share-values" id="share-quiz-label" hidden title="Add your quiz progress to the link: the same questions, your answers and, if you checked, your result. The questions' numbers can include calculator values the quiz reads. Off by default."><input type="checkbox" id="share-quiz" autocomplete="off"> Include my quiz answers</label>
       <label class="style-pick" title="Open an example document">Examples <select id="examples">
         <option value="" selected>Choose…</option>
       </select></label>
@@ -55,7 +56,7 @@
       <article id="doc" class="doc"></article>
     </section>
   </main>
-  <p id="reader-state-help" class="foot">Reader values stay while switching modes and after reloading in this browser, separately for your draft and each example. Editing source, Reset values or choosing the example already shown restores authored defaults. Share links open with authored defaults unless you tick Include my values, which adds the values you see now.</p>
+  <p id="reader-state-help" class="foot">Reader values stay while switching modes and after reloading in this browser, separately for your draft and each example. Editing source, Reset values or choosing the example already shown restores authored defaults. Share links open with authored defaults unless you tick Include my values, which adds the values you see now, or Include my quiz answers, which adds your quiz questions and answers.</p>
   <footer class="foot">
     Everything stays in your browser. <a href="https://github.com/vchernoy/active-md">Source and docs</a> · <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>E</kbd> switches Edit and View.
   </footer>

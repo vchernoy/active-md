@@ -1226,6 +1226,20 @@ recipient's browser, and Reset values restores the authored defaults. The playgr
 deflate-raw format rather than TypeBridge's brotli v3: its decoder would add several hundred KB
 for links about 12% shorter.
 
+Quiz progress (#318) is kept like reader values: across Edit/View remounts while source is
+unchanged (`mounted.quizState()` passed back as `mount(…, { quizState })`), discarded by a source
+edit, and returned to Not started by Reset values. **Include my quiz answers**, shown only for
+documents with a quiz and also off on every visit, adds that state to a share link as `&quiz=`:
+the runtime's `QuizState` JSON, deflate-raw compressed, then base64url (at most 64,000 characters,
+500,000 bytes inflated; Share link refuses state that would not fit). It holds each started
+group's snapshot, so the recipient sees the same questions (seeded variants included), the
+reader's answers and, for a checked group, the result, which the runtime recomputes without
+calling `onQuizAttempt`. The snapshot can include calculator values the quiz reads, so it travels
+only with this box ticked, whatever Include my values says. Unticked, recipients start every quiz
+fresh. The recipient's runtime validates the state against each group's fingerprint: state from
+an edited document, or damaged state, is dropped and the status line says the quizzes start
+fresh. Parts a link does not know are ignored.
+
 Since #203 accepted values also survive a reload in the same browser. They are kept in
 localStorage under one key per context (`active-md.playground.inputs.v1:draft` and one
 per named example), so examples are isolated from one another and from the draft. Each

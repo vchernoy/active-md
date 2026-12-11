@@ -42,6 +42,7 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
     }
     case 'record': return 1 + Math.max(...e.fields.map(f => n(f.expr)));
     case 'field': return 1 + n(e.of);
+    case 'with': return 1 + Math.max(n(e.base), n(e.rec));
   }
 }
 
@@ -76,7 +77,8 @@ function bodyCost(fn: UserFunction): number {
 const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
   : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
   : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result]
-  : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of] : [];
+  : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of]
+  : e.kind === 'with' ? [e.base, e.rec] : [];
 
 /**
  * Free references remaining after simplification; block locals are bound (source validation happens
@@ -117,6 +119,21 @@ function projectBody(body: Expr, field: string, nameSpan: Span): Expr {
   if (body.kind === 'record') return body.fields.find(f => f.name === field)!.expr;
   if (body.kind === 'block') return { ...body, result: projectBody(body.result, field, nameSpan) };
   return { kind: 'field', of: body, name: field, nameSpan, span: body.span };
+}
+
+/**
+ * The fields of `name` that `e` reads, if it uses `name` only as `name.field`; undefined if it
+ * uses it any other way (passed on, returned, or hidden by a local of the same name).
+ */
+function fieldsRead(e: Expr, name: string): Set<string> | undefined {
+  const out = new Set<string>();
+  const walk = (x: Expr): boolean => {
+    if (x.kind === 'ref') return x.name !== name;
+    if (x.kind === 'field' && x.of.kind === 'ref' && x.of.name === name) { out.add(x.name); return true; }
+    if (x.kind === 'block' && x.defs.some(d => d.name === name)) return false;
+    return children(x).every(walk);
+  };
+  return walk(e) ? out : undefined;
 }
 
 /** Block locals in scope: a proven value, or null for a live local. */
@@ -231,18 +248,30 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     } else if (e.kind === 'neg' || e.kind === 'not') next = { ...e, arg: visit(e.arg, scope) };
     else if (e.kind === 'call' && e.target) {
       const fn = prepare(e.target);
-      const args = e.args.map((a, i): Expr => (reads(fn, i) ? visit(a, scope) : { kind: 'num', value: 0, span: a.span, steps: 0 }));
+      const args = e.args.map((a, i): Expr => {
+        if (!reads(fn, i)) return { kind: 'num', value: 0, span: a.span, steps: 0 };
+        // A record literal argument whose parameter the body only reads fields of passes only those fields (#323).
+        const read = a.kind === 'record' ? fieldsRead(fn.body, fn.params[i]!) : undefined;
+        return visit(read && a.kind === 'record' ? { ...a, fields: a.fields.filter(f => read.has(f.name)) } : a, scope);
+      });
       next = { ...e, args, target: fn };
       // A call whose function reads only constants and whose arguments are all constant folds below.
       if (references(next).size) next = specialise(e, fn, args) ?? next;
     } else if (e.kind === 'call') next = { ...e, args: e.args.map(a => visit(a, scope)) };
     // A record value (#316) is never folded: only numbers are.
     else if (e.kind === 'record') return { ...e, fields: e.fields.map(f => ({ ...f, expr: visit(f.expr, scope) })) };
+    else if (e.kind === 'with') return { ...e, base: visit(e.base, scope), rec: visit(e.rec, scope) };
     else {
       const of = visit(e.of, scope);
       // A field of a record literal is that field's own expression; the other fields are never read.
       if (of.kind === 'record') {
         const chosen = of.fields.find(f => f.name === e.name)!.expr;
+        return { ...chosen, steps: (chosen.steps ?? 1) + (e.steps ?? 1) + (of.steps ?? 1) };
+      }
+      // A field of a derived record (#323) is the right side's field if it has one, otherwise the base's.
+      if (of.kind === 'with' && of.rec.kind === 'record') {
+        const own = of.rec.fields.find(f => f.name === e.name);
+        const chosen = own ? own.expr : visit({ ...e, of: of.base }, scope);
         return { ...chosen, steps: (chosen.steps ?? 1) + (e.steps ?? 1) + (of.steps ?? 1) };
       }
       next = { ...e, of };
@@ -259,7 +288,12 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         }
         const copy: UserFunction = { ...of.target, body, free: references(body, new Set(), new Set(of.target.params)) };
         ready.add(copy);
-        const args = of.args.map((a, i): Expr => (reads(copy, i) ? a : { kind: 'num', value: 0, span: a.span, steps: 0 }));
+        const args = of.args.map((a, i): Expr => {
+          if (!reads(copy, i)) return { kind: 'num', value: 0, span: a.span, steps: 0 };
+          // A record literal argument whose parameter the copy only reads fields of passes only those fields.
+          const read = a.kind === 'record' ? fieldsRead(body, copy.params[i]!) : undefined;
+          return read && a.kind === 'record' ? { ...a, fields: a.fields.filter(f => read.has(f.name)) } : a;
+        });
         next = { ...of, args, target: copy, steps: (of.steps ?? 1) + (e.steps ?? 1) };
         if (references(next).size) next = specialise(next, copy, args) ?? next;
       }

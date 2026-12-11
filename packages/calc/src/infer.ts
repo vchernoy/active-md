@@ -36,7 +36,11 @@ class Store {
   private next = 0;
   readonly bound = new Map<number, T>();
   readonly needs = new Map<number, Map<string, T>>();
+  /** Variables that stand for a type left open by an error reported elsewhere: they report nothing more. */
+  readonly loose = new Set<number>();
   fresh(): T { return { k: 'var', id: this.next++ }; }
+  unknown(): T { const v = this.fresh() as Extract<T, { k: 'var' }>; this.loose.add(v.id); return v; }
+  isLoose(t: T): boolean { const p = this.prune(t); return p.k === 'var' && this.loose.has(p.id); }
   prune(t: T): T {
     while (t.k === 'var') {
       const b = this.bound.get(t.id);
@@ -201,11 +205,11 @@ function fromShape(store: Store, shape: Shape, memo = new Map<Shape, T>(), depth
   const fields = new Map<string, T>();
   const out: T = { k: 'rec', fields };
   memo.set(shape, out);
-  for (const [name, t] of shape) fields.set(name, isUnknown(shape, name) ? store.fresh() : typeof t === 'string' ? NUM : fromShape(store, t, memo, depth + 1));
+  for (const [name, t] of shape) fields.set(name, isUnknown(shape, name) ? store.unknown() : typeof t === 'string' ? NUM : fromShape(store, t, memo, depth + 1));
   return out;
 }
 function fromType(store: Store, t: Type): T {
-  return t === 'number' ? NUM : t === 'unknown' ? store.fresh() : fromShape(store, t);
+  return t === 'number' ? NUM : t === 'unknown' ? store.unknown() : fromShape(store, t);
 }
 
 /**
@@ -297,12 +301,12 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
       case 'ref': {
         const local = lookup(e.name);
         if (local) return { t: local, e };
-        if (local === null) return { t: store.fresh(), e };
+        if (local === null) return { t: store.unknown(), e };
         const t = doc(e.name);
         if (t !== undefined && typeof t !== 'string') return { t: fromShape(store, t), e: recordFromFields(e.name, t, e.span) };
         if (t === 'number' || (t === undefined && constant(e.name) !== undefined)) return { t: NUM, e };
         // A name with an error, or one not defined yet: other checks report it.
-        return { t: store.fresh(), e };
+        return { t: store.unknown(), e };
       }
       case 'neg':
       case 'not': return { t: NUM, e: { ...e, arg: number(walk(e.arg), e.arg) } };
@@ -332,7 +336,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         const walked = e.args.map(walk);
         if (builtin(e.fn)) return { t: NUM, e: { ...e, args: walked.map((w, i) => number(w, e.args[i]!)) } };
         const sig = lookup(e.fn) !== undefined ? undefined : sigs(e.fn);
-        if (!sig || sig.params.length !== walked.length) return { t: store.fresh(), e: { ...e, args: walked.map(w => w.e) } };
+        if (!sig || sig.params.length !== walked.length) return { t: store.unknown(), e: { ...e, args: walked.map(w => w.e) } };
         const inst = instantiate(store, sig);
         inst.params.forEach((p, i) => {
           const why = unify(store, p, walked[i]!.t);
@@ -358,6 +362,50 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         const exprs = e.fields.map(f => { const w = walk(f.expr); fields.set(f.name, w.t); return { ...f, expr: w.e }; });
         return { t: { k: 'rec', fields }, e: { ...e, fields: exprs } };
       }
+      case 'with': {
+        // `base with rec` has the base's type, so extra fields of a parameter pass through (#323).
+        const base = walk(e.base), rec = walk(e.rec);
+        const out = { ...e, base: base.e, rec: rec.e };
+        const op = e.add ? 'with new' : 'with';
+        const r = store.prune(rec.t), b = store.prune(base.t);
+        const broken = (): Walked => ({ t: store.unknown(), e: out });
+        if (r.k === 'num') { fail(e.rec.span, `${what(e.rec)} is a number, not a record; ${op} needs a record on each side`); return broken(); }
+        if (b.k === 'num') { fail(e.base.span, `${what(e.base)} is a number, not a record; ${op} needs a record on each side`); return broken(); }
+        if (store.isLoose(r) || store.isLoose(b)) return broken();
+        if (r.k === 'var') {
+          fail(e.rec.span, `${op} needs all the fields of ${what(e.rec)} to be known here`);
+          return broken();
+        }
+        const label = describe(e.base) ? `"${describe(e.base)}"` : 'the record';
+        const at = (name: string): Span => (e.rec.kind === 'record' ? e.rec.fields.find(f => f.name === name)?.nameSpan ?? e.rec.span : e.rec.span);
+        if (e.add) {
+          if (b.k === 'var') {
+            fail(e.base.span, `with new needs all the fields of ${what(e.base)} to be known here; it is a parameter, or comes from one, whose other fields depend on the call`);
+            return broken();
+          }
+          for (const name of r.fields.keys())
+            if (b.fields.has(name)) { fail(at(name), `${label} already has "${name}"; use with to replace it`); return broken(); }
+          return { t: { k: 'rec', fields: new Map([...b.fields, ...r.fields]) }, e: out };
+        }
+        for (const [name, t] of r.fields) {
+          let old: T | undefined;
+          if (b.k === 'rec') {
+            old = b.fields.get(name);
+            if (!old) {
+              const close = [...b.fields.keys()].filter(k => distance(k, name) <= 2).sort((x, y) => distance(x, name) - distance(y, name))[0];
+              fail(at(name), `${label} has no field "${name}"${close ? `; did you mean "${close}"?` : ';'} Use with new to add a field`);
+              return broken();
+            }
+          } else {
+            const needs = store.needsOf(b);
+            old = needs.get(name);
+            if (!old) { needs.set(name, t); continue; }
+          }
+          const why = unify(store, old, t);
+          if (why) { fail(at(name), `with can't change the type of "${name}": the new value ${why}`); return broken(); }
+        }
+        return { t: base.t, e: out };
+      }
       case 'field': {
         const of = walk(e.of);
         const t = store.prune(of.t);
@@ -367,7 +415,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           if (!f) {
             const close = [...t.fields.keys()].filter(k => distance(k, e.name) <= 2).sort((a, b) => distance(a, e.name) - distance(b, e.name))[0];
             fail(e.nameSpan, `${describe(e.of) ? `"${describe(e.of)}"` : 'the record'} has no field "${e.name}"${close ? `; did you mean "${close}"?` : ';'} It has ${fieldList(new Map([...t.fields.keys()].map(k => [k, 'number' as const])))}`);
-            return { t: store.fresh(), e: { kind: 'num', value: 0, span: e.span } };
+            return { t: store.unknown(), e: { kind: 'num', value: 0, span: e.span } };
           }
           ft = f;
         } else if (t.k === 'var') {
@@ -376,7 +424,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           needs.set(e.name, ft);
         } else {
           fail(e.of.span, `${what(e.of)} is a number, not a record, so it has no field "${e.name}"`);
-          return { t: store.fresh(), e: { kind: 'num', value: 0, span: e.span } };
+          return { t: store.unknown(), e: { kind: 'num', value: 0, span: e.span } };
         }
         // A field of a document record is its own name (`acct.balance`), so a read never copies
         // the whole record. A field read on a record literal stays a field node, so the parser

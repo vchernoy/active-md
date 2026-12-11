@@ -114,6 +114,13 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
       return { fields };
     }
+    case 'with': {
+      // The derived record shares the base's field cells, so an unchanged field is evaluated at most once (#323).
+      const base = value(expr.base), rec = value(expr.rec);
+      if (typeof base === 'number') throw new EvalError({ kind: 'error', message: 'this is a number, not a record', span: expr.base.span });
+      if (typeof rec === 'number') throw new EvalError({ kind: 'error', message: 'this is a number, not a record', span: expr.rec.span });
+      return { fields: new Map([...base.fields, ...rec.fields]) };
+    }
     case 'field': {
       const of = value(expr.of);
       const field = typeof of === 'number' ? undefined : of.fields.get(expr.name);

@@ -21,6 +21,8 @@ export type Expr = Preparation & (
    */
   | { kind: 'record'; fields: RecordField[]; span: Span }
   | { kind: 'field'; of: Expr; name: string; nameSpan: Span; span: Span }
+  /** `base with rec` replaces fields; `base with new rec` adds them (#323). `opSpan`: the `with` (and `new`). */
+  | { kind: 'with'; base: Expr; rec: Expr; add: boolean; opSpan: Span; span: Span }
 );
 
 export type RecordField = { name: string; nameSpan: Span; expr: Expr };

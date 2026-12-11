@@ -323,7 +323,13 @@ function literalFields(form: Form, name: string): Expr[] {
       return !old ? [] : old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr];
     }
     case 'if': return form.values.flatMap(v => literalFields(v, name));
-    case 'block': return literalFields(form.result, name);
+    // The block's locals are in scope for its result: keep their names around each expression,
+    // with placeholder values, so the expression is checked where it was written without the
+    // locals' own expressions being checked (or reported) a second time.
+    case 'block': {
+      const defs = form.defs.map(d => ({ ...d, expr: { kind: 'num' as const, value: 0, span: d.span }, scopeOnly: true as const }));
+      return literalFields(form.result, name).map(x => ({ kind: 'block' as const, defs, result: x, span: x.span }));
+    }
     default: return [];
   }
 }

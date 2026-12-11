@@ -406,7 +406,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         const prior = scope.names.get(d.name);
         if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${prior.line})` });
         else scope.names.set(d.name, d.nameSpan);
-        if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD)) context.locals.set(d.name, d.nameSpan);
+        if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD) && !d.scopeOnly) context.locals.set(d.name, d.nameSpan);
       }
       const inner: RefContext = { ...context, scope };
       for (const d of expr.defs) {
@@ -420,7 +420,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       const warned = new Set<string>();
       for (const d of expr.defs) {
         // A literal's unread fields (#298) are kept only to be checked.
-        if (d.name.startsWith(UNREAD)) continue;
+        if (d.name.startsWith(UNREAD) || d.scopeOnly) continue;
         const dot = d.name.indexOf('.');
         const local = dot < 0 ? d.name : d.name.slice(0, dot);
         if (warned.has(local)) continue;

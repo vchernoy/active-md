@@ -34,7 +34,8 @@ export type RecordField = { name: string; nameSpan: Span; expr: Expr };
 /** A record's shape: its fields in written order, each a number or a nested record (#298). */
 export type Shape = ReadonlyMap<string, 'number' | Shape>;
 
-export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: Span };
+/** `scopeOnly`: a placeholder that only restores a block's names around a checked-but-unused expression (#324); never warned about. */
+export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: Span; scopeOnly?: true };
 
 /**
  * `fn name(params) { … }` (#275). The body is a block evaluated in its own scope: parameters, its

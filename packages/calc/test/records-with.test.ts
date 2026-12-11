@@ -129,6 +129,21 @@ describe('1. document level', () => {
     expect(values(p, 'q.a', 'q.b', 'w')).toEqual([num(3), num(2), num(2)]);
   });
 
+  it('checks a kept field in the scope it was written in (#324 review)', () => {
+    for (const [text, want] of [
+      ['x = ({ t = 1; { a: t, b: 2 } } with { a: 3 }).b', 2],
+      ['c = 1\nx = ({ t = 1; if(c, { u = t; { a: u, b: 2 } }, { a: t, b: 3 }) } with { a: 3 }).b', 2],
+      ['x = { t = 5; ({ s = t; { a: s, b: s } } with { a: 3 }).b }', 5],
+    ] as const) {
+      const p = program(text);
+      expect(errors(p.diagnostics)).toEqual([]);
+      expect(value(p, 'x')).toEqual(num(want));
+    }
+    // A local's own error is reported once; a name used before its definition is still reported.
+    expect(onlyError('x = ({ t = zz; { a: t, b: 2 } } with { a: 3 }).b').message).toBe('unknown name "zz"');
+    expect(onlyError('x = ({ t = 1; { a: later, b: t } } with { a: 3 }).b\nlater = 1').message).toMatch(/"later" is used before it is defined/);
+  });
+
   it('keeps constants per field', () => {
     const p = program('input rate = 5 in 0..20\nlimits = { max: 100, live: 1 }\nl2 = limits with { live: rate }\ninput n = 1 in 0..l2.max\nx = (limits with { live: rate }).max');
     expect(p.diagnostics).toEqual([]);

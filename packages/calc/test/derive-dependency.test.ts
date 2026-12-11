@@ -36,7 +36,7 @@ describe('no cascade from a value that depends on an error (#331)', () => {
   const errors = (p: ReturnType<typeof program>) => p.diagnostics.filter(d => d.severity === 'error').map(d => `${d.name}: ${d.message}`);
   for (const [label, line] of [
     ['a derive', 'x = bad with { q: 2 }'],
-    ['an if with a record branch', 'x = if(1, bad, { q: 1 })'],
+    ['an if whose branches all have the error', 'x = if(1, bad, bad)'],
     ['a block', 'x = { t = 1; bad }'],
     ['a function result', 'fn f() { bad }\nx = f()'],
     ['the name itself', 'x = bad'],
@@ -58,13 +58,33 @@ describe('no cascade from a value that depends on an error (#331)', () => {
     expect(c.evaluate()).toMatchObject({ kind: 'error', message: 'depends on an error in x' });
   });
 
-  it('an if with an errored branch is not a branch mismatch, and stays lazy', () => {
-    const p = program(prefix + 'a = (if(1, bad, { q: 1 }) with { q: 3 }).q\nfn g(s) { s.q }\nb = g(if(1, bad, { q: 1 }))\nc = if(1, { q: 1 }, bad).q\nd = if(0, { q: 1 }, bad).q');
+  it('an if with an errored branch keeps the other branches\' shape (#344 review)', () => {
+    const p = program(prefix + [
+      'x = if(1, { q: 1 }, bad)', 'y = x.q',
+      'u = if(0, { q: 1 }, bad)', 'v = u.q',
+      'a = (if(1, { q: 1 }, bad) with { q: 3 }).q',
+      'b = (if(1, bad, { q: 1 }) with { q: 3 }).q',
+      'fn g(s) { s.q }', 'c = g(if(1, bad, { q: 1 }))',
+      'd = if(1, { q: 1 }, bad).q', 'e = if(0, { q: 1 }, bad).q',
+    ].join('\n'));
     expect(errors(p)).toEqual(['bad: this is a record { q }; use one of its fields, such as .q']);
+    expect(p.records?.get('x')).toEqual(new Map([['q', 'number']]));
     const r = evaluate(p);
-    for (const name of ['a', 'b', 'd']) expect(r.get(name)).toMatchObject({ kind: 'error', message: 'depends on an error in bad' });
-    // The branch with the error is never chosen, so it is never evaluated, as for numbers.
-    expect(r.get('c')).toEqual({ kind: 'value', value: 1 });
+    // The taken branch is valid: the record works, and a with on it applies its patch.
+    expect(['x.q', 'y', 'a', 'd'].map(n => r.get(n))).toEqual([1, 1, 3, 1].map(value => ({ kind: 'value', value })));
+    // The patch supplies q, so the base is never read, even when it is the errored branch (phase 3).
+    expect(r.get('b')).toEqual({ kind: 'value', value: 3 });
+    // The errored branch taken: its error, wherever a field of it is read.
+    for (const name of ['u.q', 'c', 'e']) expect(r.get(name)).toMatchObject({ kind: 'error', message: 'depends on an error in bad' });
+    expect(r.get('v')).toMatchObject({ kind: 'error', message: 'depends on an error in u.q' });
+  });
+
+  it('an if whose branches all have the error stays unknown in bindings too (#344 review)', () => {
+    const p = program(prefix + 'x = if(1, bad, bad)');
+    expect(p.untyped?.has('x')).toBe(true);
+    const c = createSession(p).compile('x.q');
+    expect(c.diagnostics).toEqual([]);
+    expect(c.evaluate()).toMatchObject({ kind: 'error', message: 'depends on an error in x' });
   });
 
   it('values without an error keep their types and their type errors', () => {

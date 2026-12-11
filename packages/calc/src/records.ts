@@ -283,18 +283,13 @@ function resolve(e: Expr, cx: Context): Resolved {
         const args: Expr[] = [];
         conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
         args.push((values[values.length - 1] as { expr: Expr }).expr);
-        return { t: 'number', expr: { ...e, args } };
+        // Every branch reads a name with an error (#331): the type is unknown, not a number.
+        return { t: values.every(v => v.t === 'unknown') ? 'unknown' : 'number', expr: { ...e, args } };
       }
-      // A branch whose type is unknown because of an error elsewhere (#331): nothing to compare;
-      // evaluation reaches that error.
-      if (values.some(v => v.t === 'unknown')) {
-        const args: Expr[] = [];
-        const asExpr = (r: Resolved): Expr => (r.t === 'record' ? toExpr(r) : r.expr);
-        conds.forEach((c, i) => args.push(c, asExpr(values[i]!)));
-        args.push(asExpr(values[values.length - 1]!));
-        return { t: 'unknown', expr: { ...e, args } };
-      }
-      const other = values.find(v => v.t !== 'record');
+      // A branch of unknown type (it reads a name with an error, #331) is not a mismatch: it takes
+      // the known branches' shape, so the record still works when another branch is taken, and
+      // reading a field of the unknown branch reaches its error.
+      const other = values.find(v => v.t === 'number');
       if (other) {
         cx.problems.push({ severity: 'error', span: e.span, message: 'the branches of if must all be records with the same fields, or all numbers' });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
@@ -307,7 +302,7 @@ function resolve(e: Expr, cx: Context): Resolved {
           return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
         }
       }
-      return { t: 'record', shape, form: { k: 'if', conds, values: records.map(r => r.form) }, span: e.span };
+      return { t: 'record', shape, form: { k: 'if', conds, values: values.map((v): Form => (v.t === 'record' ? v.form : { k: 'expr', expr: v.expr })) }, span: e.span };
     }
     case 'block': return resolveBlock(e, cx);
     case 'record': {

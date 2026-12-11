@@ -1,8 +1,11 @@
 # Calc records: immutable named fields
 
 Status: **design decided (R1–R10), implementation in phases.** Phase 1, literals and field
-access, is implemented (#298, unreleased); phases 2–5 are not. This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which
-reserved the brace spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
+access, is implemented (#298, released in 0.21.0). Phase 2, records in user functions, is
+designed (#316); phases 3–5 are not. The overview of all Calc design work is #315.
+
+This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which reserved the brace
+spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
 plan this extends). The decisions are listed under "Decisions"; "Phases" says what ships when.
 
 Baseline: ActiveMD `7ccd3b1` (0.20.0, after functions).
@@ -231,12 +234,37 @@ positioned diagnostics and tests.
      source dependencies, so a control label (#128) can't read a constant field of a record that
      also holds an input, while `max="limits.max"` still accepts that constant. In `{{…}}`, a
      record literal anywhere inside counts as Calc: `{{ 2 * ({ a: 10 }.a) }}`.
-2. **Records and functions.** Field constraints on parameters, records as arguments and results,
-   checked at each call.
+2. **Records in user functions (#316).** Records as arguments and results, nested ones
+   included. Designed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131):
+   - **Inference:** each parameter gets a fresh type variable. Constraints come from literals,
+     operators, field access, conditionals and calls to earlier functions. Types that must match
+     are unified, and a concrete type is fixed where the body forces it (`x + 1` makes `x` a
+     number). What remains stays in the function's inferred signature, and each call is checked
+     with fresh copies of it. A body whose constraints contradict each other is an error at the
+     function, even if it is never called. This is Hindley–Milner-style inference over the
+     closed set of Calc constraints (R5, F6).
+   - **Open requirements, exact values:** `fn bump(r) { { balance: r.balance + 1, meta: r.meta } }`
+     requires `r.balance: number` and `r.meta: T`. An argument with extra fields is accepted, and
+     `bump` returns exactly the two fields it writes, with `meta`'s type kept per call.
+     `fn wrap(x) { { value: x } }` is generic. This works like row polymorphism (Elm's record
+     access); there is no subtyping on values and no implicit projection.
+   - **Complete types before folding:** every branch of an `if` must have the same type, even
+     when only a shared field is read and even when the condition folds. Both branches are
+     type-checked; only the selected one is evaluated. A type doesn't prove a value constant, so
+     folding per field, live dependencies and the #128 label rule stay as they are.
+   - **Unchanged:** define-before-use, no recursion, numeric inputs, lazy arguments and fields,
+     no functions as data.
+   - **To decide before coding: the evaluation representation.** Either show that phase 1's
+     resolution to numbers stays bounded through calls, or introduce internal record values.
+     Recommended: internal record values. Resolution through calls depends on specialisation,
+     which stops at `MAX_SPECIALISATIONS`, and type checking must never stop with it. Internal
+     values are separate from the public host API (R8), which can stay as it is.
+   - The acceptance tests are listed in #316.
 3. **Derive.** `with` and `with new`.
 4. **Equality and hashing.** Structural `==` and `!=`, and the hash.
-5. **Host result kind (R8)** and record values at runtime, if a later phase (`scan`, lists) needs
-   records to exist outside the parser's resolution.
+5. **Host result kind (R8).** The public `{ kind: 'record', fields }` result. Internal record
+   values at run time may already arrive in phase 2 (see its representation decision); they are
+   needed at the latest before arrays (#108).
 
 ## Decisions
 
@@ -253,6 +281,8 @@ positioned diagnostics and tests.
   constraints (R5).
 - **R5, function types:** decided: constraints inferred from the body (built-in operators, `==`,
   ordering, field access), checked at each call. Generics are implicit. No user-defined traits.
+  Phase 2 makes this concrete: Hindley–Milner-style inference with open field requirements on
+  parameters and exact shapes on values (#316).
 - **R6, lazy or strict fields:** decided: lazy, for consistency with D2 and F2.
 - **R7, equality:** decided: structural `==` and `!=`, with a hash that agrees; different shapes
   are a type error. Every data value is hashable.

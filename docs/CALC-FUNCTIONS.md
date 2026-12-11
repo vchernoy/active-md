@@ -1,6 +1,6 @@
 # Calc functions: named blocks with parameters
 
-Status: **implemented** (#275), released in 0.20.0. Decisions F1–F5 were taken as recommended below; F6 and F7 are deferred.
+Status: **implemented** (#275), released in 0.20.0. Decisions F1–F6 were taken as recommended below (F6 with records, #216 and #316); F7 is optional.
 The static analysis has no type inference yet, since every value is a number. This note was
 written as the design before the implementation; passages that describe the plan say so, and
 "Implemented" notes record what the code does. It builds on Calc blocks
@@ -218,7 +218,7 @@ All positioned:
 
 ## Decisions
 
-F1–F5 were taken as recommended. F6 and F7 are open.
+F1–F5 were taken as recommended. F6 is decided with records phase 2 (#316). F7 is optional.
 
 
 - **F1, syntax:** `fn name(params) { … }` (recommended) or `name(params) = expr`. The keyword
@@ -234,9 +234,11 @@ F1–F5 were taken as recommended. F6 and F7 are open.
   function types, closures as data and higher-order inference. It belongs with lists and lambdas
   (DESIGN §4.8, #108), where `map(xs, (x) => …)` needs it anyway. Until then, functions are
   second-order: they are called by name, and the call graph is known statically.
-- **F6, polymorphism (once there is more than one type):** HM-style let-polymorphism
-  (recommended) or one check per call site.
-- **F7, showing the analysis:** the author view could show each function's summary, for example
+- **F6, polymorphism (once there is more than one type):** decided: HM-style let-polymorphism
+  over the closed set of Calc constraints, with open field requirements on record parameters.
+  Each call is checked with fresh copies of the function's inferred type variables. See
+  CALC-RECORDS phase 2 and [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131); to be implemented in #316.
+- **F7, showing the analysis (optional):** the author view could show each function's summary, for example
   "f3(x, y) → number; depends on x, y; folds when both are constant" or "g reads input rate".
   It is cheap once the summary exists. Not needed for the first version.
 

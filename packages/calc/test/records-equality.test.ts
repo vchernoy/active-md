@@ -119,6 +119,21 @@ describe('3. evaluation', () => {
     expect(value(program('x = { a: 1, b: 1/0 } == { a: 2, b: 1 }'), 'x')).toMatchObject({ kind: 'error', message: 'division by zero' });
   });
 
+  it('keeps a host\'s step limit when a comparison of records is prepared (#328 review)', () => {
+    const run = (text: string, maxSteps: number) => evaluate(program(text), new Map(), { ...DEFAULT_LIMITS, maxSteps }).get('x');
+    // { a: 1 } == { a: 1 }: three nodes, two literals' fields, one field comparison.
+    expect(run('x = { a: 1 } == { a: 1 }', 5)).toEqual({ kind: 'error', message: 'the calculation took too many steps (limit 5)' });
+    expect(run('x = { a: 1 } == { a: 1 }', 6)).toEqual(num(1));
+    expect(run('x = { a: { b: 1, c: 2 } } == { a: { b: 1, c: 2 } }', 8)).toMatchObject({ kind: 'error' });
+    // In a function the shape depends on the call: the cost is charged when the comparison runs.
+    const fn = 'fn same(x, y) { x == y }\nx = same({ a: 1, b: 2 }, { a: 1, b: 2 })';
+    expect(run(fn, 6)).toMatchObject({ kind: 'error', message: expect.stringMatching(/too many steps/) });
+    expect(run(fn, 100)).toEqual(num(1));
+    // A comparison of numbers through the same function still folds.
+    const p = program('fn same(x, y) { x == y }\nx = same(1, 1)\ny = same(1, 2)');
+    expect(p.definitions.map(d => d.kind === 'value' && d.expr.kind === 'num' ? d.expr.value : undefined)).toEqual([1, 0]);
+  });
+
   it('charges a step per field and stops a doubling comparison at the step limit', () => {
     const fns = ['fn d0(r) { { a: r, b: r } }', ...Array.from({ length: 6 }, (_, i) => `fn d${i + 1}(r) { d${i}(d${i}(r)) }`)];
     const run = (line: string) => {

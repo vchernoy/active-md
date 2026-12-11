@@ -34,6 +34,22 @@ export function leaves(shape: Shape): number {
   return n;
 }
 
+/**
+ * How many field comparisons `==` makes on records of this shape: one per field, nested fields
+ * included, counting a shared sub-shape each time it is compared (#327). Infinity past a bound.
+ */
+const comparisonCounts = new WeakMap<Shape, number>();
+export function comparisons(shape: Shape): number {
+  let n = comparisonCounts.get(shape);
+  if (n === undefined) {
+    n = 0;
+    for (const t of shape.values()) n += 1 + (typeof t === 'string' ? 0 : comparisons(t));
+    if (n > Number.MAX_SAFE_INTEGER) n = Infinity;
+    comparisonCounts.set(shape, n);
+  }
+  return n;
+}
+
 /** Fields whose type is unknown because their expression reads a name with an error: reading them reports nothing more. */
 const unknownFields = new WeakMap<Shape, Set<string>>();
 /** Mark a field whose type is unknown because of an error elsewhere (#316: a function result). */
@@ -229,7 +245,7 @@ function resolve(e: Expr, cx: Context): Resolved {
         }
         const why = sameShape(left.shape, right.shape);
         if (why) return fail(`records with different fields can't be compared: { ${fieldList(left.shape)} } and { ${fieldList(right.shape)} }; ${why}`);
-        return { t: 'number', expr: { ...e, left: toExpr(left), right: toExpr(right) } };
+        return { t: 'number', expr: { ...e, left: toExpr(left), right: toExpr(right), compareSteps: comparisons(left.shape) } };
       }
       return { t: 'number', expr: { ...e, left: numeric(left, cx), right: numeric(right, cx) } };
     }

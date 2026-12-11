@@ -295,6 +295,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     for (let i = scopes.length - 1; i >= 0; i--) { const t = scopes[i]!.get(n); if (t !== undefined) return t; }
     return undefined;
   };
+  /** Comparisons in the body; once types are known, a comparison that may be of records gets an unknown cost (#327). */
+  const comparisons: { e: Extract<Expr, { kind: 'bin' }>; t: T }[] = [];
   const walk = (e: Expr): Walked => {
     switch (e.kind) {
       case 'num': return { t: NUM, e };
@@ -316,7 +318,9 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         if (e.op === '==' || e.op === '!=') {
           const why = unify(store, left.t, right.t);
           if (why) fail(e.right.span, `the two sides of ${e.op} must have the same type: the right side ${why}`);
-          return { t: NUM, e: { ...e, left: left.e, right: right.e } };
+          const out: Extract<Expr, { kind: 'bin' }> = { ...e, left: left.e, right: right.e };
+          comparisons.push({ e: out, t: left.t });
+          return { t: NUM, e: out };
         }
         return { t: NUM, e: { ...e, left: number(left, e.left), right: number(right, e.right) } };
       }
@@ -445,6 +449,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   try {
     const w = walk(body);
     if (problems.length) return { body: w.e, problems };
+    // Its record shape depends on the call, so the number of field comparisons isn't known here.
+    for (const c of comparisons) if (store.prune(c.t).k !== 'num') c.e.compareSteps = Infinity;
     const sigIds = new Map<number, number>();
     const memo = new Map<T, SigType>();
     return { signature: { params: paramTypes.map(p => toSig(store, p, sigIds, memo)), result: toSig(store, w.t, sigIds, memo) }, body: w.e, problems };

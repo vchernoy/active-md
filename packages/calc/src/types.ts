@@ -9,7 +9,11 @@ export type Expr = Preparation & (
   | { kind: 'neg'; arg: Expr; span: Span }
   | { kind: 'not'; arg: Expr; span: Span }
   | { kind: 'if'; args: Expr[]; span: Span }
-  | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or'; left: Expr; right: Expr; span: Span }
+  /**
+   * `compareSteps`: for `==` and `!=` on records (#327), the field comparisons it costs at run time,
+   * on top of its operands; Infinity when the shape depends on a call (a parameter's type).
+   */
+  | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or'; left: Expr; right: Expr; span: Span; compareSteps?: number }
   /** A built-in call, or a user function call (#275) when `target` is set. */
   /** `site`: the call's document line, when it is in a calc block whose line the host gave to `parse` (#286). */
   | { kind: 'call'; fn: string; args: Expr[]; span: Span; target?: UserFunction; site?: number }

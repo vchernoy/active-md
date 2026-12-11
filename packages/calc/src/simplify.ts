@@ -68,6 +68,7 @@ const bodyCosts = new WeakMap<UserFunction, number>();
  * per call (arguments are evaluated at most once); there is no recursion, so this ends (#275).
  */
 const cost = (e: Expr): number => (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
+  + (e.kind === 'bin' ? e.compareSteps ?? 0 : 0)
   + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0);
 function bodyCost(fn: UserFunction): number {
   let c = bodyCosts.get(fn);
@@ -240,6 +241,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         return literal(e, e.op === 'or' ? 1 : 0, (e.steps ?? 1) + cost(left));
       const right = visit(e.right, scope);
       next = { ...e, left, right };
+      // Two numbers: not a comparison of records after all, so it costs no field comparisons (#327).
+      if (left.kind === 'num' && right.kind === 'num' && next.compareSteps !== undefined) { const { compareSteps: _, ...plain } = next; next = plain; }
       // Deliberately restrict interval proofs to a direct, total model input
       // (or a safe alias) versus a constant. No floating-point interval algebra.
       const interval = (x: Expr): Range | undefined => x.kind === 'num' ? { min: x.value, max: x.value }
@@ -268,7 +271,9 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       });
       next = { ...e, args, target: fn };
       // A call whose function reads only constants and whose arguments are all constant folds below.
-      if (references(next).size) next = specialise(e, fn, args) ?? next;
+      // A call with free names, or whose cost isn't known yet (a comparison that may be of records, #327),
+      // gets a copy of the function with its constant arguments put in.
+      if (references(next).size || !Number.isFinite(cost(next))) next = specialise(e, fn, args) ?? next;
     } else if (e.kind === 'call') next = { ...e, args: e.args.map(a => visit(a, scope)) };
     // A record value (#316) is never folded: only numbers are.
     else if (e.kind === 'record') return { ...e, fields: e.fields.map(f => ({ ...f, expr: visit(f.expr, scope) })) };
@@ -314,7 +319,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     }
     // Fold only successful closed expressions using the language evaluator.
     // Errors remain expressions, retaining their original diagnostic spans.
-    if (!references(next).size) {
+    // A comparison of records whose cost isn't known (#327) is never folded: evaluation charges it.
+    if (!references(next).size && Number.isFinite(cost(next))) {
       const result = evaluateExpr(next, () => undefined, budget);
       if (result.kind === 'value') return literal(next, result.value);
     }

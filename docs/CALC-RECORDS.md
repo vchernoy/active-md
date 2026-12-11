@@ -153,6 +153,12 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
   nothing is evaluated twice. Each side of `with` is evaluated only when a field it supplies is
   read (#323): `(if(1/0, p, q) with { a: 3 }).a` is 3, in the document and in a function alike.
   Both sides are still checked.
+- **A side with an error.** If a side of `with` reads a name whose definition has an error, the
+  derived record depends on that error, like the name itself (#331): with `bad` an error,
+  `x = bad with { q: 2 }`, `x.q` and `(bad with { q: 2 }).q` all report "depends on an error in
+  bad" (`x.q`: "in x"), in the document, in bindings and in a function. Nothing more is reported
+  where they are written. Laziness above is about values that are computed; an error in a
+  definition is known before evaluation.
 - **Constants fold per field.** `{ a: 10, b: x }.a` is 10, and stays a constant even though `b`
   depends on an input. Through a definition, `limits = { max: 100, step: rate }` makes
   `limits.max` a constant.

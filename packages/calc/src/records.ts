@@ -283,7 +283,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         const args: Expr[] = [];
         conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
         args.push((values[values.length - 1] as { expr: Expr }).expr);
-        return { t: 'number', expr: { ...e, args } };
+        // Every branch reads a name with an error (#331): its type is unknown, not a number.
+        return { t: values.every(v => v.t === 'unknown') ? 'unknown' : 'number', expr: { ...e, args } };
       }
       const other = values.find(v => v.t !== 'record');
       if (other) {
@@ -363,6 +364,17 @@ function literalFields(form: Form, name: string): Expr[] {
 }
 
 /**
+ * `base with rec` where a side's type is unknown because it reads a name with an error (#331):
+ * evaluate that side, so the result reports "depends on an error in …" like a plain read of the
+ * name. The other side is kept as an unused local, so its names are still checked; it is never
+ * evaluated.
+ */
+export function throughError(e: Extract<Expr, { kind: 'with' }>, base: Expr, rec: Expr, baseHasError: boolean): Expr {
+  const [result, other] = baseHasError ? [base, rec] : [rec, base];
+  return { kind: 'block', defs: [{ name: `${UNREAD}0`, nameSpan: other.span, expr: other, span: other.span }], result, span: e.span };
+}
+
+/**
  * `base with rec` and `base with new rec` (#323): a literal form that takes each field from the
  * right side if it has it, otherwise from the base. A replaced field of a literal base stays as an
  * unused local, so its names are still checked.
@@ -379,7 +391,7 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     const what = describe(side);
     return fail(side.span, `${what ? `"${what}"` : 'this value'} is a number, not a record; ${op} needs a record on each side`);
   }
-  if (base.t !== 'record' || rec.t !== 'record') return { t: 'unknown', expr: { ...e, base: asExpr(base), rec: asExpr(rec) } };
+  if (base.t !== 'record' || rec.t !== 'record') return { t: 'unknown', expr: throughError(e, asExpr(base), asExpr(rec), base.t === 'unknown') };
   const label = base.label ? `"${base.label}"` : 'the record';
   for (const [name, type] of rec.shape) {
     const old = base.shape.get(name);

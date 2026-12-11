@@ -1,5 +1,5 @@
 import { builtin, constant } from './builtins.js';
-import { describe, distance, fieldList, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
+import { describe, distance, fieldList, isUnknown, markUnknown, throughError, type DocTypes, type Type } from './records.js';
 import type { Diagnostic, Expr, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
 
 /**
@@ -379,7 +379,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         const broken = (): Walked => ({ t: store.unknown(), e: out });
         if (r.k === 'num') { fail(e.rec.span, `${what(e.rec)} is a number, not a record; ${op} needs a record on each side`); return broken(); }
         if (b.k === 'num') { fail(e.base.span, `${what(e.base)} is a number, not a record; ${op} needs a record on each side`); return broken(); }
-        if (store.isLoose(r) || store.isLoose(b)) return broken();
+        // A side that reads a name with an error (#331): evaluating it reports that error.
+        if (store.isLoose(r) || store.isLoose(b)) return { t: store.unknown(), e: throughError(e, base.e, rec.e, store.isLoose(b)) };
         if (r.k === 'var') {
           fail(e.rec.span, `${op} needs all the fields of ${what(e.rec)} to be known here`);
           return broken();

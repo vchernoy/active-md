@@ -95,6 +95,12 @@ describe('records in documents', () => {
     expect(text(r.html)).toContain('B 2');
   });
 
+  it('shows the error of a name with an error under with (#331)', () => {
+    const r = render('```calc\nbad = { q: 1 } + 1\nx = bad with { q: 2 }\nfn f(s) { bad with { q: s } }\n```\n\nX :value[x] B :value[bad with { q: 2 }] F :value[f(1)] Q :value[(bad with { q: 2 }).q]');
+    expect(r.messages.map(m => m.message)).toEqual(['this is a record { q }; use one of its fields, such as .q']);
+    expect(text(r.html)).toContain('X ⚠ depends on an error in bad B ⚠ depends on an error in bad F ⚠ depends on an error in bad (in f) Q ⚠ depends on an error in bad');
+  });
+
   it('reads fields of derived records in :value, math and when (#323)', () => {
     const fns = '```calc\nfn older(s) { s with { age: s.age + 1 } }\n```\n\n';
     const r = render(calc + fns + 'A :value[older(student).age] I :value[(student with new { tax: 7 }).tax] $$ {{ (limits with { lim: 20 }).lim }} $$\n\n:::when[(limits with { lim: rate }).lim > 3]\nFast\n:::');

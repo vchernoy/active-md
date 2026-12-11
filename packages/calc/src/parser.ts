@@ -639,7 +639,9 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[]): Raw[]
     if (result.t !== 'record') {
       tooLarge(r, [result.expr], problems);
       if (problems.length) { failed(r, problems); continue; }
-      types.set(r.name, 'number');
+      // A value that reads a name with an error stays unknown (#331), so reading a field of it
+      // reports that error instead of "is a number".
+      types.set(r.name, result.t);
       out.push({ ...r, expr: result.expr });
       continue;
     }

@@ -214,6 +214,56 @@ describe('2. functions', () => {
   });
 });
 
+describe('a side with an error (#331)', () => {
+  const bad = 'bad = { q: 1 } + 1\n';
+  const dependsOn = (text: string, name: string, needle: string, nth = 0) =>
+    ({ kind: 'error', message: `depends on an error in ${name}`, span: expect.objectContaining({ start: at(text, needle, nth), end: at(text, needle, nth) + needle.length }) });
+
+  it('reports the error of the name, as reading it does, for any base form and either side', () => {
+    const text = `${bad}x = bad with { q: 2 }\ny = { q: 1 } with bad\nb = if(1, bad, bad) with { q: 2 }\nk = { a = 1; bad } with { q: 2 }\nw = bad with new { r: 2 }\nplain = bad`;
+    const p = program(text);
+    // The error is reported once, at bad; nothing more on the names that read it.
+    expect(errors(p.diagnostics).map(d => d.name)).toEqual(['bad']);
+    expect(values(p, 'x', 'y', 'b', 'w', 'plain')).toEqual([dependsOn(text, 'bad', 'bad', 1), dependsOn(text, 'bad', 'bad', 2), dependsOn(text, 'bad', 'bad', 3), dependsOn(text, 'bad', 'bad', 6), dependsOn(text, 'bad', 'bad', 7)]);
+    expect(value(p, 'k')).toEqual(dependsOn(text, 'bad', 'bad', 5));
+    expect(deps(p, 'x')).toEqual(new Set(['bad']));
+  });
+
+  it('makes a read of the derived record depend on that error, not call it a number', () => {
+    const text = `${bad}x = bad with { q: 2 }\nz = x.q\nplain = bad\nv = plain.q\nf = (bad with { q: 2 }).q\ng = { a = bad with { q: 2 }; a.q }`;
+    const p = program(text);
+    expect(errors(p.diagnostics).map(d => d.name)).toEqual(['bad']);
+    expect(values(p, 'z', 'v')).toEqual([dependsOn(text, 'x', 'x', 1), dependsOn(text, 'plain', 'plain', 1)]);
+    // A side with an error makes the whole derived record an error, even a field the other side supplies.
+    expect(values(p, 'f', 'g')).toEqual([dependsOn(text, 'bad', 'bad', 3), dependsOn(text, 'bad', 'bad', 4)]);
+  });
+
+  it('reports it from a function, naming the call', () => {
+    const text = `${bad}fn f(s) { bad with { q: s } }\ny = f(1)\nfn g(s) { (bad with { q: s }).q }\nz = g(1)\nw = y.q`;
+    const p = program(text);
+    expect(errors(p.diagnostics).map(d => d.name)).toEqual(['bad']);
+    expect(value(p, 'y')).toEqual({ kind: 'error', message: 'depends on an error in bad (in f, called on line 3)', span: expect.objectContaining({ start: at(text, 'bad', 1) }) });
+    expect(value(p, 'z')).toEqual({ kind: 'error', message: 'depends on an error in bad (in g, called on line 5)', span: expect.objectContaining({ start: at(text, 'bad', 2) }) });
+    expect(value(p, 'w')).toEqual(dependsOn(text, 'y', 'y', 1));
+  });
+
+  it('still checks the names on the other side', () => {
+    const text = `${bad}y = { q: nope } with bad\nfn g() { { q: nope2 } with bad }`;
+    expect(errors(program(text).diagnostics)).toEqual([
+      expect.objectContaining({ name: 'bad' }),
+      expect.objectContaining({ name: 'y', message: 'unknown name "nope"', span: expect.objectContaining({ start: at(text, 'nope') }) }),
+      expect.objectContaining({ name: 'g', message: 'unknown name "nope2"', span: expect.objectContaining({ start: at(text, 'nope2') }) }),
+    ]);
+  });
+
+  it('reports it in a binding', () => {
+    const p = program(bad);
+    expect(parseExpression(p, 'bad with { q: 2 }').diagnostics).toEqual([]);
+    expect(createSession(p).compile('bad with { q: 2 }').evaluate()).toEqual({ kind: 'error', message: 'depends on an error in bad', span: expect.objectContaining({ start: 0, end: 3 }) });
+    expect(createSession(p).compile('({ q: 1 } with bad).q').evaluate()).toMatchObject({ kind: 'error', message: 'depends on an error in bad', span: { start: 15, end: 18 } });
+  });
+});
+
 describe('3. evaluation', () => {
   it('evaluates a shared field at most once and an unread field never', () => {
     const heavy = Array.from({ length: 150 }, () => 'k').join(' + ');

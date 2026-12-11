@@ -757,7 +757,12 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         prepared ??= simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, names, broken, diagnostics }, metadataBudget);
         const result = simplifyExpression(prepared, bindCalls(expr, functions), metadataBudget);
         if (result.constant !== undefined && metadataBudget.remaining() >= 0 && (result.expr.sourceDepth ?? 0) <= limits.maxDepth * 5) return result.constant;
-        const evaluated = !result.deps.size ? evaluateExpr(result.expr, () => undefined, metadataBudget) : undefined;
+        // A closed expression the simplifier didn't fold: a comparison of records of unknown cost
+        // (#328), or one that fails. Evaluate the prepared expression itself: its source still reads
+        // names, which have no values here (#346). A value within the budget is a proven constant.
+        const { source: _source, ...closed } = result.expr;
+        const evaluated = !result.deps.size ? evaluateExpr(closed, () => undefined, metadataBudget) : undefined;
+        if (evaluated?.kind === 'value' && metadataBudget.remaining() >= 0 && (result.expr.sourceDepth ?? 0) <= limits.maxDepth * 5) return evaluated.value;
         problems.push({ severity: 'error', span: evaluated?.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
           message: evaluated?.kind === 'error' ? evaluated.message : notConstant(roles[index]!, result.deps, expr, names, prepared.definitions) });
         return undefined;

@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc: `with` on a record that is not a literal (a call's result, an `if` or a block) is now bounded like `with new` and record literals: more than 2000 numeric fields in all is a positioned error. Before, a short document whose function returned a deeply nested record could make `parse` throw a `RangeError` or run out of memory with `(d(1) with {v: 2}).v`.
 - Calc: comparing records, phase 4 (#327). `a == b` is 1 when two records have the same fields and every field is equal, nested records included, and `!=` is its opposite: `student == { age: 25, income: 100000 }`, `older(s) != s`. Comparing records with different fields, or a record with a number, is a positioned error that names the field, not a silent 0: `records with different fields can't be compared: { x } and { x, tax }; only one has "tax"`. In functions, `fn same(x, y) { x == y }` works for two numbers or two records of the same shape. A comparison reads every field of both sides, so an error in any field is reported, and each field compared counts toward the step limit. A comparison of constant records folds to a constant. Records still can't be ordered with `<`. Hashing, which only sets and dictionaries would need, is left for later. Design: `docs/CALC-RECORDS.md`.
 - Calc: unused-local warnings for block-produced records combine uses across all flattened fields and appear once per source local (#325). A local used by another field or a retained replaced field is no longer falsely reported as unused.
 

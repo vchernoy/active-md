@@ -279,6 +279,15 @@ describe('3. evaluation and hosts', () => {
     expect(value(p, 'x')).toEqual(num(Array.from({ length: 60 }, (_, i) => (i % 30) + i).reduce((a, b) => a + b, 0)));
   });
 
+  it('keeps a field constant through a field reader and through a local in the body (#320 review follow-up)', () => {
+    const head = 'input rate = 5 in 0..20\nfn getMax(r) { r.max }\nfn localPass(r) { tmp = r; tmp }\nfn mk(r) { t = { a: r.x, b: rate }; t }\nfn chain(r) { u = r; v = u; v }\n';
+    const p = program(`${head}input a = 1 in 0..getMax({ max: 100, other: rate })\ninput b = 1 in 0..localPass({ max: 50, other: rate }).max\ninput c = 1 in 0..mk({ x: 7 }).a\ninput d = 1 in 0..chain({ max: 9, other: rate }).max`);
+    expect(p.diagnostics).toEqual([]);
+    expect(['a', 'b', 'c', 'd'].map(n => p.inputs.find(i => i.name === n)?.range?.max)).toEqual([100, 50, 7, 9]);
+    for (const live of ['localPass({ max: 50, other: rate }).other', 'mk({ x: 7 }).b', 'getMax({ max: rate, other: 1 })'])
+      expect(onlyError(`${head}input n = 1 in 0..${live}`).message).toMatch(/depends on input "rate"/);
+  });
+
   it('a 530A year step: balance, basis and tax pass together with the same results', () => {
     const numeric = program([
       'input rate = 7 in 0..20',
@@ -318,6 +327,14 @@ describe('4. limits', () => {
     expect(value(p, 'x69')).toEqual(num(129));
   });
 
+  it('writes out a doubling signature in bounded time (#320 review)', () => {
+    const fns = ['fn d0(r) { { a: r, b: r } }', ...Array.from({ length: 6 }, (_, i) => `fn d${i + 1}(r) { d${i}(d${i}(r)) }`)];
+    const shown = showSignature(program(fns.join('\n')).functions!.get('d6')!.signature!);
+    expect(shown.length).toBeLessThan(10_000);
+    expect(shown).toMatch(/^\(T1\) -> \{ a: \{ a: /);
+    expect(shown).toContain('…');
+  });
+
   it('a type that doubles at every call is bounded', () => {
     // d(i+1) nests its records twice as deep as d(i): d6 returns 64 levels, 2^64 numeric fields.
     const fns = ['fn d0(r) { { a: r, b: r } }', ...Array.from({ length: 6 }, (_, i) => `fn d${i + 1}(r) { d${i}(d${i}(r)) }`)];
@@ -344,9 +361,8 @@ describe('4. limits', () => {
 
   it('a deep chain of calls in one expression is bounded by the nesting limit', () => {
     const text = `fn step(s) { { v: s.v + 1 } }\nx = ${'step('.repeat(300)}{ v: 0 }${')'.repeat(300)}.v`;
-    const e = errors(program(text).diagnostics);
-    expect(e.length).toBeGreaterThan(0);
-    expect(e[0]!.span.start).toBeGreaterThanOrEqual(at(text, 'x ='));
+    expect(errors(program(text).diagnostics)).toEqual([expect.objectContaining({ name: 'x', message: 'expression is nested too deeply', span: expect.objectContaining({ line: 2 }) })]);
+    expect(onlyError(text).span.start).toBeGreaterThan(at(text, 'x ='));
   });
 
   it('running out of evaluation budget is a positioned error, never a skipped check', () => {
@@ -354,6 +370,8 @@ describe('4. limits', () => {
     const tight = program(text, { ...DEFAULT_LIMITS, maxSteps: 3 });
     expect(errors(tight.diagnostics)).toEqual([expect.objectContaining({ name: 'bad', message: 'argument 1 of heavy has no field "b"' })]);
     const r = evaluate(tight, new Map(), { ...DEFAULT_LIMITS, maxSteps: 3 }).get('x');
-    expect(r).toMatchObject({ kind: 'error', message: expect.stringMatching(/too many steps/) });
+    // A step-limit error belongs to the definition that ran out (hosts show it where `x` is used),
+    // as for every other calculation; it has no span of its own.
+    expect(r).toEqual({ kind: 'error', message: 'the calculation took too many steps (limit 3)' });
   });
 });

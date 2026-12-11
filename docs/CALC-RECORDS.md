@@ -2,7 +2,8 @@
 
 Status: **design decided (R1–R10), implementation in phases.** Phase 1, literals and field
 access, is implemented (#298, released in 0.21.0). Phase 2, records in user functions, is
-implemented (#316, unreleased); phases 3–5 are not. The overview of all Calc design work is #315.
+implemented (#316, unreleased). Phase 3, `with` and `with new`, is implemented (#323,
+unreleased); phases 4 and 5 are not. The overview of all Calc design work is #315.
 
 This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which reserved the brace
 spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
@@ -60,7 +61,14 @@ b = q.state.balance                               // nested access
     `income`? Use `with new` to add a field".
   - `with new` **adds only.** Every field on the right must be new. `student with new { age: 3 }`
     is an error: "student already has `age`; use `with` to replace it".
-  - The right side is any record expression: a literal, a name, a call or a block.
+  - The right side is any record expression: a literal, a name, a call or a block. Its fields
+    must be known where it is used, so a function can't take the right side as a parameter.
+  - In a function, `with` keeps the base's type: `fn older(s) { s with { age: s.age + 1 } }`
+    takes any record with `age: number` and returns the same type, so extra fields pass through.
+  - `with new` on a parameter whose fields are still open is an error in phase 3 ("with new
+    needs all the fields of "s" to be known here"). Typing "the parameter's record plus `tax`,
+    which it must not have" needs row extension with "lacks" constraints; it can follow if
+    documents need it. On a literal, a document record or a call result it works anywhere.
   - It chains left to right: `y with z with new w` is `(y with z) with new w`.
   - Nested changes compose: `q with { state: q.state with { balance: 0 } }`.
   - Precedence: below arithmetic, above comparisons. `y with z == w` is `(y with z) == w`. Access
@@ -141,7 +149,9 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
   arguments (CALC-FUNCTIONS F2): with `p = { a: 1, b: 1/0 }`, `p.a` is 1. Names in an unread
   field are still checked statically.
 - **Derive shares unchanged fields.** `p with { b: 2 }` reuses `p`'s field `a` as it is, so
-  nothing is evaluated twice.
+  nothing is evaluated twice. Each side of `with` is evaluated only when a field it supplies is
+  read (#323): `(if(1/0, p, q) with { a: 3 }).a` is 3, in the document and in a function alike.
+  Both sides are still checked.
 - **Constants fold per field.** `{ a: 10, b: x }.a` is 10, and stays a constant even though `b`
   depends on an input. Through a definition, `limits = { max: 100, step: rate }` makes
   `limits.max` a constant.
@@ -287,7 +297,17 @@ positioned diagnostics and tests.
        the call, as an error inside the call does (#286).
      - The acceptance tests of #316 are in `packages/calc/test/records-functions.test.ts`, with
        host checks in the remark and runtime record tests.
-3. **Derive.** `with` and `with new`.
+3. **Derive (#323), implemented (unreleased).** `with` and `with new`, with the rules under
+   "Derive" above.
+   - In the document, a derived record is resolved like a literal: each field comes from the
+     right side if it has it, otherwise from the base, so constants still fold per field. A
+     replaced field of a literal base is kept once as an unused local, so its names are checked.
+   - In a function, a derived record is a run-time record value that shares the base's field
+     cells, so an unchanged field is evaluated at most once.
+   - The simplifier reads a field of a derived record from the right side's literal or the base,
+     and a record literal argument passes only the fields its parameter's body reads. So
+     `older({ age: 25, income: rate }).age` is the constant 26.
+   - Tests: `packages/calc/test/records-with.test.ts` and the remark records test.
 4. **Equality and hashing.** Structural `==` and `!=`, and the hash.
 5. **Host result kind (R8).** The public `{ kind: 'record', fields }` result. Internal record
    values at run time arrived with phase 2.

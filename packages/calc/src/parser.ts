@@ -21,6 +21,8 @@ class ParseError extends Error { constructor(message: string, readonly span: Spa
 
 const BIN_PREC: Record<string, number> = { or: 1, and: 2, '==': 4, '!=': 4, '<': 4, '<=': 4, '>': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6, '^': 8 };
 const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=']);
+/** `with` binds below arithmetic and above comparisons (#323): `y with z == w` is `(y with z) == w`. */
+const WITH_PREC = 4.5;
 
 /** Pratt parser over one statement's tokens. */
 class ExprParser {
@@ -50,6 +52,16 @@ class ExprParser {
     let compared = false;
     for (;;) {
       const t = this.peek();
+      if (t.t === 'name' && t.value === 'with') {
+        if (WITH_PREC < minPrec) break;
+        this.next();
+        const after = this.peek();
+        const add = after.t === 'name' && after.value === 'new' ? this.next() : undefined;
+        // The right side includes arithmetic, so `y with z + 1` is `y with (z + 1)`.
+        const rec = this.expr(BIN_PREC['+']!, depth + 1);
+        left = this.node({ kind: 'with', base: left, rec, add: !!add, opSpan: add ? join(t.span, add.span) : t.span, span: join(left.span, rec.span) }, left, rec);
+        continue;
+      }
       if ((t.t !== 'op' && t.t !== 'name') || !Object.hasOwn(BIN_PREC, t.value)) break;
       const prec = BIN_PREC[t.value]!;
       if (prec < minPrec) break;
@@ -58,7 +70,8 @@ class ExprParser {
       this.next();
       if (comparisons.has(t.value)) compared = true;
       // ^ is right-associative; the others are left-associative.
-      const right = this.expr(t.value === '^' ? prec : prec + 1, depth + 1);
+      // A comparison's right side includes `with` (#323), which binds tighter.
+      const right = this.expr(t.value === '^' ? prec : comparisons.has(t.value) ? WITH_PREC : prec + 1, depth + 1);
       left = this.node({ kind: 'bin', op: t.value as '+', left, right, span: join(left.span, right.span) }, left, right);
     }
     return left;
@@ -385,6 +398,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       return;
     }
     case 'record': for (const f of expr.fields) visit(f.expr); return;
+    case 'with': visit(expr.base); visit(expr.rec); return;
     case 'field': visit(expr.of); return;
     case 'block': {
       const scope: Scope = { names: new Map(), visible: new Set(), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
@@ -392,7 +406,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         const prior = scope.names.get(d.name);
         if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${prior.line})` });
         else scope.names.set(d.name, d.nameSpan);
-        if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD)) context.locals.set(d.name, d.nameSpan);
+        if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD) && !d.scopeOnly) context.locals.set(d.name, d.nameSpan);
       }
       const inner: RefContext = { ...context, scope };
       for (const d of expr.defs) {
@@ -406,7 +420,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       const warned = new Set<string>();
       for (const d of expr.defs) {
         // A literal's unread fields (#298) are kept only to be checked.
-        if (d.name.startsWith(UNREAD)) continue;
+        if (d.name.startsWith(UNREAD) || d.scopeOnly) continue;
         const dot = d.name.indexOf('.');
         const local = dot < 0 ? d.name : d.name.slice(0, dot);
         if (warned.has(local)) continue;
@@ -557,6 +571,7 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
     case 'bin': return { ...e, left: bind(e.left), right: bind(e.right) };
     case 'block': return { ...e, defs: e.defs.map(d => ({ ...d, expr: bind(d.expr) })), result: bind(e.result) };
     case 'record': return { ...e, fields: e.fields.map(f => ({ ...f, expr: bind(f.expr) })) };
+    case 'with': return { ...e, base: bind(e.base), rec: bind(e.rec) };
     case 'field': return { ...e, of: bind(e.of) };
     case 'call': {
       const target = builtin(e.fn) ? undefined : functions.get(e.fn);
@@ -816,6 +831,7 @@ function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bo
     case 'call': return { ...e, args: e.args.map(sub) };
     case 'bin': return { ...e, left: sub(e.left), right: sub(e.right) };
     case 'record': return { ...e, fields: e.fields.map(f => ({ ...f, expr: sub(f.expr) })) };
+    case 'with': return { ...e, base: sub(e.base), rec: sub(e.rec) };
     case 'field': return { ...e, of: sub(e.of) };
     case 'block': {
       const inner = new Set(bound);

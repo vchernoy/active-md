@@ -288,6 +288,7 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       return { t: 'record', shape, form: { k: 'lit', fields }, span: e.span };
     }
+    case 'with': return derive(e, resolve(e.base, cx), resolve(e.rec, cx), cx);
     case 'field': {
       const of = resolve(e.of, cx);
       // A name with an error, reported elsewhere: keep the read, so evaluation reaches that error.
@@ -300,6 +301,108 @@ function resolve(e: Expr, cx: Context): Resolved {
       return access(of, e.name, e.nameSpan, e.span, cx);
     }
   }
+}
+
+/** Where a field of the right side of `with` was written, for messages: its name in a literal, otherwise the whole side. */
+function fieldSpan(rec: Expr, field: string): Span {
+  return rec.kind === 'record' ? rec.fields.find(f => f.name === field)?.nameSpan ?? rec.span : rec.span;
+}
+
+/** Why a field's new type differs from its old one, or undefined. */
+function sameType(a: 'number' | Shape, b: 'number' | Shape): string | undefined {
+  if (!isShape(a) || !isShape(b)) return isShape(a) === isShape(b) ? undefined : isShape(a) ? `it is a record { ${fieldList(a)} }, and the new value is a number` : `it is a number, and the new value is a record { ${fieldList(b as Shape)} }`;
+  const why = sameShape(a, b);
+  return why && `the records { ${fieldList(a)} } and { ${fieldList(b)} } differ: ${why}`;
+}
+
+/** The expressions of field `name` in every record literal `form` can end in (each branch of an `if`, a block's result). */
+function literalFields(form: Form, name: string): Expr[] {
+  switch (form.k) {
+    case 'lit': {
+      const old = form.fields.get(name);
+      return !old ? [] : old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr];
+    }
+    case 'if': return form.values.flatMap(v => literalFields(v, name));
+    // The block's locals are in scope for its result: keep their names around each expression,
+    // with placeholder values, so the expression is checked where it was written without the
+    // locals' own expressions being checked (or reported) a second time.
+    case 'block': {
+      const defs = form.defs.map(d => ({ ...d, expr: { kind: 'num' as const, value: 0, span: d.span }, scopeOnly: true as const }));
+      return literalFields(form.result, name).map(x => ({ kind: 'block' as const, defs, result: x, span: x.span }));
+    }
+    default: return [];
+  }
+}
+
+/**
+ * `base with rec` and `base with new rec` (#323): a literal form that takes each field from the
+ * right side if it has it, otherwise from the base. A replaced field of a literal base stays as an
+ * unused local, so its names are still checked.
+ */
+function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolved, cx: Context): Resolved {
+  const asExpr = (r: Resolved): Expr => (r.t === 'record' ? toExpr(r) : r.expr);
+  const fail = (span: Span, message: string): Resolved => {
+    cx.problems.push({ severity: 'error', span, message });
+    return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+  };
+  const op = e.add ? 'with new' : 'with';
+  for (const [side, r] of [[e.base, base], [e.rec, rec]] as const) {
+    if (r.t !== 'number') continue;
+    const what = describe(side);
+    return fail(side.span, `${what ? `"${what}"` : 'this value'} is a number, not a record; ${op} needs a record on each side`);
+  }
+  if (base.t !== 'record' || rec.t !== 'record') return { t: 'unknown', expr: { ...e, base: asExpr(base), rec: asExpr(rec) } };
+  const label = base.label ? `"${base.label}"` : 'the record';
+  for (const [name, type] of rec.shape) {
+    const old = base.shape.get(name);
+    if (e.add) {
+      if (old !== undefined) return fail(fieldSpan(e.rec, name), `${label} already has "${name}"; use with to replace it`);
+      continue;
+    }
+    if (old === undefined) {
+      const close = [...base.shape.keys()].filter(f => distance(f, name) <= 2).sort((a, b) => distance(a, name) - distance(b, name))[0];
+      return fail(fieldSpan(e.rec, name), `${label} has no field "${name}"${close ? `; did you mean "${close}"?` : ';'} Use with new to add a field`);
+    }
+    const why = sameType(old, type);
+    if (why) return fail(fieldSpan(e.rec, name), `with can't change the type of "${name}": ${why}`);
+  }
+  const shape: Shape = e.add ? new Map([...base.shape, ...rec.shape]) : base.shape;
+  if (e.add && leaves(shape) > MAX_LEAVES) return fail(e.span, `this record has ${leaves(shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})`);
+  const fields = new Map<string, Resolved>();
+  for (const [name, type] of shape) {
+    const own = rec.shape.get(name);
+    fields.set(name, own !== undefined ? project(rec.form, name, own, e.span) : project(base.form, name, type, e.span, base.label));
+  }
+  if (e.add) for (const name of shape.keys()) if (isUnknown(base.shape, name) || isUnknown(rec.shape, name)) markUnknown(shape, name);
+  // A replaced field of a literal base is kept as unused locals around the field that replaced it,
+  // so its names are still checked (and reported once), its error stays on that field as with a
+  // named base, and it is never evaluated.
+  let unread = 0;
+  const keep = (name: string, exprs: Expr[]): void => {
+    if (!exprs.length) return;
+    const defs = exprs.map(expr => ({ name: `${UNREAD}${unread++}`, nameSpan: expr.span, expr, span: expr.span }));
+    // A record is flattened into one name per numeric field: wrap only its first, so each name is reported once.
+    const wrapFirst = (r: Resolved): Resolved => {
+      if (r.t !== 'record') return { t: r.t, expr: { kind: 'block', defs, result: r.expr, span: r.expr.span } };
+      const parts = new Map<string, Resolved>();
+      let first = true;
+      for (const [field, type] of r.shape) {
+        const part = project(r.form, field, type, r.span);
+        parts.set(field, first ? wrapFirst(part) : part);
+        first = false;
+      }
+      return { ...r, form: { k: 'lit', fields: parts } };
+    };
+    fields.set(name, wrapFirst(fields.get(name)!));
+  };
+  // A base that isn't a literal or a name and whose fields are all replaced is otherwise dropped:
+  // keep it whole, once, so its names, scopes and calls are still checked.
+  if (!e.add && base.form.k !== 'lit' && base.form.k !== 'ref' && [...base.shape.keys()].every(name => rec.shape.has(name)))
+    keep(base.shape.keys().next().value as string, [toExpr(base)]);
+  // Otherwise the base's conditions, block locals and calls stay in the fields it still supplies;
+  // only the replaced fields of its literals (in any branch) would be dropped.
+  else for (const name of rec.shape.keys()) keep(name, literalFields(base.form, name));
+  return { t: 'record', shape, form: { k: 'lit', fields }, span: e.span };
 }
 
 function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolved {
@@ -400,6 +503,7 @@ export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): 
       case 'block': stack.push(...e.defs.map(d => d.expr), e.result); break;
       case 'record': stack.push(...e.fields.map(f => f.expr)); break;
       case 'field': stack.push(e.of); break;
+      case 'with': stack.push(e.base, e.rec); break;
       default: break;
     }
   }

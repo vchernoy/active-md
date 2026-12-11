@@ -21,6 +21,12 @@ export type Expr = Preparation & (
    */
   | { kind: 'record'; fields: RecordField[]; span: Span }
   | { kind: 'field'; of: Expr; name: string; nameSpan: Span; span: Span }
+  /**
+   * `base with rec` replaces fields; `base with new rec` adds them (#323). `opSpan`: the `with` (and
+   * `new`). `names`: the right side's fields, known from its type, so that each side is evaluated
+   * only when a field it supplies is read.
+   */
+  | { kind: 'with'; base: Expr; rec: Expr; add: boolean; opSpan: Span; span: Span; names?: readonly string[] }
 );
 
 export type RecordField = { name: string; nameSpan: Span; expr: Expr };
@@ -28,7 +34,8 @@ export type RecordField = { name: string; nameSpan: Span; expr: Expr };
 /** A record's shape: its fields in written order, each a number or a nested record (#298). */
 export type Shape = ReadonlyMap<string, 'number' | Shape>;
 
-export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: Span };
+/** `scopeOnly`: a placeholder that only restores a block's names around a checked-but-unused expression (#324); never warned about. */
+export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: Span; scopeOnly?: true };
 
 /**
  * `fn name(params) { … }` (#275). The body is a block evaluated in its own scope: parameters, its

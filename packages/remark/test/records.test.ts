@@ -94,4 +94,14 @@ describe('records in documents', () => {
     expect(r.messages.map(m => m.message)).toEqual(['this is a record { q }; use one of its fields, such as .q']);
     expect(text(r.html)).toContain('B 2');
   });
+
+  it('reads fields of derived records in :value, math and when (#323)', () => {
+    const fns = '```calc\nfn older(s) { s with { age: s.age + 1 } }\n```\n\n';
+    const r = render(calc + fns + 'A :value[older(student).age] I :value[(student with new { tax: 7 }).tax] $$ {{ (limits with { lim: 20 }).lim }} $$\n\n:::when[(limits with { lim: rate }).lim > 3]\nFast\n:::');
+    expect(r.messages).toEqual([]);
+    expect(text(r.html)).toContain('A 26 I 7');
+    expect(text(r.html)).toContain('20');
+    const bad = render(calc + fns + 'Bad :value[student with { agee: 1 }].');
+    expect(bad.messages).toMatchObject([{ severity: 'error', message: expect.stringMatching(/"student" has no field "agee"; did you mean "age"\? Use with new/), line: 11 }]);
+  });
 });

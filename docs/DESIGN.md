@@ -110,6 +110,8 @@ It's built for authors writing prose, not for programmers writing code.
 7. **Control reachability is checked statically.** Through all transitive definitions and enclosing conditions, an input that can hide every one of its controls is an error. A control outside the gating block makes it valid. Cross-block cycles are warnings; the check does not prove conditions satisfiable.
 8. **Prefer values to zero-parameter functions.** `fn y() { … }` is allowed, but `y = …` means the same thing: values are already live.
 
+Block-local usage diagnostics refer to the authored block: when a record becomes separate numeric field definitions, uses across those copies are combined. A genuinely unused local is warned about once at its source declaration (#325).
+
 ## 4. The calc language
 
 ### 4.1 Lexical rules

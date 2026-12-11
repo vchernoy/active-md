@@ -354,6 +354,9 @@ type RefContext = {
   /** Every block-local name seen, for the "local to a block" hint on unknown names. */
   locals?: Map<string, Span>;
   scope?: Scope;
+  /** Source-local evidence shared by copies of a flattened record block (#325). */
+  onLocalUse?: (span: Span) => void;
+  onUnusedLocal?: (warning: Diagnostic) => void;
 };
 
 /**
@@ -366,7 +369,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     case 'num': return;
     case 'ref': {
       for (let s = context.scope; s; s = s.parent) {
-        if (s.visible.has(expr.name)) { s.used.add(expr.name); return; }
+        if (s.visible.has(expr.name)) { s.used.add(expr.name); context.onLocalUse?.(s.names.get(expr.name)!); return; }
         const at = s.names.get(expr.name);
         // A block that defines a name never reads an outer one with that name (rules 5 and 6).
         if (at) {
@@ -427,7 +430,8 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         const used = dot < 0 ? scope.used.has(d.name) : expr.defs.some(x => x.name.startsWith(`${local}.`) && scope.used.has(x.name));
         if (used) continue;
         warned.add(local);
-        context.warnings?.push({ severity: 'warning', span: d.nameSpan, message: `the local "${local}" is not used by the block's result` });
+        const warning: Diagnostic = { severity: 'warning', span: d.nameSpan, message: `the local "${local}" is not used by the block's result` };
+        if (context.onUnusedLocal) context.onUnusedLocal(warning); else context.warnings?.push(warning);
       }
     }
   }
@@ -660,6 +664,20 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[]): Raw[]
  */
 export function parse(blocks: readonly { id: string; text: string; line?: number }[], limits: Limits = DEFAULT_LIMITS): Program {
   const diagnostics: Diagnostic[] = [];
+  // A source block can occur in several flattened field definitions. Uses in any copy count,
+  // including scope-only copies that retain discarded fields for validation (#325).
+  const localKey = (span: Span): string => JSON.stringify([span.block, span.start, span.end]);
+  const usedLocals = new Set<string>();
+  const unusedLocals = new Map<string, Diagnostic>();
+  const localContext = (name: string): RefContext => ({
+    onLocalUse: span => { usedLocals.add(localKey(span)); },
+    onUnusedLocal: warning => {
+      const key = localKey(warning.span!);
+      if (unusedLocals.has(key)) return;
+      const diagnostic = { ...warning, name };
+      unusedLocals.set(key, diagnostic); diagnostics.push(diagnostic);
+    },
+  });
   const total = blocks.reduce((n, b) => n + b.text.length, 0);
   const emptySpan: Span = { block: blocks[0]?.id ?? '', start: 0, end: 0, line: 1, column: 1 };
   if (total > limits.maxSourceLength) {
@@ -714,7 +732,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       for (const expr of expressions) {
         const refs = new Map<string, Span>();
         const calls: Call[] = [];
-        collectRefs(expr, refs, problems, { warnings, locals, calls });
+        collectRefs(expr, refs, problems, { warnings, locals, calls, ...localContext(r.name) });
         checkCalls(calls, undefined, names, firstAt, functions, problems);
         if (!problems.length) tooDeep(bindCalls(expr, functions), calls, maxNesting, problems);
         for (const [ref, span] of refs) {
@@ -760,7 +778,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     const warnings: Diagnostic[] = [];
     const calls: Call[] = [];
     const scope = r.kind === 'function' ? functionScope(r, problems) : undefined;
-    collectRefs(r.kind === 'function' ? r.body : r.expr, refs, problems, { warnings, locals, calls, ...(scope ? { scope } : {}) });
+    collectRefs(r.kind === 'function' ? r.body : r.expr, refs, problems, { warnings, locals, calls, ...localContext(r.name), ...(scope ? { scope } : {}) });
     if (r.kind === 'function') {
       r.params.forEach((param, i) => {
         if (!scope!.used.has(param) && scope!.names.get(param) === r.paramSpans[i])
@@ -811,7 +829,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     for (const i of indices) for (const d of definitions[i]!.deps) deps.add(d);
     for (const i of indices) definitions[i] = { ...definitions[i]!, deps };
   }
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), names, broken, diagnostics });
+  const suppressed = new Set([...unusedLocals].filter(([key]) => usedLocals.has(key)).map(([, diagnostic]) => diagnostic));
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d)) });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */

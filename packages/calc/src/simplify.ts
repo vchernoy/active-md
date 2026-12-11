@@ -320,13 +320,23 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     // Fold only successful closed expressions using the language evaluator.
     // Errors remain expressions, retaining their original diagnostic spans.
     if (!references(next).size) {
-      // A comparison of records in a function body has no static cost (#327): its shape comes from
-      // the call. Closed, it is evaluated here like any other expression, charged to the same
-      // budget, and the folded constant keeps the steps that evaluation took (#336).
       const bound = cost(next);
-      const before = budget.remaining();
-      const result = evaluateExpr(next, () => undefined, budget);
-      if (result.kind === 'value') return literal(next, result.value, Number.isFinite(bound) ? bound : before - budget.remaining());
+      if (Number.isFinite(bound)) {
+        const result = evaluateExpr(next, () => undefined, budget);
+        if (result.kind === 'value') return literal(next, result.value);
+      } else {
+        // A comparison of records in a function body has no static cost (#327): its shape comes
+        // from the call. Closed, it is tried on a budget of its own, as big as what is left, and
+        // charged only if it succeeds, so one that is too big can't use up the budget of later
+        // definitions. The folded constant keeps the steps evaluation took (#336).
+        const trial = new Budget(budget.remaining(), budget.room());
+        const result = evaluateExpr(next, () => undefined, trial);
+        if (result.kind === 'value') {
+          const steps = budget.remaining() - trial.remaining();
+          budget.step(steps);
+          return literal(next, result.value, steps);
+        }
+      }
     }
     return next;
   };

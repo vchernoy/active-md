@@ -91,6 +91,15 @@ describe('1. document', () => {
     let big = 'fn g(n) { x0 = { a: n }';
     for (let i = 1; i <= 40; i++) big += `; x${i} = { l: x${i - 1}, r: x${i - 1} }`;
     expect(errors(program(`${big}; x40 == x40 }\ninput n = 1 in 0..g(1)`).diagnostics).map(d => d.message)).toEqual(['the calculation took too many steps (limit 1000000)']);
+    // It is tried on a budget of its own, so it doesn't use up the budget of later, unrelated bounds (#341 review).
+    const later = program(`${big}; x40 == x40 }\nk = g(1)\nlim = 5\ninput m = 1 in 0..lim\ninput p = 1 in 0..lim * 2 + 1`);
+    expect(errors(later.diagnostics)).toEqual([]);
+    expect(later.inputs.map(i => i.range)).toEqual([{ min: 0, max: 5 }, { min: 0, max: 11 }]);
+    expect(value(later, 'k')).toEqual({ kind: 'error', message: 'the calculation took too many steps (limit 1000000)' });
+    // A folded comparison next to a constant name in a bound (on main: `unknown name "lim"`).
+    const mixed = program(`${same}\nlim = 5\ninput m = 1 in 0..lim * same({ v: 1 }, { v: 1 })`);
+    expect(mixed.diagnostics).toEqual([]);
+    expect(mixed.inputs[0]?.range).toEqual({ min: 0, max: 5 });
   });
 });
 

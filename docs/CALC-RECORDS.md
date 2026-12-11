@@ -2,7 +2,7 @@
 
 Status: **design decided (R1–R10), implementation in phases.** Phase 1, literals and field
 access, is implemented (#298, released in 0.21.0). Phase 2, records in user functions, is
-implemented (#316, 0.22 or later). Phase 3, `with` and `with new`, is implemented (#323,
+implemented (#316, unreleased). Phase 3, `with` and `with new`, is implemented (#323,
 unreleased); phases 4 and 5 are not. The overview of all Calc design work is #315.
 
 This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which reserved the brace

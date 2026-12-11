@@ -7,6 +7,10 @@ different types and a function or lambda is applied to each element. It builds o
 and the recursion note ([CALC-RECURSION.md](CALC-RECURSION.md), #295), which proposes `scan`.
 The open choices are listed as questions 1–8, each with a recommendation.
 
+**Proposed first slice** ([#216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131)): arrays whose elements all have one type,
+of any supported type, before any of the mixed-type model below. See "A first slice" near the
+end. The union model stays the research direction for later; it is not rejected.
+
 Baseline: ActiveMD after records phase 1 (#298). Calc values are numbers, and records exist
 only inside the parser.
 
@@ -118,8 +122,10 @@ Comparison follows question 7:
 Applying a function to each element is only checkable if the analysis knows which function is
 applied. So:
 
-- A lambda `(a, b) => expr`, or the name of an `fn`, can only be **passed as an argument**: to the
-  built-ins `map`, `filter`, `reduce` and `scan`, or to a user function.
+- A lambda `(a, b) => expr`, or the name of an `fn`, can only be **passed as an argument**. In the
+  first slice, only to the built-ins `map`, `filter`, `reduce` and `scan`, as DESIGN §4.8 says.
+  Passing one on to a user function, as in the `apply` example below, is a later step that needs
+  its own decision.
 - It can't be **stored** in a name, a record or an array, **returned**, or **chosen** by `if`.
   DESIGN §4.8 already says "They can't be stored in a name".
 - So every call site sees a concrete function. With no recursion, checking a call by
@@ -167,9 +173,9 @@ zero today:
 
 | | Rule | Verdict |
 | --- | --- | --- |
-| A | **Homogeneous arrays:** every element has the same type | Simple, but rejects `map([10, [1, 2, 3]], mul3)`, which can't fail under the recommended operator table |
+| A | **Homogeneous arrays:** every element has the same type | Simple, but rejects `map([10, [1, 2, 3]], mul3)`, which can't fail under the recommended operator table. Proposed as the first slice (see below) |
 | B | **Common fields only:** an array of records gets the fields all elements share | Statically safe, but a missing field silently drops it from the type. Subsumed by the model above, which reports it at the access |
-| C | **Unions with an operation that must fit every member** (the model above) | Recommended |
+| C | **Unions with an operation that must fit every member** (the model above) | Recommended as the longer-term model, after the first slice |
 | D | **Run-time checks only:** an unsupported operation is an error value | The reader finds the error, at some slider value, instead of the author. Against the project's aim |
 
 ## Open questions
@@ -197,6 +203,26 @@ zero today:
    as in Excel's `MAP(array, lambda)`. It reads left to right and chains well. DESIGN §4.8's
    `scan(months, 0, (b, m) => …)` already has this order. Recommended. The lambda arrow stays `=>`,
    as in DESIGN §4.8.
+
+## A first slice
+
+Proposed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131), as a smaller start than the union model:
+
+- **Homogeneous arrays of any supported type.** Arrays of numbers, of records and of arrays all
+  compose, and records can hold arrays. Every element has one type, for records the same exact
+  shape. Two records that are both valid arguments to one field-constrained function can still
+  differ too much to share an array.
+- **Length is not part of the type,** and can depend on an input (`range(1, n)`), within the
+  length limit.
+- **`map(Array<T>, T → U) → Array<U>`** needs no mixed arrays and no operator overloading.
+- **`scan` returns the same state type as its initial value.** The array of states can drive a
+  table, for example one row per year.
+- **Callbacks go only to built-ins,** as DESIGN §4.8 says.
+
+This slice needs internal record values at run time, which may arrive with CALC-RECORDS phase 2
+(see its representation decision). It does not need the public host result for records
+(phase 5, R8). The union model above, and questions 1, 2, 3, 5 and 7, matter only once mixed
+arrays are allowed.
 
 ## Prior art
 

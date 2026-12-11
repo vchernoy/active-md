@@ -279,9 +279,9 @@ describe('4. bindings', () => {
   });
 });
 
-describe('size limit for a non-literal base (post-merge review of #324)', () => {
-  // d(n) returns { v, t } where t has 2^17 numeric leaves: accepted on its own (phase 2 keeps a
-  // function result lazy), and only reading it whole is bounded.
+describe('a large non-literal base (#330, #332)', () => {
+  // d(n) returns { v, t } where t has 2^levels numeric leaves: accepted on its own (phase 2 keeps a
+  // function result lazy). Reading one field of a derive is cheap; turning it into names is bounded.
   const deep = (levels: number) => {
     const defs = ['a0 = {v: n}'];
     for (let i = 1; i <= levels; i++) defs.push(`a${i} = {x: a${i - 1}, y: a${i - 1}}`);
@@ -294,24 +294,29 @@ describe('size limit for a non-literal base (post-merge review of #324)', () => 
     ['an if base', 'y = (if(1, d(1), d(2)) with {v: 2}).v'],
     ['a block base', 'y = ({ q = 1; d(q) } with {v: 2}).v'],
     ['a call on the right', 'y = (d(1) with d(2)).v'],
-  ])('reports the limit instead of throwing for %s', (_name, line) => {
-    const text = `${deep(17)}\n${line}`;
-    let p!: Program;
-    expect(() => { p = program(text); }).not.toThrow();
-    expect(errors(p.diagnostics).map(d => d.message)).toEqual([expect.stringMatching(limit)]);
-    expect(() => evaluate(p)).not.toThrow();
+    ['with new', 'y = (d(1) with new {w: 2}).w'],
+  ])('reads one field of a derive on %s without flattening its record-valued siblings (#332)', (_name, line) => {
+    const p = program(`${deep(17)}\n${line}`);
+    expect(p.diagnostics).toEqual([]);
+    expect(value(p, 'y')).toEqual(num(2));
   });
 
-  it('bounds a binding expression too', () => {
+  it('reads one field in a binding too, and at 40 levels', () => {
     const p = program(deep(17));
-    expect(parseExpression(p, '(d(1) with {v: 2}).v').diagnostics.map(d => d.message)).toEqual([expect.stringMatching(limit)]);
-    expect(() => createSession(p).compile('(d(1) with {v: 2}).v')).not.toThrow();
+    expect(parseExpression(p, '(d(1) with {v: 2}).v').diagnostics).toEqual([]);
+    expect(createSession(p).compile('(d(1) with {v: 2}).v').evaluate()).toEqual(num(2));
+    // 2^40 numeric fields: a bound that depended on the record's size could not pass this.
+    expect(value(program(`${deep(40)}\ny = (d(1) with {v: 2}).v`), 'y')).toEqual(num(2));
   });
 
-  it('stays fast for a much deeper base', () => {
-    const started = Date.now();
-    expect(errors(program(`${deep(40)}\ny = (d(1) with {v: 2}).v`).diagnostics).map(d => d.message)).toEqual([expect.stringMatching(limit)]);
-    expect(Date.now() - started).toBeLessThan(5000);
+  it('still bounds a derive that becomes names, and still checks the names in a dropped base', () => {
+    for (const [line, name] of [['y = d(1) with {v: 2}', 'y'], ['y = { q = d(1) with {v: 3}; q.v }', 'q']] as const) {
+      const errs = errors(program(`${deep(17)}\n${line}`).diagnostics);
+      expect(errs).toEqual([expect.objectContaining({ name: 'y', message: expect.stringMatching(new RegExp(`^"${name}" would be a record with \\d+ ${limit.source}`)) })]);
+    }
+    expect(errors(program(`${deep(17)}\ny = (d(missing) with {v: 2}).v`).diagnostics).map(d => d.message)).toEqual(['unknown name "missing"']);
+    // A record literal is still bounded as written (phase 1).
+    expect(errors(program(`${deep(17)}\ny = ({ v: 1, t: d(1).t } with {v: 2}).v`).diagnostics).map(d => d.message)).toEqual([expect.stringMatching(limit)]);
   });
 
   it('still allows a with on a small call result', () => {

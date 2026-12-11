@@ -158,7 +158,7 @@ function project(form: Form, field: string, type: 'number' | Shape, span: Span, 
       const defs: LocalDefinition[] = [];
       for (const [name, other] of form.fields) {
         if (name === field) continue;
-        const exprs = other.t === 'record' ? fieldsOf(name, other).map(([, e]) => e) : [other.expr];
+        const exprs = [checked(other)];
         for (const expr of exprs) defs.push({ name: `${UNREAD}${defs.length}`, nameSpan: expr.span, expr, span: expr.span });
       }
       if (!defs.length) return chosen;
@@ -348,7 +348,7 @@ function literalFields(form: Form, name: string): Expr[] {
   switch (form.k) {
     case 'lit': {
       const old = form.fields.get(name);
-      return !old ? [] : old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr];
+      return !old ? [] : [checked(old)];
     }
     case 'if': return form.values.flatMap(v => literalFields(v, name));
     // The block's locals are in scope for its result: keep their names around each expression,
@@ -404,10 +404,9 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     const why = sameType(old, type);
     if (why) return fail(fieldSpan(e.rec, name), `with can't change the type of "${name}": ${why}`);
   }
+  // The size of a derived record is bounded where it becomes names (`tooManyFields`); reading one
+  // field never flattens the others (#332), so a large function result can still be patched and read.
   const shape: Shape = e.add ? new Map([...base.shape, ...rec.shape]) : base.shape;
-  // Both forms: a replacing `with` keeps the base's whole shape, and a non-literal base (a call,
-  // an if or a block) is flattened field by field below, so its size must be bounded here too.
-  if (leaves(shape) > MAX_LEAVES) return fail(e.span, `this record has ${leaves(shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})`);
   const fields = new Map<string, Resolved>();
   for (const [name, type] of shape) {
     const own = rec.shape.get(name);
@@ -479,6 +478,15 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
   }
   if (result.t === 'record') return { ...result, form: { k: 'block', defs, result: result.form }, span: e.span };
   return { t: result.t, expr: { ...e, defs, result: result.expr } };
+}
+
+/**
+ * An expression kept only to be checked (names, calls, scope; never evaluated): a number's own
+ * expression, or a record as one record expression rather than one per numeric field, so a record
+ * with exponentially many fields costs no more than its source (#332).
+ */
+function checked(r: Resolved): Expr {
+  return r.t === 'record' ? toExpr(r) : r.expr;
 }
 
 /** A record as a run-time record value (#316), to pass to a function. */

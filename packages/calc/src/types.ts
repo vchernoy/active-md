@@ -97,6 +97,11 @@ export type Program = {
    * not a definition: each numeric field is one, named with dots (`q.state.balance`).
    */
   records?: ReadonlyMap<string, Shape>;
+  /**
+   * Value names whose type is unknown because they read a name with an error (#331): reading a
+   * field of one reports nothing more, and evaluation gives "depends on an error in …".
+   */
+  untyped?: ReadonlySet<string>;
   /** Valid user functions (#275), in document order. Functions have no result of their own. */
   functions?: ReadonlyMap<string, UserFunction>;
   names: ReadonlyMap<string, NameInfo>;

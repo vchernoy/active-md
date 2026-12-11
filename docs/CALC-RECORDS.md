@@ -196,6 +196,10 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
 
 ## Diagnostics
 
+An error is reported once, where it is. A value that depends on a name with an error has an
+unknown type, so reading its fields, deriving from it or using it as an `if` branch adds no
+diagnostic of its own. Evaluation reports "depends on an error in …" instead (#331, #334).
+
 All positioned:
 
 - literal: duplicate field; missing `:` or value; a reserved word as a field name; more than 64

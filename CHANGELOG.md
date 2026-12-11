@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Playground: changing or replacing source clears Include my quiz answers, so a new quiz needs a fresh sharing opt-in. Switching Edit/View on unchanged source retains the choice (#338).
+
 - Calc: an input bound that uses a comparison of records through a function, such as `0..lim * same({v: 1}, {v: 1})`, is now a constant when it evaluates within the step limit. Before, it falsely reported `unknown name "lim"` for a constant defined just above. If it can't be evaluated, the real error is shown (for example the step limit or a division by zero) (#346).
 - Calc: a comparison of constant records through a function folds to a constant (#336), so `input n = 1 in 0..same({v: 1}, {v: 1})` works with `fn same(a, b) { a == b }`, as `0..({v: 1} == {v: 1})` already did. The folded constant records the steps its evaluation took; a definition like `ok = same({v: 1}, {v: 1})` still runs the comparison when evaluated, so the host's step limit is unchanged. A comparison too big for the budget is not folded.
 - Calc: `RecordResult`'s `kind` and `fields` are `readonly` in TypeScript (#337), matching the frozen entry `session.get` shares, so a typed host can't write to it. Code that only reads it needs no change.

@@ -117,7 +117,19 @@ function neededLocals(e: Extract<Expr, { kind: 'block' }>): Set<string> {
  */
 function projectBody(body: Expr, field: string, nameSpan: Span): Expr {
   if (body.kind === 'record') return body.fields.find(f => f.name === field)!.expr;
-  if (body.kind === 'block') return { ...body, result: projectBody(body.result, field, nameSpan) };
+  if (body.kind === 'block') {
+    // A result that names one of the block's locals (`t = { … }; t`, or an alias `tmp = r; tmp`)
+    // projects through that local's expression. Locals are single-assignment and no later local
+    // of the block can hide a name the expression reads, so it means the same as the block's result.
+    let result = body.result;
+    for (let i = 0; i < body.defs.length && result.kind === 'ref'; i++) {
+      const name = result.name;
+      const named = body.defs.find(d => d.name === name);
+      if (!named) break;
+      result = named.expr;
+    }
+    return { ...body, result: projectBody(result, field, nameSpan) };
+  }
   return { kind: 'field', of: body, name: field, nameSpan, span: body.span };
 }
 

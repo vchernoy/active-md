@@ -279,6 +279,15 @@ describe('3. evaluation and hosts', () => {
     expect(value(p, 'x')).toEqual(num(Array.from({ length: 60 }, (_, i) => (i % 30) + i).reduce((a, b) => a + b, 0)));
   });
 
+  it('keeps a field constant through a field reader and through a local in the body (#320 review follow-up)', () => {
+    const head = 'input rate = 5 in 0..20\nfn getMax(r) { r.max }\nfn localPass(r) { tmp = r; tmp }\nfn mk(r) { t = { a: r.x, b: rate }; t }\nfn chain(r) { u = r; v = u; v }\n';
+    const p = program(`${head}input a = 1 in 0..getMax({ max: 100, other: rate })\ninput b = 1 in 0..localPass({ max: 50, other: rate }).max\ninput c = 1 in 0..mk({ x: 7 }).a\ninput d = 1 in 0..chain({ max: 9, other: rate }).max`);
+    expect(p.diagnostics).toEqual([]);
+    expect(['a', 'b', 'c', 'd'].map(n => p.inputs.find(i => i.name === n)?.range?.max)).toEqual([100, 50, 7, 9]);
+    for (const live of ['localPass({ max: 50, other: rate }).other', 'mk({ x: 7 }).b', 'getMax({ max: rate, other: 1 })'])
+      expect(onlyError(`${head}input n = 1 in 0..${live}`).message).toMatch(/depends on input "rate"/);
+  });
+
   it('a 530A year step: balance, basis and tax pass together with the same results', () => {
     const numeric = program([
       'input rate = 7 in 0..20',

@@ -1,6 +1,6 @@
 import { builtin, constant } from './builtins.js';
 import { Budget, evaluateExpr } from './evaluate.js';
-import { DEFAULT_LIMITS, type Expr, type Program, type Range, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 type Fact = { value?: number; range?: Range };
 type Simplified = { expr: Expr; deps: ReadonlySet<string>; constant?: number };
@@ -40,8 +40,8 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
       }
       return 1 + Math.max(deepest, nesting(e.result, scope));
     }
-    case 'record':
-    case 'field': throw new Error('records are resolved by the parser (#298)');
+    case 'record': return 1 + Math.max(...e.fields.map(f => n(f.expr)));
+    case 'field': return 1 + n(e.of);
   }
 }
 
@@ -53,6 +53,12 @@ function callsFunction(e: Expr): boolean {
 }
 /** Functions prepared against a program's constants (#275), shared by its definitions and bindings. */
 const preparedFunctions = new WeakMap<Program, Map<string, UserFunction>>();
+/**
+ * Functions whose bodies are already prepared: prepared functions and their specialised or
+ * projected copies (#316). A copy keeps its function's name but not its meaning, so it is never
+ * looked up by name again.
+ */
+const ready = new WeakSet<UserFunction>();
 /** At most this many specialised copies per expression; further calls keep the prepared function. */
 const MAX_SPECIALISATIONS = 64;
 const bodyCosts = new WeakMap<UserFunction, number>();
@@ -69,7 +75,8 @@ function bodyCost(fn: UserFunction): number {
 }
 const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
   : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
-  : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result] : [];
+  : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result]
+  : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of] : [];
 
 /**
  * Free references remaining after simplification; block locals are bound (source validation happens
@@ -102,6 +109,16 @@ function neededLocals(e: Extract<Expr, { kind: 'block' }>): Set<string> {
   return needed;
 }
 
+/**
+ * A function body reduced to one field of the record it returns (#316): that field's expression
+ * for a record literal, otherwise a field read on the body's result.
+ */
+function projectBody(body: Expr, field: string, nameSpan: Span): Expr {
+  if (body.kind === 'record') return body.fields.find(f => f.name === field)!.expr;
+  if (body.kind === 'block') return { ...body, result: projectBody(body.result, field, nameSpan) };
+  return { kind: 'field', of: body, name: field, nameSpan, span: body.span };
+}
+
 /** Block locals in scope: a proven value, or null for a live local. */
 type Locals = ReadonlyMap<string, number | null>;
 
@@ -110,10 +127,12 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
   let specialisations = 0;
   /** A function's body with constants folded and its live free names; parameters stay live. */
   const prepare = (fn: UserFunction): UserFunction => {
-    const ready = prepared.get(fn.name);
-    if (ready) return ready;
+    if (ready.has(fn)) return fn;
+    const done = prepared.get(fn.name);
+    if (done) return done;
     const body = visit(fn.body, new Map(fn.params.map(p => [p, null])));
     const next = { ...fn, body, free: references(body, new Set(), new Set(fn.params)) };
+    ready.add(next);
     prepared.set(fn.name, next);
     return next;
   };
@@ -134,6 +153,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     const body = visit(fn.body, new Map(fn.params.map((p, i) => [p, constants[i]!])));
     const live = fn.params.filter((_, i) => constants[i] === null);
     const copy: UserFunction = { ...fn, body, free: references(body, new Set(), new Set(live)) };
+    ready.add(copy);
     const steps = (e.steps ?? 1) + args.reduce((n, a) => n + (a.kind === 'num' ? cost(a) : 0), 0);
     return { ...e, args: args.map(a => (a.kind === 'num' ? { ...a, steps: 0 } : a)), target: copy, steps };
   };
@@ -216,7 +236,34 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       // A call whose function reads only constants and whose arguments are all constant folds below.
       if (references(next).size) next = specialise(e, fn, args) ?? next;
     } else if (e.kind === 'call') next = { ...e, args: e.args.map(a => visit(a, scope)) };
-    else throw new Error('records are resolved by the parser (#298)');
+    // A record value (#316) is never folded: only numbers are.
+    else if (e.kind === 'record') return { ...e, fields: e.fields.map(f => ({ ...f, expr: visit(f.expr, scope) })) };
+    else {
+      const of = visit(e.of, scope);
+      // A field of a record literal is that field's own expression; the other fields are never read.
+      if (of.kind === 'record') {
+        const chosen = of.fields.find(f => f.name === e.name)!.expr;
+        return { ...chosen, steps: (chosen.steps ?? 1) + (e.steps ?? 1) + (of.steps ?? 1) };
+      }
+      next = { ...e, of };
+      // A field of a call reads only that field: call a copy of the function that computes just
+      // the field, so arguments only the other fields read are neither evaluated nor dependencies
+      // (#316). A function that passes a parameter through (`fn pass(r) { r }`) reads the field of
+      // that argument directly, so a constant field stays constant.
+      if (of.kind === 'call' && of.target) {
+        const body = visit(projectBody(of.target.body, e.name, e.nameSpan), new Map(of.target.params.map(p => [p, null])));
+        const param = body.kind === 'field' && body.of.kind === 'ref' ? of.target.params.indexOf(body.of.name) : -1;
+        if (body.kind === 'field' && param >= 0) {
+          const inlined = visit({ ...body, of: of.args[param]! }, scope);
+          return { ...inlined, steps: (inlined.steps ?? 1) + (of.steps ?? 1) + (e.steps ?? 1) };
+        }
+        const copy: UserFunction = { ...of.target, body, free: references(body, new Set(), new Set(of.target.params)) };
+        ready.add(copy);
+        const args = of.args.map((a, i): Expr => (reads(copy, i) ? a : { kind: 'num', value: 0, span: a.span, steps: 0 }));
+        next = { ...of, args, target: copy, steps: (of.steps ?? 1) + (e.steps ?? 1) };
+        if (references(next).size) next = specialise(next, copy, args) ?? next;
+      }
+    }
     // Fold only successful closed expressions using the language evaluator.
     // Errors remain expressions, retaining their original diagnostic spans.
     if (!references(next).size) {

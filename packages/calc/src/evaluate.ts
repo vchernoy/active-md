@@ -1,7 +1,8 @@
 import { builtin, constant } from './builtins.js';
 import { DEFAULT_LIMITS, type Expr, type Limits, type Program, type Result, type Span, type UserFunction } from './types.js';
 
-class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>) { super(result.message); } }
+/** `inFunction`: the message already names the function whose body the error is in (#286). */
+class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
 
 export type Lookup = (name: string) => Result | undefined;
 
@@ -29,17 +30,34 @@ function finite(x: number, expr: Expr): number {
  * A call frame (#275) holds a function's parameters. It has no parent, so a body never sees the
  * caller's locals, and each argument is evaluated in the caller's frame on first use (call by need).
  */
-type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, number>; parent?: Frame; call?: { caller: Frame | undefined } };
+type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, Value>; parent?: Frame; call?: { caller: Frame | undefined; fn: UserFunction; expr: Extract<Expr, { kind: 'call' }> } };
 
-function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): number {
+/**
+ * A record at run time (#316): each field is evaluated where the record was written, on first
+ * read, then reused. Records exist only inside one evaluation; results are always numbers.
+ */
+type RecordValue = { fields: ReadonlyMap<string, { expr: Expr; frame: Frame | undefined; value?: Value }> };
+type Value = number | RecordValue;
+
+function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.enter();
   try { return evalNode(expr, lookup, budget, frame); }
   finally { budget.leave(); }
 }
 
-function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): number {
+/**
+ * The type checker (#316) proves which values are numbers. Where a name with an error left a type
+ * open, evaluation reaches that error first; this is defence in depth, so evaluation never throws.
+ */
+function num(v: Value, e: Expr): number {
+  if (typeof v !== 'number') throw new EvalError({ kind: 'error', message: 'this is a record; use one of its fields', span: e.span });
+  return v;
+}
+
+function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.step(expr.steps ?? 1);
-  const ev = (e: Expr): number => evalExpr(e, lookup, budget, frame);
+  const value = (e: Expr): Value => evalExpr(e, lookup, budget, frame);
+  const ev = (e: Expr): number => num(value(e), e);
   switch (expr.kind) {
     case 'num': return expr.value;
     case 'ref': {
@@ -62,9 +80,9 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): nu
     case 'not': return Number(ev(expr.arg) === 0);
     case 'if': {
       for (let i = 0; i < expr.args.length - 1; i += 2) {
-        if (ev(expr.args[i]!) !== 0) return ev(expr.args[i + 1]!);
+        if (ev(expr.args[i]!) !== 0) return value(expr.args[i + 1]!);
       }
-      return ev(expr.args[expr.args.length - 1]!);
+      return value(expr.args[expr.args.length - 1]!);
     }
     case 'bin': {
       const left = ev(expr.left);
@@ -91,8 +109,27 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): nu
       for (const d of expr.defs) if (!defs.has(d.name)) defs.set(d.name, d.expr);
       return evalExpr(expr.result, lookup, budget, { defs, values: new Map(), ...(frame ? { parent: frame } : {}) });
     }
-    case 'record':
-    case 'field': throw new Error('records are resolved by the parser (#298)');
+    case 'record': {
+      const fields = new Map<string, { expr: Expr; frame: Frame | undefined }>();
+      for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
+      return { fields };
+    }
+    case 'field': {
+      const of = value(expr.of);
+      const field = typeof of === 'number' ? undefined : of.fields.get(expr.name);
+      if (!field) throw new EvalError({ kind: 'error', message: typeof of === 'number' ? `this is a number, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
+      if (field.value === undefined) {
+        // A field of a function's result may be read after the call returned: an error in it
+        // still names that function and call.
+        try { field.value = evalExpr(field.expr, lookup, budget, field.frame); }
+        catch (e) {
+          let f = field.frame;
+          while (f && !f.call) f = f.parent;
+          throw f?.call ? inFunction(e, f.call.fn, f.call.expr) : e;
+        }
+      }
+      return field.value;
+    }
   }
 }
 
@@ -100,20 +137,26 @@ const within = (span: Span | undefined, outer: Span): boolean =>
   !!span && span.block === outer.block && span.start >= outer.start && span.end <= outer.end;
 
 /** Call a user function (#275): bind the parameters lazily and evaluate the body in its own scope. */
-function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: Lookup, budget: Budget, caller: Frame | undefined): number {
+function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: Lookup, budget: Budget, caller: Frame | undefined): Value {
   // parse() checks arity; a mismatch here is a bug in a hand-built tree, never silent.
   if (expr.args.length !== fn.params.length) throw new EvalError({ kind: 'error', message: `${fn.name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
   const defs = new Map(fn.params.map((p, i) => [p, expr.args[i]!] as const));
   try {
-    return evalExpr(fn.body, lookup, budget, { defs, values: new Map(), call: { caller } });
+    return evalExpr(fn.body, lookup, budget, { defs, values: new Map(), call: { caller, fn, expr } });
   } catch (e) {
-    // An error inside the body says which call reached it: the call's line when it is in a calc block,
-    // otherwise (a binding, shown where the call is) only the function (#286). Errors in the arguments
-    // are the caller's own.
-    if (e instanceof EvalError && within(e.result.span, fn.span))
-      throw new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}${expr.site !== undefined ? `, called on line ${expr.site}` : ''})` });
-    throw e;
+    throw inFunction(e, fn, expr);
   }
+}
+
+/**
+ * An error inside a function's body says which call reached it: the call's line when it is in a
+ * calc block, otherwise (a binding, shown where the call is) only the function (#286). Errors in
+ * the arguments are the caller's own. The innermost function names it, once.
+ */
+function inFunction(e: unknown, fn: UserFunction, expr: Extract<Expr, { kind: 'call' }>): unknown {
+  if (e instanceof EvalError && !e.inFunction && within(e.result.span, fn.span))
+    return new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}${expr.site !== undefined ? `, called on line ${expr.site}` : ''})` }, true);
+  return e;
 }
 
 function binary(expr: Extract<Expr, { kind: 'bin' }>, a: number, b: number): number {
@@ -148,7 +191,10 @@ export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEF
   try {
     // A tight budget, a nesting limit the source might reach (#275), or a failed name: evaluate the original.
     if (expr.source && (budget.remaining() < (expr.sourceCost ?? Infinity) || budget.room() < (expr.sourceDepth ?? 0) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
-    return { kind: 'value', value: evalExpr(expr, lookup, budget) };
+    const value = evalExpr(expr, lookup, budget);
+    // The parser resolves every statement and binding to a number; only a hand-built tree gets here.
+    if (typeof value !== 'number') return { kind: 'error', message: 'the result is a record; use one of its fields', span: expr.span };
+    return { kind: 'value', value };
   } catch (e) {
     if (e instanceof EvalError) return e.result;
     throw e;

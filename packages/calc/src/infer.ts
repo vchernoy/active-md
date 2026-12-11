@@ -1,0 +1,414 @@
+import { builtin, constant } from './builtins.js';
+import { describe, distance, fieldList, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
+import type { Diagnostic, Expr, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
+
+/**
+ * Types for user functions (#316, records phase 2): Hindley–Milner-style inference over the closed
+ * set of Calc constraints.
+ *
+ * Each parameter starts as a fresh type variable. The body adds constraints: operators and
+ * built-ins need numbers, a field access needs a record with that field, the branches of an `if`
+ * must have the same type, and a call to an earlier function must fit that function's signature.
+ * A variable's `needs` are the fields read from it, so a function accepts any record that has at
+ * least those fields (open requirements), while every record value has an exact shape.
+ *
+ * The result is a signature, checked at each call with fresh copies of its variables. Checking
+ * never depends on the simplifier or its specialisation cap: it runs once per function and once
+ * per call.
+ */
+
+/** At most this many levels of nested records in an inferred type. */
+export const MAX_TYPE_DEPTH = 64;
+/** At most this many distinct parts (records, fields' types, variables) in a function's signature. */
+export const MAX_TYPE_PARTS = 2000;
+/**
+ * A type grew past the limits. Types can double at every call (`fn d(r) { { a: r, b: r } }`
+ * applied to itself), so every pass over a type is bounded by depth and the signature by size.
+ */
+class TooLarge extends Error {}
+const tooLarge = (): never => { throw new TooLarge(); };
+const LIMIT_MESSAGE = `records nested more than ${MAX_TYPE_DEPTH} levels deep or more than ${MAX_TYPE_PARTS} parts`;
+
+type T = { k: 'num' } | { k: 'rec'; fields: Map<string, T> } | { k: 'var'; id: number };
+const NUM: T = { k: 'num' };
+
+class Store {
+  private next = 0;
+  readonly bound = new Map<number, T>();
+  readonly needs = new Map<number, Map<string, T>>();
+  fresh(): T { return { k: 'var', id: this.next++ }; }
+  prune(t: T): T {
+    while (t.k === 'var') {
+      const b = this.bound.get(t.id);
+      if (!b) return t;
+      t = b;
+    }
+    return t;
+  }
+  needsOf(t: Extract<T, { k: 'var' }>): Map<string, T> {
+    let n = this.needs.get(t.id);
+    if (!n) this.needs.set(t.id, n = new Map());
+    return n;
+  }
+}
+
+/** How a type reads in a message. */
+function show(store: Store, t: T): string {
+  t = store.prune(t);
+  if (t.k === 'num') return 'a number';
+  if (t.k === 'rec') return `a record { ${[...t.fields.keys()].join(', ')} }`;
+  const needs = [...(store.needs.get(t.id)?.keys() ?? [])];
+  return needs.length ? `a record with ${needs.map(n => `"${n}"`).join(', ')}` : 'any value';
+}
+
+/** Whether variable `id` occurs in `t`, including the fields other variables need. Iterative: types can be deep. */
+function occurs(store: Store, id: number, t: T): boolean {
+  const seen = new Set<T>();
+  const stack = [t];
+  while (stack.length) {
+    const u = store.prune(stack.pop()!);
+    if (seen.has(u)) continue;
+    seen.add(u);
+    if (u.k === 'var') {
+      if (u.id === id) return true;
+      stack.push(...(store.needs.get(u.id)?.values() ?? []));
+    } else if (u.k === 'rec') stack.push(...u.fields.values());
+  }
+  return false;
+}
+
+/**
+ * Make `actual` fit `expected`. Returns why it can't, phrased about `actual` ("has no field "x"",
+ * "is a number, but a record { a } is needed"), or undefined. Shared subtrees are compared once.
+ */
+function unify(store: Store, expected: T, actual: T, seen = new Set<string>(), depth = 0): string | undefined {
+  if (depth > MAX_TYPE_DEPTH) tooLarge();
+  const e = store.prune(expected), a = store.prune(actual);
+  if (e === a) return undefined;
+  if (e.k === 'var' && a.k === 'var' && e.id === a.id) return undefined;
+  if (e.k === 'var') return bind(store, e, a, false, seen, depth);
+  if (a.k === 'var') return bind(store, a, e, true, seen, depth);
+  if (e.k === 'num' && a.k === 'num') return undefined;
+  if (e.k !== a.k) return `is ${show(store, a)}, but ${show(store, e)} is needed`;
+  const er = e as Extract<T, { k: 'rec' }>, ar = a as Extract<T, { k: 'rec' }>;
+  const key = `${idOf(er)}:${idOf(ar)}`;
+  if (seen.has(key)) return undefined;
+  seen.add(key);
+  for (const name of er.fields.keys()) if (!ar.fields.has(name)) return `has no field "${name}"`;
+  for (const name of ar.fields.keys()) if (!er.fields.has(name)) return `has a field "${name}" that ${show(store, er)} doesn't have`;
+  for (const [name, t] of er.fields) {
+    const why = unify(store, t, ar.fields.get(name)!, seen, depth + 1);
+    if (why) return `has a field "${name}" that ${why}`;
+  }
+  return undefined;
+}
+const ids = new WeakMap<object, number>();
+let nextId = 0;
+function idOf(o: object): number {
+  let id = ids.get(o);
+  if (id === undefined) ids.set(o, id = nextId++);
+  return id;
+}
+
+/** Bind variable `v` to `t`. `flipped`: `v` is the actual side, so messages are about `t`'s requirement. */
+function bind(store: Store, v: Extract<T, { k: 'var' }>, t: T, flipped: boolean, seen: Set<string>, depth: number): string | undefined {
+  const needs = store.needs.get(v.id);
+  if (occurs(store, v.id, t)) return 'would have to contain itself';
+  if (t.k === 'num') {
+    if (needs?.size) return flipped ? `is used as ${show(store, v)}, but a number is needed` : `is a number, but ${show(store, v)} is needed`;
+    store.bound.set(v.id, t);
+    return undefined;
+  }
+  if (t.k === 'rec') {
+    for (const [name, need] of needs ?? []) {
+      const field = t.fields.get(name);
+      if (!field) return flipped ? `is used with a field "${name}" that ${show(store, t)} doesn't have` : `has no field "${name}"`;
+      const why = flipped ? unify(store, field, need, seen, depth + 1) : unify(store, need, field, seen, depth + 1);
+      if (why) return `has a field "${name}" that ${why}`;
+    }
+    store.bound.set(v.id, t);
+    return undefined;
+  }
+  // Two variables: the target takes over the fields both need. A field that would contain the
+  // merged variable itself (`same(r, r)` with `fn same(x, y) { if(1, x, y.a) }`) has no finite type.
+  store.bound.set(v.id, t);
+  const target = store.needsOf(t);
+  for (const [name, need] of needs ?? []) {
+    if (occurs(store, t.id, need)) return `would need a field "${name}" that contains the record itself`;
+    const have = target.get(name);
+    if (!have) { target.set(name, need); continue; }
+    const why = unify(store, have, need, seen, depth + 1);
+    if (why) return `has a field "${name}" that ${why}`;
+  }
+  return undefined;
+}
+
+/** A store type as a signature type, with variables numbered from 0 in order of appearance. */
+function toSig(store: Store, t: T, ids = new Map<number, number>(), memo = new Map<T, SigType>(), depth = 0): SigType {
+  if (depth > MAX_TYPE_DEPTH || memo.size > MAX_TYPE_PARTS) tooLarge();
+  t = store.prune(t);
+  const done = memo.get(t);
+  if (done) return done;
+  if (t.k === 'num') return { k: 'num' };
+  if (t.k === 'rec') {
+    const fields = new Map<string, SigType>();
+    const out: SigType = { k: 'rec', fields };
+    memo.set(t, out);
+    for (const [name, f] of t.fields) fields.set(name, toSig(store, f, ids, memo, depth + 1));
+    return out;
+  }
+  let id = ids.get(t.id);
+  if (id === undefined) ids.set(t.id, id = ids.size);
+  const needs = new Map<string, SigType>();
+  const out: SigType = { k: 'var', id, needs };
+  memo.set(t, out);
+  for (const [name, n] of store.needs.get(t.id) ?? []) needs.set(name, toSig(store, n, ids, memo, depth + 1));
+  return out;
+}
+
+/** Fresh copies of a signature's variables in `store`. */
+function instantiate(store: Store, sig: Signature): { params: T[]; result: T } {
+  const vars = new Map<number, T>();
+  const memo = new Map<SigType, T>();
+  const go = (s: SigType): T => {
+    const done = memo.get(s);
+    if (done) return done;
+    if (s.k === 'num') return NUM;
+    if (s.k === 'rec') {
+      const fields = new Map<string, T>();
+      const out: T = { k: 'rec', fields };
+      memo.set(s, out);
+      for (const [name, f] of s.fields) fields.set(name, go(f));
+      return out;
+    }
+    let v = vars.get(s.id);
+    if (!v) {
+      vars.set(s.id, v = store.fresh());
+      memo.set(s, v);
+      const needs = store.needsOf(v as Extract<T, { k: 'var' }>);
+      for (const [name, n] of s.needs) needs.set(name, go(n));
+    }
+    return v;
+  };
+  return { params: sig.params.map(go), result: go(sig.result) };
+}
+
+/** A resolver shape as a store type; a field left open by an error elsewhere is a fresh variable. */
+function fromShape(store: Store, shape: Shape, memo = new Map<Shape, T>(), depth = 0): T {
+  if (depth > MAX_TYPE_DEPTH) tooLarge();
+  const done = memo.get(shape);
+  if (done) return done;
+  const fields = new Map<string, T>();
+  const out: T = { k: 'rec', fields };
+  memo.set(shape, out);
+  for (const [name, t] of shape) fields.set(name, isUnknown(shape, name) ? store.fresh() : typeof t === 'string' ? NUM : fromShape(store, t, memo, depth + 1));
+  return out;
+}
+function fromType(store: Store, t: Type): T {
+  return t === 'number' ? NUM : t === 'unknown' ? store.fresh() : fromShape(store, t);
+}
+
+/**
+ * A store type as a resolver type: a number, an exact shape, or unknown if it is still open. A
+ * type stays open only because of an error elsewhere (a name or function with an error). An open
+ * field keeps its record's shape: it is marked unknown, so reading it reports nothing more and
+ * evaluation reaches that error.
+ */
+function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type {
+  if (depth > MAX_TYPE_DEPTH) tooLarge();
+  t = store.prune(t);
+  const done = memo.get(t);
+  if (done) return done;
+  if (t.k === 'num') return 'number';
+  if (t.k === 'var') return 'unknown';
+  const fields = new Map<string, 'number' | Shape>();
+  memo.set(t, fields);
+  for (const [name, f] of t.fields) {
+    const ft = toType(store, f, memo, depth + 1);
+    if (ft === 'unknown') { fields.set(name, 'number'); markUnknown(fields, name); }
+    else fields.set(name, ft);
+  }
+  return fields;
+}
+
+export type Signatures = (fn: string) => Signature | undefined;
+
+/**
+ * Check a call to a function with a known signature, given its arguments' resolver types. Returns
+ * the call's result type and one message per argument that doesn't fit, at that argument.
+ */
+export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { result: Type; problems: { index?: number; message: string }[] } {
+  const store = new Store();
+  const { params, result } = instantiate(store, sig);
+  const problems: { index?: number; message: string }[] = [];
+  try {
+    params.forEach((p, i) => {
+      if (i >= args.length) return;
+      const why = unify(store, p, fromType(store, args[i]!));
+      if (why) problems.push({ index: i, message: `argument ${i + 1} of ${fn} ${why}` });
+    });
+    return { result: problems.length ? 'unknown' : toType(store, result), problems };
+  } catch (e) {
+    if (!(e instanceof TooLarge)) throw e;
+    return { result: 'unknown', problems: [{ message: `the types in this call to ${fn} are too large (${LIMIT_MESSAGE})` }] };
+  }
+}
+
+/** Record expressions built by `recordFromFields`: reading a field of one is that field's name. */
+const built = new WeakSet<Expr>();
+
+/** A record value built from a document record's numeric fields (`acct.balance`, …), for use at run time. */
+export function recordFromFields(name: string, shape: Shape, span: Span): Expr {
+  const e: Expr = {
+    kind: 'record', span,
+    fields: [...shape].map(([field, t]) => ({ name: field, nameSpan: span, expr: typeof t === 'string' ? { kind: 'ref', name: `${name}.${field}`, span } : recordFromFields(`${name}.${field}`, t, span) })),
+  };
+  built.add(e);
+  return e;
+}
+
+type Walked = { t: T; e: Expr };
+
+/**
+ * Infer a function's signature from its body (#316). Also returns the body rewritten for run time:
+ * a document record named in the body becomes a record value built from its numeric fields.
+ */
+export function inferFunction(name: string, at: Span, params: readonly string[], body: Expr, doc: DocTypes, sigs: Signatures):
+  { signature?: Signature; body: Expr; problems: Diagnostic[] } {
+  const store = new Store();
+  const problems: Diagnostic[] = [];
+  /** Names in scope: a type, or null for a block local not defined yet (the parser reports its use). */
+  const scopes: Map<string, T | null>[] = [new Map(params.map(p => [p, store.fresh()]))];
+  const paramTypes = params.map(p => scopes[0]!.get(p)!);
+  const fail = (span: Span, message: string): void => { problems.push({ severity: 'error', span, message }); };
+  const what = (e: Expr): string => { const d = describe(e); return d ? `"${d}"` : 'this value'; };
+  const number = (w: Walked, at: Expr): Expr => {
+    const why = unify(store, NUM, w.t);
+    if (why) fail(at.span, `${what(at)} ${why}`);
+    return w.e;
+  };
+  const lookup = (n: string): T | null | undefined => {
+    for (let i = scopes.length - 1; i >= 0; i--) { const t = scopes[i]!.get(n); if (t !== undefined) return t; }
+    return undefined;
+  };
+  const walk = (e: Expr): Walked => {
+    switch (e.kind) {
+      case 'num': return { t: NUM, e };
+      case 'ref': {
+        const local = lookup(e.name);
+        if (local) return { t: local, e };
+        if (local === null) return { t: store.fresh(), e };
+        const t = doc(e.name);
+        if (t !== undefined && typeof t !== 'string') return { t: fromShape(store, t), e: recordFromFields(e.name, t, e.span) };
+        if (t === 'number' || (t === undefined && constant(e.name) !== undefined)) return { t: NUM, e };
+        // A name with an error, or one not defined yet: other checks report it.
+        return { t: store.fresh(), e };
+      }
+      case 'neg':
+      case 'not': return { t: NUM, e: { ...e, arg: number(walk(e.arg), e.arg) } };
+      case 'bin': {
+        const left = walk(e.left), right = walk(e.right);
+        if (e.op === '==' || e.op === '!=') {
+          const isRecord = (w: Walked): boolean => { const p = store.prune(w.t); return p.k === 'rec' || (p.k === 'var' && !!store.needs.get(p.id)?.size); };
+          if (isRecord(left) || isRecord(right)) { fail(e.span, 'records can\'t be compared yet; compare their fields'); return { t: NUM, e }; }
+        }
+        return { t: NUM, e: { ...e, left: number(left, e.left), right: number(right, e.right) } };
+      }
+      case 'if': {
+        const walked = e.args.map(walk);
+        const args: Expr[] = [];
+        let result: T | undefined;
+        walked.forEach((w, i) => {
+          const isCondition = i % 2 === 0 && i < walked.length - 1;
+          if (isCondition) { args.push(number(w, e.args[i]!)); return; }
+          args.push(w.e);
+          if (!result) { result = w.t; return; }
+          const why = unify(store, result, w.t);
+          if (why) fail(e.args[i]!.span, `the branches of if must have the same type: this branch ${why}`);
+        });
+        return { t: result ?? NUM, e: { ...e, args } };
+      }
+      case 'call': {
+        const walked = e.args.map(walk);
+        if (builtin(e.fn)) return { t: NUM, e: { ...e, args: walked.map((w, i) => number(w, e.args[i]!)) } };
+        const sig = lookup(e.fn) !== undefined ? undefined : sigs(e.fn);
+        if (!sig || sig.params.length !== walked.length) return { t: store.fresh(), e: { ...e, args: walked.map(w => w.e) } };
+        const inst = instantiate(store, sig);
+        inst.params.forEach((p, i) => {
+          const why = unify(store, p, walked[i]!.t);
+          if (why) fail(e.args[i]!.span, `argument ${i + 1} of ${e.fn} ${why}`);
+        });
+        return { t: inst.result, e: { ...e, args: walked.map(w => w.e) } };
+      }
+      case 'block': {
+        const scope = new Map<string, T | null>(e.defs.map(d => [d.name, null]));
+        scopes.push(scope);
+        const defs: LocalDefinition[] = e.defs.map(d => {
+          const w = walk(d.expr);
+          // A repeated local is a parse error; the first one counts.
+          if (scope.get(d.name) === null) scope.set(d.name, w.t);
+          return { ...d, expr: w.e };
+        });
+        const result = walk(e.result);
+        scopes.pop();
+        return { t: result.t, e: { ...e, defs, result: result.e } };
+      }
+      case 'record': {
+        const fields = new Map<string, T>();
+        const exprs = e.fields.map(f => { const w = walk(f.expr); fields.set(f.name, w.t); return { ...f, expr: w.e }; });
+        return { t: { k: 'rec', fields }, e: { ...e, fields: exprs } };
+      }
+      case 'field': {
+        const of = walk(e.of);
+        const t = store.prune(of.t);
+        let ft: T;
+        if (t.k === 'rec') {
+          const f = t.fields.get(e.name);
+          if (!f) {
+            const close = [...t.fields.keys()].filter(k => distance(k, e.name) <= 2).sort((a, b) => distance(a, e.name) - distance(b, e.name))[0];
+            fail(e.nameSpan, `${describe(e.of) ? `"${describe(e.of)}"` : 'the record'} has no field "${e.name}"${close ? `; did you mean "${close}"?` : ';'} It has ${fieldList(new Map([...t.fields.keys()].map(k => [k, 'number' as const])))}`);
+            return { t: store.fresh(), e: { kind: 'num', value: 0, span: e.span } };
+          }
+          ft = f;
+        } else if (t.k === 'var') {
+          const needs = store.needsOf(t);
+          ft = needs.get(e.name) ?? store.fresh();
+          needs.set(e.name, ft);
+        } else {
+          fail(e.of.span, `${what(e.of)} is a number, not a record, so it has no field "${e.name}"`);
+          return { t: store.fresh(), e: { kind: 'num', value: 0, span: e.span } };
+        }
+        // A field of a document record is its own name (`acct.balance`), so a read never copies
+        // the whole record. A field read on a record literal stays a field node, so the parser
+        // still checks the other fields' names; the simplifier projects it.
+        if (built.has(of.e) && of.e.kind === 'record') return { t: ft, e: of.e.fields.find(f => f.name === e.name)!.expr };
+        return { t: ft, e: { ...e, of: of.e } };
+      }
+    }
+  };
+  try {
+    const w = walk(body);
+    if (problems.length) return { body: w.e, problems };
+    const sigIds = new Map<number, number>();
+    const memo = new Map<T, SigType>();
+    return { signature: { params: paramTypes.map(p => toSig(store, p, sigIds, memo)), result: toSig(store, w.t, sigIds, memo) }, body: w.e, problems };
+  } catch (e) {
+    if (!(e instanceof TooLarge)) throw e;
+    return { body, problems: [{ severity: 'error', span: at, message: `the types in ${name} are too large (${LIMIT_MESSAGE})` }] };
+  }
+}
+
+/** A signature as text, for messages and tests: `(a.balance: number, b) -> { value: b }`. */
+export function showSignature(sig: Signature): string {
+  const names = new Map<number, string>();
+  const varName = (id: number): string => { let n = names.get(id); if (!n) names.set(id, n = `T${names.size + 1}`); return n; };
+  const go = (s: SigType, seen: Set<SigType>): string => {
+    if (s.k === 'num') return 'number';
+    if (seen.has(s)) return '…';
+    const inner = new Set(seen).add(s);
+    if (s.k === 'rec') return `{ ${[...s.fields].map(([k, f]) => `${k}: ${go(f, inner)}`).join(', ')} }`;
+    const needs = [...s.needs].map(([k, f]) => `${k}: ${go(f, inner)}`);
+    return needs.length ? `${varName(s.id)} with { ${needs.join(', ')} }` : varName(s.id);
+  };
+  return `(${sig.params.map(p => go(p, new Set())).join(', ')}) -> ${go(sig.result, new Set())}`;
+}

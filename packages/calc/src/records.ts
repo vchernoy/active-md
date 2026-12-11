@@ -1,14 +1,16 @@
 import { builtin, constant } from './builtins.js';
+import { checkCall, recordFromFields, type Signatures } from './infer.js';
 import type { Diagnostic, Expr, LocalDefinition, Shape, Span } from './types.js';
 
 /**
- * Records, phase 1 (#298): `{ field: expr, … }` and `expr.field`.
+ * Records in the document (#298): `{ field: expr, … }` and `expr.field`.
  *
- * Records exist only here. Every field access is resolved to that field's own expression, and a
- * record-valued name becomes one numeric name per field, named with dots (`q.state.balance`).
- * What leaves this module is an ordinary numeric expression, so the simplifier, the evaluator,
- * sessions and hosts are unchanged. Fields are lazy (an unread field is never evaluated) and
- * constants fold per field, both for free.
+ * Every field access on a known record is resolved to that field's own expression, and a
+ * record-valued name becomes one numeric name per field, named with dots (`q.state.balance`), so
+ * sessions and hosts see only numbers. Fields are lazy (an unread field is never evaluated) and
+ * constants fold per field. Records passed to or returned by user functions (#316) stay record
+ * values at run time: a call's argument is built here as a record expression, and a field of a
+ * call's result is read with a run-time field access.
  */
 
 /** At most this many fields in one record literal. */
@@ -22,7 +24,7 @@ export const MAX_RESOLVED_NODES = 100_000;
  */
 export const MAX_LEAVES = 2000;
 const leafCounts = new WeakMap<Shape, number>();
-function leaves(shape: Shape): number {
+export function leaves(shape: Shape): number {
   let n = leafCounts.get(shape);
   if (n === undefined) {
     n = 0;
@@ -34,6 +36,12 @@ function leaves(shape: Shape): number {
 
 /** Fields whose type is unknown because their expression reads a name with an error: reading them reports nothing more. */
 const unknownFields = new WeakMap<Shape, Set<string>>();
+/** Mark a field whose type is unknown because of an error elsewhere (#316: a function result). */
+export function isUnknown(shape: Shape, field: string): boolean { return !!unknownFields.get(shape)?.has(field); }
+export function markUnknown(shape: Shape, field: string): void {
+  if (!unknownFields.has(shape)) unknownFields.set(shape, new Set());
+  unknownFields.get(shape)!.add(field);
+}
 
 /** What an expression is, as far as records go. `unknown` is a name with an error or not defined yet; other checks report it. */
 export type Type = 'number' | 'unknown' | Shape;
@@ -44,7 +52,9 @@ type Form =
   /** A record-valued name; its numeric fields are the names `name.field…`. */
   | { k: 'ref'; name: string }
   | { k: 'if'; conds: Expr[]; values: Form[] }
-  | { k: 'block'; defs: LocalDefinition[]; result: Form };
+  | { k: 'block'; defs: LocalDefinition[]; result: Form }
+  /** A record value computed at run time, such as a call to a function that returns one (#316). */
+  | { k: 'expr'; expr: Expr };
 
 export type Resolved =
   | { t: 'number' | 'unknown'; expr: Expr }
@@ -60,24 +70,22 @@ type Layer = {
   /** References to a local of this block before its definition; an error if that local is a record. */
   early?: { name: string; span: Span; self: boolean; call?: boolean }[];
   current?: string;
-  /** The function whose parameters this layer holds. */
-  fn?: string;
 };
 
-type Context = { doc: DocTypes; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[] };
+type Context = { doc: DocTypes; sigs: Signatures; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[] };
 
 const isShape = (t: Type | 'number' | Shape): t is Shape => typeof t !== 'string';
-const fieldList = (shape: Shape): string => [...shape.keys()].join(', ');
+export const fieldList = (shape: Shape): string => [...shape.keys()].join(', ');
 
 /** "a.b.c" for a name or a chain of field accesses on a name, `f(…)` for a call, otherwise undefined. */
-function describe(e: Expr): string | undefined {
+export function describe(e: Expr): string | undefined {
   if (e.kind === 'ref') return e.name;
   if (e.kind === 'field') { const base = describe(e.of); return base && !base.endsWith(')') ? `${base}.${e.name}` : undefined; }
   if (e.kind === 'call') return `${e.fn}(…)`;
   return undefined;
 }
 
-function distance(a: string, b: string): number {
+export function distance(a: string, b: string): number {
   if (Math.abs(a.length - b.length) > 2) return 3;
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
@@ -153,6 +161,10 @@ function project(form: Form, field: string, type: 'number' | Shape, span: Span, 
       args.push((values[values.length - 1] as { expr: Expr }).expr);
       return { t: 'number', expr: { kind: 'if', args, span } };
     }
+    case 'expr': {
+      const expr: Expr = { kind: 'field', of: form.expr, name: field, nameSpan: span, span };
+      return isShape(type) ? { t: 'record', shape: type, form: { k: 'expr', expr }, span } : { t: 'number', expr };
+    }
     case 'block': {
       const inner = project(form.result, field, type, span, sub, keep);
       if (inner.t === 'record') return { ...inner, form: { k: 'block', defs: form.defs, result: inner.form } };
@@ -173,12 +185,19 @@ function access(of: Extract<Resolved, { t: 'record' }>, field: string, nameSpan:
   return r.t === 'number' && unknownFields.get(of.shape)?.has(field) ? { t: 'unknown', expr: r.expr } : r;
 }
 
-function sameShape(a: Shape, b: Shape): string | undefined {
+/**
+ * Why two shapes differ, or undefined. Shapes from function results can share subshapes and
+ * describe exponentially many fields (#316), so each pair of subshapes is compared once.
+ */
+function sameShape(a: Shape, b: Shape, seen = new Map<Shape, Set<Shape>>()): string | undefined {
+  if (a === b || seen.get(a)?.has(b)) return undefined;
+  if (!seen.has(a)) seen.set(a, new Set());
+  seen.get(a)!.add(b);
   for (const [name, t] of a) {
     const u = b.get(name);
     if (u === undefined) return `only one has "${name}"`;
     if (isShape(t) !== isShape(u)) return `"${name}" is a record in one and a number in the other`;
-    if (isShape(t) && isShape(u)) { const inner = sameShape(t, u); if (inner) return `in "${name}", ${inner}`; }
+    if (isShape(t) && isShape(u)) { const inner = sameShape(t, u, seen); if (inner) return `in "${name}", ${inner}`; }
   }
   for (const name of b.keys()) if (!a.has(name)) return `only one has "${name}"`;
   return undefined;
@@ -213,8 +232,19 @@ function resolve(e: Expr, cx: Context): Resolved {
         }
         if (layer.declared?.has(e.fn)) { layer.early!.push({ name: e.fn, span: e.span, self: false, call: true }); break; }
       }
-      const message = builtin(e.fn) ? undefined : 'records can\'t be passed to a function yet';
-      return { t: 'number', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx, message)) } };
+      if (builtin(e.fn)) return { t: 'number', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx)) } };
+      // A user function (#316): records pass as run-time values, checked against its signature.
+      const args = e.args.map(a => resolve(a, cx));
+      const expr: Expr = { ...e, args: args.map(a => (a.t === 'record' ? toExpr(a) : a.expr)) };
+      const sig = cx.sigs(e.fn);
+      // A function with an error, or a wrong number of arguments: other checks report it.
+      if (!sig || sig.params.length !== args.length) return { t: 'unknown', expr };
+      const { result, problems } = checkCall(e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t)));
+      for (const p of problems) cx.problems.push({ severity: 'error', span: p.index === undefined ? e.span : e.args[p.index]!.span, message: p.message });
+      if (problems.length) return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      // A result's fields are counted only where they become names (`tooManyFields`): reading one stays cheap.
+      if (isShape(result)) return { t: 'record', shape: result, form: { k: 'expr', expr }, span: e.span };
+      return { t: result, expr };
     }
     case 'if': {
       const all = e.args.map(a => resolve(a, cx));
@@ -260,7 +290,8 @@ function resolve(e: Expr, cx: Context): Resolved {
     }
     case 'field': {
       const of = resolve(e.of, cx);
-      if (of.t === 'unknown') return of;
+      // A name with an error, reported elsewhere: keep the read, so evaluation reaches that error.
+      if (of.t === 'unknown') return { t: 'unknown', expr: { ...e, of: of.expr } };
       if (of.t !== 'record') {
         const what = describe(e.of);
         cx.problems.push({ severity: 'error', span: e.of.span, message: `${what ? `"${what}"` : 'this value'} is a number, not a record, so it has no field "${e.name}"` });
@@ -283,11 +314,10 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
     const r = resolve(d.expr, cx);
     delete layer.current;
     if (r.t === 'record') {
-      const param = cx.layers.find(l => l.fn && l.vars.has(d.name));
-      if (param) cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already a parameter of ${param.fn}` });
       if (recordLocals.has(d.name) || layer.vars.has(d.name))
         cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${declared.get(d.name)!.line})` });
       recordLocals.set(d.name, d.nameSpan);
+      if (tooManyFields(d.name, r, cx.problems)) continue;
       for (const [name, expr] of fieldsOf(d.name, r)) defs.push({ name, nameSpan: d.nameSpan, expr, span: d.span });
       layer.vars.set(d.name, r.shape);
     } else {
@@ -306,6 +336,39 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
   }
   if (result.t === 'record') return { ...result, form: { k: 'block', defs, result: result.form }, span: e.span };
   return { t: result.t, expr: { ...e, defs, result: result.expr } };
+}
+
+/** A record as a run-time record value (#316), to pass to a function. */
+function toExpr(r: Extract<Resolved, { t: 'record' }>): Expr {
+  const go = (form: Form, shape: Shape, span: Span): Expr => {
+    switch (form.k) {
+      case 'expr': return form.expr;
+      case 'ref': return recordFromFields(form.name, shape, span);
+      case 'lit': return {
+        kind: 'record', span,
+        fields: [...form.fields].map(([name, f]) => ({ name, nameSpan: f.t === 'record' ? f.span : f.expr.span, expr: f.t === 'record' ? toExpr(f) : f.expr })),
+      };
+      case 'if': {
+        const args: Expr[] = [];
+        form.conds.forEach((c, i) => args.push(c, go(form.values[i]!, shape, span)));
+        args.push(go(form.values[form.values.length - 1]!, shape, span));
+        return { kind: 'if', args, span };
+      }
+      case 'block': return { kind: 'block', defs: form.defs, result: go(form.result, shape, span), span };
+    }
+  };
+  return go(r.form, r.shape, r.span);
+}
+
+/**
+ * Whether a record has too many numeric fields to become one name per field (#316): a function's
+ * result can be far larger than any literal, since types can double at every call.
+ */
+export function tooManyFields(name: string, r: Extract<Resolved, { t: 'record' }>, problems: Diagnostic[]): boolean {
+  const n = leaves(r.shape);
+  if (n <= MAX_LEAVES) return false;
+  problems.push({ severity: 'error', span: r.span, message: `"${name}" would be a record with ${n} numeric fields in all, nested ones included (limit ${MAX_LEAVES}); read only the fields you need` });
+  return true;
 }
 
 /** Every numeric field of a record value, as `[prefix.path, expression]`, in written order. */
@@ -345,11 +408,10 @@ export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): 
 
 /**
  * Resolve the records in one statement or binding (#298). `current` is the document name being
- * defined; `params` are the parameters of the function whose body this is (numbers, in phase 1).
+ * defined; `sigs` gives the signatures of the functions defined so far (#316).
  */
-export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; params?: readonly string[]; fn?: string } = {}): { result: Resolved; problems: Diagnostic[] } {
-  const cx: Context = { doc, layers: [], problems: [], ...(options.current ? { current: options.current } : {}) };
-  if (options.params) cx.layers.push({ vars: new Map(options.params.map(p => [p, 'number' as const])), ...(options.fn ? { fn: options.fn } : {}) });
+export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures } = {}): { result: Resolved; problems: Diagnostic[] } {
+  const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], ...(options.current ? { current: options.current } : {}) };
   const result = resolve(e, cx);
   if (cx.selfRef && result.t === 'record') cx.problems.push({ severity: 'error', span: cx.selfRef, message: `"${options.current}" can't refer to itself` });
   return { result, problems: cx.problems };

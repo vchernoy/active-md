@@ -2,7 +2,7 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.21.1
 
 - Quiz choice shuffling preserves prose between choices. Destroy restores each label to its exact authored position, so same-DOM remounts retain saved attempts even with prose between choices (#309).
 

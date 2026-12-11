@@ -97,10 +97,12 @@ describe('1. document', () => {
     expect(later.inputs.map(i => i.range)).toEqual([{ min: 0, max: 5 }, { min: 0, max: 11 }]);
     expect(value(later, 'k')).toEqual({ kind: 'error', message: 'the calculation took too many steps (limit 1000000)' });
     // All trials of one pass share one allowance, failed ones included, so many too-big
-    // comparisons cost no more than one (#341 review); later such folds are not tried, as on main.
+    // comparisons cost no more than one (#341 review); later such folds are not tried. A bound
+    // that is still a closed comparison is evaluated on the metadata budget instead (#346).
     const many = program(`${same}\n${big}; x40 == x40 }\n${Array.from({ length: 100 }, (_, i) => `k${i} = g(${i})`).join('\n')}\nlim = 5\ninput m = 1 in 0..lim\ninput q = 0 in 0..same({ v: 1 }, { v: 1 })`);
     expect(many.inputs.find(i => i.name === 'm')?.range).toEqual({ min: 0, max: 5 });
-    expect(errors(many.diagnostics).filter(d => !/too many steps/.test(d.message)).map(d => d.message)).toEqual(['input metadata needs a finite numeric constant proven within calc limits']);
+    expect(errors(many.diagnostics).filter(d => !/too many steps/.test(d.message)).map(d => d.message)).toEqual([]);
+    expect(many.inputs.find(i => i.name === 'q')?.range).toEqual({ min: 0, max: 1 });
     // A folded comparison next to a constant name in a bound (on main: `unknown name "lim"`).
     const mixed = program(`${same}\nlim = 5\ninput m = 1 in 0..lim * same({ v: 1 }, { v: 1 })`);
     expect(mixed.diagnostics).toEqual([]);
@@ -202,5 +204,29 @@ describe('3. evaluation', () => {
     expect(run('x = d1(n) == d1(n)')).toEqual(num(1));
     // 2^64 fields: stopped by the budget, not hung.
     expect(run('x = d6(n) == d6(n)')).toEqual({ kind: 'error', message: 'the calculation took too many steps (limit 100000)' });
+  });
+});
+
+describe('input metadata with a comparison of records that is not folded (#346)', () => {
+  const same = 'fn same(a, b) { a == b }';
+  const bounds = (text: string) => program(text).inputs.map(i => i.range);
+
+  it('is a proven constant when it evaluates within the budget, and names a defined constant correctly', () => {
+    const p = program(`${same}\nlim = 5\ninput m = 1 in 0..lim * same({ v: 1 }, { v: 1 })\ninput n = 0 in 0..same({ v: 1 }, { v: 1 })`);
+    expect(p.diagnostics).toEqual([]);
+    expect(p.inputs.map(i => i.range)).toEqual([{ min: 0, max: 5 }, { min: 0, max: 1 }]);
+    expect(bounds(`${same}\ninput m = 0 in 0..2 * same({ v: 1 }, { v: 2 })`)).toEqual([{ min: 0, max: 0 }]);
+  });
+
+  it('reports the real error, never "unknown name" for a defined name', () => {
+    let big = 'fn g(n) { x0 = { a: n }';
+    for (let i = 1; i <= 40; i++) big += `; x${i} = { l: x${i - 1}, r: x${i - 1} }`;
+    const text = `${big}; x40 == x40 }\nlim = 5\ninput m = 1 in 0..lim * g(1)`;
+    expect(errors(program(text).diagnostics)).toEqual([expect.objectContaining({ name: 'm', message: 'the calculation took too many steps (limit 1000000)' })]);
+    const div = 'fn f(x) { 1 / x }\ninput m = 1 in 0..f(0)';
+    expect(errors(program(div).diagnostics)).toEqual([expect.objectContaining({ name: 'm', message: 'division by zero (in f, called on line 2)' })]);
+    // Input-dependent: still the usual message.
+    expect(errors(program(`${same}\ninput k = 1 in 0..5\ninput m = 1 in 0..same({ v: k }, { v: 1 })`).diagnostics).map(d => d.message))
+      .toEqual(['the range end depends on input "k"; input metadata must be a constant']);
   });
 });

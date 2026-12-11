@@ -1,12 +1,16 @@
 import { constant } from './builtins.js';
 import { Budget, checkInputValue, evaluate, evaluateDefinition, evaluateExpr, evaluationProgram } from './evaluate.js';
 import { parseExpression } from './parser.js';
-import { DEFAULT_LIMITS, type Diagnostic, type Limits, type Program, type Result } from './types.js';
+import { DEFAULT_LIMITS, type Diagnostic, type Limits, type NameResult, type Program, type Result } from './types.js';
 
 export type Session = {
   readonly program: Program;
-  /** Current result of a document name or built-in constant, or undefined if unknown. */
-  get(name: string): Result | undefined;
+  /**
+   * Current result of a document name or built-in constant, or undefined if unknown. A
+   * record-valued name gives `{ kind: 'record', fields }` (#333); read its fields by their dotted
+   * names (`student.age`).
+   */
+  get(name: string): NameResult | undefined;
   /** Current value of every input. */
   inputValues(): ReadonlyMap<string, number>;
   /** Set an input. Returns an error message (and changes nothing) if the value is rejected. */
@@ -60,9 +64,13 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     const value = !program.names.has(name) ? constant(name) : undefined;
     return results.get(name) ?? (value === undefined ? undefined : { kind: 'value', value });
   };
+  // A record's fields come from its source, so its entry never changes (and is never in a change set).
+  const records = new Map<string, NameResult>();
+  // Shared by every get: frozen, so a host can't change what later calls return.
+  for (const [name, shape] of program.records ?? []) records.set(name, Object.freeze({ kind: 'record', fields: Object.freeze([...shape.keys()]) }));
   return {
     program,
-    get: lookup,
+    get: name => lookup(name) ?? records.get(name),
     inputValues: () => new Map(values),
     set(name, value) {
       const problem = checkInputValue(program, name, value);

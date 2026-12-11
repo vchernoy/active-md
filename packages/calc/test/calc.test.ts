@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createSession, evaluate, formatNumber, parse, parseFormat, parseUserNumber, type Result } from '../src/index.js';
+import { createSession, evaluate, formatNumber, parse, parseFormat, parseUserNumber, type NameResult, type Result } from '../src/index.js';
 
 const prog = (...texts: string[]) => parse(texts.map((text, i) => ({ id: `b${i}`, text })));
 const run = (...texts: string[]) => evaluate(prog(...texts));
-const val = (r: Result | undefined) => (r?.kind === 'value' ? r.value : r);
+const val = (r: NameResult | undefined) => (r?.kind === 'value' ? r.value : r);
 const messages = (...texts: string[]) => prog(...texts).diagnostics.map(d => d.message);
 
 describe('parse and evaluate', () => {

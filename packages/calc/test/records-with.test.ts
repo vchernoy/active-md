@@ -279,7 +279,7 @@ describe('4. bindings', () => {
   });
 });
 
-describe('size limit for a non-literal base (post-merge review of #324)', () => {
+describe('size limit for a non-literal base (post-merge review of #324, #332)', () => {
   // d(n) returns { v, t } where t has 2^17 numeric leaves: accepted on its own (phase 2 keeps a
   // function result lazy), and only reading it whole is bounded.
   const deep = (levels: number) => {
@@ -289,29 +289,64 @@ describe('size limit for a non-literal base (post-merge review of #324)', () => 
   };
   const limit = /numeric fields in all, nested ones included \(limit 2000\)/;
 
+  // Reading one field keeps the base's other fields only as the run-time record they come from
+  // (#332), so a huge sibling such as t is never flattened: as cheap as d(1).v.
   it.each([
-    ['a call base', 'y = (d(1) with {v: 2}).v'],
-    ['an if base', 'y = (if(1, d(1), d(2)) with {v: 2}).v'],
-    ['a block base', 'y = ({ q = 1; d(q) } with {v: 2}).v'],
-    ['a call on the right', 'y = (d(1) with d(2)).v'],
-  ])('reports the limit instead of throwing for %s', (_name, line) => {
+    ['a call base', 'y = (d(1) with {v: 2}).v', 2],
+    ['an if base', 'y = (if(1, d(1), d(2)) with {v: 2}).v', 2],
+    ['a block base', 'y = ({ q = 1; d(q) } with {v: 2}).v', 2],
+    ['a call on the right', 'y = (d(1) with d(2)).v', 2],
+    ['a chain of derives', 'y = ((d(1) with {v: 2}) with {v: 3}).v', 3],
+    ['a derive whose replaced field is a call\'s', 'y = ((d(1) with {v: 2}) with d(3)).v', 3],
+    ['a derived if branch', 'y = (if(1, d(1) with {v: 2}, d(2)) with {v: 5}).v', 5],
+    ['a function argument', 'fn g(r) { r.v }\ny = g(d(1) with {v: 4})', 4],
+  ])('reads one field of a with on %s without flattening the others', (_name, line, expected) => {
     const text = `${deep(17)}\n${line}`;
     let p!: Program;
     expect(() => { p = program(text); }).not.toThrow();
-    expect(errors(p.diagnostics).map(d => d.message)).toEqual([expect.stringMatching(limit)]);
-    expect(() => evaluate(p)).not.toThrow();
+    expect(p.diagnostics).toEqual([]);
+    expect(value(p, 'y')).toEqual(num(expected));
   });
 
-  it('bounds a binding expression too', () => {
+  it('still bounds a derived record that is flattened whole, with new, or a literal sibling', () => {
+    const cases: [string, RegExp][] = [
+      ['y = d(1) with {v: 2}', /^"y" would be a record with 131073 numeric fields in all, nested ones included \(limit 2000\); read only the fields you need$/],
+      ['y = { q = d(1) with {v: 3}; q.v }', /^"q" would be a record with 131073 numeric fields/],
+      ['y = (d(1) with new {w: 2}).w', limit],
+      ['y = ({ v: 1, t: d(1).t } with {v: 2}).v', limit],
+      ['y = (d(1) with {t: d(2).t}).v', limit],
+    ];
+    for (const [line, message] of cases) {
+      const text = `${deep(17)}\n${line}`;
+      let p!: Program;
+      expect(() => { p = program(text); }).not.toThrow();
+      const errs = errors(p.diagnostics);
+      expect(errs).toEqual([expect.objectContaining({ name: 'y', message: expect.stringMatching(message) })]);
+      expect(() => evaluate(p)).not.toThrow();
+    }
+    // Positioned at the record that is too large.
+    const text = `${deep(17)}\ny = (d(1) with new {w: 2}).w`;
+    expect(onlyError(text).span).toMatchObject({ start: at(text, 'd(1) with new'), end: at(text, '}).w') + 1 });
+  });
+
+  it('reads a field in a binding, and a whole derived record is a positioned error', () => {
     const p = program(deep(17));
-    expect(parseExpression(p, '(d(1) with {v: 2}).v').diagnostics.map(d => d.message)).toEqual([expect.stringMatching(limit)]);
-    expect(() => createSession(p).compile('(d(1) with {v: 2}).v')).not.toThrow();
+    expect(parseExpression(p, '(d(1) with {v: 2}).v').diagnostics).toEqual([]);
+    expect(createSession(p).compile('(d(1) with {v: 2}).v').evaluate()).toEqual(num(2));
+    expect(parseExpression(p, 'd(1) with {v: 2}').diagnostics).toEqual([expect.objectContaining({ message: 'this is a record { v, t }; use one of its fields, such as .v', span: expect.objectContaining({ start: 0 }) })]);
+    expect(parseExpression(p, '(d(1) with new {w: 2}).w').diagnostics.map(d => d.message)).toEqual([expect.stringMatching(limit)]);
   });
 
-  it('stays fast for a much deeper base', () => {
-    const started = Date.now();
-    expect(errors(program(`${deep(40)}\ny = (d(1) with {v: 2}).v`).diagnostics).map(d => d.message)).toEqual([expect.stringMatching(limit)]);
-    expect(Date.now() - started).toBeLessThan(5000);
+  it('stays cheap for a much deeper base', () => {
+    expect(value(program(`${deep(40)}\ny = (d(1) with {v: 2}).v`), 'y')).toEqual(num(2));
+    expect(errors(program(`${deep(40)}\ny = d(1) with {v: 2}`).diagnostics).map(d => d.message)).toEqual([expect.stringMatching(/^"y" would be a record with 1099511627777 numeric fields/)]);
+  });
+
+  it('still checks the names of a non-literal base it does not flatten', () => {
+    for (const line of ['y = (d(nope) with {v: 2}).v', 'y = (if(nope, d(1), d(2)) with {v: 2}).v', 'y = ({ q = nope; d(q) } with {v: 2}).v']) {
+      const text = `${deep(3)}\n${line}`;
+      expect(onlyError(text)).toMatchObject({ name: 'y', message: 'unknown name "nope"', span: { start: at(text, 'nope'), end: at(text, 'nope') + 4 } });
+    }
   });
 
   it('still allows a with on a small call result', () => {

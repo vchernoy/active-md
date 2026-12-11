@@ -147,7 +147,8 @@ export const UNREAD = '#';
 /**
  * `form.field`, where `type` is that field's type in the form's shape. With `keep`, a literal's
  * other fields stay as unused locals around the result: never evaluated (D2), but still checked
- * for names, calls and scope like any source text.
+ * for names, calls and scope like any source text. A record-valued one is kept whole, as the
+ * run-time record it is (#332): expanding a call's result field by field could be exponential.
  */
 function project(form: Form, field: string, type: 'number' | Shape, span: Span, label?: string, keep = false): Resolved {
   const sub = label ? `${label}.${field}` : undefined;
@@ -158,8 +159,8 @@ function project(form: Form, field: string, type: 'number' | Shape, span: Span, 
       const defs: LocalDefinition[] = [];
       for (const [name, other] of form.fields) {
         if (name === field) continue;
-        const exprs = other.t === 'record' ? fieldsOf(name, other).map(([, e]) => e) : [other.expr];
-        for (const expr of exprs) defs.push({ name: `${UNREAD}${defs.length}`, nameSpan: expr.span, expr, span: expr.span });
+        const expr = other.t === 'record' ? toExpr(other) : other.expr;
+        defs.push({ name: `${UNREAD}${defs.length}`, nameSpan: expr.span, expr, span: expr.span });
       }
       if (!defs.length) return chosen;
       if (chosen.t === 'record') return { ...chosen, form: { k: 'block', defs, result: chosen.form } };
@@ -348,7 +349,7 @@ function literalFields(form: Form, name: string): Expr[] {
   switch (form.k) {
     case 'lit': {
       const old = form.fields.get(name);
-      return !old ? [] : old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr];
+      return !old ? [] : [old.t === 'record' ? toExpr(old) : old.expr];
     }
     case 'if': return form.values.flatMap(v => literalFields(v, name));
     // The block's locals are in scope for its result: keep their names around each expression,
@@ -395,9 +396,10 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     if (why) return fail(fieldSpan(e.rec, name), `with can't change the type of "${name}": ${why}`);
   }
   const shape: Shape = e.add ? new Map([...base.shape, ...rec.shape]) : base.shape;
-  // Both forms: a replacing `with` keeps the base's whole shape, and a non-literal base (a call,
-  // an if or a block) is flattened field by field below, so its size must be bounded here too.
-  if (leaves(shape) > MAX_LEAVES) return fail(e.span, `this record has ${leaves(shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})`);
+  // `with new` makes a new shape, bounded like a literal. A replacing `with` keeps the base's
+  // shape: a literal or a name was bounded where it was written, and the fields of a call, an if
+  // or a block are projected one level here and never expanded, even when a sibling is read (#332).
+  if (e.add && leaves(shape) > MAX_LEAVES) return fail(e.span, `this record has ${leaves(shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})`);
   const fields = new Map<string, Resolved>();
   for (const [name, type] of shape) {
     const own = rec.shape.get(name);

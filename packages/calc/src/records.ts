@@ -395,7 +395,9 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     if (why) return fail(fieldSpan(e.rec, name), `with can't change the type of "${name}": ${why}`);
   }
   const shape: Shape = e.add ? new Map([...base.shape, ...rec.shape]) : base.shape;
-  if (e.add && leaves(shape) > MAX_LEAVES) return fail(e.span, `this record has ${leaves(shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})`);
+  // Both forms: a replacing `with` keeps the base's whole shape, and a non-literal base (a call,
+  // an if or a block) is flattened field by field below, so its size must be bounded here too.
+  if (leaves(shape) > MAX_LEAVES) return fail(e.span, `this record has ${leaves(shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})`);
   const fields = new Map<string, Resolved>();
   for (const [name, type] of shape) {
     const own = rec.shape.get(name);
@@ -520,16 +522,18 @@ export function fieldsOf(prefix: string, r: Extract<Resolved, { t: 'record' }>, 
 /** How many nodes `exprs` have, counting shared subtrees each time; stops past `limit`. */
 export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): number {
   let n = 0;
-  const stack = [...exprs];
+  const stack: Expr[] = [];
+  for (const e of exprs) stack.push(e);
   while (stack.length && n <= limit) {
     const e = stack.pop()!;
     n++;
     switch (e.kind) {
       case 'neg': case 'not': stack.push(e.arg); break;
       case 'bin': stack.push(e.left, e.right); break;
-      case 'if': case 'call': stack.push(...e.args); break;
-      case 'block': stack.push(...e.defs.map(d => d.expr), e.result); break;
-      case 'record': stack.push(...e.fields.map(f => f.expr)); break;
+      // Pushed one at a time: spreading a very long list into push() can overflow the call stack.
+      case 'if': case 'call': for (const a of e.args) stack.push(a); break;
+      case 'block': for (const d of e.defs) stack.push(d.expr); stack.push(e.result); break;
+      case 'record': for (const f of e.fields) stack.push(f.expr); break;
       case 'field': stack.push(e.of); break;
       case 'with': stack.push(e.base, e.rec); break;
       default: break;

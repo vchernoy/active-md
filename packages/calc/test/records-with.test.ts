@@ -278,3 +278,43 @@ describe('4. bindings', () => {
     expect(parseExpression(p, '(student with { agee: 30 }).age').diagnostics[0]?.message).toMatch(/did you mean "age"\? Use with new/);
   });
 });
+
+describe('size limit for a non-literal base (post-merge review of #324)', () => {
+  // d(n) returns { v, t } where t has 2^17 numeric leaves: accepted on its own (phase 2 keeps a
+  // function result lazy), and only reading it whole is bounded.
+  const deep = (levels: number) => {
+    const defs = ['a0 = {v: n}'];
+    for (let i = 1; i <= levels; i++) defs.push(`a${i} = {x: a${i - 1}, y: a${i - 1}}`);
+    return `fn d(n) { ${defs.join('; ')}; {v: n, t: a${levels}} }`;
+  };
+  const limit = /numeric fields in all, nested ones included \(limit 2000\)/;
+
+  it.each([
+    ['a call base', 'y = (d(1) with {v: 2}).v'],
+    ['an if base', 'y = (if(1, d(1), d(2)) with {v: 2}).v'],
+    ['a block base', 'y = ({ q = 1; d(q) } with {v: 2}).v'],
+    ['a call on the right', 'y = (d(1) with d(2)).v'],
+  ])('reports the limit instead of throwing for %s', (_name, line) => {
+    const text = `${deep(17)}\n${line}`;
+    let p!: Program;
+    expect(() => { p = program(text); }).not.toThrow();
+    expect(errors(p.diagnostics).map(d => d.message)).toEqual([expect.stringMatching(limit)]);
+    expect(() => evaluate(p)).not.toThrow();
+  });
+
+  it('bounds a binding expression too', () => {
+    const p = program(deep(17));
+    expect(parseExpression(p, '(d(1) with {v: 2}).v').diagnostics.map(d => d.message)).toEqual([expect.stringMatching(limit)]);
+    expect(() => createSession(p).compile('(d(1) with {v: 2}).v')).not.toThrow();
+  });
+
+  it('stays fast for a much deeper base', () => {
+    const started = Date.now();
+    expect(errors(program(`${deep(40)}\ny = (d(1) with {v: 2}).v`).diagnostics).map(d => d.message)).toEqual([expect.stringMatching(limit)]);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it('still allows a with on a small call result', () => {
+    expect(value(program(`${deep(3)}\ny = (d(1) with {v: 2}).v`), 'y')).toEqual(num(2));
+  });
+});

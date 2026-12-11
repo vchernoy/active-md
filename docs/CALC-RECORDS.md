@@ -2,7 +2,7 @@
 
 Status: **design decided (R1–R10), implementation in phases.** Phase 1, literals and field
 access, is implemented (#298, released in 0.21.0). Phase 2, records in user functions, is
-designed (#316); phases 3–5 are not. The overview of all Calc design work is #315.
+implemented (#316, unreleased); phases 3–5 are not. The overview of all Calc design work is #315.
 
 This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which reserved the brace
 spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
@@ -147,7 +147,10 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
   `limits.max` a constant.
 - **Dependencies** are per field where the analysis can see the field, and per name otherwise.
 - **Limits:** at most 64 fields per record literal. A literal counts one step plus its fields'
-  steps; field access counts one step. Nesting is bounded by the existing depth budget.
+  steps; field access counts one step. Nesting is bounded by the existing depth budget. A record
+  that becomes names (a definition or a block local) has at most 2000 numeric fields, nested
+  ones included. An inferred type nests at most 64 records deep and a function's signature has
+  at most 2000 parts (#316): types can double at every call, so both bounds are needed.
 - **Determinism** is unchanged.
 
 ## Equality and hashing (R7)
@@ -183,7 +186,12 @@ All positioned:
 - `if`: branches with different shapes, naming the first differing field;
 - `==` on records with different shapes;
 - a record where a number is needed (see "Types");
-- function calls: an argument that doesn't meet a constraint the function's body imposes.
+- function calls (#316), at the argument: "argument 1 of bal has no field "balance"", "argument 1
+  of k has a field "meta" that is a number, but a record with "k" is needed";
+- function bodies, at the use: ""x" is used as a record with "a", but a number is needed", "the
+  branches of if must have the same type: this branch has a field "other" that a record
+  { balance } doesn't have";
+- types or results past the limits above.
 
 ## Before and after
 
@@ -225,8 +233,8 @@ positioned diagnostics and tests.
    results and `if` branches, constants folding per field, and the "record where a number is
    needed" error. Records stay inside the calc analysis: the parser resolves every field access
    to the field's own expression, so the evaluator, the simplifier and the host see only numbers.
-   A record-valued name is not a definition the host can read. Not yet: records as function
-   arguments or results, `with`, `==`.
+   A record-valued name is not a definition the host can read. Not in phase 1: records as
+   function arguments or results (phase 2), `with`, `==`.
    - Because of that resolution, a block that returns a record is evaluated once per field read,
      not once per record. Calc is pure, so only the step count changes.
    - Implemented: reading one field of a literal keeps the other fields as unused locals, so they
@@ -234,8 +242,8 @@ positioned diagnostics and tests.
      source dependencies, so a control label (#128) can't read a constant field of a record that
      also holds an input, while `max="limits.max"` still accepts that constant. In `{{…}}`, a
      record literal anywhere inside counts as Calc: `{{ 2 * ({ a: 10 }.a) }}`.
-2. **Records in user functions (#316).** Records as arguments and results, nested ones
-   included. Designed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131):
+2. **Records in user functions (#316), implemented (unreleased).** Records as arguments and
+   results, nested ones included. Designed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131):
    - **Inference:** each parameter gets a fresh type variable. Constraints come from literals,
      operators, field access, conditionals and calls to earlier functions. Types that must match
      are unified, and a concrete type is fixed where the body forces it (`x + 1` makes `x` a
@@ -254,17 +262,32 @@ positioned diagnostics and tests.
      folding per field, live dependencies and the #128 label rule stay as they are.
    - **Unchanged:** define-before-use, no recursion, numeric inputs, lazy arguments and fields,
      no functions as data.
-   - **To decide before coding: the evaluation representation.** Either show that phase 1's
-     resolution to numbers stays bounded through calls, or introduce internal record values.
-     Recommended: internal record values. Resolution through calls depends on specialisation,
-     which stops at `MAX_SPECIALISATIONS`, and type checking must never stop with it. Internal
-     values are separate from the public host API (R8), which can stay as it is.
-   - The acceptance tests are listed in #316.
+   - **The evaluation representation: decided, internal record values** ([#316](https://github.com/vchernoy/active-md/issues/316#issuecomment-7616786273)).
+     Resolution to numbers through calls would depend on specialisation, which stops at
+     `MAX_SPECIALISATIONS`, and type checking must never stop with it. Internal values are
+     separate from the public host API (R8), which stays as it is.
+   - **Implemented:**
+     - `infer.ts` infers each function's signature once, at its definition, with a union-find
+       over number, exact record and type variable; a variable carries the fields read from it.
+       Each call, in a body, a definition or a binding, is checked against fresh copies of the
+       callee's signature. Neither step depends on the simplifier.
+     - Inside a function body records stay records. A document record named in a body, or
+       passed as an argument, becomes a record expression built from its numeric fields
+       (`{ balance: acct.balance, … }`).
+     - Document records keep phase 1's flattening. A definition or block local whose value is a
+       call's record result becomes one name per field, each reading its field of the call at
+       run time, so a field is computed only where it is read.
+     - The evaluator has internal record values whose fields are evaluated on first read, where
+       the record was written, then reused. A statement or binding still gives a number.
+     - The simplifier projects a field of a record literal, and a field of a call to a function
+       that returns a record literal (`pair(5, r).c` reads only what `c` reads), so a constant
+       field next to a live one stays constant, as in phase 1.
+     - The acceptance tests of #316 are in `packages/calc/test/records-functions.test.ts`, with
+       host checks in the remark and runtime record tests.
 3. **Derive.** `with` and `with new`.
 4. **Equality and hashing.** Structural `==` and `!=`, and the hash.
 5. **Host result kind (R8).** The public `{ kind: 'record', fields }` result. Internal record
-   values at run time may already arrive in phase 2 (see its representation decision); they are
-   needed at the latest before arrays (#108).
+   values at run time arrived with phase 2.
 
 ## Decisions
 

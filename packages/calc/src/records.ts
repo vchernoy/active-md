@@ -315,6 +315,19 @@ function sameType(a: 'number' | Shape, b: 'number' | Shape): string | undefined 
   return why && `the records { ${fieldList(a)} } and { ${fieldList(b)} } differ: ${why}`;
 }
 
+/** The expressions of field `name` in every record literal `form` can end in (each branch of an `if`, a block's result). */
+function literalFields(form: Form, name: string): Expr[] {
+  switch (form.k) {
+    case 'lit': {
+      const old = form.fields.get(name);
+      return !old ? [] : old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr];
+    }
+    case 'if': return form.values.flatMap(v => literalFields(v, name));
+    case 'block': return literalFields(form.result, name);
+    default: return [];
+  }
+}
+
 /**
  * `base with rec` and `base with new rec` (#323): a literal form that takes each field from the
  * right side if it has it, otherwise from the base. A replaced field of a literal base stays as an
@@ -376,14 +389,13 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     };
     fields.set(name, wrapFirst(fields.get(name)!));
   };
-  if (base.form.k === 'lit') for (const name of rec.shape.keys()) {
-    const old = base.form.fields.get(name);
-    if (old) keep(name, old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr]);
-  }
-  // A base of another form whose fields are all replaced is otherwise dropped: keep it whole, once,
-  // so its names, scopes and calls are still checked.
-  else if (!e.add && base.form.k !== 'ref' && [...base.shape.keys()].every(name => rec.shape.has(name)))
+  // A base that isn't a literal or a name and whose fields are all replaced is otherwise dropped:
+  // keep it whole, once, so its names, scopes and calls are still checked.
+  if (!e.add && base.form.k !== 'lit' && base.form.k !== 'ref' && [...base.shape.keys()].every(name => rec.shape.has(name)))
     keep(base.shape.keys().next().value as string, [toExpr(base)]);
+  // Otherwise the base's conditions, block locals and calls stay in the fields it still supplies;
+  // only the replaced fields of its literals (in any branch) would be dropped.
+  else for (const name of rec.shape.keys()) keep(name, literalFields(base.form, name));
   return { t: 'record', shape, form: { k: 'lit', fields }, span: e.span };
 }
 

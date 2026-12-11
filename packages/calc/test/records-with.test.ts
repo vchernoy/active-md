@@ -119,6 +119,16 @@ describe('1. document level', () => {
     expect(value(p, 'x')).toEqual(num(3));
   });
 
+  it('still checks the replaced fields of an if base when only some are replaced (#324 review)', () => {
+    const text = 'x = (if(1, { a: later, b: 2 }, { a: 4, b: 2 }) with { a: 3 }).b\nlater = 9';
+    expect(onlyError(text)).toMatchObject({ name: 'x', message: '"later" is used before it is defined (line 2)', span: { start: at(text, 'later') } });
+    expect(onlyError('c = 1\nx = ({ t = 1; if(c, { a: t, b: zz }, { a: 4, b: 2 }) } with { b: 3 }).a').message).toMatch(/unknown name "zz"/);
+    // Checked once, never evaluated; untouched fields keep their values.
+    const p = program('c = 1\nq = if(c, { a: 1/0, b: 2 }, { a: 4, b: 5 }) with { a: 3 }\nw = q.b');
+    expect(p.diagnostics).toEqual([]);
+    expect(values(p, 'q.a', 'q.b', 'w')).toEqual([num(3), num(2), num(2)]);
+  });
+
   it('keeps constants per field', () => {
     const p = program('input rate = 5 in 0..20\nlimits = { max: 100, live: 1 }\nl2 = limits with { live: rate }\ninput n = 1 in 0..l2.max\nx = (limits with { live: rate }).max');
     expect(p.diagnostics).toEqual([]);
@@ -175,6 +185,12 @@ describe('2. functions', () => {
     expect(onlyError('fn f(x) { x + 1 with { a: 1 } }').message).toMatch(/^this value is a number, not a record; with needs a record on each side$/);
   });
 
+  it('rejects a field that would contain its own record (#324 review)', () => {
+    const text = 'fn impossible(r) { r with { x: r } }';
+    expect(onlyError(text)).toMatchObject({ name: 'impossible', message: '"x" can\'t be set to a value that contains the record itself', span: { start: at(text, 'x:') } });
+    expect(onlyError('fn impossible(r) { r with { x: { y: r } } }').message).toMatch(/contains the record itself/);
+  });
+
   it('a name with an error on either side reports nothing more', () => {
     const p = program('bad = { q: 1 } + 1\nfn f(s) { s with bad }\nfn g() { bad with { a: 1 } }');
     expect(errors(p.diagnostics).map(d => d.name)).toEqual(['bad']);
@@ -213,6 +229,18 @@ describe('3. evaluation', () => {
     expect(s.compile('older({ age: r, income: 3 }).age').deps).toEqual(new Set(['r']));
     s.set('r', 4);
     expect(s.compile('older({ age: r, income: 3 }).age').evaluate()).toEqual(num(5));
+  });
+
+  it('folds a field the base supplies past a right side that is not a literal (#324 review)', () => {
+    const p = program('input rate = 5 in 0..20\nfn patch(p) { { a: p } }\nfn f(p) { ({ a: 3, b: 100 } with if(p, { a: 30 }, { a: 40 })).b }\nfn g(p) { ({ a: 3, b: 100 } with patch(p)).b }\ninput n = 1 in 0..f(rate)\ninput m = 1 in 0..g(rate)\nx = f(rate)');
+    expect(p.diagnostics).toEqual([]);
+    expect(['n', 'm'].map(n => p.inputs.find(i => i.name === n)?.range?.max)).toEqual([100, 100]);
+    expect(value(p, 'x')).toEqual(num(100));
+    // A field the right side supplies still depends on what it reads.
+    expect(onlyError('input rate = 5 in 0..20\nfn patch(p) { { a: p } }\nfn h(p) { ({ a: 3, b: 100 } with patch(p)).a }\ninput m = 1 in 0..h(rate)').message).toMatch(/depends on input "rate"/);
+    const s = createSession(p);
+    expect(s.compile('f(rate)').deps).toEqual(new Set());
+    expect(s.compile('patch(rate).a').deps).toEqual(new Set(['rate']));
   });
 
   it('recomputes a derived field live', () => {

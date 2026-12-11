@@ -400,7 +400,12 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           } else {
             const needs = store.needsOf(b);
             old = needs.get(name);
-            if (!old) { needs.set(name, t); continue; }
+            if (!old) {
+              // `r with { x: r }` would need a record whose field holds the whole record.
+              if (occurs(store, b.id, t)) { fail(at(name), `"${name}" can't be set to a value that contains the record itself`); return broken(); }
+              needs.set(name, t);
+              continue;
+            }
           }
           const why = unify(store, old, t);
           if (why) { fail(at(name), `with can't change the type of "${name}": the new value ${why}`); return broken(); }

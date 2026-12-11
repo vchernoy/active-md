@@ -281,9 +281,11 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         return { ...chosen, steps: (chosen.steps ?? 1) + (e.steps ?? 1) + (of.steps ?? 1) };
       }
       // A field of a derived record (#323) is the right side's field if it has one, otherwise the base's.
-      if (of.kind === 'with' && of.rec.kind === 'record') {
-        const own = of.rec.fields.find(f => f.name === e.name);
-        const chosen = own ? own.expr : visit({ ...e, of: of.base }, scope);
+      // The right side's fields are known from its literal or its inferred type (`names`).
+      if (of.kind === 'with' && (of.rec.kind === 'record' || of.names)) {
+        const own = of.rec.kind === 'record' ? of.rec.fields.find(f => f.name === e.name)?.expr
+          : of.names!.includes(e.name) ? visit({ ...e, of: of.rec }, scope) : undefined;
+        const chosen = own ?? visit({ ...e, of: of.base }, scope);
         return { ...chosen, steps: (chosen.steps ?? 1) + (e.steps ?? 1) + (of.steps ?? 1) };
       }
       next = { ...e, of };

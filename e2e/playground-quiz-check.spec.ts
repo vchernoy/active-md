@@ -136,3 +136,54 @@ test('a share link can carry the same questions and answers, checked or not, onl
   await expect(fresh.locator('#doc').getByRole('button', { name: 'Start' })).toBeVisible();
   await fresh.close();
 });
+
+
+test('quiz-sharing consent survives a view switch but resets for new source (#338)', async ({ page, context }) => {
+  await page.goto(url);
+  await expect(page.locator('#source')).not.toHaveValue('');
+  await page.locator('#mode-edit').click();
+  await page.locator('#source').fill(quiz);
+  await page.locator('#mode-view').click();
+  await page.locator('#doc').getByRole('button', { name: 'Start' }).click();
+  await page.locator('#doc').getByRole('textbox', { name: 'Your answer' }).fill('12');
+  await page.locator('#share-quiz').check();
+  await page.locator('#mode-edit').click();
+  await page.locator('#mode-view').click();
+  await expect(page.locator('#share-quiz')).toBeChecked();
+  await expect(page.locator('#doc').getByRole('textbox', { name: 'Your answer' })).toHaveValue('12');
+
+  await page.locator('#mode-edit').click();
+  await page.locator('#source').fill(quiz.replace('input a = 3', 'input a = 4'));
+  await expect(page.locator('#share-quiz')).not.toBeChecked();
+  await page.locator('#mode-view').click();
+  await page.locator('#doc').getByRole('button', { name: 'Start' }).click();
+  await page.locator('#doc').getByRole('textbox', { name: 'Your answer' }).fill('16');
+  await page.locator('#share').click();
+  await expect(page).toHaveURL(/#doc=/);
+  await expect(page).not.toHaveURL(/&quiz=/);
+  const recipient = await context.newPage();
+  await recipient.goto(page.url());
+  await expect(recipient.locator('#doc').getByRole('button', { name: 'Start' })).toBeVisible();
+  await recipient.close();
+
+  await page.locator('#share-quiz').check();
+  await page.locator('#share').click();
+  await expect(page).toHaveURL(/&quiz=/);
+  const optedIn = await context.newPage();
+  await optedIn.goto(page.url());
+  await expect(optedIn.locator('#doc').getByRole('textbox', { name: 'Your answer' })).toHaveValue('16');
+  await optedIn.close();
+});
+
+test('replacing source with the in-place example clears quiz-sharing consent (#338)', async ({ page }) => {
+  await page.goto(url);
+  await expect(page.locator('#source')).not.toHaveValue('');
+  await page.locator('#mode-edit').click();
+  await page.locator('#source').fill(quiz);
+  await expect(page.locator('#share-quiz')).toBeVisible();
+  await page.locator('#share-quiz').check();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#examples').selectOption('compound-interest');
+  await expect(page.locator('#status')).toHaveText('Example loaded.');
+  await expect(page.locator('#share-quiz')).not.toBeChecked();
+});

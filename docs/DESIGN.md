@@ -1235,7 +1235,7 @@ for links about 12% shorter.
 Quiz progress (#318) is kept like reader values: across Edit/View remounts while source is
 unchanged (`mounted.quizState()` passed back as `mount(…, { quizState })`), discarded by a source
 edit, and returned to Not started by Reset values. **Include my quiz answers**, shown only for
-documents with a quiz and also off on every visit, adds that state to a share link as `&quiz=`:
+documents with a quiz and also off on every visit and after source edits or replacement, adds that state to a share link as `&quiz=`:
 the runtime's `QuizState` JSON, deflate-raw compressed, then base64url (at most 64,000 characters,
 500,000 bytes inflated; Share link refuses state that would not fit). It holds each started
 group's snapshot, so the recipient sees the same questions (seeded variants included), the

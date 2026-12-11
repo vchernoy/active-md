@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Playground: changing or replacing source clears Include my quiz answers, so a new quiz needs a fresh sharing opt-in. Switching Edit/View on unchanged source retains the choice (#338).
+
 - Calc: a comparison of constant records through a function folds to a constant (#336), so `input n = 1 in 0..same({v: 1}, {v: 1})` works with `fn same(a, b) { a == b }`, as `0..({v: 1} == {v: 1})` already did. The folded constant records the steps its evaluation took; a definition like `ok = same({v: 1}, {v: 1})` still runs the comparison when evaluated, so the host's step limit is unchanged. A comparison too big for the budget is not folded.
 - Calc: `RecordResult`'s `kind` and `fields` are `readonly` in TypeScript (#337), matching the frozen entry `session.get` shares, so a typed host can't write to it. Code that only reads it needs no change.
 - Calc: an error in a record is reported once, where it is (#331). Before, a value that depended on it misled its readers. `x = bad with { q: 2 }`, `x = bad` or `x = f()` (with `fn f() { bad }`) then `y = x.q` said `"x" is a number, not a record`. `if(c, bad, { q: 1 })` said "the branches of if must all be records with the same fields, or all numbers". An `if` branch with the error now takes the other branches' shape, so the record still works when another branch is taken (`(if(1, { q: 1 }, bad) with { q: 3 }).q` is 3), and reading the errored branch reports its error. A value whose type depends only on the error now has an unknown type: reading its fields adds no diagnostic, and the reader's value is "depends on an error in x". Bindings behave the same. Values without an error keep their type errors.

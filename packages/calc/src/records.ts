@@ -364,6 +364,10 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     const exprs = old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr];
     for (const expr of exprs) replaced.push({ name: `${UNREAD}${replaced.length}`, nameSpan: expr.span, expr, span: expr.span });
   }
+  // A base of another form whose fields are all replaced is otherwise dropped: keep it whole, as one
+  // unused local, so its names, scopes and calls are still checked.
+  else if (!e.add && base.form.k !== 'ref' && [...base.shape.keys()].every(name => rec.shape.has(name)))
+    replaced.push({ name: `${UNREAD}0`, nameSpan: e.base.span, expr: toExpr(base), span: e.base.span });
   if (replaced.length) {
     const [first, r] = fields.entries().next().value as [string, Resolved];
     fields.set(first, r.t === 'record' ? { ...r, form: { k: 'block', defs: replaced, result: r.form } } : { t: r.t, expr: { kind: 'block', defs: replaced, result: r.expr, span: r.expr.span } });

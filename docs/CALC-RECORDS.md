@@ -149,7 +149,9 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
   arguments (CALC-FUNCTIONS F2): with `p = { a: 1, b: 1/0 }`, `p.a` is 1. Names in an unread
   field are still checked statically.
 - **Derive shares unchanged fields.** `p with { b: 2 }` reuses `p`'s field `a` as it is, so
-  nothing is evaluated twice.
+  nothing is evaluated twice. Each side of `with` is evaluated only when a field it supplies is
+  read (#323): `(if(1/0, p, q) with { a: 3 }).a` is 3, in the document and in a function alike.
+  Both sides are still checked.
 - **Constants fold per field.** `{ a: 10, b: x }.a` is 10, and stays a constant even though `b`
   depends on an input. Through a definition, `limits = { max: 100, step: rate }` makes
   `limits.max` a constant.

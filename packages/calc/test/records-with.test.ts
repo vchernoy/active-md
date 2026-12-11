@@ -91,6 +91,18 @@ describe('1. document level', () => {
     expect(onlyError('x = { a: nope(), b: 2 } with { a: 1 }').message).toMatch(/unknown function "nope"/);
   });
 
+  it('still checks a base of any form whose fields are all replaced (#324 review)', () => {
+    const later = 'x = ({ t = later; { a: t } } with { a: 3 }).a\nlater = 2';
+    expect(onlyError(later)).toMatchObject({ message: expect.stringMatching(/"later" is used before it is defined/), span: { start: at(later, 'later') } });
+    expect(onlyError('x = ({ t = 1; t = 2; { a: t } } with { a: 3 }).a').message).toMatch(/already defined in this block/);
+    expect(onlyError('c = 1\nx = (if(c, { a: zz }, { a: 2 }) with { a: 3 }).a').message).toMatch(/unknown name "zz"/);
+    expect(onlyError('fn f(x) { { a: x } }\nx = (f(nope) with { a: 3 }).a').message).toMatch(/unknown name "nope"/);
+    // Checked, never evaluated.
+    const p = program('x = ({ t = 1/0; { a: t } } with { a: 3 }).a');
+    expect(p.diagnostics).toEqual([]);
+    expect(value(p, 'x')).toEqual(num(3));
+  });
+
   it('keeps constants per field', () => {
     const p = program('input rate = 5 in 0..20\nlimits = { max: 100, live: 1 }\nl2 = limits with { live: rate }\ninput n = 1 in 0..l2.max\nx = (limits with { live: rate }).max');
     expect(p.diagnostics).toEqual([]);
@@ -161,6 +173,18 @@ describe('3. evaluation', () => {
     expect(p.diagnostics).toEqual([]);
     expect(evaluate(p, new Map(), { ...DEFAULT_LIMITS, maxSteps: 2000 }).get('x')).toEqual(num(7500));
     expect(values(p, 'y', 'z')).toEqual([num(2), num(2)]);
+  });
+
+  it('evaluates each side only when a field it supplies is read, with and without preparation (#324 review)', () => {
+    // The base supplies no field that is read, so its condition is never evaluated: the same
+    // answer as the document level, where a derived record is resolved field by field.
+    const text = 'input n = 1 in 0..5\nfn f(s) { (if(1 / 0, s, s) with { a: 3 }).a }\nx = f({ a: n })\nfn g(s) { (s with if(1 / 0, { a: 1 }, { a: 2 })).b }\ny = g({ a: n, b: 4 })\nz = (if(1 / 0, { a: 1 }, { a: 2 }) with { a: 3 }).a';
+    const p = program(text);
+    expect(p.diagnostics).toEqual([]);
+    for (const prog of [p, p.source!]) expect(['x', 'y', 'z'].map(n => evaluate(prog).get(n))).toEqual([num(3), num(4), num(3)]);
+    // A side that supplies a read field is evaluated, and its error names the function.
+    const read = program('input n = 1 in 0..5\nfn f(s) { (if(1 / 0, s, s) with { a: 3 }).b }\nx = f({ a: n, b: 2 })');
+    for (const prog of [read, read.source!]) expect(evaluate(prog).get('x')).toMatchObject({ kind: 'error', message: 'division by zero (in f, called on line 3)' });
   });
 
   it('keeps a field constant through with in a function, next to a live sibling', () => {

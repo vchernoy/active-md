@@ -36,7 +36,8 @@ type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, Value>; pare
  * A record at run time (#316): each field is evaluated where the record was written, on first
  * read, then reused. Records exist only inside one evaluation; results are always numbers.
  */
-type RecordValue = { fields: ReadonlyMap<string, { expr: Expr; frame: Frame | undefined; value?: Value }> };
+type Cell = { expr: Expr; frame: Frame | undefined; value?: Value };
+type RecordValue = { cell(name: string): Cell | undefined };
 type Value = number | RecordValue;
 
 function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
@@ -110,30 +111,38 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       return evalExpr(expr.result, lookup, budget, { defs, values: new Map(), ...(frame ? { parent: frame } : {}) });
     }
     case 'record': {
-      const fields = new Map<string, { expr: Expr; frame: Frame | undefined }>();
+      const fields = new Map<string, Cell>();
       for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
-      return { fields };
+      return { cell: name => fields.get(name) };
     }
     case 'with': {
-      // The derived record shares the base's field cells, so an unchanged field is evaluated at most once (#323).
-      const base = value(expr.base), rec = value(expr.rec);
-      if (typeof base === 'number') throw new EvalError({ kind: 'error', message: 'this is a number, not a record', span: expr.base.span });
-      if (typeof rec === 'number') throw new EvalError({ kind: 'error', message: 'this is a number, not a record', span: expr.rec.span });
-      return { fields: new Map([...base.fields, ...rec.fields]) };
+      // Each side is evaluated only when a field it supplies is read, like every other part of a
+      // record (#323). The derived record shares the base's cells, so an unchanged field is
+      // evaluated at most once.
+      const side = (x: Expr): (() => RecordValue) => {
+        let v: RecordValue | undefined;
+        return () => {
+          if (v) return v;
+          let r: Value;
+          try { r = evalExpr(x, lookup, budget, frame); }
+          catch (e) { throw inFrame(e, frame); }
+          if (typeof r === 'number') throw new EvalError({ kind: 'error', message: 'this is a number, not a record', span: x.span });
+          return (v = r);
+        };
+      };
+      const base = side(expr.base), rec = side(expr.rec);
+      const names = expr.names ? new Set(expr.names) : undefined;
+      return { cell: name => (names ? (names.has(name) ? rec().cell(name) : base().cell(name)) : rec().cell(name) ?? base().cell(name)) };
     }
     case 'field': {
       const of = value(expr.of);
-      const field = typeof of === 'number' ? undefined : of.fields.get(expr.name);
+      const field = typeof of === 'number' ? undefined : of.cell(expr.name);
       if (!field) throw new EvalError({ kind: 'error', message: typeof of === 'number' ? `this is a number, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
       if (field.value === undefined) {
         // A field of a function's result may be read after the call returned: an error in it
         // still names that function and call.
         try { field.value = evalExpr(field.expr, lookup, budget, field.frame); }
-        catch (e) {
-          let f = field.frame;
-          while (f && !f.call) f = f.parent;
-          throw f?.call ? inFunction(e, f.call.fn, f.call.expr) : e;
-        }
+        catch (e) { throw inFrame(e, field.frame); }
       }
       return field.value;
     }
@@ -153,6 +162,13 @@ function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: L
   } catch (e) {
     throw inFunction(e, fn, expr);
   }
+}
+
+/** An error in code written in `frame`, evaluated later (a lazy field or side): it names the frame's function, as inside the call. */
+function inFrame(e: unknown, frame: Frame | undefined): unknown {
+  let f = frame;
+  while (f && !f.call) f = f.parent;
+  return f?.call ? inFunction(e, f.call.fn, f.call.expr) : e;
 }
 
 /**

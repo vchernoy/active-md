@@ -365,7 +365,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
       case 'with': {
         // `base with rec` has the base's type, so extra fields of a parameter pass through (#323).
         const base = walk(e.base), rec = walk(e.rec);
-        const out = { ...e, base: base.e, rec: rec.e };
+        const out: Extract<Expr, { kind: 'with' }> = { ...e, base: base.e, rec: rec.e };
         const op = e.add ? 'with new' : 'with';
         const r = store.prune(rec.t), b = store.prune(base.t);
         const broken = (): Walked => ({ t: store.unknown(), e: out });
@@ -376,6 +376,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           fail(e.rec.span, `${op} needs all the fields of ${what(e.rec)} to be known here`);
           return broken();
         }
+        out.names = [...r.fields.keys()];
         const label = describe(e.base) ? `"${describe(e.base)}"` : 'the record';
         const at = (name: string): Span => (e.rec.kind === 'record' ? e.rec.fields.find(f => f.name === name)?.nameSpan ?? e.rec.span : e.rec.span);
         if (e.add) {

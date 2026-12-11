@@ -1,0 +1,133 @@
+/*
+ * Calc records, phase 4 (#327, docs/CALC-RECORDS.md "Equality and hashing (R7)"): structural `==`
+ * and `!=`. Hashing is deferred until sets or dictionaries. The describe blocks follow the
+ * acceptance tests of #327; spans are asserted exactly.
+ */
+import { describe, expect, it } from 'vitest';
+import { createSession, DEFAULT_LIMITS, evaluate, parse, parseExpression, type Diagnostic, type Program } from '../src/index.js';
+import { showSignature } from '../src/infer.js';
+
+const program = (text: string) => parse([{ id: 'r', text }]);
+const errors = (diagnostics: readonly Diagnostic[]) => diagnostics.filter(d => d.severity === 'error');
+const value = (p: Program, name: string) => evaluate(p).get(name);
+const num = (v: number) => ({ kind: 'value', value: v });
+const values = (p: Program, ...names: string[]) => names.map(n => value(p, n));
+function at(text: string, needle: string, nth = 0): number {
+  let i = -1;
+  for (let k = 0; k <= nth; k++) {
+    i = text.indexOf(needle, i + 1);
+    if (i < 0) throw new Error(`test bug: "${needle}" #${nth} not in ${JSON.stringify(text)}`);
+  }
+  return i;
+}
+function onlyError(text: string): Diagnostic {
+  const errs = errors(program(text).diagnostics);
+  expect(errs).toHaveLength(1);
+  return errs[0]!;
+}
+
+describe('1. document', () => {
+  it('compares records structurally, nested and derived ones included', () => {
+    const p = program([
+      'a = { x: 1, y: { z: 2 } }',
+      'b = { y: { z: 2 }, x: 1 }',
+      'c = a with { y: { z: 3 } }',
+      'e1 = a == b', 'e2 = a == c', 'e3 = a != c', 'e4 = a != b',
+      'e5 = (a with { x: 1 }) == a', 'e6 = { p: 0 } == { p: -0 }',
+    ].join('\n'));
+    expect(p.diagnostics).toEqual([]);
+    expect(values(p, 'e1', 'e2', 'e3', 'e4', 'e5', 'e6')).toEqual([num(1), num(0), num(1), num(0), num(1), num(1)]);
+  });
+
+  it('reports different shapes and a record compared with a number, at the operator', () => {
+    const shapes = 'a = { x: 1 }\nb = a == a with new { tax: 1 }';
+    expect(onlyError(shapes)).toMatchObject({ name: 'b', message: 'records with different fields can\'t be compared: { x } and { x, tax }; only one has "tax"', span: { start: at(shapes, 'a =='), end: shapes.length } });
+    const nested = 'a = { x: { y: 1 } }\nb = a != { x: { z: 1 } }';
+    expect(onlyError(nested).message).toBe('records with different fields can\'t be compared: { x } and { x }; in "x", only one has "y"');
+    const number = 'a = { x: 1 }\nb = a == 1';
+    expect(onlyError(number)).toMatchObject({ message: '"a" { x } can\'t be compared with a number', span: { start: at(number, 'a ==') } });
+    expect(onlyError('a = { x: 1 }\nb = 2 != a').message).toBe('"a" { x } can\'t be compared with a number');
+  });
+
+  it('keeps ordering numeric only', () => {
+    expect(errors(program('a = { x: 1 }\nb = a < a').diagnostics).map(d => d.message)).toEqual([expect.stringMatching(/is a record/), expect.stringMatching(/is a record/)]);
+    expect(errors(program('a = { x: 1 }\nb = a >= { x: 2 }').diagnostics).map(d => d.message)).toEqual([expect.stringMatching(/is a record/), expect.stringMatching(/is a record/)]);
+  });
+
+  it('folds a comparison of constant records and keeps one with an input live', () => {
+    const p = program('input r = 1 in 0..5\na = { x: 1, y: 2 }\nk = a == { x: 1, y: 2 }\nlive = a == { x: r, y: 2 }');
+    expect(p.diagnostics).toEqual([]);
+    expect(p.definitions.find(d => d.name === 'k')).toMatchObject({ expr: { kind: 'num', value: 1 }, deps: new Set() });
+    // a's fields are constants and fold away; only the input stays.
+    expect(p.definitions.find(d => d.name === 'live')?.deps).toEqual(new Set(['r']));
+    const s = createSession(p);
+    expect(s.get('live')).toEqual(num(1));
+    s.set('r', 2);
+    expect(s.get('live')).toEqual(num(0));
+  });
+
+  it('works in if conditions, when-style bindings and input bounds', () => {
+    const p = program('a = { x: 1 }\ny = if(a == { x: 1 }, 10, 20)\ninput n = 1 in 0..if(a != { x: 1 }, 3, 9)');
+    expect(p.diagnostics).toEqual([]);
+    expect(value(p, 'y')).toEqual(num(10));
+    expect(p.inputs.find(i => i.name === 'n')?.range).toEqual({ min: 0, max: 9 });
+    expect(createSession(p).compile('a == { x: 1 } and 1').constant).toBe(1);
+    expect(parseExpression(p, 'a == { y: 1 }').diagnostics[0]?.message).toMatch(/^records with different fields can't be compared/);
+  });
+});
+
+describe('2. functions', () => {
+  it('a generic same works for numbers and records of one shape', () => {
+    const p = program('fn same(x, y) { x == y }\na = same(1, 1)\nb = same({ q: 1 }, { q: 2 })\nc = same({ q: { r: 1 } }, { q: { r: 1 } })');
+    expect(p.diagnostics).toEqual([]);
+    expect(showSignature(p.functions!.get('same')!.signature!)).toBe('(T1, T1) -> number');
+    expect(values(p, 'a', 'b', 'c')).toEqual([num(1), num(0), num(1)]);
+  });
+
+  it('rejects mismatched shapes at the argument, and inside a body at the right side', () => {
+    const call = 'fn same(x, y) { x == y }\nz = same({ a: 1 }, { b: 1 })';
+    expect(onlyError(call)).toMatchObject({ name: 'z', message: 'argument 2 of same has no field "a"', span: { start: at(call, '{ b') } });
+    expect(onlyError('fn same(x, y) { x == y }\nz = same({ a: 1 }, 1)').message).toBe('argument 2 of same is a number, but a record { a } is needed');
+    const body = 'fn f(x) { { a: x } == { b: x } }';
+    expect(onlyError(body)).toMatchObject({ name: 'f', message: 'the two sides of == must have the same type: the right side has no field "a"', span: { start: at(body, '{ b') } });
+  });
+
+  it('compares every field of an open parameter, not only the ones it reads', () => {
+    const p = program('fn sameKey(r, s) { r.k == s.k and r == s }\na = sameKey({ k: 1, v: 1 }, { k: 1, v: 2 })\nb = sameKey({ k: 1, v: 1 }, { k: 1, v: 1 })');
+    expect(p.diagnostics).toEqual([]);
+    expect(values(p, 'a', 'b')).toEqual([num(0), num(1)]);
+    // A record argument compared whole is passed whole.
+    const q = program('input r = 1 in 0..5\nfn eq(x) { x == { a: 1, b: 2 } }\nz = eq({ a: 1, b: r })');
+    expect(q.definitions.find(d => d.name === 'z')?.deps).toEqual(new Set(['r']));
+    expect(value(q, 'z')).toEqual(num(0));
+  });
+
+  it('compares derived records inside a function', () => {
+    const p = program('fn older(s) { s with { age: s.age + 1 } }\nfn grew(s) { older(s) != s }\nx = grew({ age: 1, n: 2 })\nfn same(s) { (s with { age: s.age }) == s }\ny = same({ age: 1, n: 2 })');
+    expect(p.diagnostics).toEqual([]);
+    expect(values(p, 'x', 'y')).toEqual([num(1), num(1)]);
+  });
+});
+
+describe('3. evaluation', () => {
+  it('forces every field of both sides, also after a difference', () => {
+    const p = program('fn f(x) { { a: x, b: 1 / (x - 1) } }\nfirst = f(1) == f(2)\nfn g(x) { { a: 1, b: 1 / x } }\nsecond = g(2) == g(0)');
+    expect(errors(p.diagnostics)).toEqual([]);
+    // `a` already differs, but `b` is still read, and its error names the function and the call.
+    expect(value(p, 'first')).toEqual({ kind: 'error', message: 'division by zero (in f, called on line 2)', span: expect.objectContaining({ start: at('fn f(x) { { a: x, b: 1 / (x - 1) } }', '1 /') }) });
+    expect(value(p, 'second')).toMatchObject({ kind: 'error', message: 'division by zero (in g, called on line 4)' });
+    expect(value(program('x = { a: 1, b: 1/0 } == { a: 2, b: 1 }'), 'x')).toMatchObject({ kind: 'error', message: 'division by zero' });
+  });
+
+  it('charges a step per field and stops a doubling comparison at the step limit', () => {
+    const fns = ['fn d0(r) { { a: r, b: r } }', ...Array.from({ length: 6 }, (_, i) => `fn d${i + 1}(r) { d${i}(d${i}(r)) }`)];
+    const run = (line: string) => {
+      const p = program([...fns, 'input n = 1 in 0..5', line].join('\n'));
+      expect(p.diagnostics).toEqual([]);
+      return evaluate(p, new Map(), { ...DEFAULT_LIMITS, maxSteps: 100_000 }).get('x');
+    };
+    expect(run('x = d1(n) == d1(n)')).toEqual(num(1));
+    // 2^64 fields: stopped by the budget, not hung.
+    expect(run('x = d6(n) == d6(n)')).toEqual({ kind: 'error', message: 'the calculation took too many steps (limit 100000)' });
+  });
+});

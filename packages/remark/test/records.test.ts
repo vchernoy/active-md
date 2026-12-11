@@ -104,4 +104,13 @@ describe('records in documents', () => {
     const bad = render(calc + fns + 'Bad :value[student with { agee: 1 }].');
     expect(bad.messages).toMatchObject([{ severity: 'error', message: expect.stringMatching(/"student" has no field "agee"; did you mean "age"\? Use with new/), line: 11 }]);
   });
+
+  it('compares records in :value and when (#327)', () => {
+    const r = render(calc + 'Same :value[student == { age: 25, income: 100000 }] Diff :value[student != (student with { age: 26 })]\n\n:::when[limits == { lim: 10, live: rate }]\nEqual\n:::');
+    expect(r.messages).toEqual([]);
+    expect(text(r.html)).toContain('Same 1 Diff 1');
+    expect(r.html).toContain('data-active-when="limits == { lim: 10, live: rate }"');
+    const bad = render(calc + 'Bad :value[student == limits].');
+    expect(bad.messages).toMatchObject([{ severity: 'error', message: expect.stringMatching(/^records with different fields can't be compared/), line: 7 }]);
+  });
 });

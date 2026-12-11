@@ -32,8 +32,10 @@ describe('syntax', () => {
     const p = program('p = { a: 1, b: 2 }\nq = p with { a: 5 } with new { c: 3 } with { c: 4 }\nr = p with { a: 1 + 2 }\nx = (p with { a: 7 }).a');
     expect(p.diagnostics).toEqual([]);
     expect(values(p, 'q.a', 'q.b', 'q.c', 'r.a', 'x')).toEqual([num(5), num(2), num(4), num(3), num(7)]);
-    // `y with z == w` is `(y with z) == w`: a comparison of records, not yet supported.
-    expect(onlyError('p = { a: 1 }\nx = p with { a: 2 } == p').message).toMatch(/records can't be compared yet/);
+    // `y with z == w` is `(y with z) == w`: a comparison of records (#327).
+    const cmp = program('p = { a: 1 }\nx = p with { a: 2 } == p\ny = p with { a: 1 } == p');
+    expect(cmp.diagnostics).toEqual([]);
+    expect(values(cmp, 'x', 'y')).toEqual([num(0), num(1)]);
     expect(onlyError('p = { a: 1 }\nx = 1 < p with { a: 2 }').message).toMatch(/is a record/);
   });
 

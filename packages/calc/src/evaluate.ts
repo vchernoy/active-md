@@ -37,7 +37,8 @@ type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, Value>; pare
  * read, then reused. Records exist only inside one evaluation; results are always numbers.
  */
 type Cell = { expr: Expr; frame: Frame | undefined; value?: Value };
-type RecordValue = { cell(name: string): Cell | undefined };
+/** `names`: every field, in written order (the base's first, then fields `with new` added); used by `==` (#327). */
+type RecordValue = { cell(name: string): Cell | undefined; names(): string[] };
 type Value = number | RecordValue;
 
 function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
@@ -86,6 +87,13 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       return value(expr.args[expr.args.length - 1]!);
     }
     case 'bin': {
+      // Records compare structurally (#327); the type checker makes both sides the same type.
+      if (expr.op === '==' || expr.op === '!=') {
+        const l = value(expr.left), r = value(expr.right);
+        if (typeof l === 'number' && typeof r === 'number') return binary(expr, l, r);
+        const same = equal(l, r, expr, lookup, budget);
+        return Number(expr.op === '==' ? same : !same);
+      }
       const left = ev(expr.left);
       if (expr.op === 'and') return left === 0 ? 0 : Number(ev(expr.right) !== 0);
       if (expr.op === 'or') return left !== 0 ? 1 : Number(ev(expr.right) !== 0);
@@ -113,7 +121,7 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
     case 'record': {
       const fields = new Map<string, Cell>();
       for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
-      return { cell: name => fields.get(name) };
+      return { cell: name => fields.get(name), names: () => [...fields.keys()] };
     }
     case 'with': {
       // Each side is evaluated only when a field it supplies is read, like every other part of a
@@ -132,19 +140,16 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       };
       const base = side(expr.base), rec = side(expr.rec);
       const names = expr.names ? new Set(expr.names) : undefined;
-      return { cell: name => (names ? (names.has(name) ? rec().cell(name) : base().cell(name)) : rec().cell(name) ?? base().cell(name)) };
+      return {
+        cell: name => (names ? (names.has(name) ? rec().cell(name) : base().cell(name)) : rec().cell(name) ?? base().cell(name)),
+        names: () => { const all = base().names(); for (const n of names ?? rec().names()) if (!all.includes(n)) all.push(n); return all; },
+      };
     }
     case 'field': {
       const of = value(expr.of);
       const field = typeof of === 'number' ? undefined : of.cell(expr.name);
       if (!field) throw new EvalError({ kind: 'error', message: typeof of === 'number' ? `this is a number, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
-      if (field.value === undefined) {
-        // A field of a function's result may be read after the call returned: an error in it
-        // still names that function and call.
-        try { field.value = evalExpr(field.expr, lookup, budget, field.frame); }
-        catch (e) { throw inFrame(e, field.frame); }
-      }
-      return field.value;
+      return force(field, lookup, budget);
     }
   }
 }
@@ -162,6 +167,44 @@ function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: L
   } catch (e) {
     throw inFunction(e, fn, expr);
   }
+}
+
+/**
+ * A field's value, evaluated on first read where the record was written. A field of a function's
+ * result may be read after the call returned: an error in it still names that function and call.
+ */
+function force(cell: Cell, lookup: Lookup, budget: Budget): Value {
+  if (cell.value === undefined) {
+    try { cell.value = evalExpr(cell.expr, lookup, budget, cell.frame); }
+    catch (e) { throw inFrame(e, cell.frame); }
+  }
+  return cell.value;
+}
+
+/**
+ * Structural equality (R7, #327): the same fields, each equal. Every field of both sides is
+ * read, in the left side's written order, even after a difference, so an error in any field is
+ * reported. Each field compared costs a step.
+ */
+function equal(a: Value, b: Value, expr: Expr, lookup: Lookup, budget: Budget): boolean {
+  if (typeof a === 'number' || typeof b === 'number') {
+    if (typeof a === 'number' && typeof b === 'number') return a === b;
+    throw new EvalError({ kind: 'error', message: 'a record can\'t be compared with a number', span: expr.span });
+  }
+  budget.enter();
+  try {
+    const names = a.names();
+    const other = b.names();
+    if (names.length !== other.length || other.some(n => !names.includes(n)))
+      throw new EvalError({ kind: 'error', message: 'records with different fields can\'t be compared', span: expr.span });
+    let same = true;
+    for (const name of names) {
+      budget.step();
+      const l = force(a.cell(name)!, lookup, budget), r = force(b.cell(name)!, lookup, budget);
+      if (!equal(l, r, expr, lookup, budget)) same = false;
+    }
+    return same;
+  } finally { budget.leave(); }
 }
 
 /** An error in code written in `frame`, evaluated later (a lazy field or side): it names the frame's function, as inside the call. */

@@ -215,9 +215,21 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'not': return { t: 'number', expr: { ...e, arg: num(e.arg) } };
     case 'bin': {
       const left = resolve(e.left, cx), right = resolve(e.right, cx);
+      // Records compare structurally at run time (#327); their shapes must match.
       if ((e.op === '==' || e.op === '!=') && (left.t === 'record' || right.t === 'record')) {
-        cx.problems.push({ severity: 'error', span: e.span, message: 'records can\'t be compared yet; compare their fields' });
-        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        const fail = (message: string): Resolved => {
+          cx.problems.push({ severity: 'error', span: e.span, message });
+          return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        };
+        if (left.t === 'unknown' || right.t === 'unknown')
+          return { t: 'unknown', expr: { ...e, left: left.t === 'record' ? toExpr(left) : left.expr, right: right.t === 'record' ? toExpr(right) : right.expr } };
+        if (left.t !== 'record' || right.t !== 'record') {
+          const r = (left.t === 'record' ? left : right) as Extract<Resolved, { t: 'record' }>;
+          return fail(`${r.label ? `"${r.label}"` : 'a record'} { ${fieldList(r.shape)} } can't be compared with a number`);
+        }
+        const why = sameShape(left.shape, right.shape);
+        if (why) return fail(`records with different fields can't be compared: { ${fieldList(left.shape)} } and { ${fieldList(right.shape)} }; ${why}`);
+        return { t: 'number', expr: { ...e, left: toExpr(left), right: toExpr(right) } };
       }
       return { t: 'number', expr: { ...e, left: numeric(left, cx), right: numeric(right, cx) } };
     }

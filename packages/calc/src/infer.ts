@@ -312,9 +312,11 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
       case 'not': return { t: NUM, e: { ...e, arg: number(walk(e.arg), e.arg) } };
       case 'bin': {
         const left = walk(e.left), right = walk(e.right);
+        // `==` and `!=` compare any two values of the same type, records structurally (#327).
         if (e.op === '==' || e.op === '!=') {
-          const isRecord = (w: Walked): boolean => { const p = store.prune(w.t); return p.k === 'rec' || (p.k === 'var' && !!store.needs.get(p.id)?.size); };
-          if (isRecord(left) || isRecord(right)) { fail(e.span, 'records can\'t be compared yet; compare their fields'); return { t: NUM, e }; }
+          const why = unify(store, left.t, right.t);
+          if (why) fail(e.right.span, `the two sides of ${e.op} must have the same type: the right side ${why}`);
+          return { t: NUM, e: { ...e, left: left.e, right: right.e } };
         }
         return { t: NUM, e: { ...e, left: number(left, e.left), right: number(right, e.right) } };
       }

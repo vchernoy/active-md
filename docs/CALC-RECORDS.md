@@ -3,7 +3,8 @@
 Status: **design decided (R1–R10), implementation in phases.** Phase 1, literals and field
 access, is implemented (#298, released in 0.21.0). Phase 2, records in user functions, is
 implemented (#316, unreleased). Phase 3, `with` and `with new`, is implemented (#323,
-unreleased); phases 4 and 5 are not. The overview of all Calc design work is #315.
+unreleased). Phase 4, structural `==` and `!=`, is implemented (#327, unreleased); hashing is
+deferred until sets or dictionaries. Phase 5 is not implemented. The overview of all Calc design work is #315.
 
 This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which reserved the brace
 spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
@@ -308,7 +309,20 @@ positioned diagnostics and tests.
      and a record literal argument passes only the fields its parameter's body reads. So
      `older({ age: 25, income: rate }).age` is the constant 26.
    - Tests: `packages/calc/test/records-with.test.ts` and the remark records test.
-4. **Equality and hashing.** Structural `==` and `!=`, and the hash.
+4. **Equality (#327), implemented (unreleased); hashing deferred.** Structural `==` and `!=` as
+   in R7.
+   - In the document, two records of the same shape compare at run time. Different shapes, or
+     a record against a number, are positioned errors at the operator.
+   - In a function, `==` makes both sides the same type, whatever it is:
+     `fn same(x, y) { x == y }` is `(T, T) -> number`. A mismatch is an error at the argument,
+     or at the right side in a body.
+   - The evaluator reads every field of both sides, in the left side's written order, even after
+     a difference, so an error in any field is reported. Each field compared costs a step, so a
+     comparison of exponentially shared records stops at the step limit.
+   - A comparison of constant records folds to a constant.
+   - Hashing, the other half of R7, is only needed by sets and dictionaries; it waits for them.
+     Equal records must hash equally then.
+   - Tests: `packages/calc/test/records-equality.test.ts` and the remark records test.
 5. **Host result kind (R8).** The public `{ kind: 'record', fields }` result. Internal record
    values at run time arrived with phase 2.
 

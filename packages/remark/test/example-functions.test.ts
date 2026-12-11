@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { createSession, parse, type Result } from '@vchernoy/calc';
+import { createSession, parse, type NameResult, type Result } from '@vchernoy/calc';
 import { renderActive } from '../src/index.js';
 
 // Examples rewritten with user functions (#275): every definition and every binding, in document
@@ -30,7 +30,7 @@ function cases(calc: string): Record<string, number>[] {
   }, [{}]);
 }
 
-const results = (calc: string, bindings: readonly string[], values: Record<string, number>): { names: Map<string, Result | undefined>; bindings: Result[] } => {
+const results = (calc: string, bindings: readonly string[], values: Record<string, number>): { names: Map<string, NameResult | undefined>; bindings: Result[] } => {
   const program = parse([{ id: 'c', text: calc }]);
   expect(program.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
   const s = createSession(program);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createSession, DEFAULT_LIMITS, evaluate, evaluateExpr, parse, parseExpression, type Expr, type Program, type Result } from '../src/index.js';
+import { createSession, DEFAULT_LIMITS, evaluate, evaluateExpr, parse, parseExpression, type Expr, type Program, type NameResult, type Result } from '../src/index.js';
 import { Budget } from '../src/evaluate.js';
 
 // User functions with block bodies (#275, docs/CALC-FUNCTIONS.md).
 const prog = (...texts: string[]) => parse(texts.map((text, i) => ({ id: `b${i}`, text })));
-const val = (r: Result | undefined) => (r?.kind === 'value' ? r.value : r);
+const val = (r: NameResult | undefined) => (r?.kind === 'value' ? r.value : r);
 const errors = (p: Program) => p.diagnostics.filter(d => d.severity === 'error').map(d => d.message);
 const warnings = (p: Program) => p.diagnostics.filter(d => d.severity === 'warning').map(d => d.message);
 const expr = (p: Program, name: string): Expr => {
@@ -287,7 +287,7 @@ describe('functions: static analysis', () => {
       `${chain}a = if(0, f4(1), 7)`,
       `${chain}fn first(x, y) { x }\na = first(7, f4(1))`,
     ];
-    const outcome = (r: Result | undefined) => (r?.kind === 'error' ? r.message : r);
+    const outcome = (r: NameResult | undefined) => (r?.kind === 'error' ? r.message : r);
     for (const text of texts) {
       for (let maxDepth = 1; maxDepth <= 6; maxDepth++) {
         const limits = { ...DEFAULT_LIMITS, maxDepth };

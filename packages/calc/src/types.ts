@@ -110,6 +110,14 @@ export type Result =
   | { kind: 'value'; value: number }
   | { kind: 'error'; message: string; span?: Span };
 
+/**
+ * A record-valued document name, as a host sees it (R8, #333): its own fields, in written order,
+ * without values, so no lazy field is evaluated. Each field is read by its dotted name.
+ */
+export type RecordResult = { kind: 'record'; fields: readonly string[] };
+/** What `session.get` returns for a name: a value, an error, or a record. */
+export type NameResult = Result | RecordResult;
+
 export type Limits = {
   maxSourceLength: number;
   maxDefinitions: number;

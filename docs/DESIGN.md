@@ -1,6 +1,6 @@
 # active-md: design
 
-Status: **design intent, partly implemented** (packages at 0.20.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, unreleased, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (unreleased, #316), deriving records with `with`, phase 3 (unreleased, #323), and comparing records with `==`, phase 4 (unreleased, #327).
+Status: **design intent, partly implemented** (packages at 0.20.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, unreleased, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (unreleased, #316), deriving records with `with`, phase 3 (unreleased, #323), comparing records with `==`, phase 4 (unreleased, #327), and the record result kind for hosts, phase 5 (unreleased, #333).
 Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
@@ -363,7 +363,7 @@ evaluate(program, values?: ReadonlyMap<string, number>, limits?): Map<string, Re
 // Result: { kind: 'value', value: number } | { kind: 'error', message, span? }
 
 createSession(program: Program, limits?: Limits): Session
-session.get(name): Result | undefined
+session.get(name): NameResult | undefined   // Result, or { kind: 'record', fields } for a record-valued name (#333)
 session.inputValues(): ReadonlyMap<string, number>
 session.set(name, value: number): string | undefined   // an error message (nothing changes) or undefined
 session.reset()                                         // every input back to its default
@@ -371,7 +371,7 @@ session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void 
 session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
 
 parseExpression(program, text, id?, limits?, constants?)  // { expr?, deps, sourceDeps, diagnostics }
-evaluateExpr(expr, lookup, budget?): Result
+evaluateExpr(expr, lookup, budget?): Result   // lookup: (name) => NameResult | undefined; session.get fits
 checkInputValue(program, name, value): string | undefined
 parseFormat(spec?: string): Format | string             // 'auto' | 'int' | 'fixed:N' | 'percent:N' | 'pct:N'; a string is an error
 formatNumber(value: number, format?: Format, locale?: string): string

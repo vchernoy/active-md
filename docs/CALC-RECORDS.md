@@ -4,7 +4,8 @@ Status: **design decided (R1–R10), implementation in phases.** Phase 1, litera
 access, is implemented (#298, released in 0.21.0). Phase 2, records in user functions, is
 implemented (#316, unreleased). Phase 3, `with` and `with new`, is implemented (#323,
 unreleased). Phase 4, structural `==` and `!=`, is implemented (#327, unreleased); hashing is
-deferred until sets or dictionaries. Phase 5 is not implemented. The overview of all Calc design work is #315.
+deferred until sets or dictionaries. Phase 5, the host result kind, is implemented (#333,
+unreleased): every phase is done. The overview of all Calc design work is #315.
 
 This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which reserved the brace
 spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
@@ -179,9 +180,18 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
 
 ## Host API
 
-- `session.get(name)` returns a `Result`, which today holds a number. A record-valued name gets
-  a new result kind (R8), `{ kind: 'record', fields: string[] }`, without the values, so that
-  hosts can show "this is a record" without forcing lazy fields.
+- `session.get(name)` returns a `NameResult`: a `Result` (a number or an error) or, for a
+  record-valued name, `{ kind: 'record', fields }` (R8, implemented in #333).
+  - `fields` lists the record's own fields in written order (`RecordResult.fields`), with no
+    values, so no lazy field is evaluated.
+  - A host reads each field by its dotted name, `session.get('student.age')`. A nested record
+    is a record too: `session.get('q.state')`.
+  - A record whose definition has an error gives that error, as before.
+  - The entry never changes, so it never appears in a `subscribe` change set.
+- `Result` itself is unchanged. Bindings (`compile(...).evaluate()`), `evaluate()` and
+  `evaluateExpr` produce only numbers or errors, because a whole record in a binding is a
+  positioned error. `evaluateExpr`'s `Lookup` accepts a `NameResult`, so `session.get` can be
+  passed to it. A record name read whole there is an error result, never a crash.
 - The runtime only binds numeric sites, so the DOM side does not change.
 
 ## Diagnostics
@@ -323,8 +333,9 @@ positioned diagnostics and tests.
    - Hashing, the other half of R7, is only needed by sets and dictionaries; it waits for them.
      Equal records must hash equally then.
    - Tests: `packages/calc/test/records-equality.test.ts` and the remark records test.
-5. **Host result kind (R8).** The public `{ kind: 'record', fields }` result. Internal record
-   values at run time arrived with phase 2.
+5. **Host result kind (R8, #333), implemented (unreleased).** `session.get` returns
+   `{ kind: 'record', fields }` for a record-valued name; see "Host API". Internal record values
+   at run time arrived with phase 2. Tests: `packages/calc/test/records-host.test.ts`.
 
 ## Decisions
 
@@ -346,7 +357,8 @@ positioned diagnostics and tests.
 - **R6, lazy or strict fields:** decided: lazy, for consistency with D2 and F2.
 - **R7, equality:** decided: structural `==` and `!=`, with a hash that agrees; different shapes
   are a type error. Every data value is hashable.
-- **R8, the host result kind:** decided: `{ kind: 'record', fields }` without values.
+- **R8, the host result kind:** decided: `{ kind: 'record', fields }` without values;
+  implemented in #333, from `session.get` only.
 - **R9, display:** decided: none in the first version: a whole record can't be shown. A future
   `:::table` or `:value[record]` that lists fields can be designed with lists (DESIGN §4.8).
 - **R10, braces:** decided: braces are for blocks and records only. Future dictionaries and sets

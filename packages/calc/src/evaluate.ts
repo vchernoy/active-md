@@ -1,10 +1,11 @@
 import { builtin, constant } from './builtins.js';
-import { DEFAULT_LIMITS, type Expr, type Limits, type Program, type Result, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, type Expr, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
 
-export type Lookup = (name: string) => Result | undefined;
+/** A name's current result; `session.get` fits, so a record-valued name may come back as a record (#333). */
+export type Lookup = (name: string) => NameResult | undefined;
 
 /** A step budget shared by one evaluation pass. */
 export class Budget {
@@ -76,6 +77,8 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       const r = lookup(expr.name) ?? (value === undefined ? undefined : { kind: 'value' as const, value });
       if (!r) throw new EvalError({ kind: 'error', message: `unknown name "${expr.name}"`, span: expr.span });
       if (r.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
+      // The parser reads a record name through its fields; only a hand-built tree gets here.
+      if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${expr.name}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
       return r.value;
     }
     case 'neg': return -ev(expr.arg);

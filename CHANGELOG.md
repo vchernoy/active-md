@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Playground: a Content Security Policy lets only the playground's own scripts run and allows connections only to its own site, so scripts a host injects, such as Cloudflare Web Analytics on vchernoy.xyz, are blocked (#321).
 - Playground: an **Include my quiz answers** checkbox next to Share link (shown for documents with a quiz, off on every visit) adds your quiz progress to the link: the recipient sees the same questions, your answers and, if you checked, your result. Unticked, they start the quiz fresh. Quiz progress now also survives switching between Edit and View (#318).
 
 ## 0.21.1

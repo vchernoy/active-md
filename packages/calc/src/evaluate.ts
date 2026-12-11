@@ -29,17 +29,31 @@ function finite(x: number, expr: Expr): number {
  * A call frame (#275) holds a function's parameters. It has no parent, so a body never sees the
  * caller's locals, and each argument is evaluated in the caller's frame on first use (call by need).
  */
-type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, number>; parent?: Frame; call?: { caller: Frame | undefined } };
+type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, Value>; parent?: Frame; call?: { caller: Frame | undefined } };
 
-function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): number {
+/**
+ * A record at run time (#316): each field is evaluated where the record was written, on first
+ * read, then reused. Records exist only inside one evaluation; results are always numbers.
+ */
+type RecordValue = { fields: ReadonlyMap<string, { expr: Expr; frame: Frame | undefined; value?: Value }> };
+type Value = number | RecordValue;
+
+function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.enter();
   try { return evalNode(expr, lookup, budget, frame); }
   finally { budget.leave(); }
 }
 
-function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): number {
+/** The type checker (#316) proves which values are numbers; a mismatch here is a bug, never silent. */
+function num(v: Value): number {
+  if (typeof v !== 'number') throw new Error('a record where a number was expected');
+  return v;
+}
+
+function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.step(expr.steps ?? 1);
-  const ev = (e: Expr): number => evalExpr(e, lookup, budget, frame);
+  const value = (e: Expr): Value => evalExpr(e, lookup, budget, frame);
+  const ev = (e: Expr): number => num(value(e));
   switch (expr.kind) {
     case 'num': return expr.value;
     case 'ref': {
@@ -62,9 +76,9 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): nu
     case 'not': return Number(ev(expr.arg) === 0);
     case 'if': {
       for (let i = 0; i < expr.args.length - 1; i += 2) {
-        if (ev(expr.args[i]!) !== 0) return ev(expr.args[i + 1]!);
+        if (ev(expr.args[i]!) !== 0) return value(expr.args[i + 1]!);
       }
-      return ev(expr.args[expr.args.length - 1]!);
+      return value(expr.args[expr.args.length - 1]!);
     }
     case 'bin': {
       const left = ev(expr.left);
@@ -91,8 +105,18 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): nu
       for (const d of expr.defs) if (!defs.has(d.name)) defs.set(d.name, d.expr);
       return evalExpr(expr.result, lookup, budget, { defs, values: new Map(), ...(frame ? { parent: frame } : {}) });
     }
-    case 'record':
-    case 'field': throw new Error('records are resolved by the parser (#298)');
+    case 'record': {
+      const fields = new Map<string, { expr: Expr; frame: Frame | undefined }>();
+      for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
+      return { fields };
+    }
+    case 'field': {
+      const of = value(expr.of);
+      const field = typeof of === 'number' ? undefined : of.fields.get(expr.name);
+      if (!field) throw new Error(`no field "${expr.name}" at run time`);
+      if (field.value === undefined) field.value = evalExpr(field.expr, lookup, budget, field.frame);
+      return field.value;
+    }
   }
 }
 
@@ -100,7 +124,7 @@ const within = (span: Span | undefined, outer: Span): boolean =>
   !!span && span.block === outer.block && span.start >= outer.start && span.end <= outer.end;
 
 /** Call a user function (#275): bind the parameters lazily and evaluate the body in its own scope. */
-function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: Lookup, budget: Budget, caller: Frame | undefined): number {
+function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: Lookup, budget: Budget, caller: Frame | undefined): Value {
   // parse() checks arity; a mismatch here is a bug in a hand-built tree, never silent.
   if (expr.args.length !== fn.params.length) throw new EvalError({ kind: 'error', message: `${fn.name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
   const defs = new Map(fn.params.map((p, i) => [p, expr.args[i]!] as const));
@@ -148,7 +172,10 @@ export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEF
   try {
     // A tight budget, a nesting limit the source might reach (#275), or a failed name: evaluate the original.
     if (expr.source && (budget.remaining() < (expr.sourceCost ?? Infinity) || budget.room() < (expr.sourceDepth ?? 0) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
-    return { kind: 'value', value: evalExpr(expr, lookup, budget) };
+    const value = evalExpr(expr, lookup, budget);
+    // The parser resolves every statement and binding to a number; only a hand-built tree gets here.
+    if (typeof value !== 'number') return { kind: 'error', message: 'the result is a record; use one of its fields', span: expr.span };
+    return { kind: 'value', value };
   } catch (e) {
     if (e instanceof EvalError) return e.result;
     throw e;

@@ -36,6 +36,19 @@ export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: 
  * `free` is every document name the body reads, directly or through functions it calls; after
  * preparation it holds only the live ones.
  */
+/**
+ * A type in a function's inferred signature (#316). A `var` is a type the body leaves open; the
+ * same id in two places is the same type. `needs` are the fields the body reads from a value of
+ * that type, so any record with at least those fields fits (open requirements, exact values).
+ */
+export type SigType =
+  | { k: 'num' }
+  | { k: 'rec'; fields: ReadonlyMap<string, SigType> }
+  | { k: 'var'; id: number; needs: ReadonlyMap<string, SigType> };
+
+/** A function's inferred signature (#316): checked at every call with fresh copies of its vars. */
+export type Signature = { params: readonly SigType[]; result: SigType };
+
 export type UserFunction = {
   name: string;
   params: readonly string[];
@@ -45,6 +58,8 @@ export type UserFunction = {
   free: ReadonlySet<string>;
   /** How deeply evaluating the body nests, with the functions it calls, as the evaluator counts it. */
   depth: number;
+  /** The inferred signature (#316); absent only in hand-built trees, where every type is a number. */
+  signature?: Signature;
 };
 
 export type Range = { min: number; max: number };

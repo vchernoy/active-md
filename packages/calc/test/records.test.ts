@@ -269,10 +269,7 @@ describe('diagnostics', () => {
     expect(warnings(program('t = { s = { p: 2, q: 3 }; s.p }').diagnostics)).toEqual([]);
   });
 
-  it('does not support records through functions, with or == yet', () => {
-    expect(onlyError('fn f(x) { { r: x } }').message).toMatch(/functions can't return records yet/);
-    const text = 'a = { x: 1 }\nfn f(x) { x }\nb = f(a)';
-    expect(onlyError(text)).toMatchObject({ message: 'records can\'t be passed to a function yet', span: { start: at(text, 'a)') } });
+  it('does not compare records yet', () => {
     expect(onlyError('a = { x: 1 }\nb = a == a').message).toMatch(/can't be compared yet/);
   });
 

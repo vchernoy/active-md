@@ -1,4 +1,4 @@
-// Calc records, phase 1 (#298) in documents: bindings, math placeholders, conditions, control
+// Calc records (#298, #316) in documents: bindings, math placeholders, conditions, control
 // attributes and labels, with the #216 integration cases and their positioned errors.
 import { describe, expect, it } from 'vitest';
 import { renderActive } from '../src/index.js';
@@ -49,8 +49,10 @@ describe('records in documents', () => {
     const label = render(calc + ':edit[Twice {{ 2 * ({ a: 10 }.a) }}]{input=rate}');
     expect(label.messages).toEqual([]);
     expect(label.html).toContain('aria-label="Twice 20"');
-    // A record can't be passed to a function yet (phase 2), and now Calc says so instead of the scanner skipping it.
-    expect(render(calc + '```calc\nfn id(x) { x }\n```\n\n$$ {{ id({ a: 10 }).a }} $$').messages[0]?.message).toMatch(/can't be passed to a function yet/);
+    // A record literal passed to a function (#316).
+    const call = render(calc + '```calc\nfn id(x) { x }\n```\n\n$$ {{ id({ a: 10 }).a }} $$');
+    expect(call.messages).toEqual([]);
+    expect(text(call.html)).toContain('10');
   });
 
   it('keeps TeX grouping with inner braces as TeX', () => {
@@ -74,5 +76,16 @@ describe('records in documents', () => {
     const r = render(calc + ':edit[Age {{student.age}}]{input=rate}');
     expect(r.messages).toEqual([]);
     expect(r.html).toContain('aria-label="Age 25"');
+  });
+
+  it('passes records through functions in :value, math and when, with positioned errors (#316)', () => {
+    const fns = '```calc\nfn yearly(s) { s.income / 12 }\nfn wrap(x) { { value: x } }\n```\n\n';
+    const r = render(calc + fns + 'M :value[yearly(student)] $$ {{ wrap(limits.lim).value }} $$\n\n:::when[wrap(rate).value > 3]\nFast\n:::');
+    expect(r.messages).toEqual([]);
+    expect(text(r.html)).toContain('M 8,333.333');
+    expect(r.html).toContain('data-active-when="wrap(rate).value > 3"');
+    const bad = render(calc + fns + 'Bad :value[yearly(limits)].');
+    expect(bad.messages).toMatchObject([{ severity: 'error', message: 'argument 1 of yearly has no field "income"', line: 12 }]);
+    expect(render(calc + fns + 'Whole :value[wrap(1)].').messages[0]?.message).toMatch(/this is a record \{ value \}/);
   });
 });

@@ -40,8 +40,8 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
       }
       return 1 + Math.max(deepest, nesting(e.result, scope));
     }
-    case 'record':
-    case 'field': throw new Error('records are resolved by the parser (#298)');
+    case 'record': return 1 + Math.max(...e.fields.map(f => n(f.expr)));
+    case 'field': return 1 + n(e.of);
   }
 }
 
@@ -69,7 +69,8 @@ function bodyCost(fn: UserFunction): number {
 }
 const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
   : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
-  : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result] : [];
+  : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result]
+  : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of] : [];
 
 /**
  * Free references remaining after simplification; block locals are bound (source validation happens
@@ -100,6 +101,13 @@ function neededLocals(e: Extract<Expr, { kind: 'block' }>): Set<string> {
     if (needed.has(d.name)) for (const n of references(d.expr)) if (locals.has(n)) needed.add(n);
   }
   return needed;
+}
+
+/** A function body reduced to one field of the record literal it returns, if it returns one (#316). */
+function projectBody(body: Expr, field: string): Expr | undefined {
+  if (body.kind === 'record') return body.fields.find(f => f.name === field)?.expr;
+  if (body.kind === 'block') { const result = projectBody(body.result, field); return result && { ...body, result }; }
+  return undefined;
 }
 
 /** Block locals in scope: a proven value, or null for a live local. */
@@ -216,7 +224,28 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       // A call whose function reads only constants and whose arguments are all constant folds below.
       if (references(next).size) next = specialise(e, fn, args) ?? next;
     } else if (e.kind === 'call') next = { ...e, args: e.args.map(a => visit(a, scope)) };
-    else throw new Error('records are resolved by the parser (#298)');
+    // A record value (#316) is never folded: only numbers are.
+    else if (e.kind === 'record') return { ...e, fields: e.fields.map(f => ({ ...f, expr: visit(f.expr, scope) })) };
+    else {
+      const of = visit(e.of, scope);
+      // A field of a record literal is that field's own expression; the other fields are never read.
+      if (of.kind === 'record') {
+        const chosen = of.fields.find(f => f.name === e.name)!.expr;
+        return { ...chosen, steps: (chosen.steps ?? 1) + (e.steps ?? 1) + (of.steps ?? 1) };
+      }
+      next = { ...e, of };
+      // A field of a call whose function builds a record literal reads only that field's
+      // expression: call a copy of the function that computes just the field, so arguments only
+      // the other fields read are neither evaluated nor dependencies (#316).
+      const projected = of.kind === 'call' && of.target ? projectBody(of.target.body, e.name) : undefined;
+      if (projected && of.kind === 'call' && of.target) {
+        const body = visit(projected, new Map(of.target.params.map(p => [p, null])));
+        const copy: UserFunction = { ...of.target, body, free: references(body, new Set(), new Set(of.target.params)) };
+        const args = of.args.map((a, i): Expr => (reads(copy, i) ? a : { kind: 'num', value: 0, span: a.span, steps: 0 }));
+        next = { ...of, args, target: copy, steps: (of.steps ?? 1) + (e.steps ?? 1) };
+        if (references(next).size) next = specialise(next, copy, args) ?? next;
+      }
+    }
     // Fold only successful closed expressions using the language evaluator.
     // Errors remain expressions, retaining their original diagnostic spans.
     if (!references(next).size) {

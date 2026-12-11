@@ -448,10 +448,13 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
 }
 
 /** A signature as text, for messages and tests: `(a.balance: number, b) -> { value: b }`. */
-export function showSignature(sig: Signature): string {
+export function showSignature(sig: Signature, maxParts = 200): string {
   const names = new Map<number, string>();
   const varName = (id: number): string => { let n = names.get(id); if (!n) names.set(id, n = `T${names.size + 1}`); return n; };
+  // Signatures share parts, so writing one out can be exponential: stop after `maxParts` parts.
+  let parts = 0;
   const go = (s: SigType, seen: Set<SigType>): string => {
+    if (++parts > maxParts) return '…';
     if (s.k === 'num') return 'number';
     if (seen.has(s)) return '…';
     const inner = new Set(seen).add(s);

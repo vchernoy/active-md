@@ -158,8 +158,8 @@ function project(form: Form, field: string, type: 'number' | Shape, span: Span, 
       const defs: LocalDefinition[] = [];
       for (const [name, other] of form.fields) {
         if (name === field) continue;
-        const exprs = [checked(other)];
-        for (const expr of exprs) defs.push({ name: `${UNREAD}${defs.length}`, nameSpan: expr.span, expr, span: expr.span });
+        const expr = checked(other);
+        defs.push({ name: `${UNREAD}${defs.length}`, nameSpan: expr.span, expr, span: expr.span });
       }
       if (!defs.length) return chosen;
       if (chosen.t === 'record') return { ...chosen, form: { k: 'block', defs, result: chosen.form } };

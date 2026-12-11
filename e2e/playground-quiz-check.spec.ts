@@ -82,3 +82,57 @@ test('a seeded quiz draws its variant at Start and a new one on Retake (#48, #30
   await doc.getByRole('button', { name: 'Check' }).click();
   await expect(doc.locator('.active-quiz-status')).toHaveText('Score: 1 of 1');
 });
+
+test('a share link can carry the same questions and answers, checked or not, only when asked (#318)', async ({ page, context }) => {
+  const seeded = '```calc\ninput variant = 1 in 1..1000\na = randInt(variant, 2, 9)\nb = randInt(variant, 2, 9, 1)\n```\n\n' +
+    ':::question{type=number}\nVariant :value[variant]: what is :value[a] × :value[b]?\n\n:answer[a * b]\n:::\n\n' +
+    ':::question{type=single}\nWhich is larger?\n\n::choice[$2^{10}$]{correct}\n::choice[$10^3$]\n:::\n\n::quiz-submit[Check]{seed=variant}\n';
+  await page.goto(url);
+  await expect(page.locator('#source')).not.toHaveValue('');
+  await page.locator('#mode-edit').click();
+  await page.locator('#source').fill(seeded);
+  await page.locator('#mode-view').click();
+  const doc = page.locator('#doc');
+  const outputs = doc.getByRole('group', { name: 'Question 1' }).locator('output');
+  await doc.getByRole('button', { name: 'Start' }).click();
+  const question = await outputs.allTextContents();
+  await doc.getByRole('textbox', { name: 'Your answer' }).fill('7');
+  await doc.getByRole('group', { name: 'Question 2' }).getByRole('radio').first().check();
+
+  // Before Check: the recipient gets the same questions and the unchecked answers.
+  await expect(page.locator('#share-quiz')).not.toBeChecked();
+  await page.locator('#share-quiz').check();
+  await page.locator('#share').click();
+  await expect(page).toHaveURL(/&quiz=/);
+  const before = await context.newPage();
+  await before.goto(page.url());
+  const theirs = before.locator('#doc');
+  await expect(theirs.getByRole('group', { name: 'Question 1' }).locator('output')).toHaveText(question);
+  await expect(theirs.getByRole('textbox', { name: 'Your answer' })).toHaveValue('7');
+  await expect(theirs.getByRole('group', { name: 'Question 2' }).getByRole('radio').first()).toBeChecked();
+  await expect(theirs.getByRole('button', { name: 'Check' })).toBeVisible();
+  await expect(before.locator('#status')).toContainText('sender\'s quiz questions and answers');
+  await expect(before.locator('#share-quiz')).not.toBeChecked();
+  await before.close();
+
+  // After Check: the recipient sees the result too.
+  await doc.getByRole('button', { name: 'Check' }).click();
+  await expect(doc.locator('.active-quiz-status')).toContainText('Score:');
+  const score = await doc.locator('.active-quiz-status').textContent();
+  await page.locator('#share').click();
+  const after = await context.newPage();
+  await after.goto(page.url());
+  await expect(after.locator('#doc .active-quiz-status')).toHaveText(score!);
+  await expect(after.locator('#doc').getByRole('group', { name: 'Question 1' }).locator('output')).toHaveText(question);
+  await expect(after.locator('#doc').getByRole('button', { name: 'Retake' })).toBeVisible();
+  await after.close();
+
+  // Unticked: the recipient starts the quiz fresh.
+  await page.locator('#share-quiz').uncheck();
+  await page.locator('#share').click();
+  await expect(page).not.toHaveURL(/&quiz=/);
+  const fresh = await context.newPage();
+  await fresh.goto(page.url());
+  await expect(fresh.locator('#doc').getByRole('button', { name: 'Start' })).toBeVisible();
+  await fresh.close();
+});

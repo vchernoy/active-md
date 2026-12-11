@@ -36,6 +36,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .style-pick select { font: inherit; color: var(--fg, inherit); border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px 8px; }
 .share-values { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; }
 .share-values input { margin: 0; accent-color: var(--accent); }
+.share-values[hidden] { display: none; }
 /* A select is as wide as its longest option; the examples list has long names, so cap it (the open list still shows them in full). */
 #examples { width: 9.5em; max-width: 100%; text-overflow: ellipsis; }
 .actions button:hover, .mode button:hover:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--accent) 10%, transparent); }

@@ -126,3 +126,79 @@ it('leaves quiz seeds out of shared values: each visit draws its own variant (#2
   const { decodeShare } = await import('../src/share');
   expect((await decodeShare(new URL(writes[0]!).hash))?.inputs).toEqual(new Map([['x', 6]]));
 });
+
+it('shares quiz questions and answers only when asked; the recipient sees them, checked (#318)', async () => {
+  const text = '```calc\ninput variant = 1 in 1..1000\na = randInt(variant, 2, 9)\nb = randInt(variant, 2, 9, 1)\n```\n\n' +
+    ':::question{type=number}\nVariant :value[variant]: what is :value[a] × :value[b]?\n\n:answer[a * b]\n:::\n\n::quiz-submit[Check]{seed=variant}\n';
+  localStorage.setItem('active-md.playground.source.v1', text);
+  const writes: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t); } } });
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  const label = document.getElementById('share-quiz-label')!;
+  const box = document.getElementById('share-quiz') as HTMLInputElement;
+  expect(label.hidden).toBe(false);
+  expect(box.checked).toBe(false);
+  const click = (id: string) => document.getElementById(id)!.click();
+  const { decodeShare } = await import('../src/share');
+  const share = async () => { const n = writes.length; click('share'); await vi.waitFor(() => expect(writes).toHaveLength(n + 1)); return decodeShare(new URL(writes[n]!).hash); };
+  const quizButton = () => document.querySelector<HTMLButtonElement>('button.active-quiz-check')!;
+  const outputs = () => [...document.querySelectorAll('[data-active-question] output')].map(o => o.textContent);
+  const answer = () => document.querySelector<HTMLInputElement>('input[data-active-answer]')!;
+  const quizStatus = () => document.querySelector('.active-quiz-status')!.textContent;
+
+  click('mode-view');
+  // Ticked before Start: nothing to include yet.
+  box.checked = true;
+  expect((await share())?.quiz).toBeUndefined();
+  expect(document.getElementById('status')!.textContent).toContain('No quiz was started');
+  quizButton().click(); // Start
+  const [, a, b] = outputs().map(Number);
+  answer().value = String(a! * b!); answer().dispatchEvent(new Event('input'));
+  quizButton().click(); // Check
+  expect(quizStatus()).toBe('Score: 1 of 1');
+  const question = outputs();
+  // Progress survives Edit and View.
+  click('mode-edit'); click('mode-view');
+  expect(quizStatus()).toBe('Score: 1 of 1');
+  expect(outputs()).toEqual(question);
+  // Unticked: no quiz state in the link.
+  box.checked = false;
+  expect((await share())?.quiz).toBeUndefined();
+  box.checked = true;
+  const shared = await share();
+  expect(shared?.quiz).toMatchObject({ version: 1, groups: [{ status: 'checked' }] });
+  expect(document.getElementById('status')!.textContent).toContain('your quiz questions and answers');
+  const link = new URL(writes.at(-1)!).hash;
+
+  // The recipient, in a fresh browser.
+  vi.resetModules();
+  localStorage.clear();
+  document.documentElement.innerHTML = readFileSync(new NodeURL('../index.html', import.meta.url), 'utf8');
+  history.replaceState(null, '', '/' + link);
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  expect(outputs()).toEqual(question);
+  expect(answer().value).toBe(String(a! * b!));
+  expect(quizStatus()).toBe('Score: 1 of 1');
+  expect(document.getElementById('status')!.textContent).toContain('sender\'s quiz questions and answers');
+  click('reset-values');
+  expect(quizButton().textContent).toBe('Start');
+});
+
+it('hides Include my quiz answers for documents without a quiz, and starts quizzes fresh from damaged state (#318)', async () => {
+  localStorage.setItem('active-md.playground.source.v1', '```calc\ninput x = 2\n```\n\n:input[x]');
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  expect(document.getElementById('share-quiz-label')!.hidden).toBe(true);
+  vi.resetModules();
+  document.documentElement.innerHTML = readFileSync(new NodeURL('../index.html', import.meta.url), 'utf8');
+  const { encodeDocument } = await import('../src/share');
+  const text = '```calc\ninput a = 3\n```\n\n:::question{type=number}\nWhat is 4a?\n\n:answer[4 * a]\n:::\n\n::quiz-submit[Check]\n';
+  // Well-formed but from another document: the runtime drops it.
+  history.replaceState(null, '', '/' + await encodeDocument(text, undefined, { version: 1, groups: [{ group: 'x', fingerprint: 'v3-0', status: 'checked', inputs: [], responses: [] }] }));
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  expect(document.querySelector('button.active-quiz-check')!.textContent).toBe('Start');
+  expect(document.getElementById('status')!.textContent).toContain('quiz answers could not be restored');
+});

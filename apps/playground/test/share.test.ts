@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeDocument, decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, MAX_SHARED_INPUTS, shareLink, ValuesTooLarge } from '../src/share.js';
+import { decodeDocument, decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, MAX_QUIZ_CHARS, MAX_SHARED_INPUTS, QuizTooLarge, shareLink, ValuesTooLarge } from '../src/share.js';
 
 describe('share links', () => {
   it('round-trips documents, including non-Latin text', async () => {
@@ -94,5 +94,54 @@ describe('reader values in share links (#293)', () => {
 
   it('still rejects a damaged document even when its values are fine', async () => {
     await expect(decodeShare(`#doc=AAAA&in=${b64('{"x":1}')}`)).rejects.toThrow();
+  });
+});
+
+describe('quiz state in share links (#318)', () => {
+  const state = { version: 1, groups: [{ group: 'q1', fingerprint: 'v3-abc', status: 'checked', inputs: [['variant', 42]], responses: [{ questionId: 'a', type: 'number', text: '12' }] }] };
+
+  it('round-trips quiz state next to values, and alone', async () => {
+    const both = await encodeDocument('# Quiz', new Map([['x', 2]]), state);
+    expect(both).toMatch(/^#doc=[A-Za-z0-9_-]+&in=[A-Za-z0-9_-]+&quiz=[A-Za-z0-9_-]+$/);
+    expect(await decodeShare(both)).toEqual({ text: '# Quiz', inputs: new Map([['x', 2]]), quiz: state });
+    const alone = await encodeDocument('# Quiz', undefined, state);
+    expect(alone).not.toContain('&in=');
+    expect(await decodeShare(alone)).toEqual({ text: '# Quiz', quiz: state });
+  });
+
+  it('leaves links without quiz state as before', async () => {
+    expect(await encodeDocument('# Quiz', new Map([['x', 2]]), undefined)).toBe(await encodeDocument('# Quiz', new Map([['x', 2]])));
+  });
+
+  it('starts quizzes fresh when the quiz state is damaged, keeping the document and values', async () => {
+    const withValues = await encodeDocument('# Quiz', new Map([['x', 2]]));
+    const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const deflated = async (text: string) => b64(new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()));
+    for (const part of ['!!!', 'AAAA', await deflated('not json'), await deflated('[1]'), await deflated('null'), 'A'.repeat(MAX_QUIZ_CHARS + 1)]) {
+      expect(await decodeShare(`${withValues}&quiz=${part}`)).toEqual({ text: '# Quiz', inputs: new Map([['x', 2]]), damagedQuiz: true });
+    }
+  });
+
+  it('refuses quiz state that inflates past its limit (a "zip bomb" part)', async () => {
+    const doc = await encodeDocument('# Quiz');
+    const huge = await encodeDocument('# Quiz', undefined, undefined);
+    expect(huge).toBe(doc);
+    const bomb = new Uint8Array(await new Response(new Blob(['{"a":"' + 'x'.repeat(600_000) + '"}']).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    const part = btoa(String.fromCharCode(...bomb)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    expect(part.length).toBeLessThan(MAX_QUIZ_CHARS);
+    expect(await decodeShare(`${doc}&quiz=${part}`)).toEqual({ text: '# Quiz', damagedQuiz: true });
+  });
+
+  it('refuses to make a link whose quiz state would not fit', async () => {
+    // Random bytes barely compress: 150,000 of them, as hex, stay far above the link limit.
+    const bytes = new Uint8Array(150_000);
+    for (let at = 0; at < bytes.length; at += 65_536) crypto.getRandomValues(bytes.subarray(at, at + 65_536));
+    const noise = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    await expect(encodeDocument('# Quiz', undefined, { version: 1, groups: [], noise })).rejects.toBeInstanceOf(QuizTooLarge);
+  });
+
+  it('ignores parts it does not know', async () => {
+    const doc = await encodeDocument('# Quiz');
+    expect(await decodeShare(`${doc}&later=abc`)).toEqual({ text: '# Quiz' });
   });
 });

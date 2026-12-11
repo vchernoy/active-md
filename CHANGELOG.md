@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Playground: an **Include my quiz answers** checkbox next to Share link (shown for documents with a quiz, off on every visit) adds your quiz progress to the link: the recipient sees the same questions, your answers and, if you checked, your result. Unticked, they start the quiz fresh. Quiz progress now also survives switching between Edit and View (#318).
+
 ## 0.21.1
 
 - Quiz choice shuffling preserves prose between choices. Destroy restores each label to its exact authored position, so same-DOM remounts retain saved attempts even with prose between choices (#309).

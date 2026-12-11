@@ -4,7 +4,7 @@ import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
-import { decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, shareLink, ValuesTooLarge } from './share';
+import { decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, QuizTooLarge, shareLink, ValuesTooLarge } from './share';
 import '@vchernoy/active-runtime/style.css';
 import '@vchernoy/active-runtime/styles.css';
 import './style.css';
@@ -44,6 +44,8 @@ const viewButton = $<HTMLButtonElement>('mode-view');
 let live: Mounted | undefined;
 let stopMathScroll: (() => void) | undefined;
 let readerInputs: ReadonlyMap<string, number> | undefined;
+/** Quiz progress (#318) kept across Edit/View like reader values: the runtime's QuizState, or a shared link's (untrusted). */
+let readerQuiz: unknown;
 let mode: 'edit' | 'view' = 'edit';
 
 function say(text: string): void {
@@ -121,17 +123,25 @@ function goTo(line = 1, column = 1): void {
   source.setSelectionRange(at, at);
 }
 
+/** Include my quiz answers is offered only for documents with a quiz. */
+const shareQuizLabel = $('share-quiz-label');
+function offerQuiz(quiz: { groups: readonly unknown[] } | undefined): void {
+  shareQuizLabel.hidden = !quiz?.groups.length;
+}
+
 function check(): void {
-  showProblems(renderActive(source.value, { locale, output, quizManifest: true }).messages);
+  const { messages, quiz } = renderActive(source.value, { locale, output, quizManifest: true });
+  showProblems(messages);
+  offerQuiz(quiz);
 }
 
 function stopView(preserve = true): void {
   stopMathScroll?.();
   stopMathScroll = undefined;
-  if (live && preserve) readerInputs = live.session.inputValues();
+  if (live && preserve) { readerInputs = live.session.inputValues(); readerQuiz = live.quizState(); }
   live?.destroy();
   live = undefined;
-  if (!preserve) readerInputs = undefined;
+  if (!preserve) { readerInputs = undefined; readerQuiz = undefined; }
 }
 
 function showView(): void {
@@ -140,10 +150,13 @@ function showView(): void {
   const text = source.value;
   const { html, quiz } = renderActive(text, { locale, output, quizManifest: true });
   doc.innerHTML = html; // sanitized by the renderer: raw HTML dropped, rehype-sanitize, KaTeX with trust: false
+  offerQuiz(quiz);
   // Values from this tab win; otherwise values saved in this browser for this exact source (#203).
-  // The runtime validates them against the current schema and controls, ignoring stale ones.
+  // The runtime validates them against the current schema and controls, ignoring stale ones; it
+  // also validates quiz state (#318), dropping groups whose questions changed.
   const initialInputs = readerInputs ?? savedInputs(text);
-  const mounted = live = mount(doc, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}), loadKatex: async () => katex });
+  const quizState = quiz && readerQuiz !== undefined ? { quizState: readerQuiz } : {};
+  const mounted = live = mount(doc, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}), ...quizState, loadKatex: async () => katex });
   // Remember accepted reader values only; the source keeps authored defaults.
   mounted.session.subscribe(() => saveInputs(text, mounted.session.inputValues()));
   stopMathScroll = watchMathScroll(doc, $('math-scroll-hint'));
@@ -255,8 +268,9 @@ picker.addEventListener('change', () => {
 });
 
 $('reset-values').addEventListener('click', () => {
-  live?.resetInputs();
+  live?.resetInputs(); // also returns every quiz to Not started
   readerInputs = undefined;
+  readerQuiz = undefined;
   forgetInputs();
   say('Reader values reset to authored defaults.');
 });
@@ -272,23 +286,39 @@ function currentInputs(): ReadonlyMap<string, number> | undefined {
   return new Map([...values].filter(([name]) => !seeds.has(name)));
 }
 
-// Off on every visit (#293): a reader's numbers can be personal, so they travel only when asked.
+/** Quiz progress to share: the live page's, else the one kept for the next View; none while every quiz is Not started. */
+function currentQuiz(): unknown {
+  const state = live?.quizState() ?? readerQuiz;
+  const groups = (state as { groups?: unknown } | undefined)?.groups;
+  return Array.isArray(groups) && groups.some(group => (group as { status?: unknown }).status !== 'idle') ? state : undefined;
+}
+
+// Off on every visit (#293, #318): a reader's numbers and answers can be personal, so they travel only when asked.
 const shareValues = $<HTMLInputElement>('share-values');
+const shareQuiz = $<HTMLInputElement>('share-quiz');
 shareValues.checked = false;
+shareQuiz.checked = false;
 
 $('share').addEventListener('click', async () => {
   try {
     const inputs = shareValues.checked ? currentInputs() : undefined;
-    const hash = await shareLink(source.value, () => revision, text => encodeDocument(text, inputs));
+    const withQuiz = shareQuiz.checked && !shareQuizLabel.hidden;
+    const quiz = withQuiz ? currentQuiz() : undefined;
+    const hash = await shareLink(source.value, () => revision, text => encodeDocument(text, inputs, quiz));
     if (hash === undefined) {
       say('The text changed while making the link; press Share link again.');
       return;
     }
     history.replaceState(null, '', hash);
     const url = location.href;
-    const what = !shareValues.checked ? 'It opens with authored defaults; tick Include my values to send yours.'
-      : hash.includes('&in=') ? 'It includes your current values.'
-      : 'There were no values to include, so it opens with authored defaults.';
+    const sent = [hash.includes('&in=') && 'your current values', hash.includes('&quiz=') && 'your quiz questions and answers'].filter(Boolean);
+    const what = [
+      sent.length ? `It includes ${sent.join(' and ')}.`
+        : !shareValues.checked && !withQuiz ? 'It opens with authored defaults; tick Include my values to send yours.'
+        : 'It opens with authored defaults.',
+      shareValues.checked && !hash.includes('&in=') ? 'There were no values to include.' : '',
+      withQuiz && !hash.includes('&quiz=') ? 'No quiz was started, so there were no answers to include.' : '',
+    ].filter(Boolean).join(' ');
     try {
       await navigator.clipboard.writeText(url);
       say(`Link copied (${url.length.toLocaleString(locale)} characters). ${what}`);
@@ -300,6 +330,8 @@ $('share').addEventListener('click', async () => {
       ? `This document is too large for a link (${e.bytes.toLocaleString(locale)} bytes; the limit is ${MAX_DOCUMENT_BYTES.toLocaleString(locale)}).`
       : e instanceof ValuesTooLarge
         ? `This document has too many values to include in a link (${e.count.toLocaleString(locale)}); untick Include my values to share it with authored defaults.`
+        : e instanceof QuizTooLarge
+          ? 'Your quiz answers are too long to include in a link; untick Include my quiz answers to share the quiz fresh.'
         : 'This browser can\'t make share links.');
   }
 });
@@ -312,12 +344,16 @@ async function start(): Promise<void> {
   let fromLink: string | undefined;
   let sharedInputs: Map<string, number> | undefined;
   let damagedInputs = false;
+  let sharedQuiz: unknown;
+  let damagedQuiz = false;
   let damagedLink = false;
   try {
     const shared = await decodeShare(location.hash);
     fromLink = shared?.text;
     sharedInputs = shared?.inputs;
     damagedInputs = shared?.damagedInputs === true;
+    sharedQuiz = shared?.quiz;
+    damagedQuiz = shared?.damagedQuiz === true;
   } catch {
     damagedLink = true;
     say(isDemo ? 'That share link is damaged; showing the demo example instead. Your regular Playground draft is kept.' : 'That share link is damaged; showing your last document instead.');
@@ -330,12 +366,17 @@ async function start(): Promise<void> {
     source.value = fromLink;
     // The runtime's initialInputs validation drops values that don't fit this document.
     readerInputs = sharedInputs;
+    readerQuiz = sharedQuiz;
   }
   // A shared link and a first visit (the example) open as a page, so newcomers see the
   // document working before its source; a document you saved in this browser opens for editing.
   setMode(fromLink !== undefined || saved === null ? 'view' : 'edit', false);
-  const values = sharedInputs ? ' It opened with the sender\'s values; Reset values restores the authored defaults.'
-    : damagedInputs ? ' Its values are damaged, so it shows the authored defaults.' : '';
+  // The runtime drops quiz state that doesn't fit the document; then every quiz is still Not started.
+  const quizRestored = sharedQuiz !== undefined && currentQuiz() !== undefined;
+  const values = (sharedInputs ? ' It opened with the sender\'s values; Reset values restores the authored defaults.'
+    : damagedInputs ? ' Its values are damaged, so it shows the authored defaults.' : '')
+    + (quizRestored ? ' It shows the sender\'s quiz questions and answers; Reset values starts the quizzes fresh.'
+      : sharedQuiz !== undefined || damagedQuiz ? ' Its quiz answers could not be restored, so quizzes start fresh.' : '');
   if (isDemo && !damagedLink) say(`Demo edits stay in this tab. Your regular Playground draft is kept. Use Share link to keep a copy.${values}`);
   else if (fromLink !== undefined) say(`Opened a shared document. Editing it replaces the document saved in this browser.${values}`);
 }

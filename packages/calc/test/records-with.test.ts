@@ -91,6 +91,19 @@ describe('1. document level', () => {
     expect(onlyError('x = { a: nope(), b: 2 } with { a: 1 }').message).toMatch(/unknown function "nope"/);
   });
 
+  it('keeps a replaced field\'s error on the field that replaced it, not on its siblings (#324 review)', () => {
+    for (const [text, broken, fine] of [
+      ['q = { a: 1, b: zzz } with { b: 2 }\nw = q.a', 'q.b', 'q.a'],
+      ['q = { a: 1, b: { x: zzz } } with { b: { x: 2 } }\nw = q.a', 'q.b.x', 'q.a'],
+      ['q = { a: zzz, b: 1 } with { a: 5 }\nw = q.b', 'q.a', 'q.b'],
+    ] as const) {
+      const p = program(text);
+      expect(errors(p.diagnostics)).toEqual([expect.objectContaining({ name: broken, message: 'unknown name "zzz"', span: expect.objectContaining({ start: at(text, 'zzz') }) })]);
+      expect(value(p, fine)).toEqual(num(1));
+      expect(value(p, 'w')).toEqual(num(1));
+    }
+  });
+
   it('still checks a base of any form whose fields are all replaced (#324 review)', () => {
     const later = 'x = ({ t = later; { a: t } } with { a: 3 }).a\nlater = 2';
     expect(onlyError(later)).toMatchObject({ message: expect.stringMatching(/"later" is used before it is defined/), span: { start: at(later, 'later') } });

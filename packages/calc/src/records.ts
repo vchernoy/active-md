@@ -355,23 +355,24 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     fields.set(name, own !== undefined ? project(rec.form, name, own, e.span) : project(base.form, name, type, e.span, base.label));
   }
   if (e.add) for (const name of shape.keys()) if (isUnknown(base.shape, name) || isUnknown(rec.shape, name)) markUnknown(shape, name);
-  // A replaced field of a literal base is kept once, as unused locals around one field, so its
-  // names are still checked (and reported once) but it is never evaluated.
-  const replaced: LocalDefinition[] = [];
+  // A replaced field of a literal base is kept as unused locals around the field that replaced it,
+  // so its names are still checked (and reported once), its error stays on that field as with a
+  // named base, and it is never evaluated.
+  let unread = 0;
+  const keep = (name: string, exprs: Expr[]): void => {
+    if (!exprs.length) return;
+    const defs = exprs.map(expr => ({ name: `${UNREAD}${unread++}`, nameSpan: expr.span, expr, span: expr.span }));
+    const r = fields.get(name)!;
+    fields.set(name, r.t === 'record' ? { ...r, form: { k: 'block', defs, result: r.form } } : { t: r.t, expr: { kind: 'block', defs, result: r.expr, span: r.expr.span } });
+  };
   if (base.form.k === 'lit') for (const name of rec.shape.keys()) {
     const old = base.form.fields.get(name);
-    if (!old) continue;
-    const exprs = old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr];
-    for (const expr of exprs) replaced.push({ name: `${UNREAD}${replaced.length}`, nameSpan: expr.span, expr, span: expr.span });
+    if (old) keep(name, old.t === 'record' ? fieldsOf(name, old).map(([, x]) => x) : [old.expr]);
   }
-  // A base of another form whose fields are all replaced is otherwise dropped: keep it whole, as one
-  // unused local, so its names, scopes and calls are still checked.
+  // A base of another form whose fields are all replaced is otherwise dropped: keep it whole, once,
+  // so its names, scopes and calls are still checked.
   else if (!e.add && base.form.k !== 'ref' && [...base.shape.keys()].every(name => rec.shape.has(name)))
-    replaced.push({ name: `${UNREAD}0`, nameSpan: e.base.span, expr: toExpr(base), span: e.base.span });
-  if (replaced.length) {
-    const [first, r] = fields.entries().next().value as [string, Resolved];
-    fields.set(first, r.t === 'record' ? { ...r, form: { k: 'block', defs: replaced, result: r.form } } : { t: r.t, expr: { kind: 'block', defs: replaced, result: r.expr, span: r.expr.span } });
-  }
+    keep(base.shape.keys().next().value as string, [toExpr(base)]);
   return { t: 'record', shape, form: { k: 'lit', fields }, span: e.span };
 }
 

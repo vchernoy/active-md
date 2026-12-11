@@ -181,9 +181,11 @@ describe('3. evaluation', () => {
     const fn = 'fn same(x, y) { x == y }\nx = same({ a: 1, b: 2 }, { a: 1, b: 2 })';
     expect(run(fn, 6)).toMatchObject({ kind: 'error', message: expect.stringMatching(/too many steps/) });
     expect(run(fn, 100)).toEqual(num(1));
-    // Folded, it keeps exactly the steps its evaluation takes (#336): the same limit as unfolded.
+    // Evaluating it takes 13 steps. Its source cost is unknown, so a definition still runs the
+    // comparison; the prepared constant (used for input metadata, #336) records those same 13.
     expect(run(fn, 12)).toMatchObject({ kind: 'error', message: expect.stringMatching(/too many steps/) });
     expect(run(fn, 13)).toEqual(num(1));
+    expect(program(fn).definitions.find(d => d.name === 'x')?.expr).toMatchObject({ kind: 'num', value: 1, steps: 13, sourceCost: Infinity });
     // A comparison of numbers through the same function still folds.
     const p = program('fn same(x, y) { x == y }\nx = same(1, 1)\ny = same(1, 2)');
     expect(p.definitions.map(d => d.kind === 'value' && d.expr.kind === 'num' ? d.expr.value : undefined)).toEqual([1, 0]);

@@ -59,6 +59,12 @@ describe('session.get for a record name', () => {
     expect(Object.isFrozen(s.get('rec'))).toBe(true);
     expect(Object.isFrozen((s.get('rec') as RecordResult).fields)).toBe(true);
     expect(() => { (s.get('rec') as { kind: string }).kind = 'value'; }).toThrow(TypeError);
+    // The type says so too, so a typed host can't write to it (#337).
+    const entry = s.get('rec') as RecordResult;
+    // @ts-expect-error fields is read-only
+    expect(() => { entry.fields = []; }).toThrow(TypeError);
+    // @ts-expect-error kind is read-only
+    expect(() => { entry.kind = 'record'; }).toThrow(TypeError);
     expect(s.get('rec')).toEqual(record('live', 'fixed'));
   });
 });

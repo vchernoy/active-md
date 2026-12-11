@@ -117,9 +117,10 @@ export type Result =
 
 /**
  * A record-valued document name, as a host sees it (R8, #333): its own fields, in written order,
- * without values, so no lazy field is evaluated. Each field is read by its dotted name.
+ * without values, so no lazy field is evaluated. Each field is read by its dotted name. Read-only:
+ * `session.get` shares one frozen entry per name (#337).
  */
-export type RecordResult = { kind: 'record'; fields: readonly string[] };
+export type RecordResult = { readonly kind: 'record'; readonly fields: readonly string[] };
 /** What `session.get` returns for a name: a value, an error, or a record. */
 export type NameResult = Result | RecordResult;
 

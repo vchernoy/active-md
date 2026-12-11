@@ -64,6 +64,11 @@ const ready = new WeakSet<UserFunction>();
 const MAX_SPECIALISATIONS = 64;
 const bodyCosts = new WeakMap<UserFunction, number>();
 /**
+ * Steps left for trying to fold closed expressions with no static cost (#336), per preparation
+ * budget: at most what that budget had when the first trial ran, failed trials included.
+ */
+const trialAllowance = new WeakMap<Budget, number>();
+/**
  * An upper bound on evaluation steps, as for `if` and blocks. A call adds its function's body once
  * per call (arguments are evaluated at most once); there is no recursion, so this ends (#275).
  */
@@ -326,15 +331,23 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         if (result.kind === 'value') return literal(next, result.value);
       } else {
         // A comparison of records in a function body has no static cost (#327): its shape comes
-        // from the call. Closed, it is tried on a budget of its own, as big as what is left, and
-        // charged only if it succeeds, so one that is too big can't use up the budget of later
-        // definitions. The folded constant keeps the steps evaluation took (#336).
-        const trial = new Budget(budget.remaining(), budget.room());
-        const result = evaluateExpr(next, () => undefined, trial);
-        if (result.kind === 'value') {
-          const steps = budget.remaining() - trial.remaining();
-          budget.step(steps);
-          return literal(next, result.value, steps);
+        // from the call. Closed, it is tried on a budget of its own and charged to the pass's
+        // budget only if it succeeds, so one that is too big can't use up the budget of later
+        // definitions. Every trial, failed or not, also spends a separate allowance for the whole
+        // pass, so all trials together do at most that much work (#341 review). The folded
+        // constant keeps the steps evaluation took (#336).
+        let allowance = trialAllowance.get(budget);
+        if (allowance === undefined) trialAllowance.set(budget, allowance = budget.remaining());
+        const limit = Math.min(budget.remaining(), allowance);
+        if (limit > 0) {
+          const trial = new Budget(limit, budget.room());
+          const result = evaluateExpr(next, () => undefined, trial);
+          const steps = limit - trial.remaining();
+          trialAllowance.set(budget, allowance - steps);
+          if (result.kind === 'value') {
+            budget.step(steps);
+            return literal(next, result.value, steps);
+          }
         }
       }
     }

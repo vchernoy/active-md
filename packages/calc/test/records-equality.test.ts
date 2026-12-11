@@ -96,6 +96,11 @@ describe('1. document', () => {
     expect(errors(later.diagnostics)).toEqual([]);
     expect(later.inputs.map(i => i.range)).toEqual([{ min: 0, max: 5 }, { min: 0, max: 11 }]);
     expect(value(later, 'k')).toEqual({ kind: 'error', message: 'the calculation took too many steps (limit 1000000)' });
+    // All trials of one pass share one allowance, failed ones included, so many too-big
+    // comparisons cost no more than one (#341 review); later such folds are not tried, as on main.
+    const many = program(`${same}\n${big}; x40 == x40 }\n${Array.from({ length: 100 }, (_, i) => `k${i} = g(${i})`).join('\n')}\nlim = 5\ninput m = 1 in 0..lim\ninput q = 0 in 0..same({ v: 1 }, { v: 1 })`);
+    expect(many.inputs.find(i => i.name === 'm')?.range).toEqual({ min: 0, max: 5 });
+    expect(errors(many.diagnostics).filter(d => !/too many steps/.test(d.message)).map(d => d.message)).toEqual(['input metadata needs a finite numeric constant proven within calc limits']);
     // A folded comparison next to a constant name in a bound (on main: `unknown name "lim"`).
     const mixed = program(`${same}\nlim = 5\ninput m = 1 in 0..lim * same({ v: 1 }, { v: 1 })`);
     expect(mixed.diagnostics).toEqual([]);

@@ -96,6 +96,9 @@ describe('1. document level', () => {
       ['q = { a: 1, b: zzz } with { b: 2 }\nw = q.a', 'q.b', 'q.a'],
       ['q = { a: 1, b: { x: zzz } } with { b: { x: 2 } }\nw = q.a', 'q.b.x', 'q.a'],
       ['q = { a: zzz, b: 1 } with { a: 5 }\nw = q.b', 'q.a', 'q.b'],
+      // Reported once, though the replacing record has two numeric fields.
+      ['q = { a: 1, b: { x: zzz, y: 1 } } with { b: { x: 2, y: 3 } }\nw = q.a', 'q.b.x', 'q.a'],
+      ['q = { a: 1, b: { x: { m: zzz, n: 1 }, y: 1 } } with { b: { x: { m: 2, n: 3 }, y: 3 } }\nw = q.a', 'q.b.x.m', 'q.a'],
     ] as const) {
       const p = program(text);
       expect(errors(p.diagnostics)).toEqual([expect.objectContaining({ name: broken, message: 'unknown name "zzz"', span: expect.objectContaining({ start: at(text, 'zzz') }) })]);

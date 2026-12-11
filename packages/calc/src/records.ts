@@ -362,8 +362,19 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
   const keep = (name: string, exprs: Expr[]): void => {
     if (!exprs.length) return;
     const defs = exprs.map(expr => ({ name: `${UNREAD}${unread++}`, nameSpan: expr.span, expr, span: expr.span }));
-    const r = fields.get(name)!;
-    fields.set(name, r.t === 'record' ? { ...r, form: { k: 'block', defs, result: r.form } } : { t: r.t, expr: { kind: 'block', defs, result: r.expr, span: r.expr.span } });
+    // A record is flattened into one name per numeric field: wrap only its first, so each name is reported once.
+    const wrapFirst = (r: Resolved): Resolved => {
+      if (r.t !== 'record') return { t: r.t, expr: { kind: 'block', defs, result: r.expr, span: r.expr.span } };
+      const parts = new Map<string, Resolved>();
+      let first = true;
+      for (const [field, type] of r.shape) {
+        const part = project(r.form, field, type, r.span);
+        parts.set(field, first ? wrapFirst(part) : part);
+        first = false;
+      }
+      return { ...r, form: { k: 'lit', fields: parts } };
+    };
+    fields.set(name, wrapFirst(fields.get(name)!));
   };
   if (base.form.k === 'lit') for (const name of rec.shape.keys()) {
     const old = base.form.fields.get(name);

@@ -362,6 +362,16 @@ function literalFields(form: Form, name: string): Expr[] {
   }
 }
 
+/** Preserve both sides for source checking, but evaluate the side whose type is unknown from an error (#331). */
+export function unknownDerive(base: Expr, rec: Expr, baseUnknown: boolean, span: Span): Expr {
+  const other = baseUnknown ? rec : base;
+  return {
+    kind: 'block', span,
+    defs: [{ name: `${UNREAD}derive`, nameSpan: other.span, expr: other, span: other.span }],
+    result: baseUnknown ? base : rec,
+  };
+}
+
 /**
  * `base with rec` and `base with new rec` (#323): a literal form that takes each field from the
  * right side if it has it, otherwise from the base. A replaced field of a literal base stays as an
@@ -379,7 +389,7 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     const what = describe(side);
     return fail(side.span, `${what ? `"${what}"` : 'this value'} is a number, not a record; ${op} needs a record on each side`);
   }
-  if (base.t !== 'record' || rec.t !== 'record') return { t: 'unknown', expr: { ...e, base: asExpr(base), rec: asExpr(rec) } };
+  if (base.t !== 'record' || rec.t !== 'record') return { t: 'unknown', expr: unknownDerive(asExpr(base), asExpr(rec), base.t === 'unknown', e.span) };
   const label = base.label ? `"${base.label}"` : 'the record';
   for (const [name, type] of rec.shape) {
     const old = base.shape.get(name);

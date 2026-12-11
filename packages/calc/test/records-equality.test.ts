@@ -74,6 +74,38 @@ describe('1. document', () => {
     expect(createSession(p).compile('a == { x: 1 } and 1').constant).toBe(1);
     expect(parseExpression(p, 'a == { y: 1 }').diagnostics[0]?.message).toMatch(/^records with different fields can't be compared/);
   });
+
+  it('folds a generic comparison of constant records, so it can bound an input, directly or through a wrapper (#336)', () => {
+    const same = 'fn same(a, b) { a == b }';
+    const direct = program(`${same}\nok = same({ v: 1 }, { v: 1 })\ninput n = 1 in 0..same({ v: 1 }, { v: 1 })\nm = n`);
+    expect(direct.diagnostics).toEqual([]);
+    expect(direct.inputs.find(i => i.name === 'n')?.range).toEqual({ min: 0, max: 1 });
+    expect(values(direct, 'ok', 'm')).toEqual([num(1), num(1)]);
+    const wrapped = program(`${same}\nfn w(x) { same(x, { v: 1, s: { t: 2 } }) }\ninput n = 0 in 0..w({ v: 1, s: { t: 2 } }) + w({ v: 2, s: { t: 2 } })`);
+    expect(wrapped.diagnostics).toEqual([]);
+    expect(wrapped.inputs.find(i => i.name === 'n')?.range).toEqual({ min: 0, max: 1 });
+    // An argument that depends on an input is not a constant.
+    const live = 'input k = 1 in 0..5\ninput n = 1 in 0..same({ v: k }, { v: 1 })';
+    expect(errors(program(`${same}\n${live}`).diagnostics)).toEqual([expect.objectContaining({ message: 'the range end depends on input "k"; input metadata must be a constant' })]);
+    // A comparison too big for the budget is not folded, and the bound reports the step limit.
+    let big = 'fn g(n) { x0 = { a: n }';
+    for (let i = 1; i <= 40; i++) big += `; x${i} = { l: x${i - 1}, r: x${i - 1} }`;
+    expect(errors(program(`${big}; x40 == x40 }\ninput n = 1 in 0..g(1)`).diagnostics).map(d => d.message)).toEqual(['the calculation took too many steps (limit 1000000)']);
+    // It is tried on a budget of its own, so it doesn't use up the budget of later, unrelated bounds (#341 review).
+    const later = program(`${big}; x40 == x40 }\nk = g(1)\nlim = 5\ninput m = 1 in 0..lim\ninput p = 1 in 0..lim * 2 + 1`);
+    expect(errors(later.diagnostics)).toEqual([]);
+    expect(later.inputs.map(i => i.range)).toEqual([{ min: 0, max: 5 }, { min: 0, max: 11 }]);
+    expect(value(later, 'k')).toEqual({ kind: 'error', message: 'the calculation took too many steps (limit 1000000)' });
+    // All trials of one pass share one allowance, failed ones included, so many too-big
+    // comparisons cost no more than one (#341 review); later such folds are not tried, as on main.
+    const many = program(`${same}\n${big}; x40 == x40 }\n${Array.from({ length: 100 }, (_, i) => `k${i} = g(${i})`).join('\n')}\nlim = 5\ninput m = 1 in 0..lim\ninput q = 0 in 0..same({ v: 1 }, { v: 1 })`);
+    expect(many.inputs.find(i => i.name === 'm')?.range).toEqual({ min: 0, max: 5 });
+    expect(errors(many.diagnostics).filter(d => !/too many steps/.test(d.message)).map(d => d.message)).toEqual(['input metadata needs a finite numeric constant proven within calc limits']);
+    // A folded comparison next to a constant name in a bound (on main: `unknown name "lim"`).
+    const mixed = program(`${same}\nlim = 5\ninput m = 1 in 0..lim * same({ v: 1 }, { v: 1 })`);
+    expect(mixed.diagnostics).toEqual([]);
+    expect(mixed.inputs[0]?.range).toEqual({ min: 0, max: 5 });
+  });
 });
 
 describe('2. functions', () => {
@@ -149,6 +181,12 @@ describe('3. evaluation', () => {
     const fn = 'fn same(x, y) { x == y }\nx = same({ a: 1, b: 2 }, { a: 1, b: 2 })';
     expect(run(fn, 6)).toMatchObject({ kind: 'error', message: expect.stringMatching(/too many steps/) });
     expect(run(fn, 100)).toEqual(num(1));
+    // Evaluating it takes 13 steps. Its source cost is unknown, so a definition still runs the
+    // comparison; the prepared constant (used for input metadata, #336) records those same 13.
+    expect(run(fn, 12)).toMatchObject({ kind: 'error', message: expect.stringMatching(/too many steps/) });
+    expect(run(fn, 13)).toEqual(num(1));
+    const folded = program(fn).definitions.find(d => d.name === 'x');
+    expect(folded?.kind === 'value' ? folded.expr : undefined).toMatchObject({ kind: 'num', value: 1, steps: 13, sourceCost: Infinity });
     // A comparison of numbers through the same function still folds.
     const p = program('fn same(x, y) { x == y }\nx = same(1, 1)\ny = same(1, 2)');
     expect(p.definitions.map(d => d.kind === 'value' && d.expr.kind === 'num' ? d.expr.value : undefined)).toEqual([1, 0]);

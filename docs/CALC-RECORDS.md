@@ -340,7 +340,11 @@ positioned diagnostics and tests.
    - The evaluator reads every field of both sides, in the left side's written order, even after
      a difference, so an error in any field is reported. Each field compared costs a step, so a
      comparison of exponentially shared records stops at the step limit.
-   - A comparison of constant records folds to a constant.
+   - A comparison of constant records folds to a constant, in the document and through a
+     function (`same({ v: 1 }, { v: 1 })`), so it can bound an input. In a function its cost is
+     only known once it runs, so the folded constant keeps the steps that evaluation took (#336).
+     Such folds are tried within one extra step budget for the whole document, failed tries
+     included; once it is spent, they are left to evaluation.
    - Hashing, the other half of R7, is only needed by sets and dictionaries; it waits for them.
      Equal records must hash equally then.
    - Tests: `packages/calc/test/records-equality.test.ts` and the remark records test.

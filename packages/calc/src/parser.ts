@@ -590,7 +590,7 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
  * after this sees only numeric expressions. A statement whose records don't check becomes
  * `broken`, with its other problems reported directly.
  */
-function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[]): Raw[] {
+function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untyped: Set<string>): Raw[] {
   const types = new Map<string, Type>();
   const doc: DocTypes = name => types.get(name);
   const signatures = new Map<string, Signature>();
@@ -639,7 +639,10 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[]): Raw[]
     if (result.t !== 'record') {
       tooLarge(r, [result.expr], problems);
       if (problems.length) { failed(r, problems); continue; }
-      types.set(r.name, 'number');
+      // A value whose type is unknown because it reads a name with an error stays unknown (#331),
+      // so its readers get that error, not "is a number, not a record".
+      types.set(r.name, result.t);
+      if (result.t === 'unknown') untyped.add(r.name);
       out.push({ ...r, expr: result.expr });
       continue;
     }
@@ -684,7 +687,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     diagnostics.push({ severity: 'error', message: `calc source is too long (${total} characters, limit ${limits.maxSourceLength})`, span: emptySpan });
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
   }
-  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1)), diagnostics);
+  const untyped = new Set<string>();
+  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1)), diagnostics, untyped);
   if (raws.length > limits.maxDefinitions) {
     diagnostics.push({ severity: 'error', message: `too many definitions (${raws.length}, limit ${limits.maxDefinitions})`, span: emptySpan });
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
@@ -830,7 +834,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     for (const i of indices) definitions[i] = { ...definitions[i]!, deps };
   }
   const suppressed = new Set([...unusedLocals].filter(([key]) => usedLocals.has(key)).map(([, diagnostic]) => diagnostic));
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d)) });
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d)) });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */
@@ -883,7 +887,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
   {
     // Records (#298): a binding shows a number, so a record must be read through a field.
     const doc: DocTypes = name => constants?.has(name) ? 'number' : program.records?.get(name)
-      ?? (program.broken.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
+      ?? (program.broken.has(name) || program.untyped?.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
     const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature });
     expr = asNumber(result, problems);
     if (!problems.length && countNodes([expr]) > MAX_RESOLVED_NODES)

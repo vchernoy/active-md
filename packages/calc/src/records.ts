@@ -285,6 +285,15 @@ function resolve(e: Expr, cx: Context): Resolved {
         args.push((values[values.length - 1] as { expr: Expr }).expr);
         return { t: 'number', expr: { ...e, args } };
       }
+      // A branch whose type is unknown because of an error elsewhere (#331): nothing to compare;
+      // evaluation reaches that error.
+      if (values.some(v => v.t === 'unknown')) {
+        const args: Expr[] = [];
+        const asExpr = (r: Resolved): Expr => (r.t === 'record' ? toExpr(r) : r.expr);
+        conds.forEach((c, i) => args.push(c, asExpr(values[i]!)));
+        args.push(asExpr(values[values.length - 1]!));
+        return { t: 'unknown', expr: { ...e, args } };
+      }
       const other = values.find(v => v.t !== 'record');
       if (other) {
         cx.problems.push({ severity: 'error', span: e.span, message: 'the branches of if must all be records with the same fields, or all numbers' });

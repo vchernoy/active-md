@@ -358,7 +358,9 @@ Status: implemented (0.1 onward). This replaces the original sketch (`parse` ret
 parse(blocks: readonly { id: string; text: string; line?: number }[], limits?: Limits): Program   // line: the block's first document line (#286)
 // Program: definitions (document order), inputs, names: Map<name, { kind: 'input' | 'value' | 'function', span, index }>,
 //          functions?: Map<name, UserFunction> (valid user functions; index is -1 for them),
-//          broken (names whose definition failed), diagnostics
+//          broken (names whose definition failed), diagnostics,
+//          records?: Map<name, Shape> (record-valued names, #298), untyped?: Set<name> (values whose
+//          type depends on an error, so their readers report that error, not a type error; #331)
 // Expr includes { kind: 'block', defs: LocalDefinition[], result } (0.19.0);
 // LocalDefinition = { name, nameSpan, expr, span } is exported. 'function' and functions since 0.20.0.
 evaluate(program, values?: ReadonlyMap<string, number>, limits?): Map<string, Result>   // pure

@@ -297,6 +297,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   };
   /** Comparisons in the body; once types are known, a comparison that may be of records gets an unknown cost (#327). */
   const comparisons: { e: Extract<Expr, { kind: 'bin' }>; t: T }[] = [];
+  /** Derived records; once types are known, one whose base's fields are known lists all its fields (#328). */
+  const derives: { e: Extract<Expr, { kind: 'with' }>; base: T }[] = [];
   const walk = (e: Expr): Walked => {
     switch (e.kind) {
       case 'num': return { t: NUM, e };
@@ -383,7 +385,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           return broken();
         }
         out.names = [...r.fields.keys()];
-        if (b.k === 'rec') out.all = e.add ? [...b.fields.keys(), ...r.fields.keys()] : [...b.fields.keys()];
+        derives.push({ e: out, base: b });
         const label = describe(e.base) ? `"${describe(e.base)}"` : 'the record';
         const at = (name: string): Span => (e.rec.kind === 'record' ? e.rec.fields.find(f => f.name === name)?.nameSpan ?? e.rec.span : e.rec.span);
         if (e.add) {
@@ -452,6 +454,12 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     if (problems.length) return { body: w.e, problems };
     // Its record shape depends on the call, so the number of field comparisons isn't known here.
     for (const c of comparisons) if (store.prune(c.t).k !== 'num') c.e.compareSteps = Infinity;
+    // A base whose fields are known once the whole body is inferred (even a parameter, if a later
+    // comparison fixed its shape) needn't be evaluated just to list the fields for `==`.
+    for (const d of derives) {
+      const b = store.prune(d.base);
+      if (b.k === 'rec') d.e.all = [...b.fields.keys(), ...(d.e.add ? d.e.names ?? [] : [])];
+    }
     const sigIds = new Map<number, number>();
     const memo = new Map<T, SigType>();
     return { signature: { params: paramTypes.map(p => toSig(store, p, sigIds, memo)), result: toSig(store, w.t, sigIds, memo) }, body: w.e, problems };

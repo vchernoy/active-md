@@ -128,6 +128,12 @@ describe('3. evaluation', () => {
     expect(value(p, 'x')).toEqual(num(1));
     // A field the base supplies is read, so its error is reported, in the function.
     expect(value(p, 'y')).toMatchObject({ kind: 'error', message: 'division by zero (in g, called on line 5)' });
+    // A parameter whose shape a later comparison in the body fixes: also not evaluated.
+    const later = program('fn f(s) { (if(1 / 0, s, s) with { a: 3 }) == { a: 3 } }\nx = f({ a: 1 })\nfn g(s) { (if(1 / 0, s, s) with { a: 3 }) == { a: 3, b: 1 } }\ny = g({ a: 1, b: 1 })');
+    expect(later.diagnostics).toEqual([]);
+    expect(value(later, 'x')).toEqual(num(1));
+    // `b` comes from the base, so the base is evaluated and its error reported.
+    expect(value(later, 'y')).toMatchObject({ kind: 'error', message: 'division by zero (in g, called on line 4)' });
     // An open parameter's fields are only known from its value.
     const open = program('fn h(s) { (s with { a: 3 }) == s }\nz = h({ a: 3, b: 1 })\nw = h({ a: 1, b: 1 })');
     expect([value(open, 'z'), value(open, 'w')]).toEqual([num(1), num(0)]);

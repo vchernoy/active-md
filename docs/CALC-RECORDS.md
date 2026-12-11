@@ -163,6 +163,13 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
   that becomes names (a definition or a block local) has at most 2000 numeric fields, nested
   ones included. An inferred type nests at most 64 records deep and a function's signature has
   at most 2000 parts (#316): types can double at every call, so both bounds are needed.
+  - Where the 2000-field limit applies: a record literal as written, and any record that becomes
+    names (a definition or a block local), including a derived one (`y = d(1) with { v: 2 }`) and
+    one returned by a function. The message for the names case ends "read only the fields you
+    need".
+  - Where it doesn't: reading one field. `d(1).v`, `(d(1) with { v: 2 }).v` and the same `with`
+    inside a function are accepted however large the record is, because the other fields are
+    kept for checking as one record expression, never one per numeric field (#332).
 - **Determinism** is unchanged.
 
 ## Equality and hashing (R7)

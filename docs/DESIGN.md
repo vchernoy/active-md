@@ -1452,6 +1452,19 @@ Inline numeric bracket labels still supply only the accessible name.
 Standalone edit and slider bracket labels are visible as well. Selection and
 reset do not change any interpolated label.
 
+### Playground Content Security Policy (#321)
+
+The playground page carries a Content Security Policy in a `<meta>` tag:
+`default-src 'self'; script-src 'self'; connect-src 'self'`, with inline styles allowed (KaTeX
+and the runtime set style attributes), `data:` images and fonts (the favicon), and no plugins,
+`<base>` changes or form submissions. Only the playground's own bundled scripts run and the page
+can contact only its own origin, so the document and the reader's values stay in the browser even
+when the host adds a script. vchernoy.xyz is served through Cloudflare, whose Web Analytics injects
+a beacon from static.cloudflareinsights.com into every page; the browser refuses it on the
+playground before any request is made, while the rest of the site keeps its analytics. A meta
+policy cannot set `frame-ancestors` or reporting, and GitHub Pages cannot send headers, so those
+stay unset.
+
 ### Playground demo entry (#181)
 
 `?example=api-rate-limit` selects a known bundled example in the existing Playground; `/demo/` remains an alias serving the same shell. Unknown example IDs fall back to the ordinary Playground (including its saved draft). The recognized entry opens `examples/api-throughput.md` in View. It ignores the regular saved draft and keeps demo source edits in memory only, including shared-link edits on this route. Returning to the regular Playground restores its saved draft. Share link can retain a demo edit explicitly. Visiting or reloading the demo always starts from the canonical example (unless a share fragment supplies a document).

@@ -200,6 +200,8 @@ class ExprParser {
       return inner;
     }
     if (t.t === 'op' && t.value === '{') return this.block(t, depth);
+    // `if E then E else E` (#222). `if(…)` with a comma at its top level stays the call form.
+    if (t.t === 'name' && t.value === 'if' && !this.ifCall()) return this.ifThenElse(t, depth);
     if (t.t === 'name') {
       this.continueIf(n => this.isOp(n, '('));
       const after = this.peek();
@@ -230,6 +232,58 @@ class ExprParser {
     throw new ParseError(`unexpected "${t.value}"`, t.span);
   }
   private isOp(t: Token, value: string): boolean { return t.t === 'op' && t.value === value; }
+  private isWord(t: Token, value: string): boolean { return t.t === 'name' && t.value === value; }
+  /** After `if`: true for the call form `if(c, a, b)`, a `(` (on this line or the next) whose top level has a comma (#222). */
+  private ifCall(): boolean {
+    let k = this.past();
+    if (!this.isOp(this.tokens[k]!, '(')) return false;
+    if (this.isOp(this.tokens[k + 1]!, ')')) return true; // `if()` keeps the call form's arity message
+    for (let depth = 0; this.tokens[k]!.t !== 'eof'; k++) {
+      const t = this.tokens[k]!;
+      if (this.isOp(t, '(') || this.isOp(t, '{')) depth++;
+      else if (this.isOp(t, ')') || this.isOp(t, '}')) { if (--depth === 0) return false; }
+      else if (depth === 1 && this.isOp(t, ',')) return true;
+    }
+    return false;
+  }
+  /**
+   * `if E then E else E` (#222); `if` has been read. `then` and `else` are reserved words, like
+   * `if`. The else-branch extends to the end of the expression.
+   * An `else if` chain is one multi-branch `if`, as `if(c1, a, c2, b, d)`.
+   */
+  private ifThenElse(start: Token, depth: number): Expr {
+    // An `else if` chain is read in a loop, not by recursion, so its length isn't bounded by the
+    // nesting limit: it is one flat multi-branch if, as `if(c1, a, c2, b, d)` (#363 review).
+    const args: Expr[] = [];
+    for (;;) {
+      const open = this.peek();
+      const cond = this.expr(0, depth + 1);
+      this.continueIf(n => this.isWord(n, 'then'));
+      const then = this.next();
+      if (!this.isWord(then, 'then')) {
+        // `if(c)` without `then` may be a call form missing its branches.
+        const call = this.isOp(open, '(') ? ', or if(condition, a, b)' : '';
+        throw new ParseError(`expected "then" after the condition: if condition then a else b${call}`, then.span);
+      }
+      const yes = this.expr(0, depth + 1);
+      this.continueIf(n => this.isWord(n, 'else'));
+      const otherwise = this.next();
+      if (!this.isWord(otherwise, 'else')) throw new ParseError('expected "else": an if needs both branches, if condition then a else b', otherwise.span);
+      args.push(cond, yes);
+      this.continueLine();
+      const before = this.pos;
+      if (this.isWord(this.peek(), 'if')) {
+        this.next();
+        if (!this.ifCall()) continue;
+        this.pos = before;
+      }
+      // Only a direct `else if … then` joins the chain. A parenthesized or call-form if after `else`
+      // stays a nested node, so it costs the steps it costs when written as a nested call (#363 review).
+      const no = this.expr(0, depth + 1);
+      args.push(no);
+      return this.node({ kind: 'if', args, span: join(start.span, no.span) }, ...args);
+    }
+  }
   /** `{ defs; result }` (#217). `{` has been read. */
   private block(open: Token, depth: number): Expr {
     const first = this.peek();

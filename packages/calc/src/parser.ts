@@ -344,7 +344,11 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
       end = p.pos;
     } catch (e) {
       if (!(e instanceof ParseError)) throw e;
-      end = resume(tokens, begin, p.pos);
+      // Resume from the token the error names, not from where the parser stopped: a failed parse may
+      // already have read the `;` or newline that ends this statement (#362 review).
+      let at = begin;
+      while (at < p.pos && tokens[at]!.span.start < e.span.start) at++;
+      end = resume(tokens, begin, at);
       const stmt = tokens.slice(begin, end).filter(t => t.t !== 'nl');
       stmt.push({ t: 'eof', span: tokens[end]!.span });
       const error: Diagnostic = { severity: 'error', message: e.message, span: e.span };

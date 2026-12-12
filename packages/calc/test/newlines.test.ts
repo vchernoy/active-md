@@ -116,6 +116,12 @@ describe('newlines: a mistaken continuation is an error with a hint', () => {
     const p = program('a = 1 + )\nb = 2\nc = b * 2');
     expect(errors(p).map(d => d.message)).toEqual(['unexpected ")"']);
     expect(get(p, 'c')).toEqual(num(4));
+    // A failed parse that read the ";" or newline ending its statement still resumes there (#362 review).
+    for (const text of ['a = ; b = 2\nc = b * 2', 'a =\nb = 2\nc = 4', 'a = 1 + ; b = 2\nc = b * 2']) {
+      const r = program(text);
+      expect(errors(r), text).toHaveLength(1);
+      expect(get(r, 'c'), text).toEqual(num(4));
+    }
     // An unclosed "(" still takes the rest of the block, as before: newlines inside parentheses are spaces.
     expect(errors(program('a = (1 +\nb = 2\nc = 3'))).toHaveLength(1);
   });

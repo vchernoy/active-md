@@ -123,7 +123,7 @@ A record derive whose operand has an earlier author error propagates that depend
 - **Names:**
   - letters (Latin and Cyrillic), digits and `_`, not starting with a digit;
   - case-sensitive;
-  - keywords are reserved: `input`, `in`, `if`, `then`, `else`, `and`, `or`, `not`, `fn`, `with` and `new` (`RESERVED` in `packages/calc/src/builtins.ts`; `fn` since 0.20.0, `then` and `else` since #222). A reserved word can't name a value, a function, a parameter, a local or a record field. The design also reserves `cond`, `true`, `false` and `missing` for proposed features; the implementation does not reject them yet.
+  - keywords are reserved: `input`, `in`, `if`, `then`, `else`, `and`, `or`, `not`, `fn`, `with` and `new`, and, for future features, `cond`, `true`, `false`, `nil`, `none`, `missing`, `end`, `def`, `for`, `do` and `const` (`RESERVED` in `packages/calc/src/builtins.ts`; `fn` since 0.20.0, `then` and `else` since #222, the future words since #367). A reserved word can't name a value, an input, a function, a parameter, a local, a destructured name or a record field; a name that only contains one, such as `done` or `format`, is fine.
 - **Numbers in source:**
   - a `.` decimal point: `1500.5`;
   - optional `_` separators: `1_500_000`;

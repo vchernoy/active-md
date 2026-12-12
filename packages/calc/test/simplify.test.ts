@@ -56,8 +56,8 @@ describe('semantics-preserving preparation', () => {
   });
 
   it('retains validation, domain errors, operand order and source positions', () => {
-    const p = program('a = 1 or missing\nb = log(-1)\nc = b + 2');
-    expect(p.diagnostics[0]).toMatchObject({ message: 'unknown name "missing"', span: { line: 1, column: 10 } });
+    const p = program('a = 1 or absent\nb = log(-1)\nc = b + 2');
+    expect(p.diagnostics[0]).toMatchObject({ message: 'unknown name "absent"', span: { line: 1, column: 10 } });
     expect(evaluate(p).get('b')).toMatchObject({ kind: 'error', span: { line: 2, column: 5 } });
     expect(evaluate(p).get('c')).toMatchObject({ kind: 'error', message: 'depends on an error in b', span: { line: 3, column: 5 } });
     const s = createSession(program('input x = 0\na = x + 1 / 0'));

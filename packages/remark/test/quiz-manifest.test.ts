@@ -40,21 +40,21 @@ it('preserves original blockquote positions in question, choice and submit metad
   expect(group?.questions[0]?.source).toEqual({ line: 1, column: 3 });
   expect(group?.questions[0]).toMatchObject({ choices: [{ source: { line: 2, column: 3 }, correct: false }] });
 });
-it.each([number(' points=-1'), number('', ':answer[missing]'), ':::question{type=single}\n::choice[Ten]\n:::'])('omits all metadata for invalid authoring: %s', question => {
+it.each([number(' points=-1'), number('', ':answer[absent]'), ':::question{type=single}\n::choice[Ten]\n:::'])('omits all metadata for invalid authoring: %s', question => {
   const result = manifest(number() + '\n\n' + submit + '\n\n' + question + '\n\n' + submit);
   expect(result.messages.some(message => message.severity === 'error')).toBe(true);
   expect(result).not.toHaveProperty('quiz');
 });
 it('does not publish malformed hidden conditions or overflowing group totals', () => {
-  const hidden = '::::::when[0]\n:::::when[missing]\n' + number() + '\n\n' + submit + '\n:::::\n::::::';
+  const hidden = '::::::when[0]\n:::::when[absent]\n' + number() + '\n\n' + submit + '\n:::::\n::::::';
   expect(manifest(hidden)).not.toHaveProperty('quiz');
-  expect(manifest(hidden).messages).toContainEqual(expect.objectContaining({ message: 'quiz condition: unknown name \"missing\"', line: 2, column: 1 }));
+  expect(manifest(hidden).messages).toContainEqual(expect.objectContaining({ message: 'quiz condition: unknown name \"absent\"', line: 2, column: 1 }));
   const result = manifest(number(' points=1e308') + '\n\n' + number(' points=1e308') + '\n\n' + submit);
   expect(result.messages).toContainEqual(expect.objectContaining({ message: 'quiz group point totals must remain finite' }));
   expect(result).not.toHaveProperty('quiz');
 });
 it('has no entries for inline/fenced examples and produces independent repeatable objects', () => {
-  expect(manifest('`:answer[missing]`\n\n```markdown\n' + number() + '\n```').quiz).toEqual({ version: 1, groups: [] });
+  expect(manifest('`:answer[absent]`\n\n```markdown\n' + number() + '\n```').quiz).toEqual({ version: 1, groups: [] });
   const source = number() + '\n\n' + submit;
   const first = manifest(source).quiz!, second = manifest(source).quiz!;
   expect(first).toEqual(second); first.groups[0]!.questions[0]!.points = 99;

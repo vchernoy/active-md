@@ -1,7 +1,7 @@
 # active-md: design
 
 Status: **design intent, partly implemented** (packages at 0.22.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), the record result kind for hosts, phase 5 (0.22.0, #333), and vertical columns, stacked bars and `show=` on chart items (unreleased, #364).
-Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
+Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists beyond arrays of numbers and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
 ## 0. Version 0 (first release)
@@ -228,10 +228,18 @@ A function may call itself only within its own clauses. Calls would be limited b
 
 ### 4.8 Lists (v2)
 
-Status: proposal. Calc values are numbers only.
+**Implemented, unreleased (#376): arrays of numbers.** `[a, b, c]` (at least one element), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C do E`, and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Not yet: indexing, arrays of records or arrays, arrays in user functions, `==` on arrays, displaying an array and a host result kind. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1".
 
 ```calc
+prices = [12, 30, 7.5]
+total = sum(prices)                         // 49.5
+big = for p in prices if p > 10 do p * 2    // [24, 60]
 months = range(1, 12)
+```
+
+Status: proposal for the rest.
+
+```calc
 balance = scan(months, 0, (b, m) => b * (1 + rate / 100) + monthly)   // a running value
 total = last(balance)
 m = [[1, 2], [3, 4]]       // a matrix is a list of lists
@@ -304,7 +312,9 @@ its cells are created consumes none of the budget.
 
 Quiz metadata has its own budgets (§7, normalized quiz metadata).
 
-**Proposed** with features that don't exist yet: list length 10,000 (§4.8), rows in a generated table 1,000, and a recursion depth (§4.7).
+**Fixed in calc (unreleased, #376):** an array has at most 10,000 elements (§4.8); a longer `range` or `for` result is an error value, and each element costs evaluation steps.
+
+**Proposed** with features that don't exist yet: rows in a generated table 1,000, and a recursion depth (§4.7).
 
 Going over a limit is an **error** in the affected name or directive. It never freezes the page.
 

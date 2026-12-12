@@ -65,19 +65,31 @@ for (const name of ['monitor', 'running-pace']) {
   }, 30_000);
 }
 
-it('savings-years: each year is the last one grown, plus the yearly addition', () => {
-  const { calc } = extract(read('../../../examples/savings-years.md'));
+it('savings-years: each generated year is the last one grown, plus the yearly addition (#365)', () => {
+  const md = read('../../../examples/savings-years.md');
+  const { calc } = extract(md);
   const s = createSession(parse([{ id: 'c', text: calc }]));
-  expect(s.get('y5')).toEqual({ kind: 'record', fields: ['balance', 'paid', 'growth'] });
-  let balance = 10000, paid = 10000, growth = 0;
-  for (let y = 1; y <= 5; y++) {
-    const earned = balance * 5 / 100;
-    balance = balance + earned + 1200; paid += 1200; growth += earned;
-    expect(s.get(`y${y}.balance`)).toEqual({ kind: 'value', value: balance });
-    expect(s.get(`y${y}.paid`)).toEqual({ kind: 'value', value: paid });
-    expect(s.get(`y${y}.growth`)).toEqual({ kind: 'value', value: growth });
+  expect(s.get('y0')).toEqual({ kind: 'record', fields: ['year', 'balance', 'paid', 'growth'] });
+  const rows = s.compileRows({ from: 'y0', next: 'year(row)', until: 'row.year >= years', cells: ['row.year', 'row.balance', 'row.paid', 'row.growth'] });
+  expect(rows.problems).toEqual([]);
+  // The table's rows, by hand, and the one-step formula behind the sentences, which must agree with the last row.
+  for (const [start, add, rate, years] of [[10000, 1200, 5, 10], [0, 100000, 20, 40], [1000000, 0, 0, 1], [12345, 678, 9.5, 23]] as const) {
+    for (const [k, v] of Object.entries({ start, add, rate, years })) expect(s.set(k, v)).toBeUndefined();
+    const r = rows.evaluate(41);
+    expect(r.end).toEqual({ kind: 'until' });
+    expect(r.count).toBe(years + 1);
+    let balance = start, paid = start, growth = 0;
+    r.cells.forEach((cells, y) => {
+      expect(cells).toEqual([y, balance, paid, growth].map(value => ({ kind: 'value', value })));
+      const earned = balance * rate / 100;
+      balance = balance + earned + add; paid += add; growth += earned;
+    });
+    const last = r.cells.at(-1)!.map(c => (c as { value: number }).value);
+    for (const [i, field] of [[1, 'balance'], [2, 'paid'], [3, 'growth']] as const) {
+      // Within a relative 1e-9: the loop and the formula round differently only in the last digits.
+      expect(Math.abs((s.get(`final.${field}`) as { value: number }).value - last[i]!)).toBeLessThan(1e-9 * Math.max(1, Math.abs(last[i]!)));
+    }
   }
-  expect(s.set('rate', 0)).toBeUndefined();
-  expect(s.get('y5.balance')).toEqual({ kind: 'value', value: 16000 });
-  expect(s.compile('year(y5).balance - y5.balance').evaluate()).toEqual({ kind: 'value', value: 1200 });
+  // The example spells the generator the same way in the table and the chart.
+  expect(md.match(/from=y0 next="year\(row\)" until="row.year >= years" limit=41/g)).toHaveLength(2);
 });

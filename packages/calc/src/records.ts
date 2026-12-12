@@ -90,8 +90,13 @@ type Layer = {
   current?: string;
 };
 
-/** `arrays`: the expression of each array-valued document name (#376); a use reads it in place. */
-type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => ArrayCell | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[] };
+/**
+ * `scoped`: names bound to a value at run time rather than to document names, such as `row` in a
+ * generated table (#365). A record-typed one stays a run-time record value: its fields are read
+ * with run-time field accesses, never flattened to document names. Block locals shadow them.
+ * `arrays`: the expression of each array-valued document name (#376); a use reads it in place.
+ */
+type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => ArrayCell | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[]; scoped?: ReadonlyMap<string, Type> };
 
 const isShape = (t: Type | 'number' | Shape): t is Shape => typeof t !== 'string';
 export const fieldList = (shape: Shape): string => [...shape.keys()].join(', ');
@@ -228,7 +233,7 @@ function access(of: Extract<Resolved, { t: 'record' }>, field: string, nameSpan:
  * Why two shapes differ, or undefined. Shapes from function results can share subshapes and
  * describe exponentially many fields (#316), so each pair of subshapes is compared once.
  */
-function sameShape(a: Shape, b: Shape, seen = new Map<Shape, Set<Shape>>()): string | undefined {
+export function sameShape(a: Shape, b: Shape, seen = new Map<Shape, Set<Shape>>()): string | undefined {
   if (a === b || seen.get(a)?.has(b)) return undefined;
   if (!seen.has(a)) seen.set(a, new Set());
   seen.get(a)!.add(b);
@@ -248,6 +253,9 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'num': return { t: 'number', expr: e };
     case 'arrayRef': return { t: 'array', expr: e };
     case 'ref': {
+      const scoped = cx.scoped?.get(e.name);
+      if (scoped !== undefined && !cx.layers.some(layer => layer.vars.has(e.name) || layer.declared?.has(e.name)))
+        return isShape(scoped) ? { t: 'record', shape: scoped, form: { k: 'expr', expr: e }, span: e.span, label: e.name } : { t: scoped, expr: e };
       const t = lookup(e.name, e.span, cx);
       if (t === 'array') {
         // A document array is read where it is used (#376); a block local stays a local.
@@ -608,7 +616,7 @@ function checked(r: Resolved): Expr {
 }
 
 /** A record as a run-time record value (#316), to pass to a function. */
-function toExpr(r: Extract<Resolved, { t: 'record' }>): Expr {
+export function toExpr(r: Extract<Resolved, { t: 'record' }>): Expr {
   const go = (form: Form, shape: Shape, span: Span): Expr => {
     switch (form.k) {
       case 'expr': return form.expr;
@@ -682,8 +690,8 @@ export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): 
  * Resolve the records in one statement or binding (#298). `current` is the document name being
  * defined; `sigs` gives the signatures of the functions defined so far (#316).
  */
-export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures; arrays?: (name: string) => ArrayCell | undefined } = {}): { result: Resolved; problems: Diagnostic[] } {
-  const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], ...(options.current ? { current: options.current } : {}), ...(options.arrays ? { arrays: options.arrays } : {}) };
+export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures; arrays?: (name: string) => ArrayCell | undefined; scoped?: ReadonlyMap<string, Type> } = {}): { result: Resolved; problems: Diagnostic[] } {
+  const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], ...(options.current ? { current: options.current } : {}), ...(options.arrays ? { arrays: options.arrays } : {}), ...(options.scoped ? { scoped: options.scoped } : {}) };
   const result = resolve(e, cx);
   if (cx.selfRef && result.t === 'record') cx.problems.push({ severity: 'error', span: cx.selfRef, message: `"${options.current}" can't refer to itself` });
   return { result, problems: cx.problems };

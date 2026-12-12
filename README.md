@@ -101,6 +101,28 @@ Every bar has the same segments in the same order (up to 8, one legend); `stack=
 `show=expr` on a bar, segment or pie slice hides it while it is 0. See
 [the stacked example](examples/stacked-bars.md) and the [syntax reference](docs/CONTROLS.md#charts).
 
+## Generated rows (#365)
+
+A table or bar chart can make its rows from a first row and a step, as many as the inputs ask for:
+
+```markdown
+:::table[Year by year]{from=y0 next="year(row)" until="row.year >= years" limit=41 format=int}
+::col[Year]{value=row.year}
+::col[Balance]{value=row.balance}
+:::
+
+:::bars[Balance every other year]{direction=up from=y0 next="year(row)" until="row.year >= years" limit=41 every=2 format=int}
+::bar[Year {{row.year}}]
+::segment[Paid in]{value=row.paid color=1}
+::segment[Growth]{value=row.growth color=3}
+:::
+```
+
+`from` is the first row (here the record `y0`), `next` makes the row after `row`, and the row for which `until`
+holds is the last one. `limit` caps the rows (at most 200) and `every` shows every Nth row and always the last.
+Rows come and go as inputs change. See [the savings example](examples/savings-years.md), the
+[loan schedule](examples/loan-schedule.md) and the [syntax reference](docs/CONTROLS.md#generated-rows).
+
 ## Flowcharts (#162)
 
 ````markdown

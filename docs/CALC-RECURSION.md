@@ -20,6 +20,10 @@ order:
 3. Add `scan` with lists and `:::table` (DESIGN §4.8) for schedules.
 4. Don't add general recursion (option A).
 
+Update (#365): generated rows (`from`, `next`, `until` on `:::table` and `:::bars`, DESIGN §6 "Generated rows") cover
+the schedule now, before lists: a record state, a step function and a table or chart of every row, evaluated as a
+bounded loop with a constant stack. Option D's list `scan` remains for values in calc itself.
+
 ## Why recursion is out today
 
 - **Calls point only upward.** A function calls only functions defined above it

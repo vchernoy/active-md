@@ -8,6 +8,7 @@ import { renderKatex, placeholders, substitute, type MathOutput } from '@vcherno
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
+import { MAX_ROWS, attributeName, barsCells, generatedBars, generatedTable, parseLabelTemplate, type BarsTemplate, type Piece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -584,6 +585,24 @@ function drawBar(track: HTMLElement, parts: readonly { x: number; width: number;
   track.replaceChildren(svg);
 }
 
+/** A neutral element from the shared generator code (#365), as DOM nodes: the same HTML the server renders. */
+function fromPiece(doc: Document, piece: Piece | string): Node {
+  if (typeof piece === 'string') return doc.createTextNode(piece);
+  const el = doc.createElement(piece.tag);
+  for (const [prop, value] of Object.entries(piece.props ?? {})) el.setAttribute(attributeName(prop), value === true ? '' : Array.isArray(value) ? value.join(' ') : value);
+  for (const child of piece.children ?? []) el.append(fromPiece(doc, child));
+  return el;
+}
+
+/** A generated control's row attributes (#365), checked; undefined when they don't fit. */
+function rowSpec(el: HTMLElement): { from: string; next: string; until?: string; limit: number; every: number } | undefined {
+  const { activeRowFrom: from, activeRowNext: next, activeRowUntil: until } = el.dataset;
+  const limit = Number(el.dataset.activeRowLimit);
+  const every = el.dataset.activeRowEvery === undefined ? 1 : Number(el.dataset.activeRowEvery);
+  if (from === undefined || next === undefined || !Number.isInteger(limit) || limit < 1 || limit > MAX_ROWS || !Number.isInteger(every) || every < 1 || every > limit) return undefined;
+  return { from, next, ...(until !== undefined ? { until } : {}), limit, every };
+}
+
 /** Draw a flow's edges with DOM calls only, from the figure's numbers (when the host didn't add the server SVG). */
 function drawFlow(fig: HTMLElement, grid: HTMLElement): void {
   const size = parseFlowSize(fig.dataset.activeFlowSize);
@@ -816,6 +835,45 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const max = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : undefined;
     const direction: BarDirection = fig.dataset.activeBarDirection === 'up' ? 'up' : 'right';
     const showOf = (el: HTMLElement) => (el.dataset.activeShow !== undefined ? session.compile(el.dataset.activeShow, 'value') : undefined);
+    // Generated bars (#365): the figure carries the row generator and the template; rows are rebuilt on every change.
+    if (fig.dataset.activeRowFrom !== undefined) {
+      const spec = rowSpec(fig);
+      const label = parseLabelTemplate(fig.dataset.activeRowLabel);
+      const list = fig.querySelector<HTMLElement>('.active-bars-list');
+      if (!spec || !label || !list) continue;
+      const key = [...fig.querySelectorAll<HTMLElement>('.active-bars-key > li')];
+      const stacked = fig.dataset.activeBarStack !== undefined;
+      const template: BarsTemplate = {
+        label, ...(fig.dataset.activeRowShow !== undefined ? { show: fig.dataset.activeRowShow } : {}),
+        ...(stacked
+          ? { segments: key.map((li, s) => ({ label: li.querySelector('.active-chart-label')?.textContent ?? '', value: li.dataset.activeSegment ?? '', color: sliceColor(s, Number(li.dataset.activeColor)), ...(li.dataset.activeShow !== undefined ? { show: li.dataset.activeShow } : {}) })) }
+          : { value: fig.dataset.activeBar ?? '', color: sliceColor(0, Number(fig.dataset.activeBarColor)) }),
+      };
+      const stack: BarStack = fig.dataset.activeBarStack === 'percent' ? 'percent' : 'sum';
+      const rawLabels = fig.dataset.activeBarLabels;
+      const labels = stacked ? (rawLabels && STACK_LABELS.includes(rawLabels as StackLabels) ? rawLabels as StackLabels : 'total') : (rawLabels && BAR_LABELS.includes(rawLabels as BarLabels) ? rawLabels as BarLabels : 'value');
+      const status = fig.querySelector<HTMLElement>(':scope > .active-chart-status');
+      const rows = session.compileRows({ from: spec.from, next: spec.next, ...(spec.until !== undefined ? { until: spec.until } : {}), cells: barsCells(template) });
+      views.push({
+        el: fig, deps: rows.deps,
+        update: () => {
+          const built = generatedBars(template, rows.evaluate(spec.limit, spec.every), { stack, labels, format, locale: ctx.locale, max, limit: spec.limit, hasUntil: spec.until !== undefined });
+          const items = built.items.map(item => fromPiece(list.ownerDocument, item) as HTMLElement);
+          items.forEach((li, b) => {
+            const track = li.querySelector<HTMLElement>('.active-bar-track');
+            if (track && built.tracks[b]) drawBar(track, built.tracks[b], built.zero, direction, stacked);
+          });
+          list.replaceChildren(...items);
+          list.hidden = built.empty;
+          // The values the server would draw from, so the page stays the same HTML as a fresh render.
+          if (built.values !== undefined) fig.dataset.activeBarValues = built.values;
+          else delete fig.dataset.activeBarValues;
+          key.forEach((li, s) => { li.hidden = !built.key[s]; });
+          if (status) { status.hidden = !built.status; status.textContent = built.status; }
+        },
+      });
+      continue;
+    }
     // With show=, every bar may be hidden (#372): the list is hidden then, and the status says so.
     const list = fig.querySelector<HTMLElement>('.active-bars-list');
     const status = fig.querySelector<HTMLElement>(':scope > .active-chart-status');
@@ -916,6 +974,26 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
           if (bar.track) drawBar(bar.track, layout && !bar.li.hidden ? layout.bars[b]!.map(part => ({ ...part, color: bar.colors[part.segment]! })) : undefined, layout?.zero, direction, true);
         });
         showEmpty(!rowShown.some(Boolean));
+      },
+    });
+  }
+
+  // Generated tables (#365): <div data-active-chart="table" data-active-row-from|next|until|limit|every> with one
+  // <th data-active-cell="expr"> per column. The rows are rebuilt from the shared generator code on every change.
+  for (const box of all<HTMLElement>('[data-active-chart="table"]')) {
+    const spec = rowSpec(box);
+    const body = box.querySelector('tbody');
+    const status = box.querySelector<HTMLElement>(':scope > .active-chart-status');
+    if (!spec || !body) continue;
+    const heads = [...box.querySelectorAll<HTMLElement>('thead th[data-active-cell]')];
+    const formats = heads.map(th => formatOf(th.dataset.activeFormat ?? box.dataset.activeFormat));
+    const rows = session.compileRows({ from: spec.from, next: spec.next, ...(spec.until !== undefined ? { until: spec.until } : {}), cells: heads.map(th => th.dataset.activeCell ?? '') });
+    views.push({
+      el: box, deps: rows.deps,
+      update: () => {
+        const built = generatedTable(rows.evaluate(spec.limit, spec.every), formats, ctx.locale, spec.limit, spec.until !== undefined);
+        body.replaceChildren(...built.rows.map(row => fromPiece(body.ownerDocument, row)));
+        if (status) { status.hidden = !built.status; status.textContent = built.status; }
       },
     });
   }

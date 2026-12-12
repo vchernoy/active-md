@@ -90,6 +90,6 @@ it('savings-years: each generated year is the last one grown, plus the yearly ad
       expect(Math.abs((s.get(`final.${field}`) as { value: number }).value - last[i]!)).toBeLessThan(1e-9 * Math.max(1, Math.abs(last[i]!)));
     }
   }
-  // The example spells the generator the same way in the table and the chart.
-  expect(md.match(/from=y0 next="year\(row\)" until="row.year >= years" limit=41/g)).toHaveLength(2);
+  // The example spells the generator the same way in the table and both charts.
+  expect(md.match(/from=y0 next="year\(row\)" until="row.year >= years" limit=41/g)).toHaveLength(3);
 });

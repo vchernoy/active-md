@@ -170,3 +170,19 @@ describe('errors and limits', () => {
     expect(values(rows.evaluate(2).cells)[1]![0]).toBe(1);
   });
 });
+
+describe('shared nested records in a row (#378 review)', () => {
+  // d(n) returns a record whose t field has 2^levels paths to the same few subrecords.
+  const deep = (levels: number) => {
+    const defs = ['a0 = {v: n}'];
+    for (let i = 1; i <= levels; i++) defs.push(`a${i} = {x: a${i - 1}, y: a${i - 1}}`);
+    return `fn d(n) { ${defs.join('; ')}; {v: n, t: a${levels}} }`;
+  };
+  it('finishes a row with exponentially many field paths in bounded time', () => {
+    const s = createSession(parse([{ id: 'r', text: deep(40) }]));
+    const started = Date.now();
+    const r = s.compileRows({ from: 'd(1)', next: 'd(row.v + 1)', until: 'row.v >= 3', cells: ['row.v'] }).evaluate(5);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(r.cells.map(c => c[0])).toEqual([1, 2, 3].map(value => ({ kind: 'value', value })));
+  }, 10000);
+});

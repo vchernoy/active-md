@@ -358,14 +358,19 @@ export function pickRows(count: number, every = 1): number[] {
  * nests deeper than one row. A field that fails keeps its error (a cell or the stop condition that
  * reads it shows it); the row itself still exists.
  */
-function complete(v: Value, lookup: Lookup, budget: Budget): void {
+function complete(v: Value, lookup: Lookup, budget: Budget, done = new Set<object>()): void {
   if (typeof v === 'number') return;
+  // A record can be shared by many fields (a function may build {x: a, y: a} many levels deep): finish
+  // each record once, and charge every field read, so the work is bounded by the step budget (#378 review).
+  if (done.has(v)) return;
+  done.add(v);
   budget.enter();
   try {
     for (const name of v.names()) {
       const cell = v.cell(name);
       if (!cell) continue;
-      try { complete(force(cell, lookup, budget), lookup, budget); }
+      budget.step();
+      try { complete(force(cell, lookup, budget), lookup, budget, done); }
       catch (e) {
         if (!(e instanceof EvalError)) throw e;
         cell.failed ??= e;

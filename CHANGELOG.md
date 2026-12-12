@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: all `:::numberline` blocks of a document together have at most 2,000 ticks and marks (#355); a number line counts its ticks plus its points and ranges, at most 74. One past the limit shows the positioned error "document exceeds 2000 number-line ticks and marks in total" instead of its drawing (also reported in a hidden `when` branch), counted in source order like grid cells; one refused for another reason uses none of it. Every example and documented number line renders as before.
 - Live chart titles: an open overflowing data table updates its accessible scroll-group name after a title-only input change, without waiting for a resize (#392).
 
 ## 0.25.0

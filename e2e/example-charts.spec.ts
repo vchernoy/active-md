@@ -78,6 +78,12 @@ test('compound interest: the pie follows earned interest and hides for an empty 
   const pie = doc.locator('.active-pie');
   await expect(pie).toBeVisible();
   await expect(pie.getByRole('listitem')).toHaveCount(2);
+  // The title shows the term live (#240), and so does the pie's name.
+  await expect(pie.getByRole('img', { name: 'Pie chart: Deposit and interest after 10 years' })).toBeVisible();
+  const term = doc.getByRole('spinbutton', { name: 'Term (years)', exact: true });
+  await term.fill('12'); await term.press('Enter');
+  await expect(pie.locator('figcaption')).toHaveText('Deposit and interest after 12 years');
+  await expect(pie.getByRole('img', { name: 'Pie chart: Deposit and interest after 12 years' })).toBeVisible();
   const rate = doc.getByRole('slider', { name: 'Rate (%/year)', exact: true });
   await rate.fill('0');
   await expect(doc.locator('output[data-active-value="earned"]')).toHaveText('0.00');

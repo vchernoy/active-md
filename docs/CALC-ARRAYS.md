@@ -235,7 +235,7 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   is visible only in it. With the newline rule (#361), `in`, `if`, `then`, `do` and `{` can start
   the next line. This is the `for` of #108's comment on iteration without lambdas; `map` and
   `filter` with lambdas stay later work.
-- **Bodies and filters (#396, unreleased):**
+- **Bodies and filters (#396, 0.25.0):**
 
   ```
   ForE -> for name in E do Body

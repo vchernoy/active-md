@@ -101,8 +101,16 @@ test('Show data shows the same table on screen, inside the chart, without page s
   expect(await width()).toBeGreaterThan(200);
   await expect(fig.getByRole('cell', { name: '282,399' })).toBeVisible();
   expect(await noPageScroll(page)).toBe(true);
+  // While the open table overflows its box, the keyboard can reach it to scroll (Safari needs a tab stop), and
+  // it is named after the chart (#382 review). Closed, the 1px box is never a tab stop.
+  await expect(data).not.toHaveAttribute('tabindex');
+  await data.evaluate(el => { el.style.maxWidth = '120px'; });
+  await expect(data).toHaveAttribute('tabindex', '0');
+  await expect(data).toHaveAttribute('aria-label', /^Scrollable data: Balance with and without fees/);
   await fig.getByText('Show data').click();
   expect(await width()).toBeLessThanOrEqual(1);
+  await expect(data).not.toHaveAttribute('tabindex');
+  await expect(data).not.toHaveAttribute('aria-label');
 });
 
 test('the lines stay visible in dark mode and with forced colors', async ({ page }) => {

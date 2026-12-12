@@ -410,22 +410,28 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
  * column list keeps its "Bar chart: …" name. Returns the cleanup that restores the markup.
  */
 function watchScrollers(doc: HTMLElement): () => void {
-  const scrollers = [...doc.querySelectorAll<HTMLElement>('.active-flow-scroll, .active-bars-up > .active-bars-list')];
+  const scrollers = [...doc.querySelectorAll<HTMLElement>('.active-flow-scroll, .active-bars-up > .active-bars-list, .active-line > .active-line-data')];
   if (!scrollers.length || typeof ResizeObserver === 'undefined') return () => {};
   const flow = (el: HTMLElement) => el.classList.contains('active-flow-scroll');
+  // A line chart's data table scrolls only while "Show data" is open; closed, it is a 1px box for screen readers
+  // and must not be a tab stop (#382 review). Opening it resizes it, which runs update.
+  const closed = (el: HTMLElement) => el.classList.contains('active-line-data') && !el.parentElement?.querySelector<HTMLDetailsElement>(':scope > .active-line-toggle')?.open;
+  // Flowcharts and data tables are named after their chart while they are tab stops; vertical columns are a list.
+  const named = (el: HTMLElement) => flow(el) || el.classList.contains('active-line-data');
   const clear = (el: HTMLElement) => {
     el.removeAttribute('tabindex');
-    if (flow(el)) { el.removeAttribute('role'); el.removeAttribute('aria-label'); }
+    if (named(el)) { el.removeAttribute('role'); el.removeAttribute('aria-label'); }
   };
   const update = () => {
     for (const el of scrollers) {
-      if (!(el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)) { clear(el); continue; }
+      if (closed(el) || !(el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)) { clear(el); continue; }
       el.tabIndex = 0;
-      if (flow(el)) {
+      if (named(el)) {
         // Name it after its chart, so several flowcharts on a page are told apart (#374 review).
         const title = el.closest('figure')?.querySelector('figcaption')?.textContent?.trim();
+        const what = flow(el) ? 'Scrollable flowchart' : 'Scrollable data';
         el.setAttribute('role', 'group');
-        el.setAttribute('aria-label', title ? `Scrollable flowchart: ${title}` : 'Scrollable flowchart');
+        el.setAttribute('aria-label', title ? `${what}: ${title}` : what);
       }
     }
   };

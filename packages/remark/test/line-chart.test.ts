@@ -62,6 +62,33 @@ describe('scale', () => {
     expect(scaleAt(1.7e308, huge)).toBeCloseTo(1);
     expect(scaleAt(0, huge)).toBeCloseTo(0.5);
   });
+
+  // #382 review: every tick finite and strictly increasing, and labels never repeat in the format.
+  const sound = (s: ReturnType<typeof lineScale>) => s.ticks.every((t, i) => Number.isFinite(t) && (i === 0 || t > s.ticks[i - 1]!)) && s.lo === s.ticks[0] && s.hi === s.ticks.at(-1);
+  it('keeps the top tick finite when rounding out reaches the numeric limit', () => {
+    const s = lineScale([-5.67e307, 5.67e307]);
+    expect(sound(s)).toBe(true);
+    expect(s.lo).toBeLessThanOrEqual(-5.67e307);
+    expect(s.hi).toBeGreaterThanOrEqual(5.67e307);
+    expect(sound(lineScale([1.7e308], undefined, 1.75e308))).toBe(true);
+    expect(sound(lineScale([-1.7e308], -1.75e308))).toBe(true);
+  });
+  it('keeps a span when a large fixed end is close to the values', () => {
+    const s = lineScale([1000000000001], 1000000000000);
+    expect(sound(s)).toBe(true);
+    expect(scaleAt(1000000000001, s)).toBeGreaterThan(0.5);
+    expect(sound(lineScale([1e20], 1e20))).toBe(true);
+  });
+  it('never steps by less than the format shows between fixed ends', () => {
+    expect(lineScale([1], 0, 2, 1)).toEqual({ lo: 0, hi: 2, ticks: [0, 1, 2] });
+    expect(lineScale([0.5], 0, 1, 1)).toEqual({ lo: 0, hi: 1, ticks: [0, 1] });
+    expect(lineScale([1], undefined, 2, 1)).toEqual({ lo: 0, hi: 2, ticks: [0, 1, 2] });
+    expect(lineScale([1], 0, 3, 1)).toEqual({ lo: 0, hi: 3, ticks: [0, 1, 2, 3] });
+    expect(lineScale([1], 0, 100, 1).ticks).toHaveLength(5);
+  });
+  it('gives values too small for any step a top tick above the bottom one', () => {
+    expect(lineScale([5e-324, 5e-324])).toEqual({ lo: 0, hi: 1, ticks: [0, 1] });
+  });
 });
 
 describe('x labels', () => {

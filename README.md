@@ -131,7 +131,7 @@ A line chart draws one line per `::series` over the same kind of rows (not yet r
 :::
 ```
 
-Its value axis starts at 0 (or `min`) and gets round, labeled gridlines; `x` labels the rows. Screen readers get a
+Its value axis includes 0 (or starts at `min`) and gets round, labeled gridlines; `x` labels the rows. Screen readers get a
 data table with the same numbers, which "Show data" also shows on screen. See [the savings example](examples/savings-years.md),
 [what fees cost over time](examples/fees-over-time.md), the [loan schedule](examples/loan-schedule.md) and the
 [syntax reference](docs/CONTROLS.md#generated-rows).

@@ -264,37 +264,57 @@ export type LineScale = { lo: number; hi: number; ticks: number[] };
 /**
  * The value axis over the shown values. Automatic: from min(0, smallest) to max(0, largest), both rounded out to a
  * round step, so there are 2 to 6 equal intervals. `min` and `max` fix an end (values beyond it are clamped there):
- * with both, 4 equal intervals; with one, round steps from the fixed end. `floor` is the smallest step (stepFloor).
+ * with both, up to 4 equal intervals no narrower than `floor`; with one, round steps from the fixed end. `floor` is the smallest step (stepFloor).
  * Halved differences keep values near the numeric limit from overflowing.
  */
 export function lineScale(values: readonly number[], min?: number, max?: number, floor = 0): LineScale {
-  const even = (lo: number, hi: number, n: number): LineScale => ({ lo, hi, ticks: Array.from({ length: n + 1 }, (_, i) => (i === 0 ? lo : i === n ? hi : clean(lo * (1 - i / n) + hi * (i / n)))) });
+  // Round a tick to 12 significant digits only when that moves it by a negligible part of the step, so a large
+  // end with a small span (min=1e12, values up to 1e12 + 1) keeps distinct ticks instead of collapsing (#382).
+  const snap = (v: number, step: number) => { const c = clean(v); return Math.abs(c - v) <= step * 1e-6 ? c : v; };
+  // Ticks lo + i·step, computed in halves so the top one can't overflow; undefined unless they are finite and
+  // strictly increasing. `top` replaces the last tick (a fixed max).
+  const stepped = (lo: number, step: number, n: number, top?: number): LineScale | undefined => {
+    const ticks = Array.from({ length: n + 1 }, (_, i) => (i === 0 ? lo : i === n && top !== undefined ? top : snap(2 * (lo / 2 + i * (step / 2)), step)));
+    return ticks.every((t, i) => Number.isFinite(t) && (i === 0 || t > ticks[i - 1]!)) ? { lo, hi: ticks[n]!, ticks } : undefined;
+  };
+  // n equal intervals from lo to hi (lo < hi), for fixed ends and as the fallback.
+  const even = (lo: number, hi: number, n: number): LineScale => {
+    const half = hi / 2 - lo / 2;
+    return { lo, hi, ticks: Array.from({ length: n + 1 }, (_, i) => (i === 0 ? lo : i === n ? hi : snap(2 * (lo / 2 + half * (i / n)), (half / n) * 2))) };
+  };
+  // How many equal intervals fit between fixed ends: up to 4, none narrower than the format can tell apart.
+  const parts = (lo: number, hi: number) => {
+    let n = 4;
+    while (n > 1 && (hi / 2 - lo / 2) / n * 2 < floor * (1 - 1e-9)) n--;
+    return n;
+  };
   const largest = values.reduce((a, v) => Math.max(a, v), -Infinity);
   const smallest = values.reduce((a, v) => Math.min(a, v), Infinity);
-  if (min !== undefined && max !== undefined) return even(min, max, 4);
+  if (min !== undefined && max !== undefined) return even(min, max, parts(min, max));
   if (min !== undefined) {
     const top = Math.max(largest, min);
-    if (!(top > min)) return even(min, clean(min + (floor || 1)), 1);
+    if (!(top > min)) {
+      const up = min + (floor || 1);
+      return even(min, up > min ? up : min + Math.abs(min) / 2 ** 40, 1);
+    }
     const step = niceStep((top / 2 - min / 2) / 2, floor);
     const n = Math.max(1, Math.ceil(top / step - min / step - 1e-9));
-    const hi = clean(min + n * step);
-    return Number.isFinite(hi) ? { lo: min, hi, ticks: Array.from({ length: n + 1 }, (_, i) => clean(min + i * step)) } : even(min, top, 4);
+    return stepped(min, step, n) ?? even(min, top, parts(min, top));
   }
   if (max !== undefined) {
     const bottom = Math.min(0, smallest);
-    if (bottom === 0) return even(0, max, 4);
+    if (bottom === 0) return even(0, max, parts(0, max));
     const step = niceStep((max / 2 - bottom / 2) / 2, floor);
     const n = Math.max(1, Math.ceil(max / step - bottom / step - 1e-9));
-    const lo = clean(max - n * step);
-    return Number.isFinite(lo) ? { lo, hi: max, ticks: Array.from({ length: n + 1 }, (_, i) => clean(lo + i * step)) } : even(bottom, max, 4);
+    return stepped(2 * (max / 2 - n * (step / 2)), step, n, max) ?? even(bottom, max, parts(bottom, max));
   }
   const lo0 = Math.min(0, smallest), hi0 = Math.max(0, largest);
   if (hi0 === lo0) return even(0, floor > 1 ? floor : 1, 1);
   const step = niceStep((hi0 / 2 - lo0 / 2) / 2, floor);
-  const lo = clean(Math.floor(lo0 / step + 1e-9) * step), hi = clean(Math.ceil(hi0 / step - 1e-9) * step);
-  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return even(lo0, hi0, 4);
+  const lo = clean(Math.floor(lo0 / step + 1e-9) * step), hi = Math.ceil(hi0 / step - 1e-9) * step;
+  // At least one interval: values too small for the step (5e-324) still get a top tick above the bottom one.
   const n = Math.max(1, Math.round(hi / step - lo / step));
-  return { lo, hi, ticks: Array.from({ length: n + 1 }, (_, i) => clean(lo + i * step)) };
+  return (Number.isFinite(lo) ? stepped(lo, step, n) : undefined) ?? even(lo0, hi0, parts(lo0, hi0));
 }
 
 /** Where a value sits on the scale, from 0 (bottom) to 1 (top); values beyond an end are clamped to it. */

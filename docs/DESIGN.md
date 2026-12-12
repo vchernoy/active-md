@@ -300,7 +300,8 @@ The following v1–v3 entries are proposals unless already described above:
 | Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
 | Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
 | Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generator.ts` (`MAX_ROWS`, `MAX_COLUMNS`) |
-| Generated table cells per document (most shown rows × columns, all generated tables together) | 4,000 | `generator.ts` (`MAX_TABLE_CELLS`) |
+| Generated table cells per document (most shown rows × columns of every generated table, plus most shown rows × (series + 1) of every line chart) | 4,000 | `generator.ts` (`MAX_TABLE_CELLS`) |
+| Series in one line chart | 1–8 | `generator.ts` (`MAX_SERIES`) |
 | Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
@@ -487,6 +488,7 @@ forward/back target handling. Released in 0.6.2.
 | `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
 | `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N`); `good`/`bad` conditions for tone (#170) |
 | `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365); later also from lists (`rows=list`) | `from`, `next`, `until`, `limit`, `every`, `format`; per column `format` |
+| `:::line[Title]{from=… next=… until=… limit=…}` with `::series[Label]{value=expr}` | A line chart over generated rows (#365): one line per series on one value axis, with a data table for screen readers that "Show data" shows on screen | `from`, `next`, `until`, `limit`, `every`, `format`, `min`, `max` (constants), `x`, `xformat`, `xlabel`; per series `color`, `show` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
 
 Callout labels and `details` summaries preserve Markdown phrasing: emphasis, code and
@@ -773,7 +775,6 @@ first row and a step function instead, with no list value in calc (§4.8) and no
 - **Sanitizing:** `<caption>` and the `data-active-row-*`/`data-active-cell` attributes are allowed; rows contain only
   fixed tags, fixed classes, numbers and text.
 - **Later:** `rows=list` when lists land (#108), and a `repeat(n, init, f)` built-in for a final value in prose.
-  lists land (#108), and a `repeat(n, init, f)` built-in for a final value in prose.
 
 ### Generated line charts (#365)
 
@@ -800,11 +801,14 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
 - **Value axis:** automatic from min(0, smallest) to max(0, largest), both rounded out to a step of 1, 2, 2.5 (from 25
   up) or 5 × 10ⁿ, at least a quarter of the span, giving 2–6 equal intervals. Including 0 matches bars and doesn't
   exaggerate growth. The step is never smaller than the format can tell apart (1 for `int`, 0.01 for `fixed:2`), so
-  two labels never read the same. `min` and `max` fix an end: both give four equal steps; `max` alone (> 0) counts
-  round steps down from it (or four equal steps from 0 when nothing is negative); `min` alone counts round steps up.
+  two labels never read the same. `min` and `max` fix an end: both give up to four equal steps, never narrower than
+  the format shows; `max` alone (> 0) counts
+  round steps down from it (or those equal steps from 0 when nothing is negative); `min` alone counts round steps up.
   Values beyond a fixed end are clamped to it, as bars clamp to `max`. Ticks are always evenly spaced, so the value
   labels are plain HTML spread over the graph's height with `justify-content: space-between`, each centred on its
-  gridline, and need no positions in the markup. Halved differences keep values near ±1.7e308 finite.
+  gridline, and need no positions in the markup. Halved differences and ticks built in halves keep values near
+  ±1.7e308 finite, and a tick is rounded to 12 digits only when that doesn't move it, so a large `min` close to the
+  values keeps its span; a scale whose ticks would not be finite and increasing falls back to equal steps.
 - **Errors and gaps:** a failing or non-finite value leaves a gap in its line at that row; a point with gaps on both
   sides is a zero-length segment with round caps, a dot. The data table shows `⚠ message` in the cell, the status
   line the first problem (`⚠ With fees, row 4: division by zero`, after the generator's own status), and the render

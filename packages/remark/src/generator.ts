@@ -280,7 +280,13 @@ export function lineScale(values: readonly number[], min?: number, max?: number,
   // n equal intervals from lo to hi (lo < hi), for fixed ends and as the fallback.
   const even = (lo: number, hi: number, n: number): LineScale => {
     const half = hi / 2 - lo / 2;
-    return { lo, hi, ticks: Array.from({ length: n + 1 }, (_, i) => (i === 0 ? lo : i === n ? hi : snap(2 * (lo / 2 + half * (i / n)), (half / n) * 2))) };
+    // At large fixed ends, intermediate values may round to the same double. Reduce the bounded interval
+    // count until every tick is distinct; one interval always preserves the two supplied ends (#383).
+    for (; n > 1; n--) {
+      const ticks = Array.from({ length: n + 1 }, (_, i) => (i === 0 ? lo : i === n ? hi : snap(2 * (lo / 2 + half * (i / n)), (half / n) * 2)));
+      if (ticks.every((t, i) => Number.isFinite(t) && (i === 0 || t > ticks[i - 1]!))) return { lo, hi, ticks };
+    }
+    return { lo, hi, ticks: [lo, hi] };
   };
   // How many equal intervals fit between fixed ends: up to 4, none narrower than the format can tell apart.
   const parts = (lo: number, hi: number) => {

@@ -79,6 +79,20 @@ describe('scale', () => {
     expect(scaleAt(1000000000001, s)).toBeGreaterThan(0.5);
     expect(sound(lineScale([1e20], 1e20))).toBe(true);
   });
+  it('reduces equal intervals when fixed ends cannot represent intermediate ticks', () => {
+    for (const [lo, hi] of [[1e16, 1e16 + 2], [-1e16 - 2, -1e16], [1e16, 1e16 + 4]] as const) {
+      const s = lineScale([hi], lo, hi, 1);
+      expect(sound(s)).toBe(true);
+      expect(s.lo).toBe(lo);
+      expect(s.hi).toBe(hi);
+      expect(s.ticks).toEqual(hi - lo === 2 ? [lo, hi] : [lo, lo + 2, hi]);
+    }
+  });
+  it('keeps fallback equal ticks distinct with only a fixed minimum', () => {
+    const s = lineScale([1e16 + 2], 1e16);
+    expect(sound(s)).toBe(true);
+    expect(s.ticks).toEqual([1e16, 1e16 + 2]);
+  });
   it('never steps by less than the format shows between fixed ends', () => {
     expect(lineScale([1], 0, 2, 1)).toEqual({ lo: 0, hi: 2, ticks: [0, 1, 2] });
     expect(lineScale([0.5], 0, 1, 1)).toEqual({ lo: 0, hi: 1, ticks: [0, 1] });

@@ -809,6 +809,8 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   gridline, and need no positions in the markup. Halved differences and ticks built in halves keep values near
   ±1.7e308 finite, and a tick is rounded to 12 digits only when that doesn't move it, so a large `min` close to the
   values keeps its span; a scale whose ticks would not be finite and increasing falls back to equal steps.
+  Equal steps use fewer intervals when intermediate ticks would round to the same floating-point number,
+  preserving both fixed ends and strictly increasing ticks (#383).
 - **Errors and gaps:** a failing or non-finite value leaves a gap in its line at that row; a point with gaps on both
   sides is a zero-length segment with round caps, a dot. The data table shows `⚠ message` in the cell, the status
   line the first problem (`⚠ With fees, row 4: division by zero`, after the generator's own status), and the render

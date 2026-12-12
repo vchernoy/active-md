@@ -246,8 +246,8 @@ class ExprParser {
     return false;
   }
   /**
-   * `if E then E else E` (#222); `if` has been read. `then` and `else` are words only here, so
-   * names `then` and `else` keep working. The else-branch extends to the end of the expression.
+   * `if E then E else E` (#222); `if` has been read. `then` and `else` are reserved words, like
+   * `if`. The else-branch extends to the end of the expression.
    * An `else if` chain is one multi-branch `if`, as `if(c1, a, c2, b, d)`.
    */
   private ifThenElse(start: Token, depth: number): Expr {

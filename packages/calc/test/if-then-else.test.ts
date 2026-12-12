@@ -1,7 +1,7 @@
 /*
  * `if E then E else E` (#222): a keyword form of `if`, next to the call form `if(c, a, b)`. The
  * condition and branches are any expression (numbers, blocks, records, another if); the
- * else-branch extends to the end of the expression; `then` and `else` are words only there.
+ * else-branch extends to the end of the expression; `then` and `else` are reserved words.
  */
 import { describe, expect, it } from 'vitest';
 import { createSession, parse, parseExpression, type Expr, type Program } from '../src/index.js';
@@ -89,9 +89,14 @@ describe('if then else: compatibility with if(…) and names', () => {
     expect(v('if (max(1, 2) > 1) then 1 else 0')).toEqual(num(1));
   });
 
-  it('leaves then and else as ordinary names', () => {
-    expect(v('if then > 1 then then else else', 'then = 2\nelse = 3')).toEqual(num(2));
-    expect(v('then + else', 'then = 2\nelse = 3')).toEqual(num(5));
+  it('reserves then and else, like if and fn', () => {
+    const cases: [string, number][] = [['then = 2', 1], ['else = 3', 1], ['fn then(x) x', 4], ['fn f(else) 1', 6], ['v = { then = 1; then }', 7], ['p = { a: 1 }\n{ a: else } = p', 6], ['r = { then: 1 }', 7]];
+    for (const [text, column] of cases) {
+      const found = errors(program(text));
+      expect(found.map(d => d.message), text).toContain(`"${text.includes('else') ? 'else' : 'then'}" is a reserved word`);
+      expect(found.find(d => /reserved/.test(d.message))!.span, text).toMatchObject({ column });
+    }
+    expect(errors(program('v = then + 1')).map(d => d.message)).toEqual(['"then" is a reserved word']);
   });
 });
 
@@ -102,7 +107,7 @@ describe('if then else: errors and positions', () => {
       ['v = if 1 then 2', 'expected "else": an if needs both branches, if condition then a else b', 16],
       ['v = if 1 then 2 then 3', 'expected "else": an if needs both branches, if condition then a else b', 17],
       ['v = if 1 then 2 else', 'the expression is incomplete', 21],
-      ['v = if then 2 else 3', 'expected "then" after the condition: if condition then a else b', 13],
+      ['v = if then 2 else 3', '"then" is a reserved word', 8],
       ['v = if', 'the expression is incomplete', 7],
       ['v = if (1) 2', 'expected "then" after the condition: if condition then a else b', 12],
     ];

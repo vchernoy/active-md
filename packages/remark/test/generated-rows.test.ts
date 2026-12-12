@@ -251,3 +251,32 @@ describe('generated :::bars', () => {
     expect(render(`${big}\n${big}`).messages.map(m => m.message)).toEqual(['document exceeds 2000 bars and segments in total (this generated chart can show 1600)']);
   });
 });
+
+describe('examples/loan-schedule.md', () => {
+  it('stops with the year the loan is paid off, extra payments or not', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { createSession, parse } = await import('@vchernoy/calc');
+    const md = readFileSync(`${process.cwd()}/examples/loan-schedule.md`, 'utf8');
+    const calc = /```calc\n([\s\S]*?)\n```/.exec(md)![1]!;
+    const s = createSession(parse([{ id: 'c', text: calc }]));
+    const rows = s.compileRows({ from: 'yearAfter(loan)', next: 'yearAfter(row)', until: 'row.balance <= 0', cells: ['row.year', 'row.paid', 'row.interest', 'row.balance'] });
+    expect(rows.problems).toEqual([]);
+    for (const [amount, rate, years, extra] of [[250000, 5.5, 25, 0], [250000, 5.5, 25, 500], [1000, 0.1, 1, 0], [5000000, 30, 40, 0], [5000000, 30, 40, 20000], [100000, 4, 30, 2000]] as const) {
+      for (const [k, v] of Object.entries({ amount, rate, years, extra })) expect(s.set(k, v)).toBeUndefined();
+      const r = rows.evaluate(40);
+      const label = JSON.stringify({ amount, rate, years, extra });
+      expect(r.end, label).toEqual({ kind: 'until' });
+      const cells = r.cells.map(row => row.map(c => (c as { value: number }).value));
+      // One row per year of payments, the last one paid off exactly; the closed-form count of payments agrees.
+      const payments = (s.get('payments') as { value: number }).value;
+      expect(r.count, label).toBe(Math.ceil(payments / 12));
+      expect(cells.at(-1)![3], label).toBe(0);
+      expect(cells.slice(0, -1).every(row => row[3]! > 0), label).toBe(true);
+      expect(cells.map(row => row[0])).toEqual(cells.map((_, i) => i + 1));
+      // Everything paid, less the interest, is the loan.
+      const principal = cells.reduce((sum, row) => sum + row[1]! - row[2]!, 0);
+      expect(Math.abs(principal - amount) / amount, label).toBeLessThan(1e-9);
+      if (extra === 0) expect(r.count, label).toBe(years);
+    }
+  });
+});

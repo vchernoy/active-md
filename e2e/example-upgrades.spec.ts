@@ -80,12 +80,21 @@ test('monitor: the resolution select picks one record of width and height', asyn
   await expect(height).toHaveText('1,440');
 });
 
-test('savings: each year follows the inputs through the record function', async ({ page }) => {
+test('savings: the generated table and columns follow the inputs, with a live number of years', async ({ page }) => {
   const doc = await open(page, 'savings-years');
-  const y5 = doc.locator('output[data-active-value="y5.balance"]').first();
-  await expect(y5).toHaveText('19,394');
+  const final = doc.locator('output[data-active-value="final.balance"]').first();
+  await expect(final).toHaveText('31,382');
+  const table = doc.getByRole('table', { name: 'Year by year, in dollars' });
+  await expect(table.locator('tbody tr')).toHaveCount(11);
   const add = doc.getByRole('textbox', { name: 'Added each year' }).or(doc.getByRole('spinbutton', { name: 'Added each year' }));
   await add.fill('0'); await add.press('Enter');
-  await expect(y5).toHaveText('12,763');
-  await expect(doc.getByRole('row', { name: /^1 / })).toContainText('10,500');
+  await expect(final).toHaveText('16,289');
+  await expect(table.getByRole('row', { name: /^1 / })).toContainText('10,500');
+  const years = doc.getByRole('slider', { name: 'Years' });
+  await years.fill('3');
+  await expect(table.locator('tbody tr')).toHaveCount(4);
+  await expect(table.locator('tbody tr').last()).toContainText('11,576');
+  // The chart shows every other year and always the last: years 0, 2 and 3.
+  await expect(doc.locator('figure.active-bars-up .active-bars-list > li')).toHaveCount(3);
+  await expect(doc.locator('figure.active-bars-up .active-bars-list > li').last()).toContainText('Year 3');
 });

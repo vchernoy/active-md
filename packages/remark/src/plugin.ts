@@ -717,8 +717,6 @@ export function remarkActive(options: ActiveOptions = {}) {
       const total = constantControlValue((attrs.total ?? '').trim(), 'total');
       if (attrs.total === undefined || typeof total === 'string') return showError(node, typeof total === 'string' && attrs.total !== undefined ? total : 'grid needs total= (a whole number from 1 to 400)');
       if (!Number.isInteger(total) || total < 1 || total > MAX_GRID) return showError(node, `total must be a whole number from 1 to ${MAX_GRID}`);
-      if (gridCells + total > MAX_GRID_CELLS) return showError(node, `document exceeds ${MAX_GRID_CELLS} grid cells in total`);
-      gridCells += total;
       let columns = Math.min(total, 10);
       if (attrs.columns !== undefined) {
         const parsed = constantControlValue((attrs.columns ?? '').trim(), 'columns');
@@ -737,6 +735,14 @@ export function remarkActive(options: ActiveOptions = {}) {
       const filled = result.kind === 'error' ? result.message : gridFilled(result.value, total);
       if (shown && typeof filled === 'string') report({ message: `grid "${label}": ${filled}`, severity: 'error' }, at(node));
       const count = shown && typeof filled === 'number' ? filled : 0;
+      // Charged only for a grid that renders its cells; reported even in a hidden branch, since it is
+      // about the document, not the branch.
+      if (gridCells + total > MAX_GRID_CELLS) {
+        const message = `document exceeds ${MAX_GRID_CELLS} grid cells in total`;
+        if (!shown) report({ message, severity: 'error' }, at(node));
+        return showError(node, message);
+      }
+      gridCells += total;
       node.children = [];
       node.data = {
         hName: 'figure',

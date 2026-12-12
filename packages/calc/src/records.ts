@@ -95,7 +95,7 @@ export const fieldList = (shape: Shape): string => [...shape.keys()].join(', ');
 
 /** "a.b.c" for a name or a chain of field accesses on a name, `f(…)` for a call, otherwise undefined. */
 export function describe(e: Expr): string | undefined {
-  if (e.kind === 'ref') return e.name;
+  if (e.kind === 'ref') return e.name.startsWith(UNREAD) ? undefined : e.name; // a hidden local (#357) has no name to show
   if (e.kind === 'field') { const base = describe(e.of); return base && !base.endsWith(')') ? `${base}.${e.name}` : undefined; }
   if (e.kind === 'call') return `${e.fn}(…)`;
   return undefined;
@@ -143,6 +143,8 @@ function lookup(name: string, span: Span, cx: Context): Type {
 
 /** Prefix of the locals that keep a literal's unread fields for checking (#298): no user name can start with it. */
 export const UNREAD = '#';
+/** A record's name for messages; a hidden local (#357) has none, so messages say "the record". */
+const labelOf = (name: string): { label?: string } => (name.startsWith(UNREAD) ? {} : { label: name });
 
 /**
  * `form.field`, where `type` is that field's type in the form's shape. With `keep`, a literal's
@@ -167,7 +169,7 @@ function project(form: Form, field: string, type: 'number' | Shape, span: Span, 
     }
     case 'ref': {
       const name = `${form.name}.${field}`;
-      return isShape(type) ? { t: 'record', shape: type, form: { k: 'ref', name }, span, label: name } : { t: 'number', expr: { kind: 'ref', name, span } };
+      return isShape(type) ? { t: 'record', shape: type, form: { k: 'ref', name }, span, ...labelOf(name) } : { t: 'number', expr: { kind: 'ref', name, span } };
     }
     case 'if': {
       const values = form.values.map(v => project(v, field, type, span, sub, keep));
@@ -225,7 +227,7 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'num': return { t: 'number', expr: e };
     case 'ref': {
       const t = lookup(e.name, e.span, cx);
-      return isShape(t) ? { t: 'record', shape: t, form: { k: 'ref', name: e.name }, span: e.span, label: e.name } : { t, expr: e };
+      return isShape(t) ? { t: 'record', shape: t, form: { k: 'ref', name: e.name }, span: e.span, ...labelOf(e.name) } : { t, expr: e };
     }
     case 'neg':
     case 'not': return { t: 'number', expr: { ...e, arg: num(e.arg) } };

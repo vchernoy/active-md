@@ -103,7 +103,7 @@ Every bar has the same segments in the same order (up to 8, one legend); `stack=
 
 ## Generated rows (#365)
 
-A table or bar chart can make its rows from a first row and a step, as many as the inputs ask for:
+A table, bar chart or line chart can make its rows from a first row and a step, as many as the inputs ask for:
 
 ```markdown
 :::table[Year by year]{from=y0 next="year(row)" until="row.year >= years" limit=41 format=int}
@@ -120,8 +120,21 @@ A table or bar chart can make its rows from a first row and a step, as many as t
 
 `from` is the first row (here the record `y0`), `next` makes the row after `row`, and the row for which `until`
 holds is the last one. `limit` caps the rows (at most 200) and `every` shows every Nth row and always the last.
-Rows come and go as inputs change. See [the savings example](examples/savings-years.md), the
-[loan schedule](examples/loan-schedule.md) and the [syntax reference](docs/CONTROLS.md#generated-rows).
+Rows come and go as inputs change.
+
+A line chart draws one line per `::series` over the same kind of rows (not yet released):
+
+```markdown
+:::line[Balance with and without fees]{from=y0 next="year(row)" until="row.year >= years" limit=51 x=row.year xlabel=Year format=int}
+::series[Without fees]{value=row.gross color=3 show="fee > 0"}
+::series[With fees]{value=row.net color=1}
+:::
+```
+
+Its value axis starts at 0 (or `min`) and gets round, labeled gridlines; `x` labels the rows. Screen readers get a
+data table with the same numbers, which "Show data" also shows on screen. See [the savings example](examples/savings-years.md),
+[what fees cost over time](examples/fees-over-time.md), the [loan schedule](examples/loan-schedule.md) and the
+[syntax reference](docs/CONTROLS.md#generated-rows).
 
 ## Flowcharts (#162)
 

@@ -24,7 +24,7 @@ Small, safe and usable as soon as possible in both course-platform and TypeBridg
   - `:edit{input=x}`, a number box (current 0.6.0 spelling);
   - `:slider{input=x min=… max=… step=…}` (current 0.6.0 spelling; original `:input` forms remain compatible);
   - `:value[expr]{format=…}`, read-only;
-  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N` for a fraction, `pct:N` for a number already in percent, `plain`/`plain:N` without digit grouping, `compact`/`compact:N` for 1.2K). A single `|` separates the expression and format; pipes are not calc operators. Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
+  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N` for a fraction, `pct:N` for a number already in percent, `plain`/`plain:N` without digit grouping, `compact`/`compact:N` for 1.2K, or the locale's scientific notation such as 1.2E-7 below 0.000001 and from 10¹⁵ in magnitude, #391). In a formatted value, ASCII digits, `.` and signs stay math and each run of other characters (a compact word such as "млн" or "लाख", with its combining marks) is one `\text{…}`, so non-Latin words shape as words (#391). A single `|` separates the expression and format; pipes are not calc operators. Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
 - **Not in v0:**
   - functions;
   - lists and tables generated from them;
@@ -808,9 +808,11 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   0.000001 for `auto` and `plain`, which show at most six decimals, and for `compact:N` a step that N significant
   digits of the largest number on the axis can show: 1,000 for 12,345 with `compact`; when rounding the ends out
   reaches a larger number, such as 10,050 from `min=9950`, the floor is taken again from those ends), so two labels
-  never read the same (#144, #383). The exception is both ends fixed closer together than the format can show
-  (`min=9950 max=10050 format=compact` reads 10K at both ends, as `min=0 max=0.5 format=int` reads 0 and 1 with
-  a 0.5 step): the author chose both numbers, so they are kept and a more precise format shows them apart. A flat series at a fixed `min` steps up by at least 1, and a scale whose rounded
+  never read the same (#144, #383). When both ends are fixed closer together than the format can show, the author
+  chose both numbers, so they are kept and their labels get the least extra precision that tells them apart, up to 15
+  digits (#391): more significant digits for `compact` (`min=9950 max=10050` reads 9.95K and 10.1K, not 10K twice),
+  more decimals for the others (`int` reads as `fixed:1` and up, `auto` as `fixed:7` and up). Labels that already
+  differ keep the format, so `min=0 max=0.5 format=int` still reads 0 and 1. The data table keeps the format. A flat series at a fixed `min` steps up by at least 1, and a scale whose rounded
   ends overflow near ±1.7e308 falls back to equal steps instead of failing. `min` and `max` fix an end: both give up to four equal steps, never narrower than
   the format shows; `max` alone (> 0) counts
   round steps down from it (or those equal steps from 0 when nothing is negative); `min` alone counts round steps up.

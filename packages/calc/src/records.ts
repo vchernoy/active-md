@@ -1,6 +1,6 @@
 import { arrayFunction, builtin, constant } from './builtins.js';
 import { checkCall, recordFromFields, type Signatures } from './infer.js';
-import type { Diagnostic, Expr, LocalDefinition, Shape, Span } from './types.js';
+import type { ArrayCell, Diagnostic, Expr, LocalDefinition, Shape, Span } from './types.js';
 
 /**
  * Records in the document (#298): `{ field: expr, … }` and `expr.field`.
@@ -91,7 +91,7 @@ type Layer = {
 };
 
 /** `arrays`: the expression of each array-valued document name (#376); a use reads it in place. */
-type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => Expr | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[] };
+type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => ArrayCell | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[] };
 
 const isShape = (t: Type | 'number' | Shape): t is Shape => typeof t !== 'string';
 export const fieldList = (shape: Shape): string => [...shape.keys()].join(', ');
@@ -124,10 +124,8 @@ function recordAsNumber(r: Extract<Resolved, { t: 'record' }>): string {
 
 const ARRAY_AS_NUMBER = 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it';
 /** Where an array can't go (#376), say what can be done instead. */
-/** The document name a substituted array was read through, for messages (#376). */
-const arrayNames = new WeakMap<Expr, string>();
 function arrayAsNumber(e: Expr): string {
-  const what = arrayNames.get(e) ?? (e.kind === 'ref' ? e.name : undefined);
+  const what = e.kind === 'ref' || e.kind === 'arrayRef' ? e.name : undefined;
   return what ? `"${what}" is an array; use sum(${what}), len(${what}), mean(${what}), min(${what}) or max(${what}) to get a number from it` : ARRAY_AS_NUMBER;
 }
 
@@ -248,16 +246,16 @@ function resolve(e: Expr, cx: Context): Resolved {
   const num = (x: Expr): Expr => numeric(resolve(x, cx), cx);
   switch (e.kind) {
     case 'num': return { t: 'number', expr: e };
+    case 'arrayRef': return { t: 'array', expr: e };
     case 'ref': {
       const t = lookup(e.name, e.span, cx);
       if (t === 'array') {
         // A document array is read where it is used (#376); a block local stays a local.
+        // It stays a read of that name, evaluated in document scope, so this expression's locals
+        // can't capture the names the array reads.
         const local = cx.layers.some(l => l.vars.has(e.name));
-        const expr = local ? undefined : cx.arrays?.(e.name);
-        if (!expr) return { t: 'array', expr: e };
-        const read = { ...expr, span: e.span } as Expr;
-        arrayNames.set(read, e.name);
-        return { t: 'array', expr: read };
+        const cell = local ? undefined : cx.arrays?.(e.name);
+        return { t: 'array', expr: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e };
       }
       return isShape(t) ? { t: 'record', shape: t, form: { k: 'ref', name: e.name }, span: e.span, ...labelOf(e.name) } : { t, expr: e };
     }
@@ -684,7 +682,7 @@ export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): 
  * Resolve the records in one statement or binding (#298). `current` is the document name being
  * defined; `sigs` gives the signatures of the functions defined so far (#316).
  */
-export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures; arrays?: (name: string) => Expr | undefined } = {}): { result: Resolved; problems: Diagnostic[] } {
+export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures; arrays?: (name: string) => ArrayCell | undefined } = {}): { result: Resolved; problems: Diagnostic[] } {
   const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], ...(options.current ? { current: options.current } : {}), ...(options.arrays ? { arrays: options.arrays } : {}) };
   const result = resolve(e, cx);
   if (cx.selfRef && result.t === 'record') cx.problems.push({ severity: 'error', span: cx.selfRef, message: `"${options.current}" can't refer to itself` });

@@ -345,6 +345,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         return { t: result ?? NUM, e: { ...e, args } };
       }
       case 'array':
+      case 'arrayRef':
       case 'for': fail(e.span, NO_ARRAYS); return { t: store.unknown(), e };
       case 'call': {
         if (arrayFunction(e.fn) && !sigs(e.fn)) { fail(e.span, NO_ARRAYS); return { t: store.unknown(), e }; }

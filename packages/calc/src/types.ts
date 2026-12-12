@@ -39,7 +39,17 @@ export type Expr = Preparation & (
    * that passes `filter`. `name` is visible only in `filter` and `body`.
    */
   | { kind: 'for'; name: string; nameSpan: Span; source: Expr; filter?: Expr; body: Expr; span: Span }
+  /**
+   * A read of the document array `name` (#376). Its expression is in `cell`, filled once the array
+   * is checked, and is evaluated in document scope, so a consumer's locals never capture its names
+   * and calls in it keep the functions visible at its definition. An empty cell means the array
+   * has an error.
+   */
+  | { kind: 'arrayRef'; name: string; cell: ArrayCell; span: Span }
 );
+
+/** The checked, call-bound expression of a document array (#376); empty while it has an error. */
+export type ArrayCell = { expr?: Expr };
 
 export type RecordField = { name: string; nameSpan: Span; expr: Expr };
 

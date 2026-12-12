@@ -18,6 +18,8 @@ export class Budget {
    * record serves every field.
    */
   readonly documentCalls = new WeakMap<Expr, Value>();
+  /** Document arrays already evaluated in this pass (#376), by name: each reads only document names. */
+  readonly documentArrays = new Map<string, Value>();
   constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5) {}
   enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); } }
   leave(): void { if (this.depth > 0) this.depth--; }
@@ -177,6 +179,13 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       const fields = new Map<string, Cell>();
       for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
       return { cell: name => fields.get(name), names: () => [...fields.keys()] };
+    }
+    case 'arrayRef': {
+      // A document array is evaluated in document scope, never in the frame of the code reading it.
+      if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
+      let v = budget.documentArrays.get(expr.name);
+      if (v === undefined) budget.documentArrays.set(expr.name, v = evalExpr(expr.cell.expr, lookup, budget));
+      return v;
     }
     case 'array': {
       budget.step(expr.items.length);

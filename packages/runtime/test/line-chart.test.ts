@@ -127,6 +127,19 @@ it('rebuilds exactly the chart the server renders for the same inputs', () => {
   expect(parts(host)).toEqual(before);
 });
 
+it('labels fixed ends the format cannot tell apart the same way as the server (#391)', () => {
+  const ENDS = `:::line[Ends]{from=y0 next="step(row)" until="row.year >= years" limit=41 min=9950 max=10050 format=compact}
+::series[Net]{value=row.net}
+:::
+`;
+  const md = (d: Inputs) => calc(d) + ENDS;
+  const { host, set } = setup(md({ years: 3, rate: 5, fee: 1, bad: 9 }));
+  expect([...host.querySelectorAll('.active-line-y > span')].map(s => s.textContent)).toEqual(['10.1K', '9.95K']);
+  set('years', '7');
+  expect(parts(host)).toEqual(parts(server(md({ years: 7, rate: 5, fee: 1, bad: 9 }))));
+  expect([...host.querySelectorAll('.active-line-y > span')].map(s => s.textContent)).toEqual(['10.1K', '9.95K']);
+});
+
 it('fills a line chart inside a hidden when once it is shown', () => {
   const md = calc({ years: 3, rate: 5, fee: 1, bad: 9 }) + '::::when[years > 5]\n' + LINE + '::::\n';
   const { host, set } = setup(md);

@@ -4,6 +4,9 @@ All three packages share one version.
 
 ## Unreleased
 
+- Number formats (#391): `compact` uses the locale's scientific notation, with the same N significant digits, below 0.000001 and from 10¹⁵ in magnitude, so its text stays short: 5e-324 reads 5E-324 instead of about 330 characters, and 1e308 reads 1E308 instead of about 400. Other formats are unchanged: `auto`, `plain`, `int` and `fixed:N` keep writing every digit (1e308 has 309), since they promise no exponent. The notation follows the value rounded to N significant digits, so 9.99999e-7 and 0.000001 read the same, as do 999999999999999 and 1e15.
+- Math (#391): in `{{… | fmt}}`, each run of non-numeric characters in the formatted text is one `\text{…}` instead of one per character, so compact words in Arabic, Devanagari and other scripts (with combining marks) shape as words in KaTeX's HTML output. The sign of a scientific exponent is set as an ordinary symbol, so "1.2E-7" doesn't read as a subtraction.
+- Line charts (#391): when both `min` and `max` are fixed closer together than `format` can show, the end labels get the least extra precision that tells them apart, up to 15 digits: `min=9950 max=10050 format=compact` reads 9.95K and 10.1K instead of 10K twice. Labels that already differ, and the data table, are unchanged.
 - Live chart titles: an open overflowing data table updates its accessible scroll-group name after a title-only input change, without waiting for a resize (#392).
 - Live chart labels (#392): a stacked chart's segment labels count toward the 256 label expressions, and are reported, once instead of once per bar. A `:value` in a chart label that doesn't compile is now reported inside a hidden `when` too, like an invalid `{{…}}`. Diagnostics name a live label by its source rather than its current text. Rendered HTML is unchanged.
 

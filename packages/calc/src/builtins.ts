@@ -53,6 +53,20 @@ export function builtin(name: string): Builtin | undefined {
   return Object.hasOwn(BUILTINS, name) ? BUILTINS[name] : undefined;
 }
 
+/**
+ * Functions over arrays (#376). They are apart from BUILTINS so their names stay usable for values
+ * (`range = 5`, `sum = a + b`); only a call means the function. `range` makes an array, the others
+ * take one.
+ */
+export const ARRAY_FUNCTIONS: Readonly<Record<string, { args: number }>> = Object.freeze(Object.assign(Object.create(null) as Record<string, { args: number }>, {
+  sum: { args: 1 }, len: { args: 1 }, mean: { args: 1 }, range: { args: 2 },
+}));
+export function arrayFunction(name: string): { args: number } | undefined {
+  return Object.hasOwn(ARRAY_FUNCTIONS, name) ? ARRAY_FUNCTIONS[name] : undefined;
+}
+/** The most elements an array can have (DESIGN §4.8). */
+export const MAX_ARRAY_LENGTH = 10_000;
+
 export const RESERVED = new Set(['input', 'in', 'if', 'then', 'else', 'and', 'or', 'not', 'fn', 'with', 'new', 'cond', 'true', 'false', 'nil', 'none', 'missing', 'end', 'def', 'for', 'do', 'const']);
 
 /** Constants are fallback names; ordinary document definitions take precedence. */

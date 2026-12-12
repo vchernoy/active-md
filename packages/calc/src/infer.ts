@@ -1,4 +1,4 @@
-import { builtin, constant } from './builtins.js';
+import { arrayFunction, builtin, constant } from './builtins.js';
 import { describe, distance, fieldList, unknownDerive, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
 import type { Diagnostic, Expr, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
 
@@ -209,7 +209,7 @@ function fromShape(store: Store, shape: Shape, memo = new Map<Shape, T>(), depth
   return out;
 }
 function fromType(store: Store, t: Type): T {
-  return t === 'number' ? NUM : t === 'unknown' ? store.unknown() : fromShape(store, t);
+  return t === 'number' ? NUM : t === 'unknown' || t === 'array' ? store.unknown() : fromShape(store, t);
 }
 
 /**
@@ -229,13 +229,16 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
   memo.set(t, fields);
   for (const [name, f] of t.fields) {
     const ft = toType(store, f, memo, depth + 1);
-    if (ft === 'unknown') { fields.set(name, 'number'); markUnknown(fields, name); }
+    if (ft === 'unknown' || ft === 'array') { fields.set(name, 'number'); markUnknown(fields, name); }
     else fields.set(name, ft);
   }
   return fields;
 }
 
 export type Signatures = (fn: string) => Signature | undefined;
+
+/** Arrays phase 1 (#376) keeps arrays out of functions. */
+const NO_ARRAYS = "arrays can't be used in a function yet; compute the array outside it and pass sum(…), len(…), mean(…), min(…) or max(…)";
 
 /**
  * Check a call to a function with a known signature, given its arguments' resolver types. Returns
@@ -307,6 +310,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         if (local) return { t: local, e };
         if (local === null) return { t: store.unknown(), e };
         const t = doc(e.name);
+        if (t === 'array') { fail(e.span, NO_ARRAYS); return { t: store.unknown(), e }; }
         if (t !== undefined && typeof t !== 'string') return { t: fromShape(store, t), e: recordFromFields(e.name, t, e.span) };
         if (t === 'number' || (t === undefined && constant(e.name) !== undefined)) return { t: NUM, e };
         // A name with an error, or one not defined yet: other checks report it.
@@ -340,7 +344,11 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         });
         return { t: result ?? NUM, e: { ...e, args } };
       }
+      case 'array':
+      case 'arrayRef':
+      case 'for': fail(e.span, NO_ARRAYS); return { t: store.unknown(), e };
       case 'call': {
+        if (arrayFunction(e.fn) && !sigs(e.fn)) { fail(e.span, NO_ARRAYS); return { t: store.unknown(), e }; }
         const walked = e.args.map(walk);
         if (builtin(e.fn)) return { t: NUM, e: { ...e, args: walked.map((w, i) => number(w, e.args[i]!)) } };
         const sig = lookup(e.fn) !== undefined ? undefined : sigs(e.fn);

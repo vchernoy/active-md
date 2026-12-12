@@ -11,7 +11,7 @@ export type Token =
 
 const NAME_START = /[A-Za-z_Ѐ-ӿ]/;
 const NAME_PART = /[A-Za-z0-9_Ѐ-ӿ]/;
-const OPS = ['==', '!=', '<=', '>=', '<', '>', '..', '(', ')', '{', '}', ':', ',', '=', '+', '-', '*', '/', '%', '^', '×', '÷'];
+const OPS = ['==', '!=', '<=', '>=', '<', '>', '..', '(', ')', '{', '}', '[', ']', ':', ',', '=', '+', '-', '*', '/', '%', '^', '×', '÷'];
 
 /**
  * Tokenize one block. Newlines and semicolons separate statements at the top level and directly
@@ -21,8 +21,9 @@ const OPS = ['==', '!=', '<=', '>=', '<', '>', '..', '(', ')', '{', '}', ':', ',
 export function tokenize(block: string, text: string): Token[] {
   const tokens: Token[] = [];
   let i = 0, line = 1, lineStart = 0;
-  const open: ('(' | '{')[] = [];
-  const inParens = (): boolean => open[open.length - 1] === '(';
+  const open: ('(' | '{' | '[')[] = [];
+  // Inside `( )` and an array's `[ ]` (#376) no statement can end, so newlines are spaces and `;` is an error.
+  const inParens = (): boolean => open[open.length - 1] === '(' || open[open.length - 1] === '[';
   const span = (start: number, end: number): Span => ({ block, start, end, line, column: start - lineStart + 1 });
   while (i < text.length) {
     const c = text[i]!;
@@ -66,9 +67,9 @@ export function tokenize(block: string, text: string): Token[] {
     }
     const op = OPS.find(o => text.startsWith(o, i));
     if (op) {
-      if (op === '(' || op === '{') open.push(op);
+      if (op === '(' || op === '{' || op === '[') open.push(op);
       // A mismatched closer is left to the parser to report; it doesn't change the bracket stack.
-      if ((op === ')' && open[open.length - 1] === '(') || (op === '}' && open[open.length - 1] === '{')) open.pop();
+      if ((op === ')' && open[open.length - 1] === '(') || (op === '}' && open[open.length - 1] === '{') || (op === ']' && open[open.length - 1] === '[')) open.pop();
       const value = op === '×' ? '*' : op === '÷' ? '/' : op;
       tokens.push({ t: 'op', value, span: span(i, i + op.length) });
       i += op.length;

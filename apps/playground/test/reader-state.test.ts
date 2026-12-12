@@ -202,3 +202,43 @@ it('hides Include my quiz answers for documents without a quiz, and starts quizz
   expect(document.querySelector('button.active-quiz-check')!.textContent).toBe('Start');
   expect(document.getElementById('status')!.textContent).toContain('quiz answers could not be restored');
 });
+
+it('keeps Include my values across Edit/View on unchanged source, and clears it for new source (#352)', async () => {
+  const text = '```calc\ninput x = 2 in 1..10\ny = x * 10\n```\n\n:input[x] :value[y]';
+  localStorage.setItem('active-md.playground.source.v1', text);
+  const writes: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t); } } });
+  vi.stubGlobal('confirm', () => true);
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  const click = (id: string) => document.getElementById(id)!.click();
+  const box = document.getElementById('share-values') as HTMLInputElement;
+  const control = () => document.querySelector<HTMLInputElement>('[data-active-input="x"]')!;
+  click('mode-view');
+  box.checked = true;
+  click('mode-edit'); click('mode-view');
+  expect(box.checked).toBe(true);
+
+  // Typing new source clears the box: a link from it carries no values until it is ticked again.
+  click('mode-edit');
+  const source = document.getElementById('source') as HTMLTextAreaElement;
+  source.value = text + '\n\nAnother document'; source.dispatchEvent(new Event('input'));
+  expect(box.checked).toBe(false);
+  click('mode-view');
+  control().value = '7'; control().dispatchEvent(new Event('input'));
+  const { decodeShare } = await import('../src/share');
+  click('share');
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  expect((await decodeShare(new URL(writes[0]!).hash))?.inputs).toBeUndefined();
+  box.checked = true;
+  click('share');
+  await vi.waitFor(() => expect(writes).toHaveLength(2));
+  expect((await decodeShare(new URL(writes[1]!).hash))?.inputs).toEqual(new Map([['x', 7]]));
+
+  // Replacing the source with an example in place clears it too.
+  const picker = document.getElementById('examples') as HTMLSelectElement;
+  picker.value = 'compound-interest';
+  picker.dispatchEvent(new Event('change'));
+  await vi.waitFor(() => expect(document.getElementById('status')!.textContent).toBe('Example loaded.'));
+  expect(box.checked).toBe(false);
+});

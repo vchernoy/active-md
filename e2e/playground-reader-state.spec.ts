@@ -57,3 +57,51 @@ test('mode switches preserve accepted values; reset and recipients use authored 
   await page.locator('#examples').selectOption('compound-interest');
   await expect(years).toHaveValue('10');
 });
+
+test('values-sharing consent survives a view switch but resets for new source (#352)', async ({ page, context }) => {
+  await page.goto(url);
+  await expect(page.locator('#source')).not.toHaveValue('');
+  const source = await page.locator('#source').inputValue();
+  await page.locator('#mode-view').click();
+  const years = page.locator('[data-active-input="years"]');
+  await years.fill('20');
+  await page.locator('#share-values').check();
+  await page.locator('#mode-edit').click();
+  await page.locator('#mode-view').click();
+  await expect(page.locator('#share-values')).toBeChecked();
+  await expect(years).toHaveValue('20');
+
+  // New source: the box clears, and a link made from it carries no values until it is ticked again.
+  await page.locator('#mode-edit').click();
+  await page.locator('#source').fill(source + '\n\nAnother document');
+  await expect(page.locator('#share-values')).not.toBeChecked();
+  await page.locator('#mode-view').click();
+  await years.fill('30');
+  await page.locator('#share').click();
+  await expect(page).toHaveURL(/#doc=/);
+  await expect(page).not.toHaveURL(/&in=/);
+  const recipient = await context.newPage();
+  await recipient.goto(page.url());
+  await expect(recipient.locator('[data-active-input="years"]')).toHaveValue('10');
+  await recipient.close();
+
+  await page.locator('#share-values').check();
+  await page.locator('#share').click();
+  await expect(page).toHaveURL(/&in=/);
+  const optedIn = await context.newPage();
+  await optedIn.goto(page.url());
+  await expect(optedIn.locator('[data-active-input="years"]')).toHaveValue('30');
+  await optedIn.close();
+});
+
+test('replacing source with the in-place example clears values-sharing consent (#352)', async ({ page }) => {
+  await page.goto(url);
+  await expect(page.locator('#source')).not.toHaveValue('');
+  await page.locator('#mode-edit').click();
+  await page.locator('#source').fill((await page.locator('#source').inputValue()) + '\n\nEdited');
+  await page.locator('#share-values').check();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#examples').selectOption('compound-interest');
+  await expect(page.locator('#status')).toHaveText('Example loaded.');
+  await expect(page.locator('#share-values')).not.toBeChecked();
+});

@@ -184,7 +184,9 @@ let pendingCheck: number | undefined;
 let revision = 0;
 /** Once the text changes, the address bar must not keep pointing at an older shared document. */
 function dropShareHash(): void {
-  shareQuiz.checked = false; // Consent belongs to the source the reader opted into sharing (#338).
+  // Consent belongs to the source the reader opted into sharing: values (#352) and quiz answers (#338).
+  shareValues.checked = false;
+  shareQuiz.checked = false;
   revision++;
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 }

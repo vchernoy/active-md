@@ -63,6 +63,8 @@ const ready = new WeakSet<UserFunction>();
 /** At most this many specialised copies per expression; further calls keep the prepared function. */
 const MAX_SPECIALISATIONS = 64;
 const bodyCosts = new WeakMap<UserFunction, number>();
+/** A prepared function's body reduced to one field and simplified, per field (#351). */
+const projections = new WeakMap<UserFunction, Map<string, Expr>>();
 /**
  * Steps left for trying to fold closed expressions with no static cost (#336), per preparation
  * budget: at most what that budget had when the first trial ran, failed trials included.
@@ -103,6 +105,31 @@ function references(e: Expr, out = new Set<string>(), bound: ReadonlySet<string>
     return references(e.result, out, inner);
   }
   for (const c of children(e)) references(c, out, bound);
+  return out;
+}
+
+/**
+ * The free names of `e`, cached per node: expression nodes are never changed once built, and the
+ * simplifier asks again at every level of a tree it rebuilds, which was quadratic (#351).
+ */
+const freeNames = new WeakMap<Expr, ReadonlySet<string>>();
+function free(e: Expr): ReadonlySet<string> {
+  const cached = freeNames.get(e);
+  if (cached) return cached;
+  const out = new Set<string>();
+  if (e.kind === 'ref') out.add(e.name);
+  else if (e.kind === 'block') {
+    const bound = new Set<string>();
+    for (const d of e.defs) { for (const n of free(d.expr)) if (!bound.has(n)) out.add(n); bound.add(d.name); }
+    for (const n of free(e.result)) if (!bound.has(n)) out.add(n);
+  } else {
+    if (e.kind === 'call') {
+      if (e.target) for (const name of e.target.free) out.add(name);
+      else if (!builtin(e.fn)) out.add(e.fn);
+    }
+    for (const c of children(e)) for (const n of free(c)) out.add(n);
+  }
+  freeNames.set(e, out);
   return out;
 }
 
@@ -304,7 +331,12 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       // (#316). A function that passes a parameter through (`fn pass(r) { r }`) reads the field of
       // that argument directly, so a constant field stays constant.
       if (of.kind === 'call' && of.target) {
-        const body = visit(projectBody(of.target.body, e.name, e.nameSpan), new Map(of.target.params.map(p => [p, null])));
+        // The projection depends only on the function and the field, so every call of the same
+        // prepared function shares it (#351): a 40-year recurrence projects once, not 40 times.
+        let byField = projections.get(of.target);
+        if (!byField) projections.set(of.target, byField = new Map());
+        let body = byField.get(e.name);
+        if (!body) byField.set(e.name, body = visit(projectBody(of.target.body, e.name, e.nameSpan), new Map(of.target.params.map(p => [p, null]))));
         const param = body.kind === 'field' && body.of.kind === 'ref' ? of.target.params.indexOf(body.of.name) : -1;
         if (body.kind === 'field' && param >= 0) {
           const inlined = visit({ ...body, of: of.args[param]! }, scope);
@@ -363,10 +395,58 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
 }
 
 /** Bounded, conservative preparation; exhaustion leaves valid source expressions intact. */
+/** A chain of field reads `call.a.b` on a call to a user function, as the fields of a record-valued definition are (#351). */
+function fieldsOfCall(e: Expr): { call: Extract<Expr, { kind: 'call' }>; path: Extract<Expr, { kind: 'field' }>[] } | undefined {
+  const path: Extract<Expr, { kind: 'field' }>[] = [];
+  let x = e;
+  while (x.kind === 'field') { path.unshift(x); x = x.of; }
+  return x.kind === 'call' && x.target && path.length ? { call: x, path } : undefined;
+}
+
 export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Program {
   const known = new Map<string, Fact>();
   const prepared = new Map<string, UserFunction>();
-  const definitions = program.definitions.map(def => {
+  // The fields of one record-valued definition read the same call (#351). Each field is
+  // still simplified on its own, through a copy of the function reduced to that field, so a field
+  // that folds stays a constant and each field keeps its own dependencies. A live field then
+  // evaluates through one shared, simplified call instead: the evaluator runs it once per pass
+  // and every field reads its record, so work the fields share is done once.
+  // A call that a definition reads fields of directly is outside any block or function, so where
+  // it is written decides it: the fields of `r = f(x)` or `{ a, b } = f(x)` read copies of one call.
+  const callKey = (call: Extract<Expr, { kind: 'call' }>): string => `${call.span.block}:${call.span.start}:${call.span.end}:${call.fn}`;
+  const readers = new Map<string, number>();
+  for (const def of program.definitions) {
+    const root = def.kind === 'value' ? fieldsOfCall(def.expr) : undefined;
+    if (root) readers.set(callKey(root.call), (readers.get(callKey(root.call)) ?? 0) + 1);
+  }
+  // Fields of one call read one call node in their source too, so the fallbacks to the source (a
+  // tight budget, a failed name) also run the call once per pass.
+  const canonical = new Map<string, Extract<Expr, { kind: 'call' }>>();
+  const sources = program.definitions.map(def => {
+    const root = def.kind === 'value' ? fieldsOfCall(def.expr) : undefined;
+    if (!root || def.kind !== 'value' || (readers.get(callKey(root.call)) ?? 0) < 2) return def;
+    const call = canonical.get(callKey(root.call));
+    if (!call) { canonical.set(callKey(root.call), root.call); return def; }
+    let read: Expr = call;
+    for (const f of root.path) read = { ...f, of: read };
+    return { ...def, expr: read };
+  });
+  const source: Program = sources.some((d, i) => d !== program.definitions[i]) ? { ...program, definitions: sources } : program;
+  const shared = new Map<string, Expr | null>();
+  const sharedCall = (call: Extract<Expr, { kind: 'call' }>): Expr | null => {
+    let s = shared.get(callKey(call));
+    if (s !== undefined) return s;
+    try {
+      const { source: _s, sourceCost: _c, guards: _g, sourceDepth: _d, ...plain } = simplify(call, known, program.names, budget, prepared).expr;
+      s = plain.kind === 'call' ? plain : null;
+    } catch (error) {
+      if (budget.remaining() >= 0) throw error;
+      s = null;
+    }
+    shared.set(callKey(call), s);
+    return s;
+  };
+  const definitions = source.definitions.map(def => {
     if (def.kind === 'input') {
       known.set(def.name, def.range ? { range: def.range } : {});
       return def;
@@ -380,9 +460,19 @@ export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LI
     }
     const alias = next.expr.kind === 'ref' ? known.get(next.expr.name)?.range : undefined;
     known.set(def.name, next.constant !== undefined ? { value: next.constant } : alias ? { range: alias } : {});
+    const root = next.constant === undefined ? fieldsOfCall(def.expr) : undefined;
+    const call = root && (readers.get(callKey(root.call)) ?? 0) > 1 ? sharedCall(root.call) : null;
+    if (root && call) {
+      let read: Expr = call;
+      for (const f of root.path) read = { ...f, of: read };
+      // simplify() always records the source, its cost and its guards; keep them, and the nesting bound if any.
+      const { sourceDepth } = next.expr;
+      const expr: Expr = { ...read, source: next.expr.source!, sourceCost: next.expr.sourceCost!, guards: next.expr.guards!, ...(sourceDepth !== undefined ? { sourceDepth } : {}) };
+      return { ...def, expr, deps: next.deps };
+    }
     return { ...def, expr: next.expr, deps: next.deps };
   });
-  const result = { ...program, definitions, source: program };
+  const result = { ...program, definitions, source };
   facts.set(result, known);
   preparedFunctions.set(result, prepared);
   return result;

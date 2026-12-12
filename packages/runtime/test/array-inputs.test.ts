@@ -68,6 +68,18 @@ it.each<[string, unknown]>([
   live.destroy();
 });
 
+it('restores a snapshot whose total fits, even when an earlier selection grows while a later one shrinks', () => {
+  const members = (n: number) => `[${Array.from({ length: n }, (_, i) => i).join(', ')}]`;
+  const calc = ['input a0 = []', ...Array.from({ length: 8 }, (_, i) => `input a${i + 1} = ${members(250)}`)].join('\n');
+  const root = fixture('```calc\n' + calc + '\n```\n\n:value[len(a0)] :value[len(a8)]');
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+  const live = mount(root, { initialInputs: new Map<string, InputValue>([['a0', range(100)], ['a8', []]]) });
+  expect(live.session.allInputValues().get('a0')).toHaveLength(100);
+  expect(live.session.allInputValues().get('a8')).toEqual([]);
+  expect(outputs(root)).toEqual(['100', '0']);
+  live.destroy();
+});
+
 it('skips a restored array whose reads throw, instead of failing to mount', () => {
   const root = fixture();
   const hostile = new Proxy([20], { get(target, key, receiver) { if (key === 'length') throw new Error('trap'); return Reflect.get(target, key, receiver); } });

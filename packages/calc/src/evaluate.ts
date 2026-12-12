@@ -414,6 +414,34 @@ export function canonicalInputArray(input: ArrayInput, value: unknown): readonly
   return Object.freeze(out);
 }
 
+/**
+ * The array-input values of a snapshot (#86), checked as a whole. Each entry for an array input is
+ * canonicalized on its own (an invalid one, or one `accept` refuses, is left out). Then the document cap is
+ * checked against the final state, the accepted values plus the defaults of every other array input, not one
+ * input at a time, so a snapshot where one selection grows while another shrinks is accepted when its total
+ * fits. If it doesn't, entries that grow a selection beyond its default are left out, from the last declared,
+ * until it does (leaving out a shrinking one would only add members). Returns only the
+ * accepted entries, as canonical frozen arrays; entries for other names are ignored.
+ */
+export function canonicalArrayInputs(program: Program, values: ReadonlyMap<string, unknown>, accept: (name: string, value: readonly number[]) => boolean = () => true): Map<string, readonly number[]> {
+  const inputs = program.arrayInputs ?? [];
+  const accepted = new Map<string, readonly number[]>();
+  for (const input of inputs) {
+    if (!values.has(input.name)) continue;
+    const v = canonicalInputArray(input, values.get(input.name));
+    if (typeof v !== 'string' && accept(input.name, v)) accepted.set(input.name, v);
+  }
+  let total = inputs.reduce((n, input) => n + (accepted.get(input.name) ?? input.default).length, 0);
+  for (let i = inputs.length - 1; i >= 0 && total > MAX_ARRAY_INPUT_TOTAL; i--) {
+    const input = inputs[i]!;
+    const v = accepted.get(input.name);
+    if (!v || v.length <= input.default.length) continue;
+    total += input.default.length - v.length;
+    accepted.delete(input.name);
+  }
+  return accepted;
+}
+
 /** Whether two canonical arrays have the same members. */
 export function sameMembers(a: readonly number[], b: readonly number[]): boolean {
   if (a === b) return true;
@@ -437,17 +465,10 @@ export function evaluate(program: Program, values: ReadonlyMap<string, InputValu
   const results = new Map<string, Result>();
   for (const [name, d] of program.broken) results.set(name, { kind: 'error', message: d.message, span: d.span });
   const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
-  // Array inputs (#86): a valid override is used in its canonical form, anything else gives the default.
-  // Overrides are taken in declaration order while all array inputs together stay within the document cap,
-  // as session.set does; one that would exceed it gives the default.
-  const arrays = new Map<string, readonly number[]>();
-  let members = (program.arrayInputs ?? []).reduce((n, input) => n + input.default.length, 0);
-  for (const input of program.arrayInputs ?? []) {
-    const v = values.has(input.name) ? canonicalInputArray(input, values.get(input.name)) : input.default;
-    const fits = typeof v !== 'string' && members - input.default.length + v.length <= MAX_ARRAY_INPUT_TOTAL;
-    if (fits) members += v.length - input.default.length;
-    arrays.set(input.name, fits ? v : input.default);
-  }
+  // Array inputs (#86): the overrides are checked as one snapshot (see canonicalArrayInputs); an input
+  // without an accepted override has its default.
+  const accepted = canonicalArrayInputs(program, values);
+  const arrays = new Map<string, readonly number[]>((program.arrayInputs ?? []).map(input => [input.name, accepted.get(input.name) ?? input.default]));
   for (const def of program.definitions) results.set(def.name, evaluateDefinition(program, def.name, results, values, budget, arrays));
   return results;
 }

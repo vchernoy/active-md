@@ -24,7 +24,7 @@ Small, safe and usable as soon as possible in both course-platform and TypeBridg
   - `:edit{input=x}`, a number box (current 0.6.0 spelling);
   - `:slider{input=x min=… max=… step=…}` (current 0.6.0 spelling; original `:input` forms remain compatible);
   - `:value[expr]{format=…}`, read-only;
-  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N` for a fraction, `pct:N` for a number already in percent, `plain`/`plain:N` without digit grouping, `compact`/`compact:N` for 1.2K). A single `|` separates the expression and format; pipes are not calc operators. Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
+  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N` for a fraction, `pct:N` for a number already in percent, `plain`/`plain:N` without digit grouping, `compact`/`compact:N` for 1.2K, or the locale's scientific notation such as 1.2E-7 below 0.000001 and from 10¹⁵ in magnitude, #391). In a formatted value, ASCII digits, `.` and signs stay math and each run of other characters (a compact word such as "млн" or "लाख", with its combining marks) is one `\text{…}`, so non-Latin words shape as words (#391). A single `|` separates the expression and format; pipes are not calc operators. Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
 - **Not in v0:**
   - functions;
   - lists and tables generated from them;
@@ -281,7 +281,10 @@ insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members
   mounted session. A set-valued domain declaration (`in [10, 20, 30]`) is not added.
 - **Limits.** At most 256 members per array input (`MAX_ARRAY_INPUT_LENGTH`), and at most 2,000 members in all the
   array inputs of a document together (`MAX_ARRAY_INPUT_TOTAL`), both for declared defaults and for values set
-  later, so the number of inputs can't multiply the per-input cap.
+  later, so the number of inputs can't multiply the per-input cap. A snapshot of several inputs (`evaluate`
+  overrides, `initialInputs`) is checked as a whole by `canonicalArrayInputs`: the cap applies to its final
+  state, so one selection may grow while another shrinks. If the final state is over the cap, growing entries
+  are left out from the last declared until it fits. The runtime then applies shrinking selections first.
 - **Formulas.** An array input is read like any document array: `len`, `sum`, `mean`, `min`, `max`, a `for` source
   or an `if` branch, and a whole array where a number is needed is a positioned error. Membership needs no new
   built-in: with distinct members, `sum(for x in extras do x == v)` is exactly 1 or 0. Equality of two selections
@@ -376,15 +379,19 @@ The following v1–v3 entries are proposals unless already described above:
 | Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
+| Number-line ticks and marks per document, all number lines together | 2,000 | `visuals.ts` (`MAX_NUMBERLINE_ITEMS`) |
 | Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `plugin.ts` |
 | Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
 | Shapes in one drawing | 600 | `visuals.ts` |
 | Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
+| Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
 
 Grid cells count toward the document budget in source order, including grids inside
 `when` branches. Even a constant-false branch consumes cells before it is removed,
 so it can cause a later visible grid to exceed the budget. A grid rejected before
-its cells are created consumes none of the budget.
+its cells are created consumes none of the budget. Number lines count their ticks plus
+their points and ranges toward their own budget (#355) the same way: in source order,
+including `when` branches, and a number line refused for another reason uses none of it.
 
 **Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. User functions are in 0.20.0.
 
@@ -468,6 +475,7 @@ session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = numb
 session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined
 session.reset()                                         // every input back to its default
 arrayInputsRead(program, names): string[]               // array inputs that names read, through definitions (#86)
+canonicalArrayInputs(program, values, accept?): Map<string, readonly number[]>   // a snapshot's array values, checked as a whole (#86)
 session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void   // returns unsubscribe
 session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
 ```
@@ -906,9 +914,11 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   0.000001 for `auto` and `plain`, which show at most six decimals, and for `compact:N` a step that N significant
   digits of the largest number on the axis can show: 1,000 for 12,345 with `compact`; when rounding the ends out
   reaches a larger number, such as 10,050 from `min=9950`, the floor is taken again from those ends), so two labels
-  never read the same (#144, #383). The exception is both ends fixed closer together than the format can show
-  (`min=9950 max=10050 format=compact` reads 10K at both ends, as `min=0 max=0.5 format=int` reads 0 and 1 with
-  a 0.5 step): the author chose both numbers, so they are kept and a more precise format shows them apart. A flat series at a fixed `min` steps up by at least 1, and a scale whose rounded
+  never read the same (#144, #383). When both ends are fixed closer together than the format can show, the author
+  chose both numbers, so they are kept and their labels get the least extra precision that tells them apart, up to 15
+  digits (#391): more significant digits for `compact` (`min=9950 max=10050` reads 9.95K and 10.1K, not 10K twice),
+  more decimals for the others (`int` reads as `fixed:1` and up, `auto` as `fixed:7` and up). Labels that already
+  differ keep the format, so `min=0 max=0.5 format=int` still reads 0 and 1. The data table keeps the format. A flat series at a fixed `min` steps up by at least 1, and a scale whose rounded
   ends overflow near ±1.7e308 falls back to equal steps instead of failing. `min` and `max` fix an end: both give up to four equal steps, never narrower than
   the format shows; `max` alone (> 0) counts
   round steps down from it (or those equal steps from 0 when nothing is negative); `min` alone counts round steps up.
@@ -1036,7 +1046,8 @@ and every visual has a text alternative that carries the same data.
   drawn the same way; their text shows the real value. Points cycle colors 1–7, so none matches a range's 8.
   Output: a `<figure>` with the SVG (`aria-hidden`) and a `<ul>` named "Number line: <title>" listing each mark's
   label and value ("0.375 to 0.4" for a range). An evaluation error is reported at its mark, blanks the other
-  values and removes the drawing until fixed.
+  values and removes the drawing until fixed. All number lines of a document together have at most 2,000 ticks and
+  marks (#355); one past that shows a positioned error instead.
 - **Meter** (`::meter[Label]{value …}`, inline `:meter`): a native `<meter>` with `min`/`max` (default 0..1) and
   optional `low`/`high`/`optimum`, all constants inside the range, plus the formatted value as text. The browser
   draws it; `aria-label` is the label. An error removes the meter's `value` and shows `⚠ message`.
@@ -1103,7 +1114,15 @@ context handling, not symbolic algebra or a general TeX parser (#30, 0.5.0).
 For other macros that enter text mode only during expansion, generated grouping uses
 KaTeX’s built-in `\TextOrMath` to select unchanged numeric text versus mathematical
 parentheses at parse time. JavaScript does not expand document macros; KaTeX’s existing
-expansion limit still applies.
+expansion limit still applies to its built-in macros.
+
+**No macro definitions (#250).** A formula that uses `\def`, `\gdef`, `\edef`, `\xdef`, `\let`,
+`\futurelet`, `\global`, `\newcommand`, `\renewcommand` or `\providecommand` is not passed to KaTeX: it shows
+its source in KaTeX's error style ("macro definitions aren't supported in ActiveMD math"), and the author gets a
+positioned error naming the command when the formula is visible. A macro can build nesting or work that the source
+doesn't show, so the depth limit could not bound it. Whole command names are matched as KaTeX reads them (letters
+and `@`), skipping `%` comments and `\verb` text, so `\definecolor` or `\letter` are not affected (`texMacro` in
+`tex.ts`). The server render and live updates share the check through `renderKatex`.
 
 ### Calc blocks
 
@@ -1150,7 +1169,7 @@ Since #86 the map's values are `number | readonly number[]`: an array input take
   - MathML output by default (no CSS or fonts needed);
   - HTML output optional where the host ships KaTeX CSS, as course-platform already does;
   - always `trust: false`;
-  - never throws (#244, #243). KaTeX parses groups recursively with no depth limit, so a deep enough formula overflows the stack, and that `RangeError` is not covered by `throwOnError: false`. A formula whose `{…}`, `\left…\right` or `\begin…\end` groups nest more than 100 levels deep (`MAX_TEX_DEPTH`) is not passed to KaTeX: it shows its source in KaTeX's error style, and the author gets a positioned error (a warning when only some values would pass the limit). The depth is counted from the source, skipping `%` comments and `\verb` text, so nesting built by macros is not seen; it and anything else KaTeX throws still shows the same way through the catch (#250). The server render and live updates share `renderKatex`.
+  - never throws (#244, #243). KaTeX parses groups recursively with no depth limit, so a deep enough formula overflows the stack, and that `RangeError` is not covered by `throwOnError: false`. A formula whose `{…}`, `\left…\right` or `\begin…\end` groups nest more than 100 levels deep (`MAX_TEX_DEPTH`) is not passed to KaTeX: it shows its source in KaTeX's error style, and the author gets a positioned error (a warning when only some values would pass the limit). The depth is counted from the source, skipping `%` comments and `\verb` text, so nesting built by macros would not be seen; formulas that define macros, or use a KaTeX internal command (a name with `@`, which is how `\tag{\df@tag}` builds a self-referring macro), are refused the same way instead (#250, §6 "Inside math"), and anything else KaTeX throws still shows the same way through the catch. The server render and live updates share `renderKatex`.
 - **Accessibility:**
   - controls have labels;
   - result views use `aria-live="polite"`;
@@ -1819,13 +1838,21 @@ may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a 
   label. Those views also depend on the label expressions, so a change that reaches only a label still updates them.
   The runtime's HTML stays the same as a fresh server render after any change (tested per chart kind).
 - **Identity.** Stacked segments must match across bars and line series must differ; a live label is compared by its
-  source, not its current text, so the check doesn't depend on input values.
+  source as written (trimmed), not its current text, so the check doesn't depend on input values (#392). This is by
+  design: `::series[S {{n}}]` beside `::series[S 3]` is accepted and reads `S 3` twice while n is 3, and
+  `S {{n}}` and `S {{ n }}` are different labels. A server warning for labels that happen to read the same would hold
+  only for the initial values (and never in a hidden branch), so there is none. Only bar 0's segment labels are
+  rendered (the legend); a later bar's segment label with the same source is not evaluated, charged or reported again.
+- **Messages.** A diagnostic that names a chart, bar, segment, slice or series quotes a live label's source
+  (`slice "A :value[x / y]": …`), not its current text, which may be `⚠ …` or empty in a hidden branch (#392).
 - **Errors.** A value that fails at evaluation shows `⚠ message` in its span (class `active-error`), live, and is
   reported at the `:value` (or at the label for `{{…}}`) when the chart is shown. A `:value` that doesn't compile or has
   an attribute other than `format` is a fixed `⚠ message` with no binding. An invalid `{{…}}` leaves the label's source
-  visible and is reported at the label, as in control labels. Inside a hidden `when` branch values render empty, with
-  no diagnostics, and fill in when the branch is revealed.
-- **Budget.** Each live value and each `{{…}}` of such a label counts toward the 256 label expressions per document.
+  visible and is reported at the label, as in control labels. Both compile problems are reported whether or not the
+  chart is shown, since they don't depend on values (#392). Inside a hidden `when` branch, values that compile render
+  empty, with no evaluation diagnostics, and fill in when the branch is revealed.
+- **Budget.** Each live value and each `{{…}}` of such a label counts toward the 256 label expressions per document,
+  once per rendered label: a stacked chart's repeated segment labels count once (#392).
 
 ### Playground Content Security Policy (#321)
 

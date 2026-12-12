@@ -48,7 +48,7 @@ $$ … {{expr | fmt?}} … $$
 
 `{{…}}` is live inside math (`$…$`, `$$…$$`), including math in callout titles. In prose, use `:value`.
 
-- Math can't define macros: a formula that uses `\def`, `\gdef`, `\edef`, `\xdef`, `\let`, `\futurelet`, `\global`, `\newcommand`, `\renewcommand` or `\providecommand` is shown as source with an error (#250). Other commands, such as `\definecolor`, are unaffected. A formula nested more than 100 levels deep is also shown as source with an error.
+- Math can't define macros: a formula that uses `\def`, `\gdef`, `\edef`, `\xdef`, `\let`, `\futurelet`, `\global`, `\newcommand`, `\renewcommand` or `\providecommand` is shown as source with an error (#250). Commands with `@` in their name (KaTeX internals, such as `\df@tag` inside `\tag{…}`) are refused the same way, because they can build the same hidden expansion. Other commands, such as `\left` or `\leftarrow`, are unaffected. A formula nested more than 100 levels deep is also shown as source with an error.
 
 - `good`/`bad` are conditions (nonzero is true) that color the value and add a marker (▲ / ▼, read as "good" / "bad"). When both hold, `bad` wins. Both are always checked: an error in either is reported and gives no tone.
 

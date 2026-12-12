@@ -30,7 +30,7 @@ it('renders up to 100 levels and refuses 101 without asking KaTeX (#243)', () =>
 });
 
 it('refuses math that defines a macro, on the server and live (#250)', async () => {
-  const source = '```calc\ninput n = 1\n```\n\n:input[n]\n\n$$ \\newcommand{\\twice}[1]{2#1} \\twice{ {{n}} } $$\n\n$$ \\definecolor{c}{RGB}{1,2,3} {{n}} $$';
+  const source = '```calc\ninput n = 1\n```\n\n:input[n]\n\n$$ \\newcommand{\\twice}[1]{2#1} \\twice{ {{n}} } $$\n\n$$ \\leftarrow {{n}} $$';
   const refused = "macro definitions aren't supported in ActiveMD math";
   const root = document.createElement('div');
   root.innerHTML = renderActive(source).html;

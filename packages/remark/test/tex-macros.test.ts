@@ -18,11 +18,21 @@ describe('texMacro (#250)', () => {
 
   it.each([
     'x + y', '\\frac{a}{b}', '\\definecolor{c}{RGB}{1,2,3}', '\\letter', '\\letA', '\\defined', '\\globally', '\\newcommands',
-    '\\Def', '\\LET', '\\def@x', '\\@def', '\\\\def', '\\\\let x', '\\text{def let global}', 'x % \\def\\a{y}',
+    '\\Def', '\\LET', '\\\\def', '\\\\let x', '\\text{def let global}', 'x % \\def\\a{y}',
     '\\verb|\\def\\a{y}|', '\\verb*+\\newcommand+', '\\verb@\\def@', '\\{ \\def',
   ])('matches only whole command names, outside comments and \\verb: %s', tex => {
     // '\\{ \\def' is an escaped brace, then \def: it is a macro command.
     expect(texMacro(tex)).toBe(tex === '\\{ \\def' ? 'def' : undefined);
+  });
+
+  it('also finds KaTeX internal commands, whose names have @ (#404 review)', () => {
+    // \\tag expands to \\gdef\\df@tag{…}; with \\df@tag as its own argument it refers to itself.
+    for (const [tex, name] of [['\\tag{\\df@tag}x', 'df@tag'], ['x\\tag*{\\df@tag}', 'df@tag'], ['\\def@x', 'def@x'], ['\\@def', '@def']] as [string, string][]) expect(texMacro(tex)).toBe(name);
+    expect(texMacro('\\tag{1} x')).toBeUndefined();
+    expect(texMacro('\\verb@\\df@tag@')).toBeUndefined();
+    const { html, messages } = renderActive('$$\\tag{\\df@tag}x$$', { locale: 'en-US' });
+    expect(messages.map(m => m.message)).toEqual(["formula uses KaTeX's internal command \\df@tag; internal commands (with @) aren't supported in ActiveMD math, so it is shown as source"]);
+    expect(html).toContain(refused);
   });
 
   it('covers exactly the commands named in the decision', () => {
@@ -49,7 +59,7 @@ describe('refusing macro definitions in math (#250)', () => {
 
   it('still typesets commands that only start like one', () => {
     for (const tex of ['\\left( x \\right)', '\\leftarrow', '\\leftrightarrow', '\\text{def}']) expect(renderTex(tex, false)).not.toContain('katex-error');
-    expect(renderKatex(katex, '\\definecolor', false)).not.toContain(refused);
+    expect(renderKatex(katex, '\\left( x \\right)', false)).not.toContain('katex-error');
   });
 
   it('reports one positioned error per visible formula and renders the rest', () => {

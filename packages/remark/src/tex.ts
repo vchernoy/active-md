@@ -293,12 +293,16 @@ export const TEX_MACRO_COMMANDS: readonly string[] = ['def', 'gdef', 'edef', 'xd
 const macroCommands = new Set(TEX_MACRO_COMMANDS);
 
 /** The positioned message for a formula that defines a macro with `\\name`. */
-export const texMacroMessage = (name: string): string => `formula defines a macro with \\${name}; macro definitions aren't supported in ActiveMD math, so it is shown as source`;
+export const texMacroMessage = (name: string): string => name.includes('@')
+  ? `formula uses KaTeX's internal command \\${name}; internal commands (with @) aren't supported in ActiveMD math, so it is shown as source`
+  : `formula defines a macro with \\${name}; macro definitions aren't supported in ActiveMD math, so it is shown as source`;
 
 /**
- * The first macro-defining command in a formula (`'newcommand'` for `\newcommand`), or undefined.
+ * The first macro-defining command in a formula (`'newcommand'` for `\newcommand`), or undefined. A KaTeX
+ * internal command (a name with `@`, such as `\df@tag`) counts too: `\tag{\df@tag}` makes the internal
+ * `\gdef\df@tag` refer to itself, which builds unbounded expansion without a visible `\def` (#404 review).
  * Matches whole control words as KaTeX reads them (letters and `@`), so `\definecolor`, `\letter`
- * and `\def@x` are not matched, nor is `\\def` (a line break, then text). A `%` comment and a
+ * are not matched, nor is `\\def` (a line break, then text). A `%` comment and a
  * `\verb` body are literal text, as in {@link texDepth}. Linear time.
  */
 export function texMacro(tex: string): string | undefined {
@@ -324,7 +328,7 @@ export function texMacro(tex: string): string | undefined {
     // Outside \verb, KaTeX reads `@` as a letter in a command name.
     while (end < tex.length && (isLetter(tex.charCodeAt(end)) || tex[end] === '@')) end++;
     const word = tex.slice(i + 1, end);
-    if (macroCommands.has(word)) return word;
+    if (macroCommands.has(word) || word.includes('@')) return word;
     i = word ? end - 1 : i + 1;
   }
   return undefined;

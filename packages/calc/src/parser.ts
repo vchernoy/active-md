@@ -3,7 +3,7 @@ import { Budget, evaluateExpr } from './evaluate.js';
 import { builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
-import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
+import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
 /** One name of a destructuring pattern (#357): `field` read into `name` (the same unless renamed). */
@@ -1181,4 +1181,69 @@ export function parseExpression(program: Program, text: string, id = 'expression
   if (diagnostics.length) return { deps: sourceDeps, sourceDeps, diagnostics };
   const prepared = simplifyExpression(program, bound);
   return { expr: prepared.expr, deps: prepared.deps, sourceDeps, diagnostics };
+}
+
+/** What a row expression is (#365): a number, a record of this shape, or unknown (it reads a name with an error). */
+export type RowType = 'number' | 'unknown' | Shape;
+
+/**
+ * Parse one expression of a row generator (#365) against a program's names. `scope` binds a name
+ * (`row`) to a value of the given type at run time; block locals shadow it, and it shadows a
+ * document name of the same name. With `record`, the result may be a record (the `from` and `next`
+ * expressions): it is returned as one run-time record expression, with its type. Without, it must
+ * be a number. `unbound`: the message for a free reference to that name when nothing binds it.
+ *
+ * The expression is not simplified: it is evaluated as written, with calls bound to their
+ * functions, and its dependencies are every document name it can read.
+ */
+export function parseRowExpression(program: Program, text: string, options: { id?: string; limits?: Limits; scope?: { name: string; type: RowType }; record?: boolean; unbound?: { name: string; message: string } } = {}):
+  { expr?: Expr; type: RowType; deps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
+  const { id = 'row', limits = DEFAULT_LIMITS, scope } = options;
+  const fail = (diagnostics: Diagnostic[]) => ({ type: 'unknown' as const, deps: new Set<string>(), diagnostics });
+  let braces = 0;
+  const tokens = tokenize(id, text).filter(t => {
+    if (t.t === 'op' && t.value === '{') braces++;
+    else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
+    return t.t !== 'nl' || braces > 0;
+  });
+  const p = new ExprParser(tokens, limits.maxDepth);
+  let expr: Expr;
+  try {
+    expr = p.expr();
+    if (!p.atEnd()) throw new ParseError('unexpected text after the expression', p.peek().span);
+  } catch (e) {
+    if (!(e instanceof ParseError)) throw e;
+    return fail([{ severity: 'error', message: e.message, span: e.span }]);
+  }
+  let type: RowType = 'number';
+  {
+    const doc: DocTypes = name => program.records?.get(name)
+      ?? (program.broken.has(name) || program.untyped?.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
+    const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, ...(scope ? { scoped: new Map<string, Type>([[scope.name, scope.type]]) } : {}) });
+    if (result.t === 'record' && options.record) { expr = toExpr(result); type = result.shape; }
+    else { expr = asNumber(result, problems); type = result.t === 'unknown' ? 'unknown' : 'number'; }
+    if (!problems.length && countNodes([expr]) > MAX_RESOLVED_NODES)
+      problems.push({ severity: 'error', span: expr.span, message: `the expression is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
+    if (problems.length) return fail(problems);
+  }
+  const diagnostics: Diagnostic[] = [];
+  const refs = new Map<string, Span>();
+  const locals = new Map<string, Span>();
+  const calls: Call[] = [];
+  collectRefs(expr, refs, diagnostics, { locals, calls });
+  // A free reference to the scoped name is the bound value, not a document name.
+  if (scope) refs.delete(scope.name);
+  else if (options.unbound && refs.has(options.unbound.name) && !program.names.has(options.unbound.name))
+    diagnostics.push({ severity: 'error', message: options.unbound.message, span: refs.get(options.unbound.name)! });
+  for (const [ref] of refs) if (!program.names.has(ref) && constant(ref) !== undefined) refs.delete(ref);
+  for (const [ref, span] of refs) {
+    if (!program.names.has(ref)) { if (ref !== options.unbound?.name) diagnostics.push({ severity: 'error', message: unknownName(ref, locals), span }); }
+    else if (program.names.get(ref)!.kind === 'function') diagnostics.push({ severity: 'error', message: functionAsValue(ref), span });
+  }
+  checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);
+  const bound = bindCalls(expr, program.functions);
+  if (!diagnostics.length) tooDeep(bound, calls, MAX_NESTING, diagnostics);
+  const deps = freeNames(refs.keys(), calls, program.functions);
+  if (diagnostics.length) return { type, deps, diagnostics };
+  return { expr: bound, type, deps, diagnostics };
 }

@@ -1,7 +1,8 @@
 import { constant } from './builtins.js';
-import { Budget, checkInputValue, evaluate, evaluateDefinition, evaluateExpr, evaluationProgram } from './evaluate.js';
-import { parseExpression } from './parser.js';
-import { DEFAULT_LIMITS, type Diagnostic, type Limits, type NameResult, type Program, type Result } from './types.js';
+import { Budget, checkInputValue, evaluate, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, type RowsResult } from './evaluate.js';
+import { parseExpression, parseRowExpression } from './parser.js';
+import { fieldList, sameShape } from './records.js';
+import { DEFAULT_LIMITS, type Diagnostic, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
 
 export type Session = {
   readonly program: Program;
@@ -21,7 +22,35 @@ export type Session = {
   subscribe(listener: (changed: ReadonlySet<string>) => void): () => void;
   /** Compile a binding expression. Scoped constants shadow program names in this expression only. */
   compile(text: string, id?: string, constants?: ReadonlyMap<string, number>): CompiledExpression;
+  /**
+   * Compile a row generator (#365): `from` gives the first row (a number or a record), `next` the
+   * row after `row`, `until` the stop condition over `row`, and `cells` the numbers read from each
+   * shown row. Inside `next`, `until` and `cells`, `row` is the current row; it shadows a document
+   * name `row`, and block locals shadow it. `from` can't read it.
+   */
+  compileRows(spec: RowsSpec): CompiledRows;
 };
+
+/** The expressions of a row generator (#365), as written in a document. */
+export type RowsSpec = { from: string; next: string; until?: string; cells: readonly string[] };
+/** Which expression of a generator a problem is in: `from`, `next`, `until`, or a cell by its index. */
+export type RowsPart = 'from' | 'next' | 'until' | number;
+
+export type CompiledRows = {
+  /** Every document name the generator can read. */
+  readonly deps: ReadonlySet<string>;
+  /** Compile problems, at most one per expression, in the order from, next, until, cells. */
+  readonly problems: readonly { part: RowsPart; diagnostic: Diagnostic }[];
+  /**
+   * Generate up to `max` rows against the session's current results and evaluate the cells of the
+   * rows `every` shows (every Nth, and always the last). One step budget covers the whole chain.
+   * A problem in `from`, `next` or `until` ends it with that error; one in a cell is that cell's error.
+   */
+  evaluate(max: number, every?: number): RowsResult;
+};
+
+/** The name bound to the current row inside a generator's expressions (#365). */
+export const ROW = 'row';
 
 export type CompiledExpression = {
   readonly deps: ReadonlySet<string>;
@@ -103,5 +132,45 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
           : { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) },
       };
     },
+    compileRows(spec) {
+      const problems: { part: RowsPart; diagnostic: Diagnostic }[] = [];
+      const deps = new Set<string>();
+      const take = (part: RowsPart, c: { deps: ReadonlySet<string>; diagnostics: readonly Diagnostic[] }) => {
+        for (const d of c.deps) deps.add(d);
+        if (c.diagnostics[0]) problems.push({ part, diagnostic: c.diagnostics[0] });
+      };
+      const from = parseRowExpression(program, spec.from, { id: 'from', limits, record: true, unbound: { name: ROW, message: `"${ROW}" is the current row; from gives the first row, so it can't read ${ROW}` } });
+      take('from', from);
+      const scope = { name: ROW, type: from.type };
+      const next = parseRowExpression(program, spec.next, { id: 'next', limits, record: true, scope });
+      take('next', next);
+      // next gives the row after row, so it must be the same type as from.
+      if (next.expr && from.expr && from.type !== 'unknown' && next.type !== 'unknown') {
+        const message = typeof from.type === 'string'
+          ? typeof next.type === 'string' ? undefined : `next must give a number, like from; it gives a record { ${fieldList(next.type)} }`
+          : typeof next.type === 'string' ? `next must give a record { ${fieldList(from.type)} }, like from; it gives a number`
+          : (why => why && `next must give a record with the same fields as from: { ${fieldList(from.type as Shape)} } and { ${fieldList(next.type as Shape)} }; ${why}`)(sameShape(from.type, next.type));
+        if (message) problems.push({ part: 'next', diagnostic: { severity: 'error', message, span: next.expr.span } });
+      }
+      const until = spec.until === undefined ? undefined : parseRowExpression(program, spec.until, { id: 'until', limits, scope });
+      if (until) take('until', until);
+      const cells = spec.cells.map((text, i) => { const c = parseRowExpression(program, text, { id: 'value', limits, scope }); take(i, c); return c; });
+      problems.sort((a, b) => rank(a.part) - rank(b.part));
+      const chain = problems.find(p => typeof p.part === 'string');
+      return {
+        deps,
+        problems,
+        evaluate(max, every = 1) {
+          if (chain || !from.expr || !next.expr || (until && !until.expr)) {
+            const d = chain?.diagnostic;
+            return { count: 0, shown: [], cells: [], end: { kind: 'error', part: (chain?.part ?? 'from') as 'from' | 'next' | 'until', row: 0, message: d?.message ?? 'invalid expression', ...(d ? { span: d.span } : {}) } };
+          }
+          return evaluateRows({ name: ROW, from: from.expr, next: next.expr, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
+            n => results.get(n), max, every, new Budget(limits.maxSteps, limits.maxDepth * 5));
+        },
+      };
+    },
   };
 }
+
+const rank = (part: RowsPart): number => (part === 'from' ? -3 : part === 'next' ? -2 : part === 'until' ? -1 : part);

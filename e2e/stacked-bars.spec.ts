@@ -36,7 +36,8 @@ for (const style of ['', 'chalkboard']) {
       });
       return { bottom: Math.max(...rects.map(r => r.bottom)), top: Math.min(...rects.map(r => r.top)), width: rects[0]!.width, label: li.querySelector('.active-chart-label')!.getBoundingClientRect().top };
     }));
-    expect(new Set(boxes.map(b => Math.round(b.bottom))).size).toBe(1);
+    // One baseline within a pixel: rounding to whole pixels splits values that sit on a .5 boundary (Firefox).
+    expect(Math.max(...boxes.map(b => b.bottom)) - Math.min(...boxes.map(b => b.bottom))).toBeLessThan(1);
     expect(boxes.every(b => b.label > b.bottom && b.width > 20)).toBe(true);
     // The tallest column fills the track (11rem).
     expect(boxes[2]!.bottom - boxes[2]!.top).toBeGreaterThan(150);

@@ -1,0 +1,237 @@
+/*
+ * Arrays, phase 1 (#376, docs/CALC-ARRAYS.md "Phase 1"): arrays of numbers from literals,
+ * range(a, b) and for … in … do; sum, len, mean, min and max read them. Arrays live in document
+ * definitions, block locals and if branches; a number is needed everywhere else.
+ */
+import { describe, expect, it } from 'vitest';
+import { createSession, DEFAULT_LIMITS, evaluate, parse, parseExpression, type Program } from '../src/index.js';
+
+const program = (text: string) => parse([{ id: 'b', text }]);
+const num = (value: number) => ({ kind: 'value', value });
+const get = (p: Program, name: string) => createSession(p).get(name);
+const errors = (p: Program) => p.diagnostics.filter(d => d.severity === 'error');
+/** Evaluate `v = <text>` after `prelude`, expecting no diagnostics. */
+function v(text: string, prelude = ''): unknown {
+  const p = program(`${prelude}${prelude ? '\n' : ''}v = ${text}`);
+  expect(p.diagnostics, text).toEqual([]);
+  return get(p, 'v');
+}
+/** The error of `text` and its position. */
+function onlyError(text: string) {
+  const found = errors(program(text));
+  expect(found, text).toHaveLength(1);
+  return { message: found[0]!.message, line: found[0]!.span!.line, column: found[0]!.span!.column };
+}
+
+describe('arrays: making and reading them', () => {
+  it('reads a literal with sum, len, mean, min and max', () => {
+    const prices = 'prices = [12, 30, 7.5]';
+    expect([v('sum(prices)', prices), v('len(prices)', prices), v('mean(prices)', prices), v('min(prices)', prices), v('max(prices)', prices)])
+      .toEqual([num(49.5), num(3), num(16.5), num(7.5), num(30)]);
+    expect(v('sum([1, 2, 3,])')).toEqual(num(6));
+    expect(v('sum([\n  1,\n  2\n])')).toEqual(num(3));
+    // min and max still take numbers.
+    expect([v('max(1, 5, 3)'), v('min(4)')]).toEqual([num(5), num(4)]);
+  });
+
+  it('makes whole numbers with range(a, b), inclusive and possibly empty', () => {
+    expect([v('sum(range(1, 4))'), v('len(range(3, 3))'), v('len(range(5, 1))'), v('sum(range(-2, 2))')]).toEqual([num(10), num(1), num(0), num(0)]);
+  });
+
+  it('maps and filters with for … in … do', () => {
+    const prices = 'prices = [12, 30, 7.5]';
+    expect(v('sum(for p in prices do p * 2)', prices)).toEqual(num(99));
+    expect(v('len(for p in prices if p > 10 do p)', prices)).toEqual(num(2));
+    expect(v('sum(for i in range(1, 4) if i % 2 == 1 do i ^ 2)')).toEqual(num(1 + 9));
+    // The body extends to the end of the expression, and if and do can start lines.
+    expect(v('sum(for x in [1, 2, 3]\n  if x > 1\n  do x * 10 + 1)')).toEqual(num(21 + 31));
+    // A for over a for, and the name shadows an outer one.
+    expect(v('sum(for y in (for x in [1, 2] do x * 3) do y + x)', 'x = 100')).toEqual(num(3 + 6 + 200));
+  });
+
+  it('names arrays in definitions and blocks, and reads them in if branches', () => {
+    const p = program('xs = [1, 2, 3]\nsq = for x in xs do x * x\ntotal = sum(sq)\nn = len(xs)\nt = { ys = for x in xs if x > 1 do x; sum(ys) * 2 }\nu = sum(if n > 2 then xs else [0])');
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    expect([s.get('total'), s.get('n'), s.get('t'), s.get('u')]).toEqual([num(14), num(3), num(10), num(6)]);
+    // An array name is not a definition: it has no result of its own.
+    expect(p.definitions.map(d => d.name)).toEqual(['total', 'n', 't', 'u']);
+    expect(p.names.get('xs')).toMatchObject({ kind: 'array' });
+    expect(s.get('xs')).toBeUndefined();
+  });
+
+  it('follows inputs, lengths included', () => {
+    const p = program('input rate = 5 in 0..20\ninput n = 3 in 0..24\nmonths = range(1, n)\ngrowth = for m in months do 1000 * (1 + rate / 100) ^ (m / 12)\nlast = max(growth)\ncount = len(growth)');
+    expect(p.diagnostics).toEqual([]);
+    // Arrays are strict, so the count depends on what the elements read too.
+    expect([...p.definitions.find(d => d.name === 'count')!.deps].sort()).toEqual(['n', 'rate']);
+    const s = createSession(p);
+    expect(s.get('count')).toEqual(num(3));
+    s.set('n', 12);
+    expect([s.get('count'), s.get('last')]).toEqual([num(12), num(1050)]);
+    s.set('n', 0);
+    expect(s.get('count')).toEqual(num(0));
+    expect(s.get('last')).toMatchObject({ kind: 'error', message: 'max of an empty array' });
+  });
+
+  it('works in bindings and in constant input metadata', () => {
+    const p = program('xs = [4, 5]\ninput k = 1 in 0..len([1, 2, 3])');
+    expect(p.diagnostics).toEqual([]);
+    expect(p.inputs[0]?.range).toEqual({ min: 0, max: 3 });
+    const binding = parseExpression(p, 'sum(xs) + len(range(1, 3))');
+    expect(binding.diagnostics).toEqual([]);
+    expect(createSession(p).compile('sum(xs) + len(range(1, 3))').evaluate()).toEqual(num(12));
+    expect(parseExpression(p, 'xs').diagnostics.map(d => d.message)).toEqual(['"xs" is an array; use sum(xs), len(xs), mean(xs), min(xs) or max(xs) to get a number from it']);
+  });
+
+  it('keeps sum, len, mean and range usable as names, and lets a function of that name win', () => {
+    expect(v('sum * 2', 'range = 5\nsum = range + 1\nlen = 1\nmean = 2')).toEqual(num(12));
+    expect(v('sum(3)', 'fn sum(x) x * 10')).toEqual(num(30));
+    expect(v('len(2, 3)', 'fn len(a, b) a + b')).toEqual(num(5));
+  });
+});
+
+describe('arrays: a named array means what it meant where it was defined', () => {
+  it('reads document names, whatever locals or loop names the reader has', () => {
+    const p = program('x = 100\nxs = [x, 1]\nv = { x = 1; sum(xs) + x }\nw = sum(for x in [1, 2] do sum(xs))');
+    expect(errors(p)).toEqual([]);
+    expect(get(p, 'v')).toEqual(num(102));
+    expect(get(p, 'w')).toEqual(num(202));
+    // In a binding too, and a local array of the same name still wins inside its block.
+    expect(createSession(p).compile('{ x = 5; sum(xs) * x }').evaluate()).toEqual(num(505));
+    expect(v('{ xs = [2]; sum(xs) }', 'xs = [1]')).toEqual(num(2));
+  });
+
+  it('keeps the functions visible at its definition', () => {
+    const p = program('xs = range(1, 3)\nfn range(a, b) a + b\nv = sum(xs)\nw = range(1, 3)');
+    expect(errors(p)).toEqual([]);
+    expect(get(p, 'v')).toEqual(num(6));
+    expect(get(p, 'w')).toEqual(num(4));
+  });
+
+  it('passes its error to its readers', () => {
+    const p = program('xs = [nope]\nnope = 5\nv = sum(xs)\nw = len(for x in xs do x)');
+    expect(errors(p).map(d => d.message)).toEqual(['"nope" is used before it is defined (line 2)']);
+    expect(get(p, 'v')).toMatchObject({ kind: 'error', message: 'depends on an error in xs' });
+    expect(get(p, 'w')).toMatchObject({ kind: 'error', message: 'depends on an error in xs' });
+    expect(createSession(p).compile('sum(xs)').evaluate()).toMatchObject({ kind: 'error' });
+  });
+
+  it('follows the inputs it reads, through every reader', () => {
+    const p = program('input n = 3 in 1..10\ninput k = 2 in 1..10\nxs = for i in range(1, n) do i * k\nv = { n = 100; sum(xs) + n }\nw = len(xs)');
+    expect(errors(p)).toEqual([]);
+    const s = createSession(p);
+    expect([s.get('v'), s.get('w')]).toEqual([num(112), num(3)]);
+    s.set('n', 4);
+    expect([s.get('v'), s.get('w')]).toEqual([num(120), num(4)]);
+    s.set('k', 1);
+    expect([s.get('v'), s.get('w')]).toEqual([num(110), num(4)]);
+  });
+
+  it('is evaluated once per reader, however often the reader reads it', () => {
+    const big = 'input n = 9000 in 1..9000\nxs = range(1, n)\n';
+    const once = createSession(program(`${big}v = sum(xs)`), { ...DEFAULT_LIMITS, maxSteps: 40_000 });
+    expect(once.get('v')).toEqual(num(9000 * 9001 / 2));
+    const thrice = createSession(program(`${big}v = sum(xs) + len(xs) + max(xs)`), { ...DEFAULT_LIMITS, maxSteps: 40_000 });
+    expect(thrice.get('v')).toEqual(num(9000 * 9001 / 2 + 9000 + 9000));
+  });
+});
+
+describe('arrays: limits and errors at evaluation', () => {
+  it('bounds a range and reports what is wrong with its ends', () => {
+    expect(get(program('v = len(range(1, 20000))'), 'v')).toMatchObject({ kind: 'error', message: 'range(1, 20000) would have 20000 elements (limit 10000)' });
+    expect(get(program('v = len(range(1, 10000))'), 'v')).toEqual(num(10000));
+    expect(get(program('v = sum(range(1, 2.5))'), 'v')).toMatchObject({ kind: 'error', message: 'range needs whole numbers, got 1 and 2.5' });
+  });
+
+  it('gives 0 for sum and len of an empty array, and an error for mean, min and max', () => {
+    const empty = 'for x in [1] if x > 5 do x';
+    expect([v(`sum(${empty})`), v(`len(${empty})`)]).toEqual([num(0), num(0)]);
+    for (const fn of ['mean', 'min', 'max']) expect(get(program(`v = ${fn}(${empty})`), 'v')).toMatchObject({ kind: 'error', message: `${fn} of an empty array` });
+  });
+
+  it('makes an error in any element the error of the array', () => {
+    const p = program('input d = 0 in 0..2\nv = len([1, 2 / d])');
+    expect(get(p, 'v')).toMatchObject({ kind: 'error', message: 'division by zero' });
+    const s = createSession(p);
+    s.set('d', 1);
+    expect(s.get('v')).toEqual(num(2));
+  });
+
+  it('charges steps per element, within the host budget', () => {
+    const text = 'input n = 10 in 0..10000\nv = sum(for i in range(1, n) do i)';
+    const tight = createSession(program(text), { ...evaluateLimits(), maxSteps: 200 });
+    expect(tight.get('v')).toEqual(num(55));
+    tight.set('n', 10000);
+    expect(tight.get('v')).toMatchObject({ kind: 'error', message: expect.stringContaining('too many steps') });
+  });
+});
+
+describe('arrays: errors at the author, with positions', () => {
+  it('reports an array where a number is needed', () => {
+    expect(onlyError('xs = [1, 2]\nv = xs + 1')).toEqual({ message: '"xs" is an array; use sum(xs), len(xs), mean(xs), min(xs) or max(xs) to get a number from it', line: 2, column: 5 });
+    // An array without a name is "this", never a made-up name such as "range(…)".
+    expect(onlyError('v = max(range(1, 3), 4)')).toEqual({ message: 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it', line: 1, column: 9 });
+    expect(onlyError('v = { ys = [1]; ys * 2 }')).toMatchObject({ message: expect.stringMatching(/^"ys" is an array; use sum\(ys\)/) });
+    expect(onlyError('v = 1 + [1, 2]')).toMatchObject({ message: 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it', line: 1, column: 9 });
+    // A definition whose value is an array is an array name, not an error.
+    expect(program('v = [1, 2]').diagnostics).toEqual([]);
+    expect(onlyError('xs = [1, 2]\nv = if xs then 1 else 2')).toMatchObject({ line: 2, column: 8 });
+    expect(onlyError('xs = [1, 2]\nv = xs == xs')).toEqual({ message: 'arrays can\'t be compared with == yet; compare numbers such as len(…) or sum(…)', line: 2, column: 5 });
+  });
+
+  it('reports a number where an array is needed', () => {
+    expect(onlyError('v = sum(5)')).toEqual({ message: 'sum needs an array, such as [1, 2, 3], range(1, 10) or for x in … do …; this is a number', line: 1, column: 9 });
+    expect(onlyError('v = len(for x in 5 do x)')).toEqual({ message: 'for needs an array after "in", such as [1, 2, 3] or range(1, 10); this is a number', line: 1, column: 18 });
+  });
+
+  it('reports what phase 1 leaves out', () => {
+    expect(onlyError('v = []')).toEqual({ message: 'an array needs at least one element', line: 1, column: 5 });
+    expect(onlyError('v = sum([[1], 2])')).toEqual({ message: 'an array holds numbers in this version, not arrays', line: 1, column: 10 });
+    expect(onlyError('v = sum([{ a: 1 }])')).toEqual({ message: 'an array holds numbers in this version, not records', line: 1, column: 10 });
+    expect(onlyError('v = sum(for x in [1] do [x])')).toMatchObject({ message: 'for … do gives an array of numbers in this version; this body is an array', line: 1, column: 25 });
+    expect(onlyError('r = { a: [1, 2] }')).toEqual({ message: 'a record field can\'t hold an array yet; "a" could hold sum(…), len(…), mean(…), min(…) or max(…) of it', line: 1, column: 10 });
+    expect(onlyError('xs = [1, 2]\nv = xs.a')).toEqual({ message: '"xs" is an array, not a record, so it has no field "a"', line: 2, column: 5 });
+    expect(onlyError('xs = [1, 2]\nv = sum(xs with { a: 1 })')).toMatchObject({ message: 'with works on records; this is an array', line: 2, column: 9 });
+    expect(onlyError('v = sum(if 1 then [1] else 2)')).toMatchObject({ message: 'the branches of if must all be arrays, all numbers, or all records with the same fields' });
+  });
+
+  it('keeps arrays out of functions for now', () => {
+    const inBody = 'arrays can\'t be used in a function yet; compute the array outside it and pass sum(…), len(…), mean(…), min(…) or max(…)';
+    expect(onlyError('fn f(x) sum([x, 2])')).toEqual({ message: inBody, line: 1, column: 9 });
+    expect(onlyError('fn f(x) len(for i in range(1, x) do i)')).toMatchObject({ message: inBody });
+    expect(onlyError('xs = [1, 2]\nfn f(x) x + sum(xs)')).toMatchObject({ message: inBody });
+    expect(onlyError('xs = [1, 2]\nfn f(x) x\nv = f(xs)')).toEqual({ message: 'an array can\'t be passed to a function yet; use sum(…), len(…), mean(…), min(…) or max(…) to pass a number', line: 3, column: 7 });
+  });
+
+  it('reports malformed syntax', () => {
+    const cases: [string, string, number][] = [
+      ['v = sum([1, 2', 'missing "]" for the array opened on line 1', 14],
+      ['v = sum([1 2])', 'expected "," or "]" in the array', 12],
+      ['v = sum(for 1 in [1] do 2)', 'expected a name after "for": for x in array do expression', 13],
+      ['v = sum(for x of [1] do 2)', 'expected "in" after "for x": for x in array do expression', 15],
+      ['v = sum(for x in [1] x)', 'expected "do": for x in array do expression', 22],
+      ['v = sum(for x in [1] if x x)', 'expected "do": for x in array if condition do expression', 27],
+      ['v = sum([1], 2)', 'sum takes 1 argument, got 2', 5],
+      ['v = sum(range(1))', 'range takes 2 arguments, got 1', 9],
+    ];
+    for (const [text, message, column] of cases) expect(onlyError(text), text).toEqual({ message, line: 1, column });
+  });
+
+  it('checks names inside arrays and the order of definitions', () => {
+    expect(onlyError('xs = [1, nope]')).toMatchObject({ message: 'unknown name "nope"', line: 1, column: 10 });
+    expect(onlyError('v = sum(xs)\nxs = [1]')).toMatchObject({ message: '"xs" is used before it is defined (line 2)', line: 1, column: 9 });
+    expect(onlyError('xs = [1]\nxs = [2]')).toMatchObject({ message: '"xs" is already defined on line 1; each name is defined once', line: 2, column: 1 });
+    expect(onlyError('v = sum(for x in [1] do x + y)')).toMatchObject({ message: 'unknown name "y"' });
+    // The name of a for is not visible after it.
+    expect(onlyError('v = sum(for x in [1] do x) + x')).toMatchObject({ message: 'unknown name "x"; "x" is local to the for on line 1', line: 1, column: 30 });
+    expect(onlyError('ys = for x in [1] do x\nv = x')).toEqual({ message: 'unknown name "x"; "x" is local to the for on line 1', line: 2, column: 5 });
+    expect(onlyError('v = { b = 1; b } + b')).toMatchObject({ message: 'unknown name "b"; "b" is local to the block on line 1' });
+  });
+});
+
+function evaluateLimits() {
+  return { maxSourceLength: 100_000, maxDefinitions: 1000, maxSteps: 1_000_000, maxDepth: 200 };
+}
+// `evaluate` stays importable for hosts that evaluate whole programs.
+void evaluate;

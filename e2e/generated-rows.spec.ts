@@ -38,7 +38,8 @@ for (const style of ['', 'chalkboard']) {
     await expect(items.last()).toHaveText('Year 10: Paid in 22,000, Growth 9,382; total 31,382');
     // One baseline; heights follow the totals.
     const boxes = await columns(items);
-    expect(new Set(boxes.map(b => Math.round(b.bottom))).size).toBe(1);
+    // One baseline within a pixel: rounding to whole pixels splits values that sit on a .5 boundary (Firefox).
+    expect(Math.max(...boxes.map(b => b.bottom)) - Math.min(...boxes.map(b => b.bottom))).toBeLessThan(1);
     expect((boxes[5]!.bottom - boxes[5]!.top) / (boxes[0]!.bottom - boxes[0]!.top)).toBeCloseTo(31382 / 10000, 1);
     // The table scrolls inside its own focusable box, not the page.
     const scroller = doc.getByRole('region', { name: 'Year by year, in dollars' });

@@ -148,7 +148,7 @@ A `:::table` or a `:::bars` with `from` and `next` makes its rows from a first r
 :::
 ```
 
-- **`row`.** Inside `next`, `until`, every `value`, `show` and the `{{…}}` of the bar label, `row` is the current row. It is not a document name: it exists only there, a block local named `row` hides it, and if the document defines its own `row`, the generator's `row` hides that one (with a warning). `from` can't read `row`.
+- **`row`.** Inside `next`, `until`, every `value`, `show` and the `{{…}}` of the bar label, `row` is the current row. It is not a document name: it exists only there, a block local named `row` hides it, and if the document defines its own `row`, the generator's `row` hides that one (with a warning). `from` gives the first row, so it never sees the current `row`: it reads the document's own `row` if there is one, and otherwise `row` is an error there.
 - **`from`** is the first row: a record (usually) or a number. **`next`** gives the row after `row`, of the same type, for example `step(row)` with `fn step(r) r with { year: r.year + 1, … }`.
 - **`until`** is a live stop condition over `row`. Rows are made while it is false; **the row for which it is true is the last one shown**. So `from=y0` (year 0) with `until="row.year >= years"` shows years 0 to `years`. Without `until`, there are exactly `limit` rows.
 - **`limit`** (required) is the most rows the generator may make: a whole number from 1 to 200. If `until` is still false at the limit, the rows stop there, a line under the control says so, and rendering gives a warning. Size it for the largest input: years 0..40 need `limit=41`. (It is not called `max` because `:::bars` already uses `max` for its scale.)

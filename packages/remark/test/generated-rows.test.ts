@@ -160,7 +160,7 @@ describe(':::table', () => {
   it('warns once when the document defines its own row, which the generator hides', () => {
     const md = CALC.replace('y0 =', 'row = 1\ny0 =') + '\n' + TABLE();
     expect(renderActive(md, { locale: 'en-US' }).messages.map(m => [m.line, m.severity, m.message])).toEqual([
-      [8, 'warning', 'the document defines "row", but inside this table\'s from, next, until and values row is the current row; rename the document\'s row to use it here'],
+      [8, 'warning', 'the document defines "row", but inside this table\'s next, until and values row is the current row (from still reads the document\'s row); rename the document\'s row to use it there'],
     ]);
   });
 

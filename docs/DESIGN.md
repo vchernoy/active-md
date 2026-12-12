@@ -709,7 +709,8 @@ first row and a step function instead, with no list value in calc (§4.8) and no
   schedule is never skipped. If `until` is still false at `limit`, the rows stop and a status line says "Stopped at
   limit=N rows; until was not reached."; the render gives a warning (examples must have none at their defaults).
 - **`row`:** a name bound to the current row inside `next`, `until`, the cells, `show` and label placeholders, and
-  nowhere else (not in `from`, which says so). It is not a document name and not reserved: a document may define its
+  nowhere else: `from` gives the first row, so it never sees the current `row` (it reads the document's own `row` if
+  there is one, and otherwise says that `row` isn't available there). It is not a document name and not reserved: a document may define its
   own `row`, which the generator's `row` hides inside these expressions (a positioned warning says so); a block local
   `row` hides the generator's. Calc type-checks it as `from`'s type: a field it lacks is an error at compile time, and
   `next` must give the same type (`next must give a record with the same fields as from: …`). It is a run-time value,

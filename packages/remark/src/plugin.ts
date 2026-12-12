@@ -758,7 +758,7 @@ export function remarkActive(options: ActiveOptions = {}) {
 
     /** A document name `row` is hidden inside a generator, where row is the current row: say so once per control. */
     function warnRowShadow(node: ContainerDirective, what: string): void {
-      if (program.names.has(ROW) && isVisible(node)) report({ message: `the document defines "${ROW}", but inside this ${what}'s from, next, until and values ${ROW} is the current row; rename the document's ${ROW} to use it here`, severity: 'warning' }, at(node));
+      if (program.names.has(ROW) && isVisible(node)) report({ message: `the document defines "${ROW}", but inside this ${what}'s next, until and values ${ROW} is the current row (from still reads the document's ${ROW}); rename the document's ${ROW} to use it there`, severity: 'warning' }, at(node));
     }
 
     /** Reports a generated control's stop reason at render: an error in from/next/until, or until not reached within limit (a warning). */

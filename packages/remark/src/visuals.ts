@@ -77,6 +77,8 @@ export function colorOf(raw: number | undefined, fallback: number): number {
 
 export const MAX_TICKS = 50;
 export const MAX_MARKS = 24;
+/** Ticks and marks in one document, all number lines together (#355): each is a few SVG elements and a list item. */
+export const MAX_NUMBERLINE_ITEMS = 2000;
 export type Mark = { kind: 'point'; value: number; color: number } | { kind: 'range'; from: number; to: number; color: number };
 
 /** The tick values: multiples of `step` in [min, max], or just the ends without a step. Null when there are too many. */

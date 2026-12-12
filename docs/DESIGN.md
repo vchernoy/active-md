@@ -305,6 +305,7 @@ The following v1–v3 entries are proposals unless already described above:
 | Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
+| Number-line ticks and marks per document, all number lines together | 2,000 | `visuals.ts` (`MAX_NUMBERLINE_ITEMS`) |
 | Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `plugin.ts` |
 | Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
 | Shapes in one drawing | 600 | `visuals.ts` |
@@ -313,7 +314,9 @@ The following v1–v3 entries are proposals unless already described above:
 Grid cells count toward the document budget in source order, including grids inside
 `when` branches. Even a constant-false branch consumes cells before it is removed,
 so it can cause a later visible grid to exceed the budget. A grid rejected before
-its cells are created consumes none of the budget.
+its cells are created consumes none of the budget. Number lines count their ticks plus
+their points and ranges toward their own budget (#355) the same way: in source order,
+including `when` branches, and a number line refused for another reason uses none of it.
 
 **Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. User functions are in 0.20.0.
 
@@ -937,7 +940,8 @@ and every visual has a text alternative that carries the same data.
   drawn the same way; their text shows the real value. Points cycle colors 1–7, so none matches a range's 8.
   Output: a `<figure>` with the SVG (`aria-hidden`) and a `<ul>` named "Number line: <title>" listing each mark's
   label and value ("0.375 to 0.4" for a range). An evaluation error is reported at its mark, blanks the other
-  values and removes the drawing until fixed.
+  values and removes the drawing until fixed. All number lines of a document together have at most 2,000 ticks and
+  marks (#355); one past that shows a positioned error instead.
 - **Meter** (`::meter[Label]{value …}`, inline `:meter`): a native `<meter>` with `min`/`max` (default 0..1) and
   optional `low`/`high`/`optimum`, all constants inside the range, plus the formatted value as text. The browser
   draws it; `aria-label` is the label. An error removes the meter's `value` and shows `⚠ message`.

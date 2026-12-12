@@ -178,6 +178,7 @@ A `:::table`, a `:::bars` with `from` and `next`, or a `:::line` makes its rows 
 - 1–24 points and ranges. `ticks` is the step between tick numbers (at most 50 ticks); without it, or when no multiple of it lies in `min..max`, only `min` and `max` are numbered.
 - A point outside `min..max` sits at the nearer end, drawn hollow; a range is cut at the ends and drawn hollow. Their text shows the real values. `from` may be greater than `to`.
 - Points take colors 1 to 7 in turn by default; ranges take color 8.
+- All number lines of a document together have at most 2,000 ticks and marks (a number line counts its ticks plus its points and ranges, so at most 74). They count in source order, including number lines inside `when` branches; a number line past the limit shows an error instead, and one refused for another reason uses none of it.
 
 ```markdown
 ::meter[Label]{value=expr  min=constexpr?  max=constexpr?  low=constexpr?  high=constexpr?  optimum=constexpr?  format=fmt?}

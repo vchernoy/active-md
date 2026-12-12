@@ -4,7 +4,7 @@ import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
-import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
+import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
 import { DEFAULT_LIMITS, ROW, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
@@ -129,6 +129,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
     let labelExpressions = 0;
     let gridCells = 0;
+    let numberlineItems = 0;
     let barItems = 0;
     let tableCells = 0;
     const boundSeeds = new Set<string>();
@@ -1256,6 +1257,14 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (row.name === 'point') points++;
         items.push({ label: name, kind: row.name, exprs, color, results });
       }
+      // Charged only for a number line that renders, like grid cells; reported even in a hidden branch.
+      const cost = ticks.length + items.length;
+      if (numberlineItems + cost > MAX_NUMBERLINE_ITEMS) {
+        const message = `document exceeds ${MAX_NUMBERLINE_ITEMS} number-line ticks and marks in total`;
+        if (!shown) report({ message, severity: 'error' }, at(node));
+        return fail(message);
+      }
+      numberlineItems += cost;
       let error: { index: number; message: string } | undefined;
       for (const [index, item] of items.entries()) {
         const bad = item.results.find(r => r.kind === 'error' || !Number.isFinite(r.value));

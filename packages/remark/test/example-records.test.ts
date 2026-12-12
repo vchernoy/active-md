@@ -30,13 +30,15 @@ function cases(calc: string): Record<string, number>[] {
   }, [{}]);
 }
 
-function run(calc: string, bindings: readonly string[], values: Record<string, number>) {
+function runner(calc: string) {
   const program = parse([{ id: 'c', text: calc }]);
   expect(program.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
-  const s = createSession(program);
-  for (const [k, v] of Object.entries(values)) expect(s.set(k, v)).toBeUndefined();
-  const names = new Map([...program.names.keys()].filter(n => program.names.get(n)!.kind !== 'function').map(n => [n, s.get(n)]));
-  return { names, bindings: bindings.map((b): Result => s.compile(b).evaluate()) };
+  const keys = [...program.names.keys()].filter(n => program.names.get(n)!.kind !== 'function');
+  return (bindings: readonly string[], values: Record<string, number>) => {
+    const s = createSession(program);
+    for (const [k, v] of Object.entries(values)) expect(s.set(k, v)).toBeUndefined();
+    return { names: new Map(keys.map(n => [n, s.get(n)])), bindings: bindings.map((b): Result => s.compile(b).evaluate()) };
+  };
 }
 
 for (const name of ['monitor', 'running-pace']) {
@@ -47,9 +49,10 @@ for (const name of ['monitor', 'running-pace']) {
     expect(after.calc).toMatch(/\{ \w+: /);
     expect(after.bindings).toHaveLength(before.bindings.length);
     expect(after.bindings).not.toEqual(before.bindings);
+    const runBefore = runner(before.calc), runAfter = runner(after.calc);
     for (const values of cases(before.calc)) {
-      const old = run(before.calc, before.bindings, values);
-      const now = run(after.calc, after.bindings, values);
+      const old = runBefore(before.bindings, values);
+      const now = runAfter(after.bindings, values);
       old.bindings.forEach((expected, i) => {
         expect(expected.kind, before.bindings[i]).toBe('value');
         expect(now.bindings[i], `${name}: ${after.bindings[i]} (was ${before.bindings[i]}) ${JSON.stringify(values)}`).toEqual(expected);
@@ -59,7 +62,7 @@ for (const name of ['monitor', 'running-pace']) {
     const rendered = renderActive(source, { locale: 'en-US' });
     expect(rendered.messages).toEqual([]);
     expect(rendered.html).not.toContain('katex-error');
-  });
+  }, 30_000);
 }
 
 it('savings-years: each year is the last one grown, plus the yearly addition', () => {

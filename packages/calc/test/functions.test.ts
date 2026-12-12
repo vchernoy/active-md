@@ -98,7 +98,7 @@ describe('functions: diagnostics', () => {
       ['fn (x) { x }', 'expected the function\'s name after "fn"'],
       ['fn f x { x }', 'expected "(" after "fn f"'],
       ['fn f(1) { 1 }', 'expected a parameter name in "fn f(…)"'],
-      ['fn f(x) = x', 'the body of f must be a block: fn f(…) { … }'],
+      ['fn f(x) = x', 'write the body of f without "=": fn f(…) expression'],
       ['fn f(x) { x } + 1', 'the body of f must be one block { … }, with nothing after it'],
       ['fn f() {}', 'an empty record has no fields'],
       ['fn = 3', '"fn" is a reserved word'],
@@ -110,6 +110,7 @@ describe('functions: diagnostics', () => {
     ];
     for (const [text, message] of cases) expect(errors(prog(text)), text).toEqual([message]);
     expect(prog('fn f(x) = x').diagnostics[0]).toMatchObject({ span: { line: 1, column: 9 } });
+    expect(prog('fn f(x) { x } + 1').diagnostics[0]).toMatchObject({ span: { line: 1, column: 9 } });
   });
 
   it('checks calls: arity, unknown functions, functions as values and values as functions', () => {
@@ -346,5 +347,71 @@ describe('functions: static analysis', () => {
     const p = prog(`input n = 1\n${fns.join('\n')}\nv = f11(2, n)`);
     expect(errors(p)).toEqual([]);
     expect(val(evaluate(p).get('v'))).toBe(2048 * 3);
+  });
+});
+
+describe('functions: a body that is any expression (#356)', () => {
+  it('evaluates an expression body like the right side of =', () => {
+    const p = prog('fn foo(a) a + 1\nfn sq(x) x * x\nfn clamp(x, lo, hi) min(max(x, lo), hi)\nfn g(x) (x + 1) * 2\nfn five() 5\nfn h(x) sq(foo(x))\na = foo(2)\nb = sq(3)\nc = clamp(5, 0, 3)\nd = g(1)\nk = five()\nf = h(2)');
+    expect(p.diagnostics).toEqual([]);
+    const r = evaluate(p);
+    expect(['a', 'b', 'c', 'd', 'k', 'f'].map(n => val(r.get(n)))).toEqual([3, 9, 3, 4, 5, 9]);
+    // The same result as the braced form, and `;` ends the statement as a newline does.
+    expect(val(evaluate(prog('fn foo(a) { a + 1 }\na = foo(2)')).get('a'))).toBe(3);
+    expect(val(evaluate(prog('fn foo(a) a + 1; a = foo(2)')).get('a'))).toBe(3);
+  });
+
+  it('reads live names and inputs, and an if body evaluates only its branch', () => {
+    const p = prog('input n = 2 in 0..10\nrate = 3\nfn cost(q) q * rate + n\nfn safe(x) if(x == 0, 0, 1 / x)\nv = cost(4)\nw = safe(0)');
+    expect(errors(p)).toEqual([]);
+    expect(deps(p, 'v')).toEqual(['n']);
+    const s = createSession(p);
+    expect(val(s.get('v'))).toBe(14);
+    expect(val(s.get('w'))).toBe(0);
+    s.set('n', 5);
+    expect(val(s.get('v'))).toBe(17);
+  });
+
+  it('accepts a record as the body, without extra braces', () => {
+    const p = prog('fn pt(x) { a: x, b: 2 }\nfn norm(p) sqrt(p.a^2 + p.b^2)\nr = pt(3)\ny = pt(3).a\nz = norm(pt(0))\nq = pt(1) == { a: 1, b: 2 }');
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    expect([val(s.get('y')), val(s.get('z')), val(s.get('q'))]).toEqual([3, 2, 1]);
+    expect(s.get('r')).toEqual({ kind: 'record', fields: ['a', 'b'] });
+    expect(val(evaluate(prog('fn pt(x) { { a: x } }\ny = pt(4).a')).get('y'))).toBe(4);
+    // Reading a field the record body doesn't have is the usual type error.
+    expect(errors(prog('fn pt(x) { a: x }\ny = pt(1).z'))).toEqual([expect.stringContaining('"z"')]);
+  });
+
+  it('keeps the usual checks for an expression body', () => {
+    expect(errors(prog('fn f(n) f(n - 1)'))).toEqual(['"f" can\'t call itself; a function can call only functions defined above it']);
+    expect(errors(prog('fn f(x) g(x)\nfn g(x) x'))).toEqual(['"g" is defined later (line 2); a function must be defined above its calls']);
+    expect(errors(prog('fn f(x) later\nlater = 1'))).toEqual([expect.stringContaining('later')]);
+    expect(warnings(prog('fn f(x, y) x + 1\na = f(1, 2)'))).toEqual(['the parameter "y" is not used by f']);
+    expect(errors(prog('fn f(x) x(2)'))).toEqual(['"x" is a number here, not a function']);
+    expect(errors(prog('fn f(x) 1 / 0\na = f(1)'))).toEqual([]);
+    expect(evaluate(prog('fn f(x) 1 / x\na = f(0)')).get('a')).toMatchObject({ kind: 'error', message: expect.stringContaining('division by zero') });
+  });
+
+  it('reports a missing, misplaced or malformed body with its position', () => {
+    const cases: [string, string, number, number][] = [
+      ['fn f(x)', 'fn f(…) needs a body on the same line: an expression or a block { … }', 1, 7],
+      ['fn f(x)\n{ x }', 'fn f(…) needs a body on the same line: an expression or a block { … }', 1, 7],
+      ['fn f(x)\nx + 1', 'fn f(…) needs a body on the same line: an expression or a block { … }', 1, 7],
+      ['fn f(x) = x + 1', 'write the body of f without "=": fn f(…) expression', 1, 9],
+      ['fn f(x) x x', 'unexpected "x" after the body of f', 1, 11],
+      ['fn f(x) x + ', 'the expression is incomplete', 1, 13],
+      ['fn f(x) { x } + 1', 'the body of f must be one block { … }, with nothing after it', 1, 9],
+      ['fn f(x) { a: x }.a', 'the body of f must be one block { … }, with nothing after it', 1, 9],
+      ['fn f(x) { x } { x }', 'the body of f must be one block { … }, with nothing after it', 1, 15],
+    ];
+    for (const [text, message, line, column] of cases) {
+      const d = prog(text).diagnostics.filter(d => d.severity === 'error');
+      expect(d.map(e => e.message), text).toContain(message);
+      expect(d.find(e => e.message === message)?.span, text).toMatchObject({ line, column });
+    }
+    // The statement after a missing body still parses.
+    const next = prog('fn f(x)\na = 2');
+    expect(val(evaluate(next).get('a'))).toBe(2);
   });
 });

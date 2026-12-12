@@ -74,7 +74,7 @@ describe('fn errors in documents', () => {
 
   it('positions a malformed definition at the document line', () => {
     const r = render('Intro.\n\n```calc\nfn f(x) = x\n```');
-    expect(r.messages).toEqual([{ message: 'the body of f must be a block: fn f(…) { … }', line: 4, column: 9, severity: 'error' }]);
+    expect(r.messages).toEqual([{ message: 'write the body of f without "=": fn f(…) expression', line: 4, column: 9, severity: 'error' }]);
   });
 
   it('shows an error inside a body as the binding\'s error, naming the function', () => {

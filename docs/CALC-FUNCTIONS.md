@@ -16,11 +16,18 @@ Baseline: written against ActiveMD 0.19.2, before functions; they shipped in 0.2
 fn f1() { 5 }
 fn f2(x) { x + 5 }
 fn f3(x, y) { z = x + y + 1; x^2 - z }
+fn f4(x) x + 5
+fn pt(x) { a: x, b: 2 }
 ```
 
-- `fn name(params) body`. The body is a Calc block, with the same grammar and rules: locals,
-  newlines or `;` as separators, exactly one result, lazy locals and nested blocks. `{ 5 }` is a
-  block with only a result. `{}` is rejected, as it is for blocks.
+- `fn name(params) body`. The body is any Calc expression, as on the right side of `=` (#356):
+  `fn f2(x) x + 5`, a block, or a record (`fn pt(x) { a: x, b: 2 }`). A block body has the same
+  grammar and rules as any block: locals, newlines or `;` as separators, exactly one result, lazy
+  locals and nested blocks. `{ 5 }` is a block with only a result. `{}` is rejected, as it is for
+  blocks. An expression body is a block with only a result, so every rule below applies to it.
+- The body starts on the line of `fn name(…)`; a newline after `)` ends the statement, as it ends
+  any statement. A body that starts with `{` is one block or record with nothing after it, so
+  `fn f(x) { x } + 1` is an error. There is no `=`: `fn f(x) = x` is an error that says so.
 - A call is an ordinary call expression, `f3(2, rate)`. It is valid wherever an expression is
   valid, subject to that site's type and constancy rules (see "Where calls can appear").
 - A function definition is a top-level statement of a calc block, like `input`. It can't appear
@@ -202,8 +209,9 @@ Everywhere a Calc expression can, with each site's rule applied to the whole exp
 
 All positioned:
 
-- `fn` statement: missing name, missing `(`, a body that isn't a block, `{}`, `fn` inside a
-  block or expression.
+- `fn` statement: missing name, missing `(`, a missing body or one on the next line, a body
+  written after `=`, something after an expression body or after a braced body, `{}`, `fn` inside
+  a block or expression.
 - Names: duplicate parameter; a parameter or function named after a reserved word or built-in;
   a function name already defined.
 - Order: a body using a name defined later; calling a function defined later, which covers
@@ -222,7 +230,9 @@ F1–F5 were taken as recommended. F6 is implemented with records phase 2 (#316)
 
 
 - **F1, syntax:** `fn name(params) { … }` (recommended) or `name(params) = expr`. The keyword
-  makes the statement unambiguous, and the body is always a block.
+  makes the statement unambiguous. Since #356 the body is any expression, as on the right side of
+  `=`, so `fn f(x) x + 1` and a record body need no braces; `)` already marks where the body
+  starts.
 - **F2, arguments:** call by need (recommended, consistent with D2) or call by value.
 - **F3, reading live document names:** allowed (recommended). The function's live `free` names
   become every call site's dependencies. The alternative is to allow only parameters and

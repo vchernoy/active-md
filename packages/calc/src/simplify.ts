@@ -1,4 +1,4 @@
-import { builtin, constant } from './builtins.js';
+import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { Budget, evaluateExpr } from './evaluate.js';
 import { DEFAULT_LIMITS, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
 
@@ -29,6 +29,11 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
     case 'if': return 1 + Math.max(...e.args.map(n));
     case 'bin': return 1 + Math.max(n(e.left), n(e.right));
     case 'call': return 1 + (e.target?.depth ?? 0) + Math.max(0, ...e.args.map(n));
+    case 'array': return 1 + Math.max(...e.items.map(n));
+    case 'for': {
+      const inner = new Map(local).set(e.name, 0);
+      return 1 + Math.max(n(e.source), ...(e.filter ? [nesting(e.filter, inner)] : []), nesting(e.body, inner));
+    }
     case 'block': {
       // An unused local is never evaluated, but static passes (cost, preparation) still walk it.
       const scope = new Map(local);
@@ -76,7 +81,27 @@ const trialAllowance = new WeakMap<Budget, number>();
  */
 const cost = (e: Expr): number => (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
   + (e.kind === 'bin' ? e.compareSteps ?? 0 : 0)
-  + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0);
+  + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0)
+  + arrayCost(e);
+/**
+ * Steps an array operation adds for its elements (#376), as the evaluator charges them: one per
+ * element made or read, and a `for`'s filter and body once per element. The length is the
+ * literal's when known, otherwise the most an array can have.
+ */
+function arrayCost(e: Expr): number {
+  if (e.kind === 'for') {
+    const n = arrayLength(e.source);
+    return n * (1 + (e.filter ? cost(e.filter) : 0) + cost(e.body)) - (e.filter ? cost(e.filter) : 0) - cost(e.body);
+  }
+  if (e.kind === 'array') return e.items.length;
+  if (e.kind === 'call' && !e.target && (arrayFunction(e.fn) || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))
+    return e.fn === 'range' ? MAX_ARRAY_LENGTH : arrayLength(e.args[0]!);
+  return 0;
+}
+/** The most elements `e` can have, if it is an array. */
+function arrayLength(e: Expr): number {
+  return e.kind === 'array' ? e.items.length : e.kind === 'for' ? arrayLength(e.source) : MAX_ARRAY_LENGTH;
+}
 function bodyCost(fn: UserFunction): number {
   let c = bodyCosts.get(fn);
   if (c === undefined) bodyCosts.set(fn, c = cost(fn.body));
@@ -86,7 +111,8 @@ const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
   : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
   : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result]
   : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of]
-  : e.kind === 'with' ? [e.base, e.rec] : [];
+  : e.kind === 'with' ? [e.base, e.rec]
+  : e.kind === 'array' ? e.items : e.kind === 'for' ? [e.source, ...(e.filter ? [e.filter] : []), e.body] : [];
 
 /**
  * Free references remaining after simplification; block locals are bound (source validation happens
@@ -97,12 +123,18 @@ function references(e: Expr, out = new Set<string>(), bound: ReadonlySet<string>
   if (e.kind === 'ref') { if (!bound.has(e.name)) out.add(e.name); return out; }
   if (e.kind === 'call') {
     if (e.target) for (const name of e.target.free) out.add(name);
-    else if (!builtin(e.fn)) out.add(e.fn);
+    else if (!builtin(e.fn) && !arrayFunction(e.fn)) out.add(e.fn); // an array function (#376) reads no name
   }
   if (e.kind === 'block') {
     const inner = new Set(bound);
     for (const d of e.defs) { references(d.expr, out, inner); inner.add(d.name); }
     return references(e.result, out, inner);
+  }
+  if (e.kind === 'for') {
+    references(e.source, out, bound);
+    const inner = new Set(bound).add(e.name);
+    if (e.filter) references(e.filter, out, inner);
+    return references(e.body, out, inner);
   }
   for (const c of children(e)) references(c, out, bound);
   return out;
@@ -125,7 +157,7 @@ function free(e: Expr): ReadonlySet<string> {
   } else {
     if (e.kind === 'call') {
       if (e.target) for (const name of e.target.free) out.add(name);
-      else if (!builtin(e.fn)) out.add(e.fn);
+      else if (!builtin(e.fn) && !arrayFunction(e.fn)) out.add(e.fn); // an array function (#376) reads no name
     }
     for (const c of children(e)) for (const n of free(c)) out.add(n);
   }
@@ -310,6 +342,12 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     // A record value (#316) is never folded: only numbers are.
     else if (e.kind === 'record') return { ...e, fields: e.fields.map(f => ({ ...f, expr: visit(f.expr, scope) })) };
     else if (e.kind === 'with') return { ...e, base: visit(e.base, scope), rec: visit(e.rec, scope) };
+    // Arrays (#376) are never folded, only their parts. A closed aggregate of one folds below.
+    else if (e.kind === 'array') return { ...e, items: e.items.map(item => visit(item, scope)) };
+    else if (e.kind === 'for') {
+      const inner = new Map(scope).set(e.name, null);
+      return { ...e, source: visit(e.source, scope), ...(e.filter ? { filter: visit(e.filter, inner) } : {}), body: visit(e.body, inner) } as Expr;
+    }
     else {
       const of = visit(e.of, scope);
       // A field of a record literal is that field's own expression; the other fields are never read.

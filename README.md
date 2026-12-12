@@ -225,7 +225,30 @@ After 3 years: \$:value[y3.balance]{format=fixed:0}, of which \$:value[y3.balanc
 - **Compare:** `a == b` is 1 when two records have the same fields and every field is equal; `!=` is its opposite. Records with different fields can't be compared, and records can't be ordered with `<`.
 - **Hosts:** each numeric field is its own name (`session.get('y3.balance')`), and `session.get('y3')` returns `{ kind: 'record', fields: ['balance', 'paid'] }`.
 
-`with` and `new` are reserved words. A schedule of many years still needs one name per year; lists and iteration are later work. See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
+`with` and `new` are reserved words. Lists of numbers are [arrays](#arrays-unreleased); arrays of records are later work. See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
+
+## Arrays (unreleased)
+
+An array is a list of numbers: write one with `[…]` or `range(a, b)`, make one from another with `for … in … do`, and get a number back with `sum`, `len`, `mean`, `min` or `max`.
+
+````markdown
+```calc
+expenses = [1200, 450, 80, 230]   // rent, food, phone, transport
+input raise = 3 in 0..10          // % per year
+monthly = sum(expenses)
+yearly = for y in range(1, 5) do 12 * monthly * (1 + raise / 100) ^ (y - 1)
+```
+
+:value[monthly] a month, :value[sum(yearly)]{format=fixed:0} over 5 years; :value[len(for e in expenses if e > 200 do e)] items cost more than 200, the largest :value[max(expenses)].
+````
+
+- **Make:** `[a, b, c]` has at least one element, and newlines inside `[ ]` are spaces. `range(a, b)` is the whole numbers from `a` to `b`, inclusive, and empty when `b < a`. Its ends can depend on inputs, so a length can too. An array has at most 10,000 elements.
+- **Transform:** `for x in xs do E` computes `E` for each element, and `for x in xs if C do E` keeps only the elements where `C` holds. `x` is visible only in `C` and `E`, and the body extends to the end of the expression, like `else`. `if` and `do` may start the next line.
+- **Read:** `sum` and `len` of an empty array are 0; `mean`, `min` and `max` of one are errors. `min` and `max` still take several numbers, too.
+- **Where:** arrays can be document names, block locals, `if` results (every branch an array) and arguments of the functions above. Wherever a number is needed (arithmetic, `:value`, `{{…}}`, `when`, attributes, record fields), a whole array is a positioned error that suggests `sum(…)` or `len(…)`.
+- **Names:** `sum`, `len`, `mean` and `range` are still usable as names for values, and a function you define with one of these names replaces the built-in. `for` and `do` are reserved words.
+
+Not yet: indexing (`xs[1]`), arrays of records or of arrays, arrays in your functions, `==` on arrays, showing a whole array, and a host result for an array name (`session.get('xs')` returns `undefined`). See [docs/CALC-ARRAYS.md](docs/CALC-ARRAYS.md).
 
 ## Packages
 

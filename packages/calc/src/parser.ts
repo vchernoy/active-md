@@ -1,6 +1,6 @@
 import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { Budget, evaluateExpr } from './evaluate.js';
-import { builtin, constant, RESERVED } from './builtins.js';
+import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
@@ -17,6 +17,8 @@ type Raw =
   | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span; signature?: Signature }
   /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
   | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
+  /** An array-valued name (#376): not a definition; every use reads `expr` in place. */
+  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true };
 
@@ -200,6 +202,8 @@ class ExprParser {
       return inner;
     }
     if (t.t === 'op' && t.value === '{') return this.block(t, depth);
+    if (t.t === 'op' && t.value === '[') return this.array(t, depth);
+    if (t.t === 'name' && t.value === 'for') return this.comprehension(t, depth);
     // `if E then E else E` (#222). `if(…)` with a comma at its top level stays the call form.
     if (t.t === 'name' && t.value === 'if' && !this.ifCall()) return this.ifThenElse(t, depth);
     if (t.t === 'name') {
@@ -295,6 +299,43 @@ class ExprParser {
       args.push(no);
       return this.node({ kind: 'if', args, span: join(start.span, no.span) }, ...args);
     }
+  }
+  /** `[a, b, c]` (#376); `[` has been read. Newlines inside are spaces (the lexer drops them). */
+  private array(open: Token, depth: number): Expr {
+    if (this.isOp(this.peek(), ']')) throw new ParseError('an array needs at least one element', join(open.span, this.next().span));
+    const items: Expr[] = [];
+    for (;;) {
+      items.push(this.expr(0, depth + 1));
+      const sep = this.next();
+      if (this.isOp(sep, ']')) return this.node({ kind: 'array', items, span: join(open.span, sep.span) }, ...items);
+      if (!this.isOp(sep, ',')) throw new ParseError(sep.t === 'eof' ? `missing "]" for the array opened on line ${open.span.line}` : 'expected "," or "]" in the array', sep.span);
+      if (this.isOp(this.peek(), ']')) return this.node({ kind: 'array', items, span: join(open.span, this.next().span) }, ...items);
+    }
+  }
+  /**
+   * `for x in A do E` and `for x in A if C do E` (#376); `for` has been read. The body extends to
+   * the end of the expression, like an else-branch.
+   */
+  private comprehension(start: Token, depth: number): Expr {
+    this.continueLine();
+    const name = this.next();
+    if (name.t !== 'name') throw new ParseError('expected a name after "for": for x in array do expression', name.span);
+    checkName(name.value, name.span);
+    this.continueIf(n => this.isWord(n, 'in'));
+    const inWord = this.next();
+    if (!this.isWord(inWord, 'in')) throw new ParseError(`expected "in" after "for ${name.value}": for ${name.value} in array do expression`, inWord.span);
+    const source = this.expr(0, depth + 1);
+    this.continueIf(n => this.isWord(n, 'if') || this.isWord(n, 'do'));
+    let filter: Expr | undefined;
+    if (this.isWord(this.peek(), 'if')) {
+      this.next();
+      filter = this.expr(0, depth + 1);
+      this.continueIf(n => this.isWord(n, 'do'));
+    }
+    const doWord = this.next();
+    if (!this.isWord(doWord, 'do')) throw new ParseError(`expected "do": for ${name.value} in array ${filter ? 'if condition ' : ''}do expression`, doWord.span);
+    const body = this.expr(0, depth + 1);
+    return this.node({ kind: 'for', name: name.value, nameSpan: name.span, source, ...(filter ? { filter } : {}), body, span: join(start.span, body.span) }, source, ...(filter ? [filter] : []), body);
   }
   /** `{ defs; result }` (#217). `{` has been read. */
   private block(open: Token, depth: number): Expr {
@@ -634,11 +675,16 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     case 'bin': visit(expr.left); visit(expr.right); return;
     case 'call': {
       const b = builtin(expr.fn);
+      const array = arrayFunction(expr.fn);
       if (!b) {
         let local = false;
         for (let s = context.scope; s && !local; s = s.parent) local = s.names.has(expr.fn);
         if (local) problems.push({ severity: 'error', message: `"${expr.fn}" is a number here, not a function`, span: expr.span });
+        // An array function (#376) is checked with the user's functions: a function of the same name, defined above, wins.
         else if (context.calls) context.calls.push({ name: expr.fn, span: expr.span, args: expr.args.length });
+        else if (array) {
+          if (expr.args.length !== array.args) problems.push({ severity: 'error', message: `${expr.fn} takes ${array.args} argument${array.args === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
+        }
         else problems.push({ severity: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
       } else if (expr.args.length < b.min || expr.args.length > b.max) {
         const want = b.min === b.max ? `${b.min}` : b.max === Infinity ? `at least ${b.min}` : `${b.min} or ${b.max}`;
@@ -650,6 +696,17 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     case 'record': for (const f of expr.fields) visit(f.expr); return;
     case 'with': visit(expr.base); visit(expr.rec); return;
     case 'field': visit(expr.of); return;
+    case 'array': for (const item of expr.items) visit(item); return;
+    case 'for': {
+      // The source is read outside the loop; the name is visible in the filter and the body (#376).
+      visit(expr.source);
+      const scope: Scope = { names: new Map([[expr.name, expr.nameSpan]]), visible: new Set([expr.name]), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
+      if (context.locals && !context.locals.has(expr.name)) context.locals.set(expr.name, expr.nameSpan);
+      const inner: RefContext = { ...context, scope };
+      if (expr.filter) collectRefs(expr.filter, refs, problems, inner);
+      collectRefs(expr.body, refs, problems, inner);
+      return;
+    }
     case 'block': {
       const scope: Scope = { names: new Map(), visible: new Set(), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
       for (const d of expr.defs) {
@@ -751,6 +808,12 @@ function checkCalls(calls: readonly Call[], self: string | undefined, names: Rea
   functions: ReadonlyMap<string, UserFunction>, problems: Diagnostic[]): void {
   for (const c of calls) {
     const info = names.get(c.name);
+    const array = arrayFunction(c.name);
+    // An array function (#376), unless a function of that name is defined above.
+    if (array && !(info?.kind === 'function')) {
+      if (c.args !== array.args) problems.push({ severity: 'error', span: c.span, message: `${c.name} takes ${array.args} argument${array.args === 1 ? '' : 's'}, got ${c.args}` });
+      continue;
+    }
     if (!info) {
       const later = firstAt.get(c.name);
       problems.push({ severity: 'error', span: c.span, message: c.name === self ? `"${c.name}" can't call itself; a function can call only functions defined above it`
@@ -824,6 +887,8 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
     case 'record': return { ...e, fields: e.fields.map(f => ({ ...f, expr: bind(f.expr) })) };
     case 'with': return { ...e, base: bind(e.base), rec: bind(e.rec) };
     case 'field': return { ...e, of: bind(e.of) };
+    case 'array': return { ...e, items: e.items.map(bind) };
+    case 'for': return { ...e, source: bind(e.source), ...(e.filter ? { filter: bind(e.filter) } : {}), body: bind(e.body) };
     case 'call': {
       const target = builtin(e.fn) ? undefined : functions.get(e.fn);
       return { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
@@ -840,6 +905,8 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
 function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untyped: Set<string>): Raw[] {
   const types = new Map<string, Type>();
   const doc: DocTypes = name => types.get(name);
+  const arrayExprs = new Map<string, Expr>();
+  const arrays = (name: string): Expr | undefined => arrayExprs.get(name);
   const signatures = new Map<string, Signature>();
   const sigs = (fn: string): Signature | undefined => signatures.get(fn);
   const out: Raw[] = [];
@@ -854,10 +921,10 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
   };
   for (const r of raws) {
     // A repeated name is reported as such and never analysed.
-    if (types.has(r.name) || r.kind === 'broken' || r.kind === 'record') { if (!types.has(r.name)) types.set(r.name, 'unknown'); out.push(r); continue; }
+    if (types.has(r.name) || r.kind === 'broken' || r.kind === 'record' || r.kind === 'array') { if (!types.has(r.name)) types.set(r.name, 'unknown'); out.push(r); continue; }
     const problems: Diagnostic[] = [];
     const number = (e: Expr): Expr => {
-      const { result, problems: found } = resolveRecords(e, doc, { sigs });
+      const { result, problems: found } = resolveRecords(e, doc, { sigs, arrays });
       problems.push(...found);
       return asNumber(result, problems);
     };
@@ -881,8 +948,17 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       out.push({ ...r, body, signature });
       continue;
     }
-    const { result, problems: found } = resolveRecords(r.expr, doc, { current: r.name, sigs });
+    const { result, problems: found } = resolveRecords(r.expr, doc, { current: r.name, sigs, arrays });
     problems.push(...found);
+    if (result.t === 'array') {
+      // An array-valued name (#376) is read in place by every use, so it never becomes a result.
+      tooLarge(r, [result.expr], problems);
+      if (problems.length) { failed(r, problems); continue; }
+      types.set(r.name, 'array');
+      arrayExprs.set(r.name, result.expr);
+      out.push({ kind: 'array', name: r.name, nameSpan: r.nameSpan, span: r.span, expr: result.expr });
+      continue;
+    }
     if (result.t !== 'record') {
       tooLarge(r, [result.expr], problems);
       if (problems.length) { failed(r, problems); continue; }
@@ -952,6 +1028,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const locals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
   const records = new Map<string, Shape>();
+  const arrays = new Map<string, Expr>();
   /** Positions in `definitions` of each record's numeric fields. */
   const recordFields = new Map<string, number[]>();
   const maxNesting = MAX_NESTING;
@@ -963,6 +1040,24 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       continue;
     }
     if (constant(r.name) !== undefined) diagnostics.push({ severity: 'warning', name: r.name, message: `"${r.name}" shadows the built-in constant`, span: r.nameSpan });
+    if (r.kind === 'array') {
+      // Its uses read its expression (#376); check that expression's names and calls here, once.
+      const problems: Diagnostic[] = [];
+      const refs = new Map<string, Span>();
+      const calls: Call[] = [];
+      collectRefs(r.expr, refs, problems, { warnings: [], locals, calls, ...localContext(r.name) });
+      checkCalls(calls, undefined, names, firstAt, functions, problems);
+      for (const [ref, span] of refs) {
+        if (names.has(ref)) continue;
+        if (!firstAt.has(ref) && constant(ref) !== undefined) continue;
+        const later = firstAt.get(ref);
+        problems.push({ severity: 'error', name: r.name, span, message: ref === r.name ? `"${ref}" can't refer to itself` : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals) });
+      }
+      names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
+      if (problems.length) { for (const d of problems) diagnostics.push({ ...d, name: r.name }); broken.set(r.name, { ...problems[0]!, name: r.name }); }
+      else arrays.set(r.name, bindCalls(r.expr, functions));
+      continue;
+    }
     if (r.kind === 'record') {
       names.set(r.name, { kind: 'record', span: r.nameSpan, index: -1 });
       records.set(r.name, r.shape);
@@ -1009,7 +1104,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         // (#328), or one that fails. Evaluate the prepared expression itself: its source still reads
         // names, which have no values here (#346). A value within the budget is a proven constant.
         const { source: _source, ...closed } = result.expr;
-        const evaluated = !result.deps.size ? evaluateExpr(closed, () => undefined, metadataBudget) : undefined;
+        const evaluated = !result.deps.size ? evaluateExpr(closed as Expr, () => undefined, metadataBudget) : undefined;
         if (evaluated?.kind === 'value' && metadataBudget.remaining() >= 0 && (result.expr.sourceDepth ?? 0) <= limits.maxDepth * 5) return evaluated.value;
         problems.push({ severity: 'error', span: evaluated?.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
           message: evaluated?.kind === 'error' ? evaluated.message : notConstant(roles[index]!, result.deps, expr, names, prepared.definitions) });
@@ -1095,7 +1190,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     reported.add(key);
     return true;
   };
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */
@@ -1117,6 +1212,11 @@ function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bo
     case 'record': return { ...e, fields: e.fields.map(f => ({ ...f, expr: sub(f.expr) })) };
     case 'with': return { ...e, base: sub(e.base), rec: sub(e.rec) };
     case 'field': return { ...e, of: sub(e.of) };
+    case 'array': return { ...e, items: e.items.map(sub) };
+    case 'for': {
+      const inner = new Set(bound).add(e.name);
+      return { ...e, source: sub(e.source), ...(e.filter ? { filter: substituteConstants(e.filter, constants, inner) } : {}), body: substituteConstants(e.body, constants, inner) };
+    }
     case 'block': {
       const inner = new Set(bound);
       const defs = e.defs.map(d => { const expr = substituteConstants(d.expr, constants, inner); inner.add(d.name); return { ...d, expr }; });
@@ -1148,8 +1248,9 @@ export function parseExpression(program: Program, text: string, id = 'expression
   {
     // Records (#298): a binding shows a number, so a record must be read through a field.
     const doc: DocTypes = name => constants?.has(name) ? 'number' : program.records?.get(name)
+      ?? (program.arrays?.has(name) ? 'array' : undefined)
       ?? (program.broken.has(name) || program.untyped?.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
-    const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature });
+    const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, arrays: name => constants?.has(name) ? undefined : program.arrays?.get(name) });
     expr = asNumber(result, problems);
     if (!problems.length && countNodes([expr]) > MAX_RESOLVED_NODES)
       problems.push({ severity: 'error', span: expr.span, message: `the expression is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });

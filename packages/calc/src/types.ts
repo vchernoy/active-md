@@ -32,6 +32,13 @@ export type Expr = Preparation & (
    * base's fields are known too (not an open parameter), so `==` needn't evaluate the base (#328).
    */
   | { kind: 'with'; base: Expr; rec: Expr; add: boolean; opSpan: Span; span: Span; names?: readonly string[]; all?: readonly string[] }
+  /** `[a, b, c]` (#376): an array of numbers, computed when it is read. */
+  | { kind: 'array'; items: Expr[]; span: Span }
+  /**
+   * `for name in source if filter do body` (#376): an array of `body` for each element of `source`
+   * that passes `filter`. `name` is visible only in `filter` and `body`.
+   */
+  | { kind: 'for'; name: string; nameSpan: Span; source: Expr; filter?: Expr; body: Expr; span: Span }
 );
 
 export type RecordField = { name: string; nameSpan: Span; expr: Expr };
@@ -84,7 +91,7 @@ export type Severity = 'error' | 'warning';
 export type Diagnostic = { severity: Severity; message: string; span: Span; name?: string };
 
 /** `index` is the position in `definitions`, or -1 for a broken definition, functions (see `Program.functions`) and records (see `Program.records`). */
-export type NameInfo = { kind: 'input' | 'value' | 'function' | 'record'; span: Span; index: number };
+export type NameInfo = { kind: 'input' | 'value' | 'function' | 'record' | 'array'; span: Span; index: number };
 
 export type Program = {
   /** Original dependency graph, retained for restrictive host evaluation budgets. */
@@ -104,6 +111,11 @@ export type Program = {
   untyped?: ReadonlySet<string>;
   /** Valid user functions (#275), in document order. Functions have no result of their own. */
   functions?: ReadonlyMap<string, UserFunction>;
+  /**
+   * Array-valued document names (#376) and their expressions. They are not definitions: each use
+   * reads the array's expression, so an array never reaches the host as a result.
+   */
+  arrays?: ReadonlyMap<string, Expr>;
   names: ReadonlyMap<string, NameInfo>;
   /** Names whose definition has an error; their value is that error. */
   broken: ReadonlyMap<string, Diagnostic>;

@@ -1,4 +1,4 @@
-import { builtin, constant } from './builtins.js';
+import { arrayFunction, builtin, constant } from './builtins.js';
 import { checkCall, recordFromFields, type Signatures } from './infer.js';
 import type { Diagnostic, Expr, LocalDefinition, Shape, Span } from './types.js';
 
@@ -60,7 +60,7 @@ export function markUnknown(shape: Shape, field: string): void {
 }
 
 /** What an expression is, as far as records go. `unknown` is a name with an error or not defined yet; other checks report it. */
-export type Type = 'number' | 'unknown' | Shape;
+export type Type = 'number' | 'unknown' | 'array' | Shape;
 
 /** A record-valued expression, kept apart until a field is read. */
 type Form =
@@ -74,6 +74,8 @@ type Form =
 
 export type Resolved =
   | { t: 'number' | 'unknown'; expr: Expr }
+  /** An array of numbers (#376). */
+  | { t: 'array'; expr: Expr }
   | { t: 'record'; shape: Shape; form: Form; span: Span; label?: string };
 
 /** Document names as the resolver sees them: a type, or undefined when the name isn't defined (yet). */
@@ -88,7 +90,8 @@ type Layer = {
   current?: string;
 };
 
-type Context = { doc: DocTypes; sigs: Signatures; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[] };
+/** `arrays`: the expression of each array-valued document name (#376); a use reads it in place. */
+type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => Expr | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[] };
 
 const isShape = (t: Type | 'number' | Shape): t is Shape => typeof t !== 'string';
 export const fieldList = (shape: Shape): string => [...shape.keys()].join(', ');
@@ -119,11 +122,31 @@ function recordAsNumber(r: Extract<Resolved, { t: 'record' }>): string {
     : `this is a record { ${fieldList(r.shape)} }; use one of its fields, such as .${first}`;
 }
 
+const ARRAY_AS_NUMBER = 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it';
+/** Where an array can't go (#376), say what can be done instead. */
+/** The document name a substituted array was read through, for messages (#376). */
+const arrayNames = new WeakMap<Expr, string>();
+function arrayAsNumber(e: Expr): string {
+  const what = arrayNames.get(e) ?? describe(e);
+  return what ? `"${what}" is an array; use sum(${what}), len(${what}), mean(${what}), min(${what}) or max(${what}) to get a number from it` : ARRAY_AS_NUMBER;
+}
+
 /** The numeric expression of `r`, or a placeholder after reporting why it isn't a number. */
 function numeric(r: Resolved, cx: Context, message?: string): Expr {
+  if (r.t === 'array') {
+    cx.problems.push({ severity: 'error', span: r.expr.span, message: message ?? arrayAsNumber(r.expr) });
+    return { kind: 'num', value: 0, span: r.expr.span };
+  }
   if (r.t !== 'record') return r.expr;
   cx.problems.push({ severity: 'error', span: r.span, message: message ?? recordAsNumber(r) });
   return { kind: 'num', value: 0, span: r.span };
+}
+
+/** The argument of `sum`, `len` or `mean` (#376): an array. */
+function arrayArgument(fn: string, r: Resolved, cx: Context): Expr {
+  if (r.t === 'array' || r.t === 'unknown') return r.expr;
+  cx.problems.push({ severity: 'error', span: r.t === 'record' ? r.span : r.expr.span, message: `${fn} needs an array, such as [1, 2, 3], range(1, 10) or for x in … do …; this is ${r.t === 'record' ? 'a record' : 'a number'}` });
+  return { kind: 'num', value: 0, span: r.t === 'record' ? r.span : r.expr.span };
 }
 
 function lookup(name: string, span: Span, cx: Context): Type {
@@ -227,12 +250,26 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'num': return { t: 'number', expr: e };
     case 'ref': {
       const t = lookup(e.name, e.span, cx);
+      if (t === 'array') {
+        // A document array is read where it is used (#376); a block local stays a local.
+        const local = cx.layers.some(l => l.vars.has(e.name));
+        const expr = local ? undefined : cx.arrays?.(e.name);
+        if (!expr) return { t: 'array', expr: e };
+        const read = { ...expr, span: e.span } as Expr;
+        arrayNames.set(read, e.name);
+        return { t: 'array', expr: read };
+      }
       return isShape(t) ? { t: 'record', shape: t, form: { k: 'ref', name: e.name }, span: e.span, ...labelOf(e.name) } : { t, expr: e };
     }
     case 'neg':
     case 'not': return { t: 'number', expr: { ...e, arg: num(e.arg) } };
     case 'bin': {
       const left = resolve(e.left, cx), right = resolve(e.right, cx);
+      // Arrays (#376) can't be compared yet; say so once.
+      if ((e.op === '==' || e.op === '!=') && (left.t === 'array' || right.t === 'array')) {
+        cx.problems.push({ severity: 'error', span: e.span, message: `arrays can't be compared with ${e.op} yet; compare numbers such as len(…) or sum(…)` });
+        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      }
       // Records compare structurally at run time (#327); their shapes must match.
       if ((e.op === '==' || e.op === '!=') && (left.t === 'record' || right.t === 'record')) {
         const fail = (message: string): Resolved => {
@@ -262,9 +299,28 @@ function resolve(e: Expr, cx: Context): Resolved {
         }
         if (layer.declared?.has(e.fn)) { layer.early!.push({ name: e.fn, span: e.span, self: false, call: true }); break; }
       }
+      // Functions over arrays (#376): `range(a, b)` makes one; `sum`, `len`, `mean`, and `min`/`max`
+      // with a single argument, take one.
+      // A user function of the same name, defined above, takes precedence (#376).
+      if (arrayFunction(e.fn) && !cx.sigs(e.fn)) {
+        // A wrong number of arguments is reported with the other call checks.
+        if (e.args.length !== arrayFunction(e.fn)!.args) return { t: e.fn === 'range' ? 'array' : 'number', expr: e };
+        if (e.fn === 'range') return { t: 'array', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx)) } };
+        return { t: 'number', expr: { ...e, args: e.args.map(a => arrayArgument(e.fn, resolve(a, cx), cx)) } };
+      }
+      if ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1) {
+        const only = resolve(e.args[0]!, cx);
+        if (only.t === 'array') return { t: 'number', expr: { ...e, args: [only.expr] } };
+        return { t: 'number', expr: { ...e, args: [numeric(only, cx)] } };
+      }
       if (builtin(e.fn)) return { t: 'number', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx)) } };
       // A user function (#316): records pass as run-time values, checked against its signature.
       const args = e.args.map(a => resolve(a, cx));
+      const array = args.findIndex(a => a.t === 'array');
+      if (array >= 0) {
+        cx.problems.push({ severity: 'error', span: e.args[array]!.span, message: `an array can't be passed to a function yet; use sum(…), len(…), mean(…), min(…) or max(…) to pass a number` });
+        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      }
       const expr: Expr = { ...e, args: args.map(a => (a.t === 'record' ? toExpr(a) : a.expr)) };
       const sig = cx.sigs(e.fn);
       // A function with an error, or a wrong number of arguments: other checks report it.
@@ -281,6 +337,17 @@ function resolve(e: Expr, cx: Context): Resolved {
       const conds: Expr[] = [], values: Resolved[] = [];
       all.forEach((r, i) => (i % 2 === 0 && i < all.length - 1 ? conds.push(numeric(r, cx)) : values.push(r)));
       const records = values.filter((v): v is Extract<Resolved, { t: 'record' }> => v.t === 'record');
+      // Arrays (#376): every branch an array (or of unknown type), or none.
+      if (values.some(v => v.t === 'array')) {
+        if (values.some(v => v.t === 'number' || v.t === 'record')) {
+          cx.problems.push({ severity: 'error', span: e.span, message: 'the branches of if must all be arrays, all numbers, or all records with the same fields' });
+          return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        }
+        const args: Expr[] = [];
+        conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
+        args.push((values[values.length - 1] as { expr: Expr }).expr);
+        return { t: 'array', expr: { ...e, args } };
+      }
       if (!records.length) {
         const args: Expr[] = [];
         conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
@@ -311,7 +378,11 @@ function resolve(e: Expr, cx: Context): Resolved {
       const fields = new Map<string, Resolved>();
       const shape = new Map<string, 'number' | Shape>();
       for (const f of e.fields) {
-        const r = resolve(f.expr, cx);
+        let r = resolve(f.expr, cx);
+        if (r.t === 'array') {
+          cx.problems.push({ severity: 'error', span: f.expr.span, message: `a record field can't hold an array yet; "${f.name}" could hold sum(…), len(…), mean(…), min(…) or max(…) of it` });
+          r = { t: 'unknown', expr: { kind: 'num', value: 0, span: f.expr.span } };
+        }
         fields.set(f.name, r);
         shape.set(f.name, r.t === 'record' ? r.shape : 'number');
         if (r.t === 'unknown') { if (!unknownFields.has(shape)) unknownFields.set(shape, new Set()); unknownFields.get(shape)!.add(f.name); }
@@ -322,9 +393,52 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       return { t: 'record', shape, form: { k: 'lit', fields }, span: e.span };
     }
-    case 'with': return derive(e, resolve(e.base, cx), resolve(e.rec, cx), cx);
+    case 'with': {
+      const base = resolve(e.base, cx), rec = resolve(e.rec, cx);
+      const array = base.t === 'array' ? base : rec.t === 'array' ? rec : undefined;
+      if (array) {
+        cx.problems.push({ severity: 'error', span: array.expr.span, message: 'with works on records; this is an array' });
+        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      }
+      return derive(e, base, rec, cx);
+    }
+    case 'array': {
+      // An array of numbers (#376).
+      const items = e.items.map(item => {
+        const r = resolve(item, cx);
+        if (r.t === 'array' || r.t === 'record') {
+          cx.problems.push({ severity: 'error', span: item.span, message: `an array holds numbers in this version, not ${r.t === 'array' ? 'arrays' : 'records'}` });
+          return { kind: 'num', value: 0, span: item.span } as Expr;
+        }
+        return r.expr;
+      });
+      return { t: 'array', expr: { ...e, items } };
+    }
+    case 'for': {
+      const source = resolve(e.source, cx);
+      let from: Expr = source.t === 'record' ? { kind: 'num', value: 0, span: e.source.span } : source.expr;
+      if (source.t !== 'array' && source.t !== 'unknown') {
+        cx.problems.push({ severity: 'error', span: e.source.span, message: `for needs an array after "in", such as [1, 2, 3] or range(1, 10); this is ${source.t === 'record' ? 'a record' : 'a number'}` });
+        from = { kind: 'num', value: 0, span: e.source.span };
+      }
+      // The name is a number, visible in the filter and the body.
+      cx.layers.push({ vars: new Map([[e.name, 'number']]) });
+      const filter = e.filter ? numeric(resolve(e.filter, cx), cx) : undefined;
+      const body = resolve(e.body, cx);
+      cx.layers.pop();
+      let value: Expr;
+      if (body.t === 'array' || body.t === 'record') {
+        cx.problems.push({ severity: 'error', span: e.body.span, message: `for … do gives an array of numbers in this version; this body is ${body.t === 'array' ? 'an array' : 'a record'}` });
+        value = { kind: 'num', value: 0, span: e.body.span };
+      } else value = body.expr;
+      return { t: 'array', expr: { ...e, source: from, ...(filter ? { filter } : {}), body: value } };
+    }
     case 'field': {
       const of = resolve(e.of, cx);
+      if (of.t === 'array') {
+        cx.problems.push({ severity: 'error', span: e.of.span, message: `${describe(e.of) ? `"${describe(e.of)}"` : 'this'} is an array, not a record, so it has no field "${e.name}"` });
+        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      }
       // A name with an error, reported elsewhere: keep the read, so evaluation reaches that error.
       if (of.t === 'unknown') return { t: 'unknown', expr: { ...e, of: of.expr } };
       if (of.t !== 'record') {
@@ -570,8 +684,8 @@ export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): 
  * Resolve the records in one statement or binding (#298). `current` is the document name being
  * defined; `sigs` gives the signatures of the functions defined so far (#316).
  */
-export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures } = {}): { result: Resolved; problems: Diagnostic[] } {
-  const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], ...(options.current ? { current: options.current } : {}) };
+export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures; arrays?: (name: string) => Expr | undefined } = {}): { result: Resolved; problems: Diagnostic[] } {
+  const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], ...(options.current ? { current: options.current } : {}), ...(options.arrays ? { arrays: options.arrays } : {}) };
   const result = resolve(e, cx);
   if (cx.selfRef && result.t === 'record') cx.problems.push({ severity: 'error', span: cx.selfRef, message: `"${options.current}" can't refer to itself` });
   return { result, problems: cx.problems };
@@ -579,6 +693,10 @@ export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: stri
 
 /** The numeric expression of a resolved statement or binding, or a problem if it is a record. */
 export function asNumber(r: Resolved, problems: Diagnostic[], message?: string): Expr {
+  if (r.t === 'array') {
+    problems.push({ severity: 'error', span: r.expr.span, message: message ?? arrayAsNumber(r.expr) });
+    return { kind: 'num', value: 0, span: r.expr.span };
+  }
   if (r.t !== 'record') return r.expr;
   problems.push({ severity: 'error', span: r.span, message: message ?? recordAsNumber(r) });
   return { kind: 'num', value: 0, span: r.span };

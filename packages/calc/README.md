@@ -28,6 +28,8 @@ Functions (0.20.0): `fn name(params) { … }` at the top level of a calc block d
 
 Records (0.22.0): `student = { age: 25, income: 100000 }` defines a record and `student.age` reads a field; records nest, and can be block locals, `if` results, function arguments and function results, with types inferred from each function's body: `fn year(a) { a with { balance: a.balance * 1.05 } }`. `base with { f: … }` replaces fields, `base with new { g: … }` adds them, and `==`/`!=` compare records field by field. Each numeric field is its own name (`s.get('student.age')`), and `s.get('student')` returns `{ kind: 'record', fields: ['age', 'income'] }`, so `session.get` returns `NameResult` (`Result | RecordResult`). `with` and `new` are reserved words. See [docs/CALC-RECORDS.md](../../docs/CALC-RECORDS.md).
 
+Arrays (unreleased): `prices = [12, 30, 7.5]` and `months = range(1, 12)` are arrays of numbers. `for m in months do E` maps and `for p in prices if p > 10 do p * 2` also filters; `sum`, `len`, `mean`, and `min`/`max` with one array argument turn an array into a number. An array has at most 10,000 elements, and each element costs evaluation steps. Arrays can be document names, block locals and `if` results, but not function parameters, results or bodies, record fields, or elements of other arrays yet. Where a number is needed, an array is a positioned error. `names` lists an array name with kind `'array'`, `Program.arrays` holds its expression, and `session.get` returns `undefined` for it. See [docs/CALC-ARRAYS.md](../../docs/CALC-ARRAYS.md).
+
 ## Choice self-check API (0.6.0)
 
 `checkChoiceAnswer(choices, givenIds, 'single' | 'multiple')` checks stable string

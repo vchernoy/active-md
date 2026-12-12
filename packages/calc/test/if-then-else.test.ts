@@ -4,7 +4,7 @@
  * else-branch extends to the end of the expression; `then` and `else` are reserved words.
  */
 import { describe, expect, it } from 'vitest';
-import { createSession, parse, parseExpression, type Expr, type Program } from '../src/index.js';
+import { createSession, DEFAULT_LIMITS, parse, parseExpression, type Expr, type Program } from '../src/index.js';
 
 const program = (text: string) => parse([{ id: 'b', text }]);
 const get = (p: Program, name: string) => createSession(p).get(name);
@@ -59,9 +59,22 @@ describe('if then else: form and evaluation', () => {
       const e = expr(p, 'v');
       expect(e.kind === 'if' && e.args.length, String(n)).toBe(2 * n + 1);
     }
-    // An else-branch in the call form, or in parentheses, still joins the chain.
+    // An else-branch in the call form, or in parentheses, is a nested if, not part of the chain.
     expect(v('if 1 then 2 else if(0, 3, 4)')).toEqual(num(2));
     expect(v('if 0 then 2 else if 0 then 3 else (if 1 then 4 else 5)')).toEqual(num(4));
+    const nested = expr(program('input s = 0\nv = if s then 2 else (if(s, 3, 4))'), 'v');
+    expect(nested.kind === 'if' && nested.args.length).toBe(3);
+  });
+
+  it('costs the same steps as the call form it is written as (#363 review)', () => {
+    const limits = { ...DEFAULT_LIMITS, maxSteps: 4 };
+    const run = (text: string) => createSession(program(`input s = 0\nv = ${text}`), limits).get('v');
+    const tooMany = { kind: 'error', message: expect.stringContaining('too many steps') };
+    // Explicitly nested: the same budget is exceeded however it is spelled.
+    for (const text of ['if(s, 10, if(s, 20, 30))', 'if s then 10 else (if(s, 20, 30))', 'if s then 10 else if(s, 20, 30)', 'if s then 10 else (if s then 20 else 30)'])
+      expect(run(text), text).toMatchObject(tooMany);
+    // A direct chain is one multi-branch if, as its call form.
+    for (const text of ['if(s, 10, s, 20, 30)', 'if s then 10 else if s then 20 else 30']) expect(run(text), text).toEqual(num(30));
   });
 
   it('extends the else-branch to the end of the expression', () => {

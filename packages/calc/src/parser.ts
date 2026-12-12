@@ -277,9 +277,10 @@ class ExprParser {
         if (!this.ifCall()) continue;
         this.pos = before;
       }
+      // Only a direct `else if … then` joins the chain. A parenthesized or call-form if after `else`
+      // stays a nested node, so it costs the steps it costs when written as a nested call (#363 review).
       const no = this.expr(0, depth + 1);
-      // `if(c1, a, c2, b, d)` is `if(c1, a, if(c2, b, d))`, so an else-branch that is an if joins this one.
-      if (no.kind === 'if') args.push(...no.args); else args.push(no);
+      args.push(no);
       return this.node({ kind: 'if', args, span: join(start.span, no.span) }, ...args);
     }
   }

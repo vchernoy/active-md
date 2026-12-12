@@ -1,9 +1,9 @@
 import { formatNumber, parseFormat, type Format, type Result, type RowsEnd, type RowsResult } from '@vchernoy/calc';
-import { barState, barTexts, shownBarLayout, sliceColor, stackLayout, stackState, stackTexts, type BarStack, type StackLabels, type BarLabels } from './chart.js';
+import { barState, barTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, type BarStack, type StackLabels, type BarLabels } from './chart.js';
 
 /**
- * Generated rows (#365): `from` / `next` / `until` / `limit` / `every` on `:::table` and `:::bars`
- * (and later `:::line`). Shared by the server render and the browser runtime, so both build the
+ * Generated rows (#365): `from` / `next` / `until` / `limit` / `every` on `:::table`, `:::bars`
+ * and `:::line`. Shared by the server render and the browser runtime, so both build the
  * same rows from the same results. Pure: results in, a neutral element tree and texts out. The
  * trees hold only fixed tag names, fixed class names, numbers and text: no document markup.
  */
@@ -210,5 +210,276 @@ export function generatedBars(t: BarsTemplate, result: RowsResult, o: BarsOption
   return {
     items, ...(state.kind === 'ok' ? { values: state.values.map(r => r.join(',')).join(';') } : {}), tracks, ...(layout?.zero !== undefined ? { zero: layout.zero } : {}),
     key: segs.map((_, s) => visible.some(r => r[s])), status, ...(problem ? { problem } : {}),
+  };
+}
+
+/* Generated line charts (#365): one line per ::series over the generated rows. */
+
+/** Series of one line chart: one per chart color. */
+export const MAX_SERIES = 8;
+
+/** A line chart's template: an optional x expression (`x=`) and its series lines. */
+export type LineTemplate = {
+  x?: string;
+  series: readonly { label: string; value: string; color: number; show?: string }[];
+};
+
+/** The expressions evaluated for each shown row, in a fixed order: x (when given), then each series' value. */
+export function lineCells(t: LineTemplate): string[] {
+  return [...(t.x !== undefined ? [t.x] : []), ...t.series.map(s => s.value)];
+}
+
+const clean = (n: number) => { const r = Number(n.toPrecision(12)); return Object.is(r, -0) ? 0 : r; };
+const round4 = (n: number) => { const r = Math.round(n * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
+
+/** The smallest tick step a format can tell apart (1 for int, 0.01 for fixed:2 …), so two ticks never show the same text. */
+export function stepFloor(format: Format): number {
+  if (format.kind === 'int') return 1;
+  if (format.kind === 'fixed' || format.kind === 'pct') return 10 ** -format.digits;
+  if (format.kind === 'percent') return 10 ** -(format.digits + 2);
+  return 0;
+}
+
+/** A round tick step of at least `raw` (and `floor`): 1, 2, 2.5 (from 25 up) or 5 times a power of ten. */
+export function niceStep(raw: number, floor = 0): number {
+  const r = Math.max(raw, floor);
+  if (!(r > 0) || !Number.isFinite(r)) return floor > 0 ? floor : 1;
+  const e = Math.floor(Math.log10(r));
+  for (const m of [1, 2, 2.5, 5, 10]) {
+    if (m === 2.5 && e < 1) continue;
+    const step = clean(m * 10 ** e);
+    if (step >= r * (1 - 1e-9)) return step;
+  }
+  return clean(10 ** (e + 1));
+}
+
+/** A line chart's value axis: from `lo` (bottom) to `hi` (top), with evenly spaced `ticks` from lo to hi. */
+export type LineScale = { lo: number; hi: number; ticks: number[] };
+
+/**
+ * The value axis over the shown values. Automatic: from min(0, smallest) to max(0, largest), both rounded out to a
+ * round step, so there are 2 to 6 equal intervals. `min` and `max` fix an end (values beyond it are clamped there):
+ * with both, 4 equal intervals; with one, round steps from the fixed end. `floor` is the smallest step (stepFloor).
+ * Halved differences keep values near the numeric limit from overflowing.
+ */
+export function lineScale(values: readonly number[], min?: number, max?: number, floor = 0): LineScale {
+  const even = (lo: number, hi: number, n: number): LineScale => ({ lo, hi, ticks: Array.from({ length: n + 1 }, (_, i) => (i === 0 ? lo : i === n ? hi : clean(lo * (1 - i / n) + hi * (i / n)))) });
+  const largest = values.reduce((a, v) => Math.max(a, v), -Infinity);
+  const smallest = values.reduce((a, v) => Math.min(a, v), Infinity);
+  if (min !== undefined && max !== undefined) return even(min, max, 4);
+  if (min !== undefined) {
+    const top = Math.max(largest, min);
+    if (!(top > min)) return even(min, clean(min + (floor || 1)), 1);
+    const step = niceStep((top / 2 - min / 2) / 2, floor);
+    const n = Math.max(1, Math.ceil(top / step - min / step - 1e-9));
+    const hi = clean(min + n * step);
+    return Number.isFinite(hi) ? { lo: min, hi, ticks: Array.from({ length: n + 1 }, (_, i) => clean(min + i * step)) } : even(min, top, 4);
+  }
+  if (max !== undefined) {
+    const bottom = Math.min(0, smallest);
+    if (bottom === 0) return even(0, max, 4);
+    const step = niceStep((max / 2 - bottom / 2) / 2, floor);
+    const n = Math.max(1, Math.ceil(max / step - bottom / step - 1e-9));
+    const lo = clean(max - n * step);
+    return Number.isFinite(lo) ? { lo, hi: max, ticks: Array.from({ length: n + 1 }, (_, i) => clean(lo + i * step)) } : even(bottom, max, 4);
+  }
+  const lo0 = Math.min(0, smallest), hi0 = Math.max(0, largest);
+  if (hi0 === lo0) return even(0, floor > 1 ? floor : 1, 1);
+  const step = niceStep((hi0 / 2 - lo0 / 2) / 2, floor);
+  const lo = clean(Math.floor(lo0 / step + 1e-9) * step), hi = clean(Math.ceil(hi0 / step - 1e-9) * step);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return even(lo0, hi0, 4);
+  const n = Math.max(1, Math.round(hi / step - lo / step));
+  return { lo, hi, ticks: Array.from({ length: n + 1 }, (_, i) => clean(lo + i * step)) };
+}
+
+/** Where a value sits on the scale, from 0 (bottom) to 1 (top); values beyond an end are clamped to it. */
+export function scaleAt(v: number, s: LineScale): number {
+  const c = Math.min(Math.max(v, s.lo), s.hi);
+  const span = s.hi / 2 - s.lo / 2;
+  return span > 0 ? (c / 2 - s.lo / 2) / span : 0;
+}
+
+/**
+ * The rows whose x labels are drawn: at most about 6, spread over the generated rows (`count`) so they don't
+ * overlap at phone width. The first shown row is always labeled, and so is the last (it replaces the label
+ * before it when the two would be too close).
+ */
+export function xTicks(rows: readonly number[], count: number): boolean[] {
+  const picked = rows.map(() => false);
+  if (!rows.length) return picked;
+  const gap = Math.max(1, Math.ceil((count - 1) / 5));
+  let last = 0;
+  picked[0] = true;
+  for (let i = 1; i < rows.length - 1; i++) if (rows[i]! - rows[last]! >= gap) { picked[i] = true; last = i; }
+  const end = rows.length - 1;
+  if (end > 0) {
+    if (rows[end]! - rows[last]! < 0.75 * gap && last > 0) picked[last] = false;
+    picked[end] = true;
+  }
+  return picked;
+}
+
+/** A line chart's numbers, as on the page (`data-active-line-values`): generated rows, shown row numbers, and per series a value per shown row (undefined: a gap). */
+export type LineData = { count: number; rows: number[]; values: (number | undefined)[][] };
+
+/** `count|row,row,…|v,v,,v;v,…`: an empty value is a gap. */
+export function lineValuesAttribute(d: LineData): string {
+  return `${d.count}|${d.rows.join(',')}|${d.values.map(s => s.map(v => (v === undefined ? '' : String(v))).join(',')).join(';')}`;
+}
+
+/** Parses `data-active-line-values` strictly: undefined unless it has `series` series of finite numbers or gaps, one per shown row. */
+export function parseLineValues(raw: unknown, series: number): LineData | undefined {
+  if (typeof raw !== 'string' || raw.length > 200_000) return undefined;
+  const parts = raw.split('|');
+  if (parts.length !== 3) return undefined;
+  const isInt = (s: string) => /^\d{1,3}$/.test(s);
+  if (!isInt(parts[0]!)) return undefined;
+  const count = Number(parts[0]);
+  if (count < 1 || count > MAX_ROWS) return undefined;
+  const rowTexts = parts[1]!.split(',');
+  if (!rowTexts.every(isInt)) return undefined;
+  const rows = rowTexts.map(Number);
+  if (rows.some((r, i) => r >= count || (i > 0 && r <= rows[i - 1]!))) return undefined;
+  const lists = parts[2]!.split(';');
+  if (lists.length !== series) return undefined;
+  const values: (number | undefined)[][] = [];
+  for (const list of lists) {
+    const texts = list.split(',');
+    if (texts.length !== rows.length) return undefined;
+    const out: (number | undefined)[] = [];
+    for (const t of texts) {
+      if (t === '') { out.push(undefined); continue; }
+      if (!/^-?[\d.]+(e[+-]?\d+)?$/.test(t)) return undefined;
+      const v = Number(t);
+      if (!Number.isFinite(v)) return undefined;
+      out.push(v);
+    }
+    values.push(out);
+  }
+  return { count, rows, values };
+}
+
+/** An SVG element: tag, attributes in order (exact SVG names) and children. Built only from numbers and fixed class names. */
+export type SvgPiece = { tag: string; attrs: [string, string][]; children?: SvgPiece[] };
+
+const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+/** The SVG markup of a drawing, for the server render (inserted after sanitizing). */
+export function svgMarkup(p: SvgPiece): string {
+  return `<${p.tag}${p.attrs.map(([k, v]) => ` ${k}="${escapeAttr(v)}"`).join('')}>${(p.children ?? []).map(svgMarkup).join('')}</${p.tag}>`;
+}
+
+/**
+ * The plot of a line chart, in a unit box stretched to the graph (viewBox 0 0 1 1, preserveAspectRatio none; the
+ * CSS keeps strokes from scaling): a gridline at every tick, a zero line when 0 is inside the scale, and one path per
+ * shown series. Rows sit at the middle of equal slots, one slot per generated row, so `every` keeps true spacing. A
+ * gap (an error, or a hidden value) breaks the line; a point with gaps on both sides is drawn as a dot.
+ */
+export function lineDrawing(d: LineData, shown: readonly boolean[], colors: readonly number[], scale: LineScale): SvgPiece {
+  const y = (v: number) => String(round4(1 - scaleAt(v, scale)));
+  const children: SvgPiece[] = [];
+  const zero = scale.lo < 0 && scale.hi > 0;
+  for (const t of scale.ticks) {
+    if (zero && t === 0) continue;
+    const at = y(t);
+    children.push({ tag: 'line', attrs: [['class', 'active-line-grid'], ['x1', '0'], ['x2', '1'], ['y1', at], ['y2', at]] });
+  }
+  if (zero) { const at = y(0); children.push({ tag: 'line', attrs: [['class', 'active-line-zero'], ['x1', '0'], ['x2', '1'], ['y1', at], ['y2', at]] }); }
+  d.values.forEach((list, s) => {
+    if (!shown[s]) return;
+    let path = '';
+    let run = 0;
+    list.forEach((v, i) => {
+      const x = String(round4((d.rows[i]! + 0.5) / d.count));
+      if (v === undefined) { run = 0; return; }
+      const point = `${x} ${y(v)}`;
+      const isolated = run === 0 && (i === list.length - 1 || list[i + 1] === undefined);
+      path += run === 0 ? `M${point}${isolated ? `L${point}` : ''}` : `L${point}`;
+      run++;
+    });
+    if (path) children.push({ tag: 'path', attrs: [['class', `active-line-path active-chart-c${sliceColor(s, colors[s])}`], ['d', path]] });
+  });
+  return { tag: 'svg', attrs: [['class', 'active-line-svg'], ['viewBox', '0 0 1 1'], ['preserveAspectRatio', 'none'], ['aria-hidden', 'true'], ['focusable', 'false']], children };
+}
+
+export type LineOptions = { format: Format; xformat: Format; locale: string | undefined; min?: number; max?: number; limit: number; hasUntil: boolean };
+
+export type GeneratedLine = {
+  /** Per series: whether it is shown (show= is not 0). Hidden series leave the drawing, the scale, the legend and the table. */
+  shown: boolean[];
+  /** The value axis labels, top to bottom. */
+  yLabels: Piece[];
+  /** One slot per generated row; labeled slots hold the row's x text. */
+  xLabels: Piece[];
+  /** The data table's rows: x as the row header, then each series. */
+  rows: Piece[];
+  /** `data-active-line-values`, when there are rows. */
+  values?: string;
+  drawing?: SvgPiece;
+  status: string;
+  /** Problems for the render's diagnostics: the first per series (value or show) and the first in x. */
+  problems: { kind: 'x' | 'value' | 'show'; series: number; row: number; message: string }[];
+};
+
+/**
+ * Builds a line chart from the generator's result (cells in `lineCells` order) and each series' show= result.
+ * An error in a value breaks that line at the row, shows `⚠ message` in the table and is reported; nothing throws.
+ */
+export function generatedLine(t: LineTemplate, result: RowsResult, shows: readonly (Result | undefined)[], o: LineOptions): GeneratedLine {
+  const first = t.x !== undefined ? 1 : 0;
+  const shown = t.series.map((_, s) => shownBy(shows[s]));
+  const problems: GeneratedLine['problems'] = [];
+  t.series.forEach((_, s) => { const r = shows[s]; if (r?.kind === 'error') problems.push({ kind: 'show', series: s, row: 0, message: r.message }); });
+  const xTexts = result.cells.map((cells, i): { text: string; error?: string } => {
+    if (t.x === undefined) return { text: formatNumber(result.shown[i]!, o.xformat, o.locale) };
+    const r = cells[0]!;
+    if (r.kind === 'error') {
+      if (!problems.some(p => p.kind === 'x')) problems.push({ kind: 'x', series: -1, row: result.shown[i]!, message: r.message });
+      return { text: `⚠ ${r.message}`, error: r.message };
+    }
+    return { text: formatNumber(r.value, o.xformat, o.locale) };
+  });
+  const values = t.series.map((series, s) => result.cells.map((cells, i) => {
+    if (!shown[s]) return undefined;
+    const r = cells[first + s]!;
+    const message = r.kind === 'error' ? r.message : Number.isFinite(r.value) ? undefined : 'a line value must be a finite number';
+    if (message !== undefined) {
+      if (!problems.some(p => p.kind === 'value' && p.series === s)) problems.push({ kind: 'value', series: s, row: result.shown[i]!, message });
+      return undefined;
+    }
+    return (r as { value: number }).value;
+  }));
+  const finite = values.flat().filter((v): v is number => v !== undefined);
+  const scale = finite.length ? lineScale(finite, o.min, o.max, stepFloor(o.format)) : undefined;
+  const data: LineData = { count: result.count, rows: result.shown, values };
+  const labeled = xTicks(result.shown, result.count);
+  const slots: (string | undefined)[] = Array.from({ length: result.count }, () => undefined);
+  result.shown.forEach((r, i) => { if (labeled[i]) slots[r] = xTexts[i]!.error !== undefined ? '⚠' : xTexts[i]!.text; });
+  const rows = result.cells.map((cells, i): Piece => ({
+    tag: 'tr',
+    children: [
+      { tag: 'th', props: { scope: 'row', ...(xTexts[i]!.error !== undefined ? { className: ['active-error'] } : {}) }, children: [xTexts[i]!.text] },
+      ...t.series.map((_, s): Piece => {
+        const r = cells[first + s]!;
+        const bad = shown[s] && values[s]![i] === undefined;
+        const text = !shown[s] ? '' : bad ? `⚠ ${r.kind === 'error' ? r.message : 'a line value must be a finite number'}` : formatNumber((r as { value: number }).value, o.format, o.locale);
+        return { tag: 'td', props: { ...(bad ? { className: ['active-error'] } : {}), ...(shown[s] ? {} : { hidden: true }) }, children: [text] };
+      }),
+    ],
+  }));
+  const problem = problems[0];
+  const label = (s: number) => t.series[s]!.label;
+  const problemText = !problem ? '' : problem.kind === 'show' ? `⚠ ${label(problem.series)}: show: ${problem.message}`
+    : `⚠ ${problem.kind === 'x' ? 'x' : label(problem.series)}, row ${problem.row + 1}: ${problem.message}`;
+  const nothing = !shown.some(Boolean) ? 'Nothing to show: every series is hidden.' : result.count > 0 && !finite.length ? 'Nothing to show: no series has a value.' : '';
+  return {
+    shown,
+    yLabels: scale ? [...scale.ticks].reverse().map(v => ({ tag: 'span', children: [formatNumber(v, o.format, o.locale)] })) : [],
+    xLabels: scale ? slots.map((text): Piece => ({ tag: 'span', ...(text !== undefined ? { children: [{ tag: 'span', children: [text] }] } : {}) })) : [],
+    rows,
+    ...(result.count > 0 ? { values: lineValuesAttribute(data) } : {}),
+    ...(scale ? { drawing: lineDrawing(data, shown, t.series.map(s => s.color), scale) } : {}),
+    status: [rowsStatus(result.end, o.limit, o.hasUntil), nothing, problemText].filter(Boolean).join(' '),
+    problems,
   };
 }

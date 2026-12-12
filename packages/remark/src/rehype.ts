@@ -5,6 +5,8 @@ import type { VFile } from 'vfile';
 import { renderKatex, type MathOutput } from './tex.js';
 import { barSvg, pieSvg, shownBarLayout, sliceColor, stackLayout, stackSvg, type BarDirection, type BarStack } from './chart.js';
 import { flowSvg, parseFlowEdges, parseFlowSize } from './flow.js';
+import { lineDrawing, lineScale, parseLineValues, stepFloor, svgMarkup } from './generator.js';
+import { parseFormat } from '@vchernoy/calc';
 
 export type KatexOptions = { output?: MathOutput };
 
@@ -123,6 +125,31 @@ function drawBars(figure: Element): void {
   });
 }
 
+/**
+ * Generated line charts (#365): the plot's SVG, from the strictly parsed values, the constant scale ends and format,
+ * and which legend entries are shown; built from numbers and fixed class names only.
+ */
+function drawLine(figure: Element): void {
+  const isElement = (c: ElementContent): c is Element => c.type === 'element';
+  const hasClass = (c: Element, name: string) => Array.isArray(c.properties.className) && c.properties.className.includes(name);
+  const key = figure.children.find((c): c is Element => isElement(c) && hasClass(c, 'active-line-key'));
+  const plot = figure.children.find((c): c is Element => isElement(c) && hasClass(c, 'active-line-plot'));
+  const graph = plot?.children.find((c): c is Element => isElement(c) && hasClass(c, 'active-line-graph'));
+  const items = key?.children.filter(isElement) ?? [];
+  const data = parseLineValues(figure.properties.dataActiveLineValues, items.length);
+  if (!graph || !data) return;
+  const end = (raw: unknown) => (typeof raw === 'string' && raw ? Number(raw) : undefined);
+  const min = end(figure.properties.dataActiveMin), max = end(figure.properties.dataActiveMax);
+  if ((min !== undefined && !Number.isFinite(min)) || (max !== undefined && !Number.isFinite(max))) return;
+  const format = parseFormat(typeof figure.properties.dataActiveFormat === 'string' ? figure.properties.dataActiveFormat : undefined);
+  const shown = items.map(li => !li.properties.hidden);
+  const finite = data.values.flatMap((list, s) => (shown[s] ? list.filter((v): v is number => v !== undefined) : []));
+  if (!finite.length) return;
+  const scale = lineScale(finite, min, max, typeof format === 'string' ? 0 : stepFloor(format));
+  const colors = items.map(li => Number(li.properties.dataActiveColor));
+  graph.children = [{ type: 'raw', value: svgMarkup(lineDrawing(data, shown, colors, scale)) } as unknown as ElementContent];
+}
+
 /** Number lines and shapes (#167, #171): SVG from the drawing JSON, used only if it passes the strict check. */
 function drawJson(figure: Element): void {
   const box = figure.children.find((c): c is Element => c.type === 'element' && c.tagName === 'div' && Array.isArray(c.properties.className) && c.properties.className.includes('active-visual-graphic'));
@@ -176,6 +203,10 @@ export function rehypeActivePies() {
         }
         if (child.tagName === 'figure' && child.properties.dataActiveChart === 'bars') {
           drawBars(child);
+          continue;
+        }
+        if (child.tagName === 'figure' && child.properties.dataActiveChart === 'line') {
+          drawLine(child);
           continue;
         }
         if (child.tagName === 'figure' && (child.properties.dataActiveChart === 'numberline' || child.properties.dataActiveChart === 'shape')) {

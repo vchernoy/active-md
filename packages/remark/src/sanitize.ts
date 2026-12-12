@@ -13,6 +13,8 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
   'dataActiveBarDirection', 'dataActiveBarStack', 'dataActiveSegment', 'dataActiveShow',
   // Generated rows (#365): the generator's expressions and constant limits, a table column's expression, a bar label template (JSON text, checked strictly by the runtime).
   'dataActiveRowFrom', 'dataActiveRowNext', 'dataActiveRowUntil', 'dataActiveRowLimit', 'dataActiveRowEvery', 'dataActiveRowLabel', 'dataActiveRowShow', 'dataActiveCell',
+  // Generated line charts (#365): the shown values as numbers (checked strictly before the SVG is drawn after sanitizing).
+  'dataActiveLineValues',
   // Flowcharts (#162): highlight expressions, edge indexes, grid size and edge cells (numbers); the SVG is added after sanitizing.
   'dataActiveFlowOn', 'dataActiveFlowEdge', 'dataActiveFlowSize', 'dataActiveFlowEdges', 'dataActiveFlowDirection',
   // Number lines, meters, grids, shapes and tone (#167–#171): constant layout, live expressions, and the drawing as
@@ -40,7 +42,7 @@ export const activeSchema: Schema = {
     ],
     // Task-list checkboxes keep GitHub's rule (disabled checkbox) through remark-gfm; our inputs are number/range/radio.
     // Pie legends (#143) keep GitHub's task-list classes and add the chart's own.
-    ul: [...(defaultSchema.attributes?.['ul'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), ['className', 'contains-task-list', 'active-chart-legend', 'active-bars-list', 'active-bars-key', 'active-marks-list', 'active-flow-steps', 'active-visually-hidden']],
+    ul: [...(defaultSchema.attributes?.['ul'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), ['className', 'contains-task-list', 'active-chart-legend', 'active-bars-list', 'active-bars-key', 'active-line-key', 'active-marks-list', 'active-flow-steps', 'active-visually-hidden']],
     li: [['className', 'task-list-item', 'active-chart-item', 'active-flow-step', 'active-flow-on'], 'dataActiveSlice', 'dataActiveBar', 'dataActiveBarColor', 'dataActiveShow', 'dataActiveFlowOn', 'dataActivePoint', 'dataActiveFrom', 'dataActiveTo', 'dataActiveColor'],
     meter: ['min', 'max', 'low', 'high', 'optimum', 'value'],
     select: [],

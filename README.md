@@ -304,7 +304,7 @@ yearly = for y in range(1, 5) do 12 * monthly * (1 + raise / 100) ^ (y - 1)
 :value[monthly] a month, :value[sum(yearly)]{format=fixed:0} over 5 years; :value[len(for e in expenses if e > 200 do e)] items cost more than 200, the largest :value[max(expenses)].
 ````
 
-- **Make:** `[a, b, c]` has at least one element, and newlines inside `[ ]` are spaces. `range(a, b)` is the whole numbers from `a` to `b`, inclusive, and empty when `b < a`. Its ends can depend on inputs, so a length can too. An array has at most 10,000 elements.
+- **Make:** `[a, b, c]`, with newlines inside `[ ]` read as spaces. `[]` (unreleased) is the empty array, useful as a branch: `if n > 0 then range(1, n) else []`. `range(a, b)` is the whole numbers from `a` to `b`, inclusive, and empty when `b < a`. Its ends can depend on inputs, so a length can too. An array has at most 10,000 elements.
 - **Transform:** `for x in xs do E` computes `E` for each element, and `for x in xs if C do E` keeps only the elements where `C` holds. `x` is visible only in `C` and `E`, and the body extends to the end of the expression, like `else`. `if` and `do` may start the next line.
 - **Read:** `sum` and `len` of an empty array are 0; `mean`, `min` and `max` of one are errors. `min` and `max` still take several numbers, too.
 - **Where:** arrays can be document names, block locals, `if` results (every branch an array) and arguments of the functions above. Wherever a number is needed (arithmetic, `:value`, `{{…}}`, `when`, attributes, record fields), a whole array is a positioned error that suggests `sum(…)` or `len(…)`.

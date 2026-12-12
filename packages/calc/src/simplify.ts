@@ -29,7 +29,7 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
     case 'if': return 1 + Math.max(...e.args.map(n));
     case 'bin': return 1 + Math.max(n(e.left), n(e.right));
     case 'call': return 1 + (e.target?.depth ?? 0) + Math.max(0, ...e.args.map(n));
-    case 'array': return 1 + Math.max(...e.items.map(n));
+    case 'array': return 1 + Math.max(0, ...e.items.map(n));
     // A document array is evaluated in document scope, where no local is visible (#376).
     case 'arrayRef': return 1 + (e.cell.expr ? nesting(e.cell.expr, new Map()) : 0);
     case 'for': {

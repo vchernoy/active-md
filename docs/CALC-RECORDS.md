@@ -1,11 +1,9 @@
 # Calc records: immutable named fields
 
-Status: **design decided (R1–R10), implementation in phases.** Phase 1, literals and field
-access, is implemented (#298, released in 0.21.0). Phase 2, records in user functions, is
-implemented (#316, unreleased). Phase 3, `with` and `with new`, is implemented (#323,
-unreleased). Phase 4, structural `==` and `!=`, is implemented (#327, unreleased); hashing is
-deferred until sets or dictionaries. Phase 5, the host result kind, is implemented (#333,
-unreleased): every phase is done. The overview of all Calc design work is #315.
+Status: **implemented.** Design decided (R1–R10), implemented in phases. Phase 1, literals and
+field access, was released in 0.21.0 (#298). Phases 2 to 5 were released in 0.22.0: records in
+user functions (#316), `with` and `with new` (#323), structural `==` and `!=` (#327; hashing is
+deferred until sets or dictionaries) and the host result kind (#333). The overview of all Calc design work is #315.
 
 This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which reserved the brace
 spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
@@ -274,7 +272,7 @@ positioned diagnostics and tests.
      source dependencies, so a control label (#128) can't read a constant field of a record that
      also holds an input, while `max="limits.max"` still accepts that constant. In `{{…}}`, a
      record literal anywhere inside counts as Calc: `{{ 2 * ({ a: 10 }.a) }}`.
-2. **Records in user functions (#316), implemented (unreleased).** Records as arguments and
+2. **Records in user functions (#316), implemented (released in 0.22.0).** Records as arguments and
    results, nested ones included. Designed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131):
    - **Inference:** each parameter gets a fresh type variable. Constraints come from literals,
      operators, field access, conditionals and calls to earlier functions. Types that must match
@@ -319,7 +317,7 @@ positioned diagnostics and tests.
        the call, as an error inside the call does (#286).
      - The acceptance tests of #316 are in `packages/calc/test/records-functions.test.ts`, with
        host checks in the remark and runtime record tests.
-3. **Derive (#323), implemented (unreleased).** `with` and `with new`, with the rules under
+3. **Derive (#323), implemented (released in 0.22.0).** `with` and `with new`, with the rules under
    "Derive" above.
    - In the document, a derived record is resolved like a literal: each field comes from the
      right side if it has it, otherwise from the base, so constants still fold per field. A
@@ -330,7 +328,7 @@ positioned diagnostics and tests.
      and a record literal argument passes only the fields its parameter's body reads. So
      `older({ age: 25, income: rate }).age` is the constant 26.
    - Tests: `packages/calc/test/records-with.test.ts` and the remark records test.
-4. **Equality (#327), implemented (unreleased); hashing deferred.** Structural `==` and `!=` as
+4. **Equality (#327), implemented (released in 0.22.0); hashing deferred.** Structural `==` and `!=` as
    in R7.
    - In the document, two records of the same shape compare at run time. Different shapes, or
      a record against a number, are positioned errors at the operator.
@@ -348,7 +346,7 @@ positioned diagnostics and tests.
    - Hashing, the other half of R7, is only needed by sets and dictionaries; it waits for them.
      Equal records must hash equally then.
    - Tests: `packages/calc/test/records-equality.test.ts` and the remark records test.
-5. **Host result kind (R8, #333), implemented (unreleased).** `session.get` returns
+5. **Host result kind (R8, #333), implemented (released in 0.22.0).** `session.get` returns
    `{ kind: 'record', fields }` for a record-valued name; see "Host API". Internal record values
    at run time arrived with phase 2. Tests: `packages/calc/test/records-host.test.ts`.
 

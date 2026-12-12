@@ -12,13 +12,14 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 |---|---|---|
 | [How long will it take to fetch 1 million records?](api-throughput.md) | Concurrency, latency, page size and the rate limit; when more concurrency stops helping, with a meter of the rate limit in use and the concurrency that reaches it | 0.19.2 (box `step`) |
 | [Will our queue recover after an outage?](queue-recovery.md) | Incoming traffic, worker capacity and outage duration; recovery time with live equations | 0.6.0 |
-| [Which monitor, which cable?](monitor.md) | Resolution, size, refresh rate and color depth; pixel density, a screen-shape rectangle, and data rate against DisplayPort links in a bar chart | 0.18.0 (shape) |
+| [Which monitor, which cable?](monitor.md) | Resolution, size, refresh rate and color depth; pixel density, a screen-shape rectangle, and data rate against DisplayPort links in a bar chart | 0.21.0 (records) |
 
 ## Finance
 
 | Example | What the reader changes | Needs |
 |---|---|---|
 | [Compound interest](compound-interest.md) | Deposit, rate and years; the formula is worked through with the reader's numbers | 0.18.2 (`format=int` box) |
+| [Savings, year by year](savings-years.md) | Starting balance, yearly addition and growth rate; each year is a record computed from the last by one function, in a table, bars and a pie | 0.22.0 (records in functions, `with`) |
 | [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart | 0.20.0 (`fn`) |
 | [Loan decision flow](loan-flow.md) | Credit score and income; a flowchart highlights the path the applicant takes | 0.18.2 (`format=int` box) |
 | [Portfolio pie](portfolio-pie.md) | Amounts of three holdings; pie charts show their shares, normalized automatically | 0.18.2 (`format=int` box) |
@@ -41,7 +42,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Split the bill](split-the-bill.md) | Bill, a tip radio with a custom amount shown only when chosen, and number of people; what rounding each share up adds to the tip | 0.9.0 (constant default) |
 | [Splitting a trip](splitting-trip.md) | Radio travel choices, a room-rate menu synchronized with a number box; lodging, total and per-person share | 0.18.2 (`format=int` box) |
 | [Pancakes for any number of people](recipe-scaler.md) | Servings; the ingredient table rescales | 0.6.0 |
-| [Running pace](running-pace.md) | Distance and time; pace, speed, times at the same pace over other distances in a table and a bar chart, and a Riegel marathon estimate | 0.20.0 (`fn`) |
+| [Running pace](running-pace.md) | Distance and time; pace, speed, times at the same pace over other distances in a table and a bar chart, and a Riegel marathon estimate | 0.22.0 (records from `fn`) |
 | [What an appliance costs to run](electricity-cost.md) | An appliance select with a custom power box shown only when needed, hours a day and price per kWh; yearly costs compared in a bar chart | 0.20.0 (`fn`) |
 | [Budget bars](budget-bars.md) | Income and costs; bar charts on one scale, a negative balance and a fixed `max` | 0.18.2 (`format=int` box) |
 

@@ -39,7 +39,9 @@ const results = (calc: string, bindings: readonly string[], values: Record<strin
   return { names, bindings: bindings.map(b => s.compile(b).evaluate()) };
 };
 
-for (const name of ['loan-payment', 'free-fall', 'electricity-cost', 'running-pace']) {
+// running-pace was rewritten again with records (0.22.0); example-records.test.ts compares that
+// version with this one, which this test checked against the original.
+for (const name of ['loan-payment', 'free-fall', 'electricity-cost']) {
   it(`${name}: same results for every definition and binding after the rewrite with functions`, () => {
     const before = JSON.parse(read(`./fixtures/example-baselines/${name}.pre-functions.json`)) as { calc: string; bindings: string[] };
     const source = read(`../../../examples/${name}.md`);

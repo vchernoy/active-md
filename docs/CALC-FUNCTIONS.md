@@ -1,6 +1,6 @@
 # Calc functions: named blocks with parameters
 
-Status: **implemented** (#275), released in 0.20.0. Decisions F1–F6 were taken as recommended below; F6 is implemented with records phase 2 (#316, unreleased). F7 is optional.
+Status: **implemented** (#275), released in 0.20.0. Decisions F1–F6 were taken as recommended below; F6 is implemented with records phase 2 (#316, released in 0.22.0). F7 is optional.
 Since records phase 2 (#316), function signatures are inferred from their bodies (F6, `infer.ts`). This note was
 written as the design before the implementation; passages that describe the plan say so, and
 "Implemented" notes record what the code does. It builds on Calc blocks

@@ -18,31 +18,23 @@ input diagonal = 27 in 10..65
 input refresh = 60 in 24..500
 input depth = 8 in 8..10
 input crisp = 200 in 100..400
-width = if(
-    preset == FHD_1920_1080, 1920, 
-    preset == QHD_2560_1440, 2560, 
-    preset == UHD_4K_3840_2160, 3840, 
-    preset == Resolution_5K_5120_2880, 5120, 
-    preset == Resolution_6K_6016_3384, 6016, 
-    preset == Resolution_8K_7680_4320, 7680, 
-    preset == Ultrawide_3440_1440, 3440, 5120
+screen = if(    // pixels across and down
+    preset == FHD_1920_1080, { width: 1920, height: 1080 },
+    preset == QHD_2560_1440, { width: 2560, height: 1440 },
+    preset == UHD_4K_3840_2160, { width: 3840, height: 2160 },
+    preset == Resolution_5K_5120_2880, { width: 5120, height: 2880 },
+    preset == Resolution_6K_6016_3384, { width: 6016, height: 3384 },
+    preset == Resolution_8K_7680_4320, { width: 7680, height: 4320 },
+    preset == Ultrawide_3440_1440, { width: 3440, height: 1440 },
+    { width: 5120, height: 1440 }
 )
-height = if(
-    preset == FHD_1920_1080, 1080, 
-    preset == QHD_2560_1440, 1440, 
-    preset == UHD_4K_3840_2160, 2160, 
-    preset == Resolution_5K_5120_2880, 2880, 
-    preset == Resolution_6K_6016_3384, 3384, 
-    preset == Resolution_8K_7680_4320, 4320, 
-    preset == Ultrawide_3440_1440, 1440, 1440
-)
-pixelsDiagonal = sqrt(width^2 + height^2)
+pixelsDiagonal = sqrt(screen.width^2 + screen.height^2)
 ppi = pixelsDiagonal / diagonal
 pitch = 25.4 / ppi
-panelWidth = diagonal * width / pixelsDiagonal * 2.54
-panelHeight = diagonal * height / pixelsDiagonal * 2.54
-megapixels = width * height / 1000000
-gbps = width * height * refresh * depth * 3 / 1000000000
+panelWidth = diagonal * screen.width / pixelsDiagonal * 2.54
+panelHeight = diagonal * screen.height / pixelsDiagonal * 2.54
+megapixels = screen.width * screen.height / 1000000
+gbps = screen.width * screen.height * refresh * depth * 3 / 1000000000
 needed = gbps * 1.2   // about 20% extra for blanking and link overhead
 hbr2 = 17.28
 hbr3 = 25.92
@@ -83,7 +75,7 @@ Diagonal in inches :slider{input=diagonal output=none step=0.5}  :edit{input=dia
 
 | Measure | Value |
 |---|---|
-| Pixels | :value[width]{format=int} × :value[height]{format=int} (:value[megapixels]{format=fixed:1} megapixels) |
+| Pixels | :value[screen.width]{format=int} × :value[screen.height]{format=int} (:value[megapixels]{format=fixed:1} megapixels) |
 | Pixel density | **:value[ppi]{format=fixed:0} PPI** |
 | Pixel size | :value[pitch]{format=fixed:3} mm |
 | Screen area | :value[panelWidth]{format=fixed:1} × :value[panelHeight]{format=fixed:1} cm |
@@ -106,7 +98,7 @@ Call a desk screen crisp from :edit[Crisp from PPI]{input=crisp step=10} PPI (a 
 
 ## How much data
 
-Every second the computer sends :value[width * height * refresh / 1000000]{format=fixed:0} million pixels,
+Every second the computer sends :value[screen.width * screen.height * refresh / 1000000]{format=fixed:0} million pixels,
 :value[depth * 3] bits each: **:value[gbps]{format=fixed:1} Gbit/s**. With about 20% extra for
 the link, that is about **:value[needed]{format=fixed:1} Gbit/s**.
 

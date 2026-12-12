@@ -2,7 +2,11 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.22.0
+
+- **Records in functions, `with`, `==` and the host record kind (#316, #323, #327, #333).** Records can be passed to and returned from user functions, derived with `with` and `with new`, and compared with `==` and `!=`; `session.get` returns `{ kind: 'record', fields }` for a record-valued name. The entries below give the details.
+- Docs: a Records section in the README and the calc package README; CALC-RECORDS, CALC-FUNCTIONS and DESIGN now say which release shipped each phase, and the README no longer calls 0.21.0's quiz snapshots unreleased.
+- Examples: "Savings, year by year" (`examples/savings-years.md`) keeps each year in a record and computes it from the last with one function and `with`. "Which monitor, which cable?" picks the resolution as one record (`screen.width`, `screen.height`) instead of two parallel `if`s, and "Running pace" splits a time with two record-returning functions (`minSec(s).min`, `hourMin(s).h`) instead of four. Every value is unchanged; a test compares each binding with the previous version across the inputs' ranges.
 
 - Playground: changing or replacing source clears Include my quiz answers, so a new quiz needs a fresh sharing opt-in. Switching Edit/View on unchanged source retains the choice (#338).
 

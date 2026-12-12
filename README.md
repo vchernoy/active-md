@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.21.1 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.22.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 **[Try it live: How long will it take to fetch 1 million records?](https://vchernoy.xyz/active-md/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 
@@ -176,7 +176,36 @@ five = grow(1000, 5)
 1000 grows to :value[five]{format=fixed:2} in 5 years and :value[grow(1000, 10)]{format=fixed:2} in 10.
 ````
 
-Functions are defined at the top level of a calc block and called in the definitions below them and in bindings (`:value[…]`, `when`, attributes). A body sees its parameters and the document names defined above the function (here the input `rate`), never the caller's locals. A function can call only functions defined above it, so there is no recursion. An argument the body doesn't use is never evaluated. Changing an input a function reads recomputes exactly its callers; a call whose arguments are constant and whose function reads no input folds to a number. See [docs/CALC-FUNCTIONS.md](docs/CALC-FUNCTIONS.md).
+Functions are defined at the top level of a calc block and called in the definitions below them and in bindings (`:value[…]`, `when`, attributes). A body sees its parameters and the document names defined above the function (here the input `rate`), never the caller's locals. A function can call only functions defined above it, so there is no recursion. An argument the body doesn't use is never evaluated. Since 0.22.0 a function can take and return [records](#records-0220). Changing an input a function reads recomputes exactly its callers; a call whose arguments are constant and whose function reads no input folds to a number. See [docs/CALC-FUNCTIONS.md](docs/CALC-FUNCTIONS.md).
+
+## Records (0.22.0)
+
+A record is a value with named fields: `student = { age: 25, income: 100000 }`, read with `student.age`. Records travel through functions, so one function can compute several related numbers, and `with` copies a record with some fields replaced:
+
+````markdown
+```calc
+input rate = 5 in 0..20       // % growth per year
+input add = 1200 in 0..10000  // added at the end of each year
+start = { balance: 10000, paid: 10000 }
+fn year(prev) {
+  balance = prev.balance * (1 + rate / 100) + add
+  prev with { balance: balance, paid: prev.paid + add }
+}
+y1 = year(start)
+y2 = year(y1)
+y3 = year(y2)
+```
+
+After 3 years: \$:value[y3.balance]{format=fixed:0}, of which \$:value[y3.balance - y3.paid]{format=fixed:0} is growth.
+````
+
+- **Literals and access:** fields are separated by `,` and may nest (`q.state.balance`). Wherever a number is needed (arithmetic, `:value`, `{{…}}`, `when`, attributes) use a field; a whole record there is a positioned error that names one. Constants fold per field, so `limits = { max: 100 }` makes `limits.max` usable as a range end.
+- **Functions:** records can be arguments and results, with types inferred from each body and no annotations. A parameter needs the fields the body reads (an argument may have more); a result has exactly the fields written. Fields are lazy, so `year(y1).paid` computes only what `paid` needs.
+- **Derive:** `base with { f: … }` only replaces fields and `base with new { g: … }` only adds them, so a typo is an error instead of a new field. They chain and nest: `q with { state: q.state with { balance: 0 } }`.
+- **Compare:** `a == b` is 1 when two records have the same fields and every field is equal; `!=` is its opposite. Records with different fields can't be compared, and records can't be ordered with `<`.
+- **Hosts:** each numeric field is its own name (`session.get('y3.balance')`), and `session.get('y3')` returns `{ kind: 'record', fields: ['balance', 'paid'] }`.
+
+`with` and `new` are reserved words. A schedule of many years still needs one name per year; lists and iteration are later work. See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
 
 ## Packages
 
@@ -258,5 +287,5 @@ buttons under a visible legend. Both choice controls use calc defaults for reset
 and for saved values no longer offered. Version 0.9.0 accepts proven constant expressions in input defaults, range endpoints, option values and numeric control attributes. Version 0.10.0 also accepts constant `{{expression}}` in bracket labels. Control labels also accept the same optional format suffix as math, for example `{{base | fixed:2}}`. Inside an option label, `{{value}}` refers to that option’s declared number. See the [radio example](examples/radio-control.md) and [trip-splitting example](examples/splitting-trip.md).
 
 Checkbox collections and button assignment actions remain proposals. Quizzes have Check / Retry
-since 0.7.0; unreleased, each group has Start / Check / Retake with its own snapshot of the inputs it
+since 0.7.0; since 0.21.0 each group has Start / Check / Retake with its own snapshot of the inputs it
 reads, and hosts can save and restore quiz state (#301).

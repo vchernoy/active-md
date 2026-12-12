@@ -144,6 +144,12 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
 
 ## Evaluation
 
+- **One call per document record (#351).** The fields of `r = f(x)`, or of `{ a, b } = f(x)`,
+  are still analysed one by one: a field that folds stays a constant, and each field keeps its own
+  dependencies. A live field then reads its field from one shared call, which evaluation runs once
+  per pass, so work the fields share inside `f` (a local several fields use) is done once, not
+  once per field. Analysis reduces a function to a field once per function, not once per call, so
+  a recurrence such as `y19 = next(y18)` … `y57 = next(y56)` is analysed in close to linear time.
 - **Lazy fields (R6).** A field's expression is evaluated only when something reads it, at most
   once per record value. This matches lazy block locals (CALC-BLOCKS D2) and call-by-need
   arguments (CALC-FUNCTIONS F2): with `p = { a: 1, b: 1/0 }`, `p.a` is 1. Names in an unread

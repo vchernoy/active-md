@@ -12,6 +12,12 @@ export class Budget {
   private used = 0;
   /** Current evaluation nesting. The parser bounds one expression's height, but a chain of block locals is resolved recursively (#217). */
   private depth = 0;
+  /**
+   * Calls already evaluated at document level in this pass (#351). The live fields of one
+   * record-valued definition share one prepared call node, so the call runs once and its lazy
+   * record serves every field.
+   */
+  readonly documentCalls = new WeakMap<Expr, Value>();
   constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5) {}
   enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); } }
   leave(): void { if (this.depth > 0) this.depth--; }
@@ -103,7 +109,13 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       return binary(expr, left, ev(expr.right));
     }
     case 'call': {
-      if (expr.target) return call(expr, expr.target, lookup, budget, frame);
+      if (expr.target) {
+        // At document level a call reads only document names, fixed for the pass: reuse its value.
+        if (frame) return call(expr, expr.target, lookup, budget, frame);
+        let v = budget.documentCalls.get(expr);
+        if (v === undefined) budget.documentCalls.set(expr, v = call(expr, expr.target, lookup, budget, frame));
+        return v;
+      }
       const b = builtin(expr.fn);
       if (!b) {
         // A call to a function whose definition has an error (#275) carries that error.

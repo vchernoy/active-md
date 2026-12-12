@@ -390,6 +390,22 @@
   .active-doc .active-bars-up .active-bars-list .active-chart-label { order: 3; }
   .active-doc .active-bars-up .active-bar-parts { order: 4; }
 }
+/* Generated tables (#365): a plain data table on the document's own colors. It scrolls sideways inside its box, never
+   the page; the box is focusable so keyboard users can scroll it. Hosts that make every table a scrolling block are
+   overridden here, since the box already scrolls. */
+.active-doc .active-table { margin: 1em 0; min-width: 0; }
+.active-doc .active-table-scroll { max-width: 100%; overflow-x: auto; }
+.active-doc .active-table-scroll:focus-visible { outline: 2px solid var(--active-chart-1); outline-offset: 2px; }
+.active-doc .active-table table { display: table; border-collapse: collapse; margin: 0; font-variant-numeric: tabular-nums; }
+.active-doc .active-table caption { caption-side: top; text-align: start; padding-bottom: 0.5rem; }
+.active-doc .active-table :is(th, td) {
+  border: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  padding: 0.3em 0.75em; text-align: end; white-space: nowrap; background: none;
+}
+.active-doc .active-table thead th { border-bottom-width: 2px; vertical-align: bottom; font-weight: 600; }
+.active-doc .active-table tbody th { font-weight: 600; }
+.active-doc .active-table td.active-error { white-space: normal; text-align: start; }
+.active-doc .active-table .active-chart-status { margin-top: 0.5rem; }
 /* Flowcharts (#162). Nodes are HTML on a grid of fixed cells: node tracks alternate with gap tracks, so layer
    r is track 2r-1 and the gap after it 2r (likewise for slots). direction=right swaps rows and columns. The edges
    are one aria-hidden SVG over the grid, in em, drawn from numbers only. The figure scrolls inside itself. */

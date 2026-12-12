@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { renderActive } from '@vchernoy/remark-active';
+import { expect, it } from 'vitest';
+import { mount } from '../src/index.js';
+
+/** Generated rows (#365) in the browser: live row counts, and the same HTML as the server for the same inputs. */
+
+function setup(md: string) {
+  const host = document.createElement('div');
+  host.innerHTML = renderActive(md, { locale: 'en-US' }).html;
+  document.body.append(host);
+  const mounted = mount(host, { locale: 'en-US' });
+  const set = (name: string, value: string) => {
+    const el = host.querySelector<HTMLInputElement>(`input[data-active-input="${name}"]`)!;
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  return { host, set, mounted };
+}
+
+/** The server's HTML for the document with other input defaults, parsed like the runtime's page. */
+function server(md: string): HTMLElement {
+  const el = document.createElement('div');
+  el.innerHTML = renderActive(md, { locale: 'en-US' }).html;
+  return el;
+}
+
+const calc = (defaults = { years: 3, rate: 5, fee: 1, on: 1 }) => `\`\`\`calc
+input years = ${defaults.years} in 0..40
+input rate = ${defaults.rate} in -100..100
+input fee = ${defaults.fee} in 0..5
+input on = ${defaults.on} in 0..1
+fn step(r) r with { year: r.year + 1, paid: r.paid + 100, balance: r.balance * (1 + rate / 100) + 100 }
+y0 = { year: 0, paid: 1000, balance: 1000 }
+\`\`\`
+
+:edit{input=years}
+:edit{input=rate}
+:edit{input=fee}
+:edit{input=on}
+
+`;
+
+const TABLE = `:::table[Year by year]{from=y0 next="step(row)" until="row.year >= years" limit=10 format=int}
+::col[Year]{value=row.year}
+::col[Balance]{value=row.balance}
+::col[Per year]{value="row.balance / row.year" format=fixed:1}
+:::
+`;
+
+const BARS = `:::bars[Balance]{direction=up from=y0 next="step(row)" until="row.year >= years" limit=10 every=2 format=int}
+::bar[Year {{row.year}}]{show=on}
+::segment[Paid]{value=row.paid color=1}
+::segment[Growth]{value="row.balance - row.paid" color=3}
+::segment[Fees]{value="fee * row.year" color=6 show="fee > 0"}
+:::
+`;
+
+const PLAIN = `:::bars[Plain]{from=y0 next="step(row)" until="row.year >= years" limit=10 format=int}
+::bar[Y{{row.year | int}}]{value=row.balance color=2}
+:::
+`;
+
+const cells = (host: HTMLElement) => [...host.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => td.textContent));
+
+it('adds and removes table rows as until changes, with error cells and the status line', () => {
+  const md = calc() + TABLE;
+  const { host, set } = setup(md);
+  expect(cells(host)).toEqual([
+    ['0', '1,000', '⚠ division by zero'],
+    ['1', '1,150', '1,150.0'],
+    ['2', '1,308', '653.8'],
+    ['3', '1,473', '491.0'],
+  ]);
+  expect(host.querySelector('tbody td.active-error')).not.toBeNull();
+  set('years', '5');
+  expect(cells(host)).toHaveLength(6);
+  set('years', '0');
+  expect(cells(host)).toHaveLength(1);
+  const status = host.querySelector<HTMLElement>('.active-table .active-chart-status')!;
+  expect(status.hidden).toBe(true);
+  // Past the limit: the rows stop at 10 and a note says until was not reached.
+  set('years', '20');
+  expect(cells(host)).toHaveLength(10);
+  expect(status.hidden).toBe(false);
+  expect(status.textContent).toBe('Stopped at limit=10 rows; until was not reached.');
+  set('years', '3');
+  expect(status.hidden).toBe(true);
+});
+
+it('rebuilds exactly the rows the server renders for the same inputs', () => {
+  const md = calc() + TABLE + BARS + PLAIN;
+  const { host, set } = setup(md);
+  const parts = (root: HTMLElement) => [...root.querySelectorAll('.active-table, figure.active-bars')].map(el => el.outerHTML.replace(/ xmlns="[^"]*"/g, ''));
+  const before = parts(host);
+  set('years', '7'); set('rate', '-20'); set('fee', '0');
+  expect(parts(host)).toEqual(parts(server(calc({ years: 7, rate: -20, fee: 0, on: 1 }) + TABLE + BARS + PLAIN)));
+  set('on', '0');
+  expect(parts(host)).toEqual(parts(server(calc({ years: 7, rate: -20, fee: 0, on: 0 }) + TABLE + BARS + PLAIN)));
+  set('years', '3'); set('rate', '5'); set('fee', '1'); set('on', '1');
+  expect(parts(host)).toEqual(before);
+});
+
+it('draws generated stacked columns: every second row and always the last, with a live legend', () => {
+  const { host, set } = setup(calc() + BARS);
+  const labels = () => [...host.querySelectorAll('.active-bars-list > li')].map(li => li.querySelector('.active-chart-label')!.firstChild!.textContent);
+  const key = () => [...host.querySelectorAll<HTMLElement>('.active-bars-key li')].map(li => li.hidden);
+  expect(labels()).toEqual(['Year 0', 'Year 2', 'Year 3']);
+  expect(host.querySelector('.active-bars-list > li')!.textContent).toBe('Year 0: Paid 1,000, Growth 0, Fees 0; total 1,000');
+  set('years', '6');
+  expect(labels()).toEqual(['Year 0', 'Year 2', 'Year 4', 'Year 6']);
+  expect(host.querySelectorAll('.active-bars-list > li')[3]!.querySelectorAll('rect')).toHaveLength(3);
+  set('fee', '0');
+  expect(key()).toEqual([false, false, true]);
+  expect(host.querySelectorAll('.active-bars-list > li')[3]!.querySelectorAll('rect')).toHaveLength(2);
+  set('on', '0');
+  expect([...host.querySelectorAll<HTMLElement>('.active-bars-list > li')].every(li => li.hidden)).toBe(true);
+  expect(key()).toEqual([true, true, true]);
+});
+
+it('reports a value error at the failing bar and draws nothing until it is fixed', () => {
+  const md = calc() + PLAIN.replace('value=row.balance', 'value="1000 / (row.year - 2)"');
+  const { host, set } = setup(md);
+  const share = () => [...host.querySelectorAll('.active-bars-list .active-chart-share')].map(s => s.textContent);
+  // As in a written chart, the failing bar shows the error and the others show nothing until it is fixed.
+  expect(share()).toEqual(['', '', '⚠ division by zero', '']);
+  expect(host.querySelector('rect')).toBeNull();
+  set('years', '1');
+  expect(share()).toEqual(['-500', '-1,000']);
+  expect(host.querySelectorAll('rect')).toHaveLength(2);
+});
+
+it('shows an error that stops the rows in the status line', () => {
+  const md = calc() + TABLE.replace('until="row.year >= years"', 'until="1 / (row.year - years + 1) > 5"');
+  const { host, set } = setup(md);
+  const status = host.querySelector<HTMLElement>('.active-chart-status')!;
+  expect(status.textContent).toBe('⚠ until, row 3: division by zero');
+  expect(cells(host)).toHaveLength(3);
+  set('years', '6');
+  expect(status.textContent).toBe('⚠ until, row 6: division by zero');
+  expect(cells(host)).toHaveLength(6);
+});
+
+it('fills a table inside a hidden when once it is shown', () => {
+  const md = calc() + '::::when[on]\n' + TABLE + '::::\n';
+  const { host, set } = setup(md.replace('input on = 1', 'input on = 0'));
+  expect(cells(host)).toEqual([]);
+  set('on', '1');
+  expect(cells(host)).toHaveLength(4);
+});

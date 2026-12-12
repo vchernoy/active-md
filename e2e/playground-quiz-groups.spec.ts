@@ -53,14 +53,14 @@ test('hidden quiz answer expression errors navigate to the answer and clear afte
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
-  const invalid = ':::::when[0]\n:::question{type=number}\nAnswer: :answer[missing]\n:::\n\n::quiz-submit[Check]\n:::::';
+  const invalid = ':::::when[0]\n:::question{type=number}\nAnswer: :answer[absent]\n:::\n\n::quiz-submit[Check]\n:::::';
   await page.locator('#source').fill(invalid);
   const problem = page.locator('#problems button').filter({ hasText: 'quiz answer: unknown name' });
-  await expect(problem).toHaveText('Line 3:9 — quiz answer: unknown name "missing"');
+  await expect(problem).toHaveText('Line 3:9 — quiz answer: unknown name "absent"');
   await problem.click();
   await expect(page.locator('#source')).toBeFocused();
   expect(await page.locator('#source').evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(invalid.indexOf(':answer'));
-  await page.locator('#source').fill(invalid.replace('missing', '10'));
+  await page.locator('#source').fill(invalid.replace('absent', '10'));
   await expect(page.locator('#problems-title')).toHaveText('No problems');
 });
 
@@ -69,14 +69,14 @@ test('hidden quiz seed binding diagnostics navigate to the submit and clear afte
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
-  const invalid = ':::::when[0]\n:::question{type=number}\n:answer[10]\n:::\n\n::quiz-submit[Check]{seed=missing}\n:::::';
+  const invalid = ':::::when[0]\n:::question{type=number}\n:answer[10]\n:::\n\n::quiz-submit[Check]{seed=absent}\n:::::';
   await page.locator('#source').fill(invalid);
   const problem = page.locator('#problems button').filter({ hasText: 'quiz seed must name' });
   await expect(problem).toHaveText('Line 6:1 — quiz seed must name a declared calc input');
   await problem.click();
   await expect(page.locator('#source')).toBeFocused();
   expect(await page.locator('#source').evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(invalid.indexOf('::quiz-submit'));
-  await page.locator('#source').fill('```calc\ninput seed = 1\n```\n\n' + invalid.replace('missing', 'seed'));
+  await page.locator('#source').fill('```calc\ninput seed = 1\n```\n\n' + invalid.replace('absent', 'seed'));
   await expect(page.locator('#problems-title')).toHaveText('No problems');
 });
 

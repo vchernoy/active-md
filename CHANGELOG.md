@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Live chart titles: an open overflowing data table updates its accessible scroll-group name after a title-only input change, without waiting for a resize (#392).
+
 ## 0.25.0
 
 - **Calc `for` bodies, and a parse-time fix for nested loops.** `do` may be left out before a body that starts with `{`, `if` or `for`, and a body that ends in an `if` without `else` leaves the element out. Nested `for` loops no longer take exponential time to prepare. The 0.23.0 filter `if … do` keeps working, with a warning. The entries below give the details.

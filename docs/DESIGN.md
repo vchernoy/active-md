@@ -834,6 +834,8 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   numbers too without any script; browsers without `:has()` keep it for assistive technology only. The table isn't
   inside the `<details>`, because a closed `<details>` hides its content from assistive technology. A screen reader
   user meets the toggle too; it changes nothing for them, which is harmless.
+  An open overflowing table is a named keyboard scroll group; its name follows live caption changes
+  even when no resize occurs. Closed or fitting tables remain outside the tab order (#392).
 - **Output:** `<figure class="active-line" data-active-chart="line" data-active-row-* data-active-format
   data-active-min data-active-max data-active-line-values>`. `data-active-line-values` is `count|rows|series;…` (empty
   entries are gaps; a hidden series is all gaps). The x and series expressions are the data table's

@@ -61,5 +61,24 @@ test('live values in chart titles and labels update the charts and their accessi
   await expect(charts.getByRole('table', { name: 'Growth over 12 years' })).toBeAttached();
   await expect(charts.getByRole('columnheader', { name: 'Balance at 12' })).toBeAttached();
   await expect(charts.locator('.active-line-key .active-chart-label')).toHaveText('Balance at 12');
+  // A title-only change must refresh the open scroll group's name without a resize (#392).
+  const fig = charts.locator('figure.active-line');
+  const data = fig.locator('.active-line-data');
+  await data.evaluate(el => { el.style.maxWidth = '80px'; });
+  await fig.getByText('Show data').click();
+  await expect(data).toHaveAttribute('tabindex', '0');
+  await expect(data).toHaveAttribute('aria-label', 'Scrollable data: Growth over 12 years');
+  await page.getByRole('spinbutton', { name: 'Years' }).fill('13');
+  await expect(data).toHaveAttribute('aria-label', 'Scrollable data: Growth over 13 years');
+  await fig.getByText('Show data').click();
+  await page.getByRole('spinbutton', { name: 'Years' }).fill('14');
+  await expect(data).not.toHaveAttribute('tabindex');
+  await expect(data).not.toHaveAttribute('aria-label');
+  await fig.getByText('Show data').click();
+  await expect(data).toHaveAttribute('aria-label', 'Scrollable data: Growth over 14 years');
+  await data.evaluate(el => { el.style.maxWidth = ''; });
+  await expect(data).not.toHaveAttribute('tabindex');
+  await page.getByRole('spinbutton', { name: 'Years' }).fill('15');
+  await expect(data).not.toHaveAttribute('aria-label');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

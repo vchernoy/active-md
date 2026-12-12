@@ -2,8 +2,9 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.25.0
 
+- **Calc `for` bodies, and a parse-time fix for nested loops.** `do` may be left out before a body that starts with `{`, `if` or `for`, and a body that ends in an `if` without `else` leaves the element out. Nested `for` loops no longer take exponential time to prepare. The 0.23.0 filter `if … do` keeps working, with a warning. The entries below give the details.
 - Calc: nested `for` loops are prepared in time linear in their depth (#397 review). Since 0.23.0, a `for` whose source or filter held another `for` was costed three times per level, so 20 nested levels could stall `parse` for minutes; they now take milliseconds.
 - Calc: `for` bodies (#396). `do` can be left out before a body that starts with `{`, `if` or `for`, which can't continue the expression before them: `for x in xs { y = x * 2; y + 1 }`. A body that ends in an `if` without `else` leaves the element out: `for p in prices if p > 10 then p`, `for x in xs { t = x * 1.2; if t > 15 then t }` (the condition sees the body's locals), and `if … then … else if … then …` with no final `else`. That is the only place an `if` may lack `else`; in an operand, an argument, a local or a `then` branch it is a positioned error. A source that ends in `}` needs `do` before a `{` body. The 0.23.0 filter `for x in xs if c do e` keeps working, with a warning that suggests `then`, and `else` after it is an error. Documents and examples now use `then`.
 

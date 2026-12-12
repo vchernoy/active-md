@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.24.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.25.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 **[Try it live: How long will it take to fetch 1 million records?](https://vchernoy.xyz/active-md/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 
@@ -301,11 +301,11 @@ monthly = sum(expenses)
 yearly = for y in range(1, 5) do 12 * monthly * (1 + raise / 100) ^ (y - 1)
 ```
 
-:value[monthly] a month, :value[sum(yearly)]{format=fixed:0} over 5 years; :value[len(for e in expenses if e > 200 do e)] items cost more than 200, the largest :value[max(expenses)].
+:value[monthly] a month, :value[sum(yearly)]{format=fixed:0} over 5 years; :value[len(for e in expenses if e > 200 then e)] items cost more than 200, the largest :value[max(expenses)].
 ````
 
 - **Make:** `[a, b, c]`, with newlines inside `[ ]` read as spaces. `[]` (0.24.0) is the empty array, useful as a branch: `if n > 0 then range(1, n) else []`. `range(a, b)` is the whole numbers from `a` to `b`, inclusive, and empty when `b < a`. Its ends can depend on inputs, so a length can too. An array has at most 10,000 elements.
-- **Transform:** `for x in xs do E` computes `E` for each element. `do` can be left out before a body that starts with `{`, `if` or `for` (unreleased), since none of them can continue the expression before it: `for x in xs { y = x * 2; y + 1 }`. A body that ends in an `if` without `else` leaves the element out (unreleased): `for x in xs if x > 10 then x` keeps the elements above 10, and `for x in xs { t = x * 1.2; if t > 15 then t }` filters on a value the body computes. That is the only place an `if` may lack `else`: at the body's result, a block's result or the end of an `else if` chain. `x` is visible only in the body, which extends to the end of the expression, like `else`; `if`, `then`, `do` and `{` may start the next line. The 0.23.0 filter `for x in xs if C do E` still works, with a warning that suggests `then`.
+- **Transform:** `for x in xs do E` computes `E` for each element. `do` can be left out before a body that starts with `{`, `if` or `for` (0.25.0), since none of them can continue the expression before it: `for x in xs { y = x * 2; y + 1 }`. A body that ends in an `if` without `else` leaves the element out (0.25.0): `for x in xs if x > 10 then x` keeps the elements above 10, and `for x in xs { t = x * 1.2; if t > 15 then t }` filters on a value the body computes. That is the only place an `if` may lack `else`: at the body's result, a block's result or the end of an `else if` chain. `x` is visible only in the body, which extends to the end of the expression, like `else`; `if`, `then`, `do` and `{` may start the next line. The 0.23.0 filter `for x in xs if C do E` still works, with a warning that suggests `then`.
 - **Read:** `sum` and `len` of an empty array are 0; `mean`, `min` and `max` of one are errors. `min` and `max` still take several numbers, too.
 - **Where:** arrays can be document names, block locals, `if` results (every branch an array) and arguments of the functions above. Wherever a number is needed (arithmetic, `:value`, `{{…}}`, `when`, attributes, record fields), a whole array is a positioned error that suggests `sum(…)` or `len(…)`.
 - **Names:** `sum`, `len`, `mean` and `range` are still usable as names for values, and a function you define with one of these names replaces the built-in. `for` and `do` are reserved words.

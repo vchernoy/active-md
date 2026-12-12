@@ -416,6 +416,12 @@ export function remarkActive(options: ActiveOptions = {}) {
       const fail = (message: string) => { showError(node, message); node.children = []; };
       if (Object.keys(attrs).some(key => key !== 'input')) return fail('checkbox accepts only input=; defaults belong in calc');
       const def = program.arrayInputs?.find(input => input.name === name);
+      if (!def && program.broken.has(name) && program.names.get(name)?.kind === 'array') {
+        // An array input whose declaration failed: its own error is already reported; don't add a second, misleading one.
+        node.children = [];
+        node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ "${name}" has an error` }] };
+        return;
+      }
       if (!def) return fail(inputNames.has(name) ? `"${name}" is a number input; a checkbox group needs an array input, such as input ${name} = []`
         : 'checkbox input= must name a calc array input, such as input extras = []');
       const label = node.children[0];

@@ -75,6 +75,15 @@ it('takes its options as the domain of a mounted session', () => {
   live.destroy();
 });
 
+it('rejects a throwing Proxy through the mounted setter without an exception', () => {
+  const root = fixture();
+  const live = mount(root);
+  const hostile = new Proxy([20], { get(target, key, receiver) { if (key === '0') throw new Error('trap'); return Reflect.get(target, key, receiver); } });
+  expect(live.session.set('extras', hostile)).toBe('"extras" takes an array of numbers');
+  expect(checked(root)).toEqual([[10], [10]]);
+  live.destroy();
+});
+
 it.each<[string, unknown, number[]]>([
   ['a typed selection, in any order', [20, 5], [5, 20]],
   ['an empty selection', [], []],

@@ -599,7 +599,8 @@ in brackets (#85/#87, not the accessible-only bracket names of `:edit`/`:slider`
   input's domain: a value with a member that is not an option is rejected (`choose only available options`), as
   radio and select do for numbers. A rejected toggle (only the document-wide member cap can cause one) puts the
   boxes back and is announced in a polite live message tied to the fieldset by `aria-describedby`. A selection
-  the browser restored (back/forward cache) is adopted unless the host restored one. `destroy()` removes the
+  restored by the browser's form-state restoration (as when a page comes back from history) is adopted unless the
+  host restored one. `destroy()` removes the
   listeners and messages.
 - **Not in this part.** A `bool` toggle for one independent flag, string option values, binding-local reset and
   typed host persistence.

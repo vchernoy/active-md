@@ -85,12 +85,17 @@ function writeCheckboxes(group: HTMLFieldSetElement, members: readonly number[])
  * is checked here (by index, never through its methods); anything else is left to the session to reject.
  */
 function outsideCheckboxes(group: HTMLFieldSetElement, value: unknown): string | undefined {
-  if (!Array.isArray(value) || !(value.length <= MAX_ARRAY_INPUT_LENGTH)) return undefined;
+  if (!Array.isArray(value)) return undefined;
   const offered = new Set(checkboxOptions(group).map(option => Number(option.value)));
-  for (let i = 0; i < value.length; i++) {
-    const v: unknown = value[i];
-    if (typeof v === 'number' && Number.isFinite(v) && !offered.has(v === 0 ? 0 : v)) return 'choose only available options';
-  }
+  // A Proxy can throw from any read; the session then rejects the value as malformed.
+  try {
+    const length: unknown = value.length;
+    if (typeof length !== 'number' || !(length <= MAX_ARRAY_INPUT_LENGTH)) return undefined;
+    for (let i = 0; i < length; i++) {
+      const v: unknown = value[i];
+      if (typeof v === 'number' && Number.isFinite(v) && !offered.has(v === 0 ? 0 : v)) return 'choose only available options';
+    }
+  } catch { return undefined; }
   return undefined;
 }
 const radioOptions = (group: HTMLFieldSetElement) => [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')];

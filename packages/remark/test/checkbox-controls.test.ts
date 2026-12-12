@@ -56,6 +56,20 @@ it.each([
   expect((result.html.match(/type="checkbox"/g) ?? []).length).toBe(markdown.startsWith(group + '\n') || label ? 3 : 0);
 });
 
+it('reports a broken array input once, not again at its checkbox group', () => {
+  const result = renderActive('```calc\ninput bad = [1, 1]\n```\n\n:::checkbox[Bad]{input=bad}\n::option[One]{value=1}\n:::\n');
+  expect(result.messages.map(m => m.message)).toEqual(['the default has 1 more than once; an array input holds distinct values']);
+  expect(result.html).toContain('⚠ "bad" has an error');
+  expect(result.html).not.toContain('type="checkbox"');
+});
+
+it('looks up prices for option identities, as CONTROLS suggests', () => {
+  const source = '```calc\ninput extras = [1, 2]\ncost = sum(for x in extras do if x == 1 then 6 else if x == 2 then 3 else 0)\n```\n\n:::checkbox[Extras]{input=extras}\n::option[Insurance]{value=1}\n::option[Tracking]{value=2}\n::option[Same price as tracking]{value=3}\n:::\n\n:value[cost]\n';
+  const result = renderActive(source);
+  expect(result.messages).toEqual([]);
+  expect(result.html).toMatch(/<output[^>]*>9<\/output>/);
+});
+
 it('accepts 256 options and refuses more', () => {
   const options = (n: number) => Array.from({ length: n }, (_, i) => `::option[O${i}]{value=${i}}`).join('\n');
   const source = (n: number) => '```calc\ninput picks = []\n```\n\n:::checkbox[Picks]{input=picks}\n' + options(n) + '\n:::\n';

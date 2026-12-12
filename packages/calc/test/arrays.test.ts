@@ -124,6 +124,9 @@ describe('arrays: limits and errors at evaluation', () => {
 describe('arrays: errors at the author, with positions', () => {
   it('reports an array where a number is needed', () => {
     expect(onlyError('xs = [1, 2]\nv = xs + 1')).toEqual({ message: '"xs" is an array; use sum(xs), len(xs), mean(xs), min(xs) or max(xs) to get a number from it', line: 2, column: 5 });
+    // An array without a name is "this", never a made-up name such as "range(…)".
+    expect(onlyError('v = max(range(1, 3), 4)')).toEqual({ message: 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it', line: 1, column: 9 });
+    expect(onlyError('v = { ys = [1]; ys * 2 }')).toMatchObject({ message: expect.stringMatching(/^"ys" is an array; use sum\(ys\)/) });
     expect(onlyError('v = 1 + [1, 2]')).toMatchObject({ message: 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it', line: 1, column: 9 });
     // A definition whose value is an array is an array name, not an error.
     expect(program('v = [1, 2]').diagnostics).toEqual([]);
@@ -175,7 +178,9 @@ describe('arrays: errors at the author, with positions', () => {
     expect(onlyError('xs = [1]\nxs = [2]')).toMatchObject({ message: '"xs" is already defined on line 1; each name is defined once', line: 2, column: 1 });
     expect(onlyError('v = sum(for x in [1] do x + y)')).toMatchObject({ message: 'unknown name "y"' });
     // The name of a for is not visible after it.
-    expect(onlyError('v = sum(for x in [1] do x) + x')).toMatchObject({ message: expect.stringContaining('"x"') });
+    expect(onlyError('v = sum(for x in [1] do x) + x')).toMatchObject({ message: 'unknown name "x"; "x" is local to the for on line 1', line: 1, column: 30 });
+    expect(onlyError('ys = for x in [1] do x\nv = x')).toEqual({ message: 'unknown name "x"; "x" is local to the for on line 1', line: 2, column: 5 });
+    expect(onlyError('v = { b = 1; b } + b')).toMatchObject({ message: 'unknown name "b"; "b" is local to the block on line 1' });
   });
 });
 

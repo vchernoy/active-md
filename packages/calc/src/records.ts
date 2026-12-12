@@ -127,7 +127,7 @@ const ARRAY_AS_NUMBER = 'this is an array; use sum(…), len(…), mean(…), mi
 /** The document name a substituted array was read through, for messages (#376). */
 const arrayNames = new WeakMap<Expr, string>();
 function arrayAsNumber(e: Expr): string {
-  const what = arrayNames.get(e) ?? describe(e);
+  const what = arrayNames.get(e) ?? (e.kind === 'ref' ? e.name : undefined);
   return what ? `"${what}" is an array; use sum(${what}), len(${what}), mean(${what}), min(${what}) or max(${what}) to get a number from it` : ARRAY_AS_NUMBER;
 }
 

@@ -701,7 +701,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       // The source is read outside the loop; the name is visible in the filter and the body (#376).
       visit(expr.source);
       const scope: Scope = { names: new Map([[expr.name, expr.nameSpan]]), visible: new Set([expr.name]), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
-      if (context.locals && !context.locals.has(expr.name)) context.locals.set(expr.name, expr.nameSpan);
+      if (context.locals && !context.locals.has(expr.name)) { context.locals.set(expr.name, expr.nameSpan); loopNames.add(expr.nameSpan); }
       const inner: RefContext = { ...context, scope };
       if (expr.filter) collectRefs(expr.filter, refs, problems, inner);
       collectRefs(expr.body, refs, problems, inner);
@@ -794,10 +794,14 @@ function throughLocal(expr: Expr, name: string): string | undefined {
   return find(expr);
 }
 
-/** The unknown-name message, with a hint when the name exists only inside a block. */
+/** The name spans of `for` loops, so the unknown-name hint can say which construct a name belongs to (#376). */
+const loopNames = new WeakSet<Span>();
+
+/** The unknown-name message, with a hint when the name exists only inside a block or a `for`. */
 function unknownName(ref: string, locals: ReadonlyMap<string, Span>): string {
   const local = locals.get(ref);
-  return local ? `unknown name "${ref}"; "${ref}" is local to the block on line ${local.line}` : `unknown name "${ref}"`;
+  if (!local) return `unknown name "${ref}"`;
+  return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.has(local) ? 'for' : 'block'} on line ${local.line}`;
 }
 
 /**

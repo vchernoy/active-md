@@ -5,6 +5,7 @@ All three packages share one version.
 ## Unreleased
 
 - Calc: the empty array literal `[]` (#388). Before, it was an error ("an array needs at least one element"). It fits wherever any array does: `if n > 0 then range(1, n) else []`, a `for` source, `sum`/`len` (0) and `mean`/`min`/`max` (the existing empty-array errors). A name whose value is only ever `[]` gets a warning, since calc can't add to it later.
+- Playground: changing or replacing source also clears Include my values (#352), as it already cleared Include my quiz answers (#338). A share link made after editing or loading an example in place carries no `&in=` values until the box is ticked again for that document. An Edit/View switch on unchanged source keeps it.
 - Line charts: defer server SVG construction until after sanitizing, avoiding a drawing that was immediately discarded. Rendered output is unchanged (#383).
 
 - Line charts: fixed-end scales reduce the number of intervals when intermediate ticks cannot be represented distinctly, preserving both endpoints instead of repeating labels/gridlines (#383).

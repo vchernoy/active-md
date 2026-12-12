@@ -441,9 +441,18 @@ function watchScrollers(doc: HTMLElement): () => void {
     resize.observe(el);
     for (const child of el.children) resize.observe(child);
   }
+  // Live chart titles can change without resizing the table or its box (#392). Observe only captions,
+  // so updating the scroll group's attributes cannot trigger this observer again.
+  const titles = new MutationObserver(update);
+  for (const el of scrollers) {
+    if (!named(el)) continue;
+    const caption = el.closest('figure')?.querySelector('figcaption');
+    if (caption?.querySelector('[data-active-value]')) titles.observe(caption, { childList: true, characterData: true, subtree: true });
+  }
   update();
   return () => {
     resize.disconnect();
+    titles.disconnect();
     for (const el of scrollers) clear(el);
   };
 }

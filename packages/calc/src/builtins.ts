@@ -53,7 +53,7 @@ export function builtin(name: string): Builtin | undefined {
   return Object.hasOwn(BUILTINS, name) ? BUILTINS[name] : undefined;
 }
 
-export const RESERVED = new Set(['input', 'in', 'if', 'then', 'else', 'and', 'or', 'not', 'fn', 'with', 'new']);
+export const RESERVED = new Set(['input', 'in', 'if', 'then', 'else', 'and', 'or', 'not', 'fn', 'with', 'new', 'cond', 'true', 'false', 'nil', 'none', 'missing', 'end', 'def', 'for', 'do', 'const']);
 
 /** Constants are fallback names; ordinary document definitions take precedence. */
 export function constant(name: string): number | undefined {

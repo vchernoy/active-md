@@ -146,6 +146,21 @@ describe('if then else: errors and positions', () => {
     }
   });
 
+  it('says which if took a "then = …" or "else = …" line, as the words are reserved', () => {
+    const cases: [string, string, number, number?][] = [
+      ['x = if 1 then 2\nelse = 3\nv = 4', '"else" is a reserved word, so "else = …" can\'t define it; it was read as the else of the if on line 1, which has no else branch yet', 2],
+      ['x = if 1\nthen = 3\nv = 4', '"then" is a reserved word, so "then = …" can\'t define it; it was read as the then of the if on line 1, which has no then branch yet', 2],
+      ['a = 1\nx = if 1 then 2\nelse = 3\nv = 4', '"else" is a reserved word, so "else = …" can\'t define it; it was read as the else of the if on line 6, which has no else branch yet', 3, 5],
+    ];
+    for (const [text, message, line, first] of cases) {
+      const p = parse([{ id: 'b', text, ...(first ? { line: first } : {}) }]);
+      expect(errors(p), text).toEqual([expect.objectContaining({ message, span: expect.objectContaining({ line, column: 1 }) })]);
+      expect(get(p, 'v'), text).toEqual(num(4));
+    }
+    // After a complete if, the word is simply reserved.
+    expect(errors(program('x = if 1 then 2 else 3\nelse = 4')).map(d => d.message)).toEqual(['"else" is a reserved word']);
+  });
+
   it('keeps the call form\'s own errors', () => {
     expect(errors(program('v = if(1, 2)')).map(d => d.message)).toEqual(['if needs an odd number of arguments, at least 3 (including otherwise)']);
     // Empty parentheses are the call form too (#363 review).

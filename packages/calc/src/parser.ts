@@ -251,6 +251,16 @@ class ExprParser {
    * `if`. The else-branch extends to the end of the expression.
    * An `else if` chain is one multi-branch `if`, as `if(c1, a, c2, b, d)`.
    */
+  /**
+   * `then = …` or `else = …` read as part of an unfinished `if` (#361 continues it onto the next
+   * line): say that the word is reserved and which `if` took it, rather than "unexpected "="".
+   */
+  private notDefinition(token: Token, start: Token): void {
+    if (!this.isOp(this.peek(), '=') || token.t !== 'name') return;
+    const word = token;
+    const line = (this.firstLine ?? 1) + start.span.line - 1;
+    throw new ParseError(`"${word.value}" is a reserved word, so "${word.value} = …" can't define it; it was read as the ${word.value} of the if on line ${line}, which has no ${word.value} branch yet`, word.span);
+  }
   private ifThenElse(start: Token, depth: number): Expr {
     // An `else if` chain is read in a loop, not by recursion, so its length isn't bounded by the
     // nesting limit: it is one flat multi-branch if, as `if(c1, a, c2, b, d)` (#363 review).
@@ -265,10 +275,12 @@ class ExprParser {
         const call = this.isOp(open, '(') ? ', or if(condition, a, b)' : '';
         throw new ParseError(`expected "then" after the condition: if condition then a else b${call}`, then.span);
       }
+      this.notDefinition(then, start);
       const yes = this.expr(0, depth + 1);
       this.continueIf(n => this.isWord(n, 'else'));
       const otherwise = this.next();
       if (!this.isWord(otherwise, 'else')) throw new ParseError('expected "else": an if needs both branches, if condition then a else b', otherwise.span);
+      this.notDefinition(otherwise, start);
       args.push(cond, yes);
       this.continueLine();
       const before = this.pos;

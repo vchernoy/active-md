@@ -24,7 +24,7 @@ Small, safe and usable as soon as possible in both course-platform and TypeBridg
   - `:edit{input=x}`, a number box (current 0.6.0 spelling);
   - `:slider{input=x min=… max=… step=…}` (current 0.6.0 spelling; original `:input` forms remain compatible);
   - `:value[expr]{format=…}`, read-only;
-  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N` for a fraction, `pct:N` for a number already in percent). A single `|` separates the expression and format; pipes are not calc operators. Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
+  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N` for a fraction, `pct:N` for a number already in percent, `plain`/`plain:N` without digit grouping, `compact`/`compact:N` for 1.2K). A single `|` separates the expression and format; pipes are not calc operators. Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
 - **Not in v0:**
   - functions;
   - lists and tables generated from them;
@@ -406,7 +406,7 @@ session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDe
 parseExpression(program, text, id?, limits?, constants?)  // { expr?, deps, sourceDeps, diagnostics }
 evaluateExpr(expr, lookup, budget?): Result   // lookup: (name) => NameResult | undefined; session.get fits
 checkInputValue(program, name, value): string | undefined
-parseFormat(spec?: string): Format | string             // 'auto' | 'int' | 'fixed:N' | 'percent:N' | 'pct:N'; a string is an error
+parseFormat(spec?: string): Format | string             // 'auto' | 'int' | 'fixed:N' | 'percent:N' | 'pct:N' | 'plain[:N]' | 'compact[:N]'; a string is an error
 formatNumber(value: number, format?: Format, locale?: string): string
 parseUserNumber(text: string, locale?: string): number | undefined   // reader input "1 500,5" → 1500.5
 BUILTINS, DEFAULT_LIMITS
@@ -486,7 +486,7 @@ forward/back target handling. Released in 0.6.2.
 | `::meter[Label]{value=expr}` / `:meter[…]` | A native `<meter>` with the value as text (#168) | `min`, `max`, `low`, `high`, `optimum` (constants); `format` |
 | `::grid[Label]{total=n filled=expr}` | N of M as a grid of cells (#169) | `total` (1–400), `columns` (1–20), `color` |
 | `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
-| `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N`); `good`/`bad` conditions for tone (#170) |
+| `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N` \| `plain[:N]` \| `compact[:N]`); `good`/`bad` conditions for tone (#170) |
 | `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365); later also from lists (`rows=list`) | `from`, `next`, `until`, `limit`, `every`, `format`; per column `format` |
 | `:::line[Title]{from=… next=… until=… limit=…}` with `::series[Label]{value=expr}` | A line chart over generated rows (#365): one line per series on one value axis, with a data table for screen readers that "Show data" shows on screen | `from`, `next`, `until`, `limit`, `every`, `format`, `min`, `max` (constants), `x`, `xformat`, `xlabel`; per series `color`, `show` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
@@ -572,11 +572,12 @@ A slider shows its own live number after the range input. `output=none` removes
 it, for authors who show the value their own way (`:value[x]{format=…}`, or an
 `:edit` on the same input, which stays in sync). `format=` formats the built-in
 number with the same specs as `:value` and `{{…}}` (`auto`, `int`, `fixed`,
-`fixed:N`, `percent:N`, `pct:N`). `output` is accepted only on `:slider`/`::slider`
+`fixed:N`, `percent:N`, `pct:N`, `plain[:N]`, `compact[:N]`). `output` is accepted only on `:slider`/`::slider`
 (`:edit` takes `format` with its own meaning, below), `output` accepts only `none`, an unknown format is a positioned
 error, and `format` together with `output=none` is an error (it would have no
 effect). Without either attribute the output is unchanged. Legacy
-`:input[x]{widget=slider}` keeps its unformatted readout.
+`:input[x]{widget=slider}` takes `format=` for its readout too (#144); without it the readout is unchanged, and
+`format` on a legacy number box is a positioned error that points to `:edit{format=…}`.
 
 Inline, the readout sits on the text baseline, so `:slider{input=x}%` reads like
 `:slider{input=x output=none} :value[x]%`; the slider stays centred on the line
@@ -800,8 +801,10 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   label before it when they would be closer than ¾ of that gap), so labels like "2,030" don't overlap at 375 px.
 - **Value axis:** automatic from min(0, smallest) to max(0, largest), both rounded out to a step of 1, 2, 2.5 (from 25
   up) or 5 × 10ⁿ, at least a quarter of the span, giving 2–6 equal intervals. Including 0 matches bars and doesn't
-  exaggerate growth. The step is never smaller than the format can tell apart (1 for `int`, 0.01 for `fixed:2`), so
-  two labels never read the same. `min` and `max` fix an end: both give up to four equal steps, never narrower than
+  exaggerate growth. The step is never smaller than the format can tell apart (1 for `int`, 0.01 for `fixed:2`,
+  0.000001 for `auto` and `plain`, which show at most six decimals, and for `compact:N` a step that N significant
+  digits of the largest number on the axis can show: 1,000 for 12,345 with `compact`), so two labels never read the
+  same (#144, #383). `min` and `max` fix an end: both give up to four equal steps, never narrower than
   the format shows; `max` alone (> 0) counts
   round steps down from it (or those equal steps from 0 when nothing is negative); `min` alone counts round steps up.
   Values beyond a fixed end are clamped to it, as bars clamp to `max`. Ticks are always evenly spaced, so the value
@@ -841,8 +844,8 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   In forced colors the SVG keeps the series colours (like legend swatches) and draws the grid in `CanvasText`.
 - **Budget:** the data table is most of the HTML, so a chart counts `min(limit, ceil(limit / every) + 1)` rows times
   (series + 1) toward the 4,000 generated table cells per document, shared with `:::table`.
-- **Not included:** point markers (beyond dots between gaps), a second axis, grouping or locale-free number formats
-  for years (every format groups digits, so x=2026 shows as "2,026").
+- **Not included:** point markers (beyond dots between gaps) and a second axis. Years read 2026 with `xformat=plain`
+  (#144).
 
 ### Flowcharts (#162)
 

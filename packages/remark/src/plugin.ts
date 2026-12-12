@@ -287,7 +287,14 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (node.type === 'leafDirective' && node.name === 'grid') { grid(node); return undefined; }
       if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) { shape(node, node.name as ShapeKind); return undefined; }
       if (node.type === 'containerDirective' && isChoice(node)) { choice(node); return undefined; }
-      if (node.type === 'textDirective' && node.name === 'input') { input(node, attrs); return undefined; }
+      if (node.type === 'textDirective' && node.name === 'input') {
+        // Legacy :input (#144): format= formats a slider's readout, as on :slider; a number box keeps its plain field.
+        const spec = attrs.format;
+        if (spec !== undefined && attrs.widget !== 'slider') showError(node, 'format on :input formats a slider\'s number (widget=slider); for a formatted number box use :edit{input=… format=…}');
+        else if (spec !== undefined && typeof parseFormat(spec ?? undefined) === 'string') showError(node, parseFormat(spec ?? undefined) as string);
+        else input(node, attrs);
+        return undefined;
+      }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
         if (!attrs.input?.trim()) showError(node, `${node.name} needs input= naming a declared calc input`);
         else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', ...(node.name === 'slider' ? ['output'] : [])].includes(key)))
@@ -1704,10 +1711,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (label) children.push({ type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: label }] });
       children.push({ type: 'element', tagName: 'input', properties: props, children: [] });
       // The slider's own live number, unless the author hides it (output=none) to show it their own way.
-      // Only the readable :slider accepts output/format (validated by its caller); legacy :input keeps its readout.
+      // :slider accepts output and format, legacy :input{widget=slider} format (#144); both are validated by the caller.
       const readable = node.name === 'slider';
       if (widget === 'slider' && !(readable && attrs.output === 'none')) {
-        const spec = readable ? attrs.format ?? undefined : undefined;
+        const spec = readable || node.name === 'input' ? attrs.format ?? undefined : undefined;
         const format = parseFormat(spec);
         children.push({ type: 'element', tagName: 'output', properties: { className: ['active-value'], dataActiveValue: name, ...(spec ? { dataActiveFormat: spec } : {}), ariaLive: 'polite' }, children: [{ type: 'text', value: formatNumber(shown, typeof format === 'string' ? undefined : format, options.locale) }] });
       }

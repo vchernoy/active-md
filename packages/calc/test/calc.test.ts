@@ -194,6 +194,26 @@ describe('format', () => {
     expect(parseFormat('pct:16')).toMatch(/pct:N for a number already in percent/);
   });
 
+  it('parses and formats plain and compact (#144)', () => {
+    expect(parseFormat('plain')).toEqual({ kind: 'plain' });
+    expect(parseFormat('plain:2')).toEqual({ kind: 'plain', digits: 2 });
+    expect(parseFormat('compact')).toEqual({ kind: 'compact', digits: 2 });
+    expect(parseFormat('compact:3')).toEqual({ kind: 'compact', digits: 3 });
+    expect(parseFormat('compact:0')).toMatch(/1 to 15 for compact/);
+    expect(parseFormat('plain:16')).toMatch(/unknown format/);
+    // plain: auto or fixed:N without digit grouping (a year reads 2026, not 2,026).
+    expect(formatNumber(2026, { kind: 'plain' }, 'en-US')).toBe('2026');
+    expect(formatNumber(1234567.25, { kind: 'plain' }, 'en-US')).toBe('1234567.25');
+    expect(formatNumber(1234567.891, { kind: 'plain', digits: 2 }, 'de-DE')).toBe('1234567,89');
+    expect(formatNumber(-0.0001, { kind: 'plain', digits: 2 }, 'en-US')).toBe('0.00');
+    // compact: N significant digits in the locale's short words.
+    expect(formatNumber(1234, { kind: 'compact', digits: 2 }, 'en-US')).toBe('1.2K');
+    expect(formatNumber(1234567, { kind: 'compact', digits: 3 }, 'en-US')).toBe('1.23M');
+    expect(formatNumber(950, { kind: 'compact', digits: 2 }, 'en-US')).toBe('950');
+    expect(formatNumber(-0.001, { kind: 'compact', digits: 2 }, 'en-US')).toBe('-0.001');
+    expect(formatNumber(1234567, { kind: 'compact', digits: 2 }, 'ru-RU')).toBe(formatNumber(1.2e6, { kind: 'compact', digits: 2 }, 'ru-RU'));
+  });
+
   it('formats a number already in percent with pct (#144)', () => {
     expect(formatNumber(60, { kind: 'pct', digits: 0 }, 'en-US')).toBe('60%');
     expect(formatNumber(7.25, { kind: 'pct', digits: 1 }, 'en-US')).toBe('7.3%');

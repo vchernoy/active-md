@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Number formats (#144): `plain` and `plain:N` are `auto` and `fixed:N` without digit grouping, so a year reads 2026, not 2,026 (`:::line{x=… xformat=plain}`). `compact` and `compact:N` write large numbers short in the locale's words (1.2K, 3.4M, "1,2 млн") with N significant digits (2 by default, 1 to 15). Both work everywhere a format does: `:value`, `{{… | fmt}}`, slider readouts, charts, tables and line charts (`:edit` boxes keep `int` and `fixed:N`). Legacy `:input[x]{widget=slider}` takes `format=` for its readout, like `:slider`; on a legacy number box it is a positioned error pointing to `:edit{format=…}`. Line charts (#383): the value axis never steps by less than the format shows for `auto` and `plain` (0.000001) or for `compact` (relative to the largest number), so tiny values no longer get several gridlines labeled "0". Currency formats are not included: they need a currency and locale policy.
+
 - Line charts: defer server SVG construction until after sanitizing, avoiding a drawing that was immediately discarded. Rendered output is unchanged (#383).
 
 - Line charts: fixed-end scales reduce the number of intervals when intermediate ticks cannot be represented distinctly, preserving both endpoints instead of repeating labels/gridlines (#383).

@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderActive } from '../src/index.js';
-import { MAX_TABLE_CELLS, generatedLine, lineDrawing, lineScale, lineValuesAttribute, niceStep, parseLineValues, scaleAt, stepFloor, svgMarkup, xTicks, type LineTemplate } from '../src/generator.js';
-import type { Result, RowsResult } from '@vchernoy/calc';
+import { MAX_TABLE_CELLS, generatedLine, lineDrawing, lineScale, lineValuesAttribute, niceStep, parseLineValues, scaleAt, scaleFloor, stepFloor, svgMarkup, xTicks, type LineTemplate } from '../src/generator.js';
+import { formatNumber, parseFormat, type Format, type Result, type RowsResult } from '@vchernoy/calc';
 
 /** Generated line charts (#365, part 2): the shared pieces, and :::line at render. */
 
@@ -31,7 +31,25 @@ describe('scale', () => {
     expect(stepFloor({ kind: 'fixed', digits: 2 })).toBe(0.01);
     expect(stepFloor({ kind: 'pct', digits: 0 })).toBe(1);
     expect(stepFloor({ kind: 'percent', digits: 1 })).toBeCloseTo(0.001);
-    expect(stepFloor({ kind: 'auto' })).toBe(0);
+    // auto and plain show at most six decimals; compact:N follows the largest number's size (#144, #383).
+    expect(stepFloor({ kind: 'auto' })).toBe(1e-6);
+    expect(stepFloor({ kind: 'plain' })).toBe(1e-6);
+    expect(stepFloor({ kind: 'plain', digits: 1 })).toBe(0.1);
+    expect(stepFloor({ kind: 'compact', digits: 2 }, 12345)).toBe(1000);
+    expect(stepFloor({ kind: 'compact', digits: 3 }, 12345)).toBe(100);
+    expect(stepFloor({ kind: 'compact', digits: 2 }, 0)).toBe(0);
+  });
+
+  it('never gives two value labels the same text, for tiny values and compact numbers (#383)', () => {
+    const labels = (values: number[], spec: string, min?: number, max?: number) => {
+      const format = parseFormat(spec) as Format;
+      return lineScale(values, min, max, scaleFloor(format, values, min, max)).ticks.map(v => formatNumber(v, format, 'en-US'));
+    };
+    const distinct = (texts: string[]) => new Set(texts).size === texts.length;
+    for (const [values, spec] of [[[1e-8, 2e-8], 'auto'], [[3e-7], 'plain'], [[1000, 1050], 'compact'], [[12345, 12399], 'compact'], [[9_950_000, 9_990_000], 'compact:3'], [[0.0001, 0.0004], 'compact']] as const)
+      expect(distinct(labels([...values], spec)), `${spec} ${values}`).toBe(true);
+    expect(distinct(labels([1205], 'compact', 1200))).toBe(true);
+    expect(labels([1e-8, 2e-8], 'auto')).toEqual(['0', '0.000001']);
   });
 
   it('runs from min(0, smallest) to max(0, largest), rounded out to round ticks', () => {
@@ -257,6 +275,14 @@ describe(':::line', () => {
     const f = dom(render(LINE('from=y0 next="step(row)" until="row.year >= 1" limit=5 x="row.year / 4" xformat=fixed:2', '::series[P]{value=row.paid}')).html);
     expect([...f.querySelectorAll('thead th')].map(th => [th.textContent, th.getAttribute('data-active-format')])).toEqual([['x', 'fixed:2'], ['P', null]]);
     expect([...f.querySelectorAll('tbody th')].map(th => th.textContent)).toEqual(['0.00', '0.25']);
+    // A year in x reads 2026, not 2,026, with xformat=plain (#144, #383); compact shortens the value axis.
+    const y = dom(render(LINE('from=y0 next="step(row)" until="row.year >= 1" limit=5 x="2026 + row.year" xformat=plain format=compact', '::series[P]{value=row.paid}')).html);
+    expect([...y.querySelectorAll('tbody th')].map(th => th.textContent)).toEqual(['2026', '2027']);
+    expect([...y.querySelectorAll('.active-line-x span span')].map(s => s.textContent)).toEqual(['2026', '2027']);
+    const yLabels = [...y.querySelectorAll('.active-line-y > span')].map(s => s.textContent);
+    expect(yLabels.length).toBeGreaterThan(1);
+    expect(new Set(yLabels).size).toBe(yLabels.length);
+    expect(yLabels.some(t => /K$/.test(t ?? ''))).toBe(true);
   });
 
   it('breaks a line where a value fails, reports it at the series line, and keeps drawing the rest', () => {
@@ -307,8 +333,8 @@ describe(':::line', () => {
     ['next="step(row)" limit=5', 'a generated line chart needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)"'],
     ['from=y0 next="step(row)" limit=5 every=9', 'every must be a whole number from 1 to limit'],
     ['from=y0 next="step(row)" limit=5 labels=none', 'line accepts only from, next, until, limit, every, format, min, max, x, xformat and xlabel'],
-    ['from=y0 next="step(row)" limit=5 format=nope', 'unknown format "nope" (use auto, int, fixed:N, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15)'],
-    ['from=y0 next="step(row)" limit=5 xformat=nope', 'xformat: unknown format "nope" (use auto, int, fixed:N, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15)'],
+    ['from=y0 next="step(row)" limit=5 format=nope', 'unknown format "nope" (use auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15, or 1 to 15 for compact)'],
+    ['from=y0 next="step(row)" limit=5 xformat=nope', 'xformat: unknown format "nope" (use auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15, or 1 to 15 for compact)'],
     ['from=y0 next="step(row)" limit=5 max=0', 'max must be greater than 0 (the scale starts at 0 or below); give min too for a scale below 0'],
     ['from=y0 next="step(row)" limit=5 min=5 max=5', 'min must be less than max'],
     ['from=y0 next="step(row)" limit=5 max=years', 'max needs a finite numeric constant proven within calc limits'],

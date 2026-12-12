@@ -237,12 +237,25 @@ export function lineCells(t: LineTemplate): string[] {
 const clean = (n: number) => { const r = Number(n.toPrecision(12)); return Object.is(r, -0) ? 0 : r; };
 const round4 = (n: number) => { const r = Math.round(n * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
 
-/** The smallest tick step a format can tell apart (1 for int, 0.01 for fixed:2 …), so two ticks never show the same text. */
-export function stepFloor(format: Format): number {
+/**
+ * The smallest tick step a format can tell apart (1 for int, 0.01 for fixed:2 …), so two ticks never show the same
+ * text. `auto` and `plain` show at most six decimals (#383). `compact:N` shows N significant digits, so its floor
+ * follows the size of the largest number on the axis (`magnitude`): for 12,345 with compact (2 digits), 1,000.
+ */
+export function stepFloor(format: Format, magnitude = 0): number {
   if (format.kind === 'int') return 1;
   if (format.kind === 'fixed' || format.kind === 'pct') return 10 ** -format.digits;
   if (format.kind === 'percent') return 10 ** -(format.digits + 2);
-  return 0;
+  if (format.kind === 'plain' && format.digits !== undefined) return 10 ** -format.digits;
+  if (format.kind === 'compact') return magnitude > 0 && Number.isFinite(magnitude) ? 10 ** (Math.floor(Math.log10(magnitude)) - format.digits + 1) : 0;
+  return 1e-6;
+}
+
+/** The step floor of a line chart's value axis: the format's, for the largest of the values and the fixed ends. */
+export function scaleFloor(format: Format | string, values: readonly number[], min?: number, max?: number): number {
+  if (typeof format === 'string') return 0;
+  const magnitude = [...values, min ?? 0, max ?? 0].reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  return stepFloor(format, magnitude);
 }
 
 /** A round tick step of at least `raw` (and `floor`): 1, 2, 2.5 (from 25 up) or 5 times a power of ten. */
@@ -485,7 +498,7 @@ export function generatedLine(t: LineTemplate, result: RowsResult, shows: readon
     return (r as { value: number }).value;
   }));
   const finite = values.flat().filter((v): v is number => v !== undefined);
-  const scale = finite.length ? lineScale(finite, o.min, o.max, stepFloor(o.format)) : undefined;
+  const scale = finite.length ? lineScale(finite, o.min, o.max, scaleFloor(o.format, finite, o.min, o.max)) : undefined;
   const data: LineData = { count: result.count, rows: result.shown, values };
   const labeled = xTicks(result.shown, result.count);
   const slots: (string | undefined)[] = Array.from({ length: result.count }, () => undefined);

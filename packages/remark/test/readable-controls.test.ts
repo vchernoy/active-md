@@ -121,3 +121,28 @@ it('a run broken by a when block or prose makes separate groups (#189)', () => {
   const doc = new JSDOM(renderActive(source).html).window.document;
   expect([...doc.querySelectorAll('div.active-control-group')].map(group => group.textContent)).toEqual(['AB', 'CD']);
 });
+
+it('formats a legacy :input slider readout with format=, and rejects it elsewhere (#144)', () => {
+  const big = '```calc\ninput n = 1500 in 0..1000000\ninput r = 8 in 0..100\n```\n\n';
+  expect(renderActive(big + ':input[n]{widget=slider format=compact}').html).toContain('data-active-format="compact" aria-live="polite">1.5K</output>');
+  expect(renderActive(big + ':input[r]{widget=slider format=pct}').html).toBe(renderActive(big + ':slider{input=r format=pct}').html);
+  for (const [directive, message] of [
+    [':input[n]{format=compact}', /formats a slider's number/],
+    [':input[n]{widget=slider format=money}', /unknown format "money"/],
+  ] as const) {
+    const result = renderActive(big + directive);
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]).toMatchObject({ line: 6, column: 1, message: expect.stringMatching(message) });
+  }
+  // Without format=, the legacy readout is unchanged.
+  expect(renderActive(big + ':input[n]{widget=slider}').html).toContain('aria-live="polite">1,500</output>');
+});
+
+it('shows plain and compact numbers in values and math (#144)', () => {
+  const doc = '```calc\nyear = 2026\nbig = 1234567\n```\n\n:value[year]{format=plain} :value[big]{format=compact} $${{big | compact:3}}$$';
+  const result = renderActive(doc);
+  expect(result.messages).toEqual([]);
+  expect(result.html).toContain('>2026</output>');
+  expect(result.html).toContain('>1.2M</output>');
+  expect(result.html).toContain('{1.23\\text{M}}');
+});

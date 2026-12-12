@@ -294,6 +294,11 @@ The following v1–v3 entries are proposals unless already described above:
 | Shapes in one drawing | 600 | `visuals.ts` |
 | Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
 
+Grid cells count toward the document budget in source order, including grids inside
+`when` branches. Even a constant-false branch consumes cells before it is removed,
+so it can cause a later visible grid to exceed the budget. A grid rejected before
+its cells are created consumes none of the budget.
+
 **Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. User functions are in 0.20.0.
 
 Quiz metadata has its own budgets (§7, normalized quiz metadata).

@@ -303,6 +303,21 @@ insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members
   and that input keeps its default; the other entries are restored. Hosts that persist or share numeric-only
   snapshots (such as numeric sidecars and share links) need a versioned typed format before they carry array
   inputs; until then they persist nothing for them, and readers get the authored default.
+
+  `inputValues()` therefore **drops array inputs without saying so**. That deviates from
+  [CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md), which recommends that typed programs fail clearly on a
+  legacy path. It is accepted for now because no host loses data it could keep before: a document only has array
+  inputs once its author writes one, hosts pin an ActiveMD version and opt in when they upgrade, and typed
+  persistence and sharing are follow-up work. A host checklist:
+
+  1. Before persisting or sharing reader values through `inputValues()`, check `program.arrayInputs?.length`
+     (or compare with `allInputValues()`). When a document has array inputs, don't claim its state is saved or
+     shared: say those choices are not kept, or don't offer the action for it.
+  2. Decide whether values differ from their defaults (to show a Reset button, an "edited" mark or a
+     dirty flag) from `allInputValues()`, not `inputValues()`. Otherwise a change made only with checkboxes
+     looks like no change, and the Reset button stays hidden.
+  3. Restore with `initialInputs` from either map. A numeric map from before an input became an array is safe:
+     that entry is skipped.
 - **Quizzes.** A quiz snapshot holds numeric inputs only. A quiz answer or condition that reads an array input is a
   positioned render error, and the runtime leaves such a group inert, as it does a group whose questions show a
   value that reads one.

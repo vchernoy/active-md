@@ -19,9 +19,9 @@ export type Session = {
    */
   inputValues(): ReadonlyMap<string, number>;
   /**
-   * Current value of every input, in declaration order (numeric inputs first, then array inputs):
-   * numbers, and for array inputs (#86) their canonical value, a frozen array of distinct numbers in
-   * ascending order. A new map each call.
+   * Current value of every input: the numeric inputs in declaration order, then the array inputs (#86) in
+   * declaration order, each as its canonical value, a frozen array of distinct numbers in ascending order.
+   * A new map each call.
    */
   allInputValues(): ReadonlyMap<string, InputValue>;
   /**

@@ -149,6 +149,26 @@ describe('formulas and sessions', () => {
     expect(s.set('a8', full.slice(0, 51))).toBe(`array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} values in one document`);
   });
 
+  it('applies the document cap to pure evaluate() overrides, in declaration order', () => {
+    const p = program(Array.from({ length: 9 }, (_, i) => `input a${i} = []\nn${i} = len(a${i})`).join('\n'));
+    const full = Array.from({ length: 250 }, (_, i) => i);
+    const values = new Map<string, readonly number[]>(Array.from({ length: 9 }, (_, i) => [`a${i}`, full]));
+    const results = evaluate(p, values);
+    expect(Array.from({ length: 9 }, (_, i) => results.get(`n${i}`))).toEqual([
+      ...Array.from({ length: 8 }, () => ({ kind: 'value', value: 250 })), { kind: 'value', value: 0 }]);
+  });
+
+  it('turns a throwing Proxy into an error instead of an exception', () => {
+    const p = program(ORDER);
+    const s = createSession(p);
+    const throwing = (key: string) => new Proxy([10], { get(target, k, receiver) { if (k === key) throw new Error('trap'); return Reflect.get(target, k, receiver); } });
+    expect(s.set('extras', throwing('length'))).toBe('"extras" takes an array of numbers');
+    expect(s.set('extras', throwing('0'))).toBe('"extras" takes an array of numbers');
+    expect(checkInputValue(p, 'extras', throwing('0'))).toBe('"extras" takes an array of numbers');
+    expect(evaluate(p, new Map([['extras', throwing('length')]])).get('extrasTotal')).toEqual({ kind: 'value', value: 30 });
+    expect(s.allInputValues().get('extras')).toEqual([10, 20]);
+  });
+
   it('resets array inputs to fresh defaults, including an empty default, as one change', () => {
     const s = createSession(program('input picked = []\ninput extras = [10, 20]\ninput qty = 1\nn = len(picked) + len(extras) + qty'));
     s.set('picked', [5]); s.set('extras', []); s.set('qty', 4);

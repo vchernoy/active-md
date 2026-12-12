@@ -1,5 +1,5 @@
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, type ArrayInput, type Expr, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayInput, type Expr, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
@@ -392,14 +392,20 @@ export function checkInputValue(program: Program, name: string, value: InputValu
  * range, or too many members rejects the whole value; nothing is silently dropped.
  */
 export function canonicalInputArray(input: ArrayInput, value: unknown): readonly number[] | string {
-  if (!Array.isArray(value)) return `"${input.name}" takes an array of numbers`;
-  const length = value.length;
-  if (!Number.isSafeInteger(length) || length > MAX_ARRAY_INPUT_LENGTH) return `choose at most ${MAX_ARRAY_INPUT_LENGTH} values`;
+  const malformed = `"${input.name}" takes an array of numbers`;
+  if (!Array.isArray(value)) return malformed;
   const out: number[] = [];
-  for (let i = 0; i < length; i++) {
-    const v: unknown = value[i];
-    if (typeof v !== 'number' || !Number.isFinite(v)) return 'each value must be a finite number';
-    out.push(v === 0 ? 0 : v);
+  // A Proxy passes Array.isArray and can throw from any read: that is a malformed value, never an exception.
+  try {
+    const length: unknown = value.length;
+    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length > MAX_ARRAY_INPUT_LENGTH) return `choose at most ${MAX_ARRAY_INPUT_LENGTH} values`;
+    for (let i = 0; i < length; i++) {
+      const v: unknown = value[i];
+      if (typeof v !== 'number' || !Number.isFinite(v)) return 'each value must be a finite number';
+      out.push(v === 0 ? 0 : v);
+    }
+  } catch {
+    return malformed;
   }
   out.sort((a, b) => a - b);
   for (let i = 1; i < out.length; i++) if (out[i] === out[i - 1]) return `${out[i]} is chosen more than once`;
@@ -432,10 +438,15 @@ export function evaluate(program: Program, values: ReadonlyMap<string, InputValu
   for (const [name, d] of program.broken) results.set(name, { kind: 'error', message: d.message, span: d.span });
   const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
   // Array inputs (#86): a valid override is used in its canonical form, anything else gives the default.
+  // Overrides are taken in declaration order while all array inputs together stay within the document cap,
+  // as session.set does; one that would exceed it gives the default.
   const arrays = new Map<string, readonly number[]>();
+  let members = (program.arrayInputs ?? []).reduce((n, input) => n + input.default.length, 0);
   for (const input of program.arrayInputs ?? []) {
     const v = values.has(input.name) ? canonicalInputArray(input, values.get(input.name)) : input.default;
-    arrays.set(input.name, typeof v === 'string' ? input.default : v);
+    const fits = typeof v !== 'string' && members - input.default.length + v.length <= MAX_ARRAY_INPUT_TOTAL;
+    if (fits) members += v.length - input.default.length;
+    arrays.set(input.name, fits ? v : input.default);
   }
   for (const def of program.definitions) results.set(def.name, evaluateDefinition(program, def.name, results, values, budget, arrays));
   return results;

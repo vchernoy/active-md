@@ -383,3 +383,15 @@ describe('scrollers (#372)', () => {
     expect(html).not.toMatch(/tabindex/i);
   });
 });
+
+describe('a failing bar-level show= (#374 review)', () => {
+  it('keeps the bar and its warning when all its segments are hidden', () => {
+    const md = '```calc\ninput on = 0 in 0..1\n```\n\n:::bars[S]\n::bar[A]{show=on}\n::segment[X]{value=1}\n::bar[B]{show="1/0"}\n::segment[X]{value=2 show=on}\n:::\n';
+    const d = doc(renderActive(md, { locale: 'en-US' }).html);
+    const items = [...d.querySelectorAll<HTMLElement>('.active-bars-list > li')];
+    expect(items.map(li => li.hasAttribute('hidden'))).toEqual([true, false]);
+    expect(items[1]!.textContent).toContain('⚠ show:');
+    expect(d.querySelector('.active-bars-list')!.hasAttribute('hidden')).toBe(false);
+    expect(d.querySelector('.active-chart-status')?.hasAttribute('hidden')).toBe(true);
+  });
+});

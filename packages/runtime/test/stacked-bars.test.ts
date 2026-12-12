@@ -229,7 +229,7 @@ describe('all-hidden charts, huge totals and scrollers (#372)', () => {
       expect([columns.getAttribute('tabindex'), flow.getAttribute('tabindex')]).toEqual(['0', '0']);
       // Horizontal rows never scroll sideways; they aren't watched.
       expect(rows.hasAttribute('tabindex')).toBe(false);
-      expect([flow.getAttribute('role'), flow.getAttribute('aria-label')]).toEqual(['group', 'Scrollable flowchart']);
+      expect([flow.getAttribute('role'), flow.getAttribute('aria-label')]).toEqual(['group', 'Scrollable flowchart: F']);
       expect(columns.getAttribute('aria-label')).toBe('Bar chart: V');
       wide = false;
       observers.forEach(o => o.callback());
@@ -244,4 +244,18 @@ describe('all-hidden charts, huge totals and scrollers (#372)', () => {
       globalThis.ResizeObserver = original;
     }
   });
+});
+
+it('keeps a bar whose own show= fails, even when all its segments are hidden (#374 review)', () => {
+  const md = '```calc\ninput on = 1 in 0..1\n```\n\n:edit{input=on}\n\n:::bars[S]\n::bar[A]{show=on}\n::segment[X]{value=1}\n::bar[B]{show="1/0"}\n::segment[X]{value=2 show=on}\n:::\n';
+  const { host, set, rows } = setup(md);
+  set('on', '0');
+  const b = rows()[1]!;
+  expect(b.hidden).toBe(false);
+  expect(b.textContent).toContain('⚠ show:');
+  expect(host.querySelector<HTMLElement>('.active-bars-list')!.hidden).toBe(false);
+  // The live markup matches a fresh server render with on = 0.
+  const fresh = document.createElement('div');
+  fresh.innerHTML = renderActive(md.replace('input on = 1', 'input on = 0'), { locale: 'en-US' }).html;
+  expect(fresh.querySelectorAll<HTMLElement>('.active-bars-list > li')[1]!.hidden).toBe(false);
 });

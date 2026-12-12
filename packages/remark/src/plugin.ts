@@ -687,8 +687,9 @@ export function remarkActive(options: ActiveOptions = {}) {
       const texts = state ? stackTexts(state, visible, names, stack, format, options.locale) : { totals: items.map(() => ''), parts: items.map(() => names.map(() => '')) };
       if (state?.kind === 'error') report({ message: `bar "${items[state.bar]!.label}", segment "${names[state.segment]}": ${state.message}`, severity: 'error' }, at(items[state.bar]!.segments[state.segment]!.node));
       const span = (className: string[], value: string, extra: Record<string, unknown> = {}): ElementContent => ({ type: 'element', tagName: 'span', properties: { className, ...extra }, children: [{ type: 'text', value }] });
-      // A bar with every segment hidden is hidden as a whole (#372).
-      const rowShown = visible.map(row => row.some(Boolean));
+      // A bar with every segment hidden is hidden as a whole (#372), unless its own show= failed: the error
+      // keeps it shown with its ⚠ note, like every other show= error (#374 review).
+      const rowShown = visible.map((row, b) => row.some(Boolean) || !!barShows[b]!.problem);
       const list: ElementContent[] = items.map((item, b) => {
         const failed = state?.kind === 'error' && state.bar === b;
         // A show= that failed keeps its item shown; the bar's text says so.

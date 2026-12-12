@@ -420,7 +420,12 @@ function watchScrollers(doc: HTMLElement): () => void {
     for (const el of scrollers) {
       if (!(el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)) { clear(el); continue; }
       el.tabIndex = 0;
-      if (flow(el)) { el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Scrollable flowchart'); }
+      if (flow(el)) {
+        // Name it after its chart, so several flowcharts on a page are told apart (#374 review).
+        const title = el.closest('figure')?.querySelector('figcaption')?.textContent?.trim();
+        el.setAttribute('role', 'group');
+        el.setAttribute('aria-label', title ? `Scrollable flowchart: ${title}` : 'Scrollable flowchart');
+      }
     }
   };
   // The scroller's own size, and its content's: a column hidden by show=, a label's text or a font changes the width.
@@ -885,7 +890,8 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
         const layout = state.kind === 'ok' ? stackLayout(state.values, visible, stack, max) : undefined;
         key.forEach((li, s) => { li.hidden = !visible.some(row => row[s]); });
         // A bar with every segment hidden is hidden as a whole (#372).
-        const rowShown = visible.map(row => row.some(Boolean));
+        // Hidden when every segment is hidden, unless the bar's own show= failed (#374 review).
+        const rowShown = visible.map((row, b) => row.some(Boolean) || barShows[b]?.kind === 'error');
         bars.forEach((bar, b) => {
           bar.li.hidden = !rowShown[b];
           bar.parts.forEach((el, s) => {

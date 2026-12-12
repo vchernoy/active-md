@@ -726,7 +726,7 @@ that keeps the chart invariants: bounded work, sanitized HTML, and an SVG built 
   with 3em gaps; with `direction=right` the figure gets `active-flow-right` and CSS swaps rows and columns
   (layer gaps are 5em there, slot gaps 2em). A margin after the last slot holds back edges. The figure scrolls
   sideways inside itself (`overflow-x: auto`), never the page. While it overflows, the runtime makes the scroller a
-  tab stop named "Scrollable flowchart" (`role="group"`), as for vertical columns (#372).
+  tab stop named "Scrollable flowchart: <title>" (`role="group"`), as for vertical columns (#372).
 - **Edges:** one `aria-hidden` SVG over the grid, whose viewBox is the grid in em with `width`/`height` in em,
   so the scale is uniform and arrowheads keep their shape. Lines start at the source's center (under the opaque
   node) and end at the target's border, computed for each shape. Outgoing edges leave at ports spread along the

@@ -5,6 +5,7 @@ All three packages share one version.
 ## Unreleased
 
 - Live chart titles: an open overflowing data table updates its accessible scroll-group name after a title-only input change, without waiting for a resize (#392).
+- Live chart labels (#392): a stacked chart's segment labels count toward the 256 label expressions, and are reported, once instead of once per bar. A `:value` in a chart label that doesn't compile is now reported inside a hidden `when` too, like an invalid `{{…}}`. Diagnostics name a live label by its source rather than its current text. Rendered HTML is unchanged.
 
 ## 0.25.0
 

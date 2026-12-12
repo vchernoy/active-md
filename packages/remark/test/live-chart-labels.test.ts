@@ -116,3 +116,53 @@ it('keeps option and control labels constant: a :value in them still warns', () 
     [12, 14, expect.stringContaining(':value does not run inside a label')],
   ]);
 });
+
+// #392 follow-ups.
+
+it('charges and reports a repeated stacked segment label once, for the legend, not once per bar', () => {
+  const bar = (b: number) => `::bar[B${b}]\n::segment[Saved {{years}}]{value=1}\n::segment[Growth :value[years / 0]]{value=2}\n`;
+  const stacked = `:::bars[Money]\n${Array.from({ length: 24 }, (_, b) => bar(b)).join('')}:::\n`;
+  const { doc, messages } = render(stacked);
+  // The failing value is reported once, at bar 0's segment.
+  expect(messages).toEqual([{ line: 10, column: 18, message: 'chart label: years / 0: division by zero', severity: 'error' }]);
+  expect(doc.querySelectorAll('.active-bars-list > li').length).toBe(24);
+  // The chart uses 2 of the 256 label expressions, so 127 pies of 2 each still fit.
+  const pie = (i: number) => `:::pie[P${i} :value[years] {{years}}]\n::slice[A]{value=1}\n:::\n`;
+  const many = render(stacked + '\n' + Array.from({ length: 127 }, (_, i) => pie(i)).join('\n'));
+  expect(many.messages.filter(m => m.message.includes('256 label expressions'))).toEqual([]);
+  const over = render(stacked + '\n' + Array.from({ length: 127 }, (_, i) => pie(i)).join('\n') + '\n::edit[{{k}}]{input=years}\n');
+  expect(over.messages.filter(m => m.message.includes('256 label expressions')).length).toBe(1);
+});
+
+it('still requires later bars to repeat the segment labels, by source', () => {
+  const md = ':::bars[Money]\n::bar[A]\n::segment[Saved {{years}}]{value=1}\n::bar[B]\n::segment[Saved {{ years }}]{value=3}\n:::\n';
+  expect(render(md).messages).toEqual([{ line: 11, column: 1, message: 'bar "B" must have the same segments as bar "A", in the same order (Saved {{years}}), so the chart has one legend', severity: 'error' }]);
+});
+
+it('reports compile errors in a hidden branch\'s chart labels, for :value as for {{…}}', () => {
+  const { doc, messages } = render('::::when[years > 30]\n:::pie[Pie :value[nope] {{years}}]\n::slice[A {{nope2}} {{years}}]{value=1}\n:::\n::::\n');
+  expect(messages.map(m => [m.line, m.column, m.message])).toEqual([
+    [8, 12, expect.stringContaining('chart label: unknown name "nope"')],
+    [9, 1, expect.stringContaining('chart label: unknown name "nope2"')],
+  ]);
+  // A value that compiles still renders empty until the branch is shown.
+  expect(doc.querySelector('figcaption .active-value')!.textContent).toBe('');
+});
+
+it('names a live label by its source in messages, not by its current text', () => {
+  const pie = render(':::pie[Pie]\n::slice[A :value[years / 0]]{value=nope}\n:::\n');
+  expect(pie.messages.map(m => m.message)).toEqual([
+    'chart label: years / 0: division by zero',
+    expect.stringMatching(/^slice "A :value\[years \/ 0\]": unknown name "nope"/),
+  ]);
+  const line = render(':::line[After {{years}}]{from=y0 next="row with { year: row.year + 1 }" until="row.year >= 1" limit=5}\n::series[S {{years}}]{value=row.nope}\n:::\n');
+  expect(line.messages.map(m => m.message)).toEqual([expect.stringMatching(/^line "After \{\{years\}\}", series "S \{\{years\}\}": /)]);
+  const segments = render(':::bars[Money]\n::bar[A {{years}}]\n::segment[S {{years}}]{value=1}\n::segment[S {{years}}]{value=2}\n:::\n');
+  expect(segments.messages.map(m => m.message)).toEqual(['segment "S {{years}}" appears twice in bar "A {{years}}"; the segments of a bar need different labels']);
+});
+
+it('accepts a live label and a constant one that currently read the same: labels are compared by source', () => {
+  const { doc, messages } = render(':::line[L]{from=y0 next="row with { year: row.year + 1 }" until="row.year >= 1" limit=5}\n::series[S {{years}}]{value=row.balance}\n::series[S 25]{value=row.balance}\n:::\n');
+  expect(messages).toEqual([]);
+  expect([...doc.querySelectorAll('thead th')].map(el => el.textContent)).toEqual(['Row', 'S 25', 'S 25']);
+});

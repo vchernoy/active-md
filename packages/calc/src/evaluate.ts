@@ -1,11 +1,16 @@
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { DEFAULT_LIMITS, type Expr, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, type ArrayInput, type Expr, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
 
-/** A name's current result; `session.get` fits, so a record-valued name may come back as a record (#333). */
-export type Lookup = (name: string) => NameResult | undefined;
+/** @internal The current value of an array input (#86), as evaluation reads it; never returned to hosts. */
+export type ArrayRead = { readonly kind: 'array'; readonly items: readonly number[] };
+/**
+ * A name's current result; `session.get` fits, so a record-valued name may come back as a record (#333).
+ * An array input's value comes back as an `ArrayRead` (#86).
+ */
+export type Lookup = (name: string) => NameResult | ArrayRead | undefined;
 
 /** A step budget shared by one evaluation pass. */
 export class Budget {
@@ -107,6 +112,8 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       if (r.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
       // The parser reads a record name through its fields; only a hand-built tree gets here.
       if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${expr.name}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
+      // An array input (#86): its canonical value is frozen, so the array value can share it.
+      if (r.kind === 'array') return { items: r.items };
       return r.value;
     }
     case 'neg': return -ev(expr.arg);
@@ -366,12 +373,47 @@ export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEF
 }
 
 /** Check a reader-supplied value for an input. Returns an error message, or undefined if it's acceptable. */
-export function checkInputValue(program: Program, name: string, value: number): string | undefined {
+export function checkInputValue(program: Program, name: string, value: InputValue): string | undefined {
+  const list = program.arrayInputs?.find(d => d.name === name);
+  if (list) { const r = canonicalInputArray(list, value); return typeof r === 'string' ? r : undefined; }
   const def = program.inputs.find(d => d.name === name);
   if (!def) return `"${name}" is not an input`;
+  if (typeof value !== 'number') return `"${name}" takes a number, not an array`;
   if (!Number.isFinite(value)) return 'enter a number';
   if (def.range && (value < def.range.min || value > def.range.max)) return `enter a number from ${def.range.min} to ${def.range.max}`;
   return undefined;
+}
+
+/**
+ * @internal The canonical value of an array input (#86) for an untrusted host value: a new frozen array
+ * of its members in ascending order, with -0 as 0, or why it is rejected. Only `Array.isArray`, `length`
+ * and indexing are used, never the value's own methods, and the length is checked before any member is
+ * read. A member that is not a finite number (a hole included), a repeated member, one outside the
+ * range, or too many members rejects the whole value; nothing is silently dropped.
+ */
+export function canonicalInputArray(input: ArrayInput, value: unknown): readonly number[] | string {
+  if (!Array.isArray(value)) return `"${input.name}" takes an array of numbers`;
+  const length = value.length;
+  if (!Number.isSafeInteger(length) || length > MAX_ARRAY_INPUT_LENGTH) return `choose at most ${MAX_ARRAY_INPUT_LENGTH} values`;
+  const out: number[] = [];
+  for (let i = 0; i < length; i++) {
+    const v: unknown = value[i];
+    if (typeof v !== 'number' || !Number.isFinite(v)) return 'each value must be a finite number';
+    out.push(v === 0 ? 0 : v);
+  }
+  out.sort((a, b) => a - b);
+  for (let i = 1; i < out.length; i++) if (out[i] === out[i - 1]) return `${out[i]} is chosen more than once`;
+  const range = input.range;
+  if (range) for (const v of out) if (v < range.min || v > range.max) return `choose values from ${range.min} to ${range.max}`;
+  return Object.freeze(out);
+}
+
+/** Whether two canonical arrays have the same members. */
+export function sameMembers(a: readonly number[], b: readonly number[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /** Use the original graph when a host budget could affect constant definitions. */
@@ -384,25 +426,42 @@ export function evaluationProgram(program: Program, limits: Limits): Program {
  * Evaluate a whole program. `values` overrides input defaults (invalid overrides are ignored).
  * Returns a result for every defined name, including broken ones.
  */
-export function evaluate(program: Program, values: ReadonlyMap<string, number> = new Map(), limits: Limits = DEFAULT_LIMITS): Map<string, Result> {
+export function evaluate(program: Program, values: ReadonlyMap<string, InputValue> = new Map(), limits: Limits = DEFAULT_LIMITS): Map<string, Result> {
   program = evaluationProgram(program, limits);
   const results = new Map<string, Result>();
   for (const [name, d] of program.broken) results.set(name, { kind: 'error', message: d.message, span: d.span });
   const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
-  for (const def of program.definitions) results.set(def.name, evaluateDefinition(program, def.name, results, values, budget));
+  // Array inputs (#86): a valid override is used in its canonical form, anything else gives the default.
+  const arrays = new Map<string, readonly number[]>();
+  for (const input of program.arrayInputs ?? []) {
+    const v = values.has(input.name) ? canonicalInputArray(input, values.get(input.name)) : input.default;
+    arrays.set(input.name, typeof v === 'string' ? input.default : v);
+  }
+  for (const def of program.definitions) results.set(def.name, evaluateDefinition(program, def.name, results, values, budget, arrays));
   return results;
 }
 
+/** @internal A lookup of results that also reads array inputs' current values (#86). */
+export function withArrays(results: ReadonlyMap<string, Result>, arrays: ReadonlyMap<string, readonly number[]>): Lookup {
+  if (!arrays.size) return n => results.get(n);
+  return n => {
+    const r = results.get(n);
+    if (r) return r;
+    const items = arrays.get(n);
+    return items ? { kind: 'array', items } : undefined;
+  };
+}
+
 /** @internal Evaluate one definition given the results so far. */
-export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, Result>, values: ReadonlyMap<string, number>, budget: Budget): Result {
+export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, Result>, values: ReadonlyMap<string, InputValue>, budget: Budget, arrays: ReadonlyMap<string, readonly number[]> = new Map()): Result {
   const index = program.names.get(name)?.index ?? -1;
   const def = index >= 0 ? program.definitions[index] : undefined;
   if (!def) return results.get(name) ?? { kind: 'error', message: `unknown name "${name}"` };
   if (def.kind === 'input') {
     const v = values.get(name);
-    return { kind: 'value', value: v !== undefined && checkInputValue(program, name, v) === undefined ? v : def.default };
+    return { kind: 'value', value: typeof v === 'number' && checkInputValue(program, name, v) === undefined ? v : def.default };
   }
-  return evaluateExpr(def.expr, n => results.get(n), budget);
+  return evaluateExpr(def.expr, withArrays(results, arrays), budget);
 }
 
 /* Generated rows (#365): from / next / until, evaluated as one chain within one budget. */

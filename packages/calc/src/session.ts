@@ -1,22 +1,36 @@
 import { constant } from './builtins.js';
-import { Budget, checkInputValue, evaluate, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, type RowsResult } from './evaluate.js';
+import { Budget, canonicalInputArray, checkInputValue, evaluate, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, sameMembers, withArrays, type RowsResult } from './evaluate.js';
 import { parseExpression, parseRowExpression } from './parser.js';
 import { fieldList, sameShape } from './records.js';
-import { DEFAULT_LIMITS, type Diagnostic, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type InputValue, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
 
 export type Session = {
   readonly program: Program;
   /**
    * Current result of a document name or built-in constant, or undefined if unknown. A
    * record-valued name gives `{ kind: 'record', fields }` (#333); read its fields by their dotted
-   * names (`student.age`).
+   * names (`student.age`). An array input (#86), like any array-valued name, gives undefined; read it
+   * with `allInputValues()`.
    */
   get(name: string): NameResult | undefined;
-  /** Current value of every input. */
+  /**
+   * Current value of every numeric input. Array inputs (#86) are never included, so a host that saves
+   * and restores this map keeps working unchanged; use `allInputValues()` to save them too.
+   */
   inputValues(): ReadonlyMap<string, number>;
-  /** Set an input. Returns an error message (and changes nothing) if the value is rejected. */
-  set(name: string, value: number): string | undefined;
-  /** Put every input back to its default. */
+  /**
+   * Current value of every input, in declaration order (numeric inputs first, then array inputs):
+   * numbers, and for array inputs (#86) their canonical value, a frozen array of distinct numbers in
+   * ascending order. A new map each call.
+   */
+  allInputValues(): ReadonlyMap<string, InputValue>;
+  /**
+   * Set an input. Returns an error message (and changes nothing) if the value is rejected. An array
+   * input (#86) takes an array of distinct finite numbers in any order and stores its canonical form;
+   * a number for an array input, or an array for a numeric one, is rejected.
+   */
+  set(name: string, value: InputValue): string | undefined;
+  /** Put every input back to its default, array inputs included. */
   reset(): void;
   /** Called with the names whose result changed, after each set/reset. Returns an unsubscribe function. */
   subscribe(listener: (changed: ReadonlySet<string>) => void): () => void;
@@ -70,7 +84,12 @@ const same = (a: Result | undefined, b: Result | undefined): boolean =>
 export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS): Session {
   program = evaluationProgram(program, limits);
   const values = new Map<string, number>(program.inputs.map(i => [i.name, i.default]));
-  const results = evaluate(program, values, limits);
+  // Array inputs (#86) hold canonical frozen arrays; they are read through `read`, never through `results`.
+  const arrayInputs = new Map((program.arrayInputs ?? []).map(i => [i.name, i] as const));
+  const arrays = new Map<string, readonly number[]>((program.arrayInputs ?? []).map(i => [i.name, i.default]));
+  let arrayMembers = [...arrays.values()].reduce((n, a) => n + a.length, 0);
+  const results = evaluate(program, arrays, limits);
+  const read = withArrays(results, arrays);
   const listeners = new Set<(changed: ReadonlySet<string>) => void>();
 
   // Definitions are in a valid order: each reads only earlier ones. A pass recomputes a definition
@@ -81,10 +100,13 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   const indexOf = new Map<string, number>();
   defs.forEach((d, i) => indexOf.set(d.name, i));
   const readers: number[][] = defs.map(() => []);
+  // The definitions that read each array input (#86), which is not a definition itself.
+  const arrayReaders = new Map<string, number[]>([...arrays.keys()].map(name => [name, []]));
   defs.forEach((d, i) => {
     for (const dep of d.deps) {
       const j = indexOf.get(dep);
       if (j !== undefined && j < i) readers[j]!.push(i);
+      arrayReaders.get(dep)?.push(i);
     }
   });
   // Marks a definition queued in the current pass, so each is queued once without clearing an array per pass.
@@ -127,11 +149,17 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       }
       return top;
     };
-    for (const name of dirty) { const i = indexOf.get(name); if (i !== undefined) queue(i); }
+    for (const name of dirty) {
+      const i = indexOf.get(name);
+      if (i !== undefined) queue(i);
+      // A changed array input is itself a change, so its controls and views hear about it.
+      const readersOf = arrayReaders.get(name);
+      if (readersOf) { changed.add(name); for (const j of readersOf) queue(j); }
+    }
     while (heap.length) {
       const i = next();
       const def = defs[i]!;
-      const r = evaluateDefinition(program, def.name, results, values, budget);
+      const r = evaluateDefinition(program, def.name, results, values, budget, arrays);
       if (!same(r, results.get(def.name))) {
         changed.add(def.name);
         for (const j of readers[i]!) queue(j);
@@ -153,17 +181,38 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     program,
     get: name => lookup(name) ?? records.get(name),
     inputValues: () => new Map(values),
+    allInputValues: () => new Map<string, InputValue>([...values, ...arrays]),
     set(name, value) {
+      const input = arrayInputs.get(name);
+      if (input) {
+        const next = canonicalInputArray(input, value);
+        if (typeof next === 'string') return next;
+        const current = arrays.get(name)!;
+        // The same members in another order are no change (#86).
+        if (sameMembers(current, next)) return undefined;
+        if (arrayMembers - current.length + next.length > MAX_ARRAY_INPUT_TOTAL) return `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} values in one document`;
+        arrayMembers += next.length - current.length;
+        arrays.set(name, next);
+        recompute(new Set([name]));
+        return undefined;
+      }
       const problem = checkInputValue(program, name, value);
       if (problem) return problem;
       if (Object.is(values.get(name), value)) return undefined;
-      values.set(name, value);
+      values.set(name, value as number);
       recompute(new Set([name]));
       return undefined;
     },
     reset() {
       const dirty = new Set<string>();
       for (const i of program.inputs) if (!Object.is(values.get(i.name), i.default)) { values.set(i.name, i.default); dirty.add(i.name); }
+      for (const i of program.arrayInputs ?? []) {
+        const current = arrays.get(i.name)!;
+        if (sameMembers(current, i.default)) continue;
+        arrayMembers += i.default.length - current.length;
+        arrays.set(i.name, i.default);
+        dirty.add(i.name);
+      }
       if (dirty.size) recompute(dirty);
     },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -180,7 +229,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         evaluate: () => c.expr
           // A bare name shows that name's own result, including its error message.
           ? original?.kind === 'ref' ? lookup(original.name) ?? { kind: 'error', message: `unknown name "${original.name}"` }
-          : evaluateExpr(c.expr, n => results.get(n), new Budget(limits.maxSteps, limits.maxDepth * 5))
+          : evaluateExpr(c.expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5))
           : { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) },
       };
     },
@@ -218,11 +267,32 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
             return { count: 0, shown: [], cells: [], end: { kind: 'error', part: (chain?.part ?? 'from') as 'from' | 'next' | 'until', row: 0, message: d?.message ?? 'invalid expression', ...(d ? { span: d.span } : {}) } };
           }
           return evaluateRows({ name: ROW, from: from.expr, next: next.expr, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
-            n => results.get(n), max, every, new Budget(limits.maxSteps, limits.maxDepth * 5));
+            read, max, every, new Budget(limits.maxSteps, limits.maxDepth * 5));
         },
       };
     },
   };
+}
+
+/**
+ * The array inputs (#86) that `names` read, directly or through definitions, in declaration order. Hosts
+ * that copy numeric input values (quiz snapshots, numeric-only saved state) use it to refuse what they
+ * can't carry, rather than silently evaluating against a default selection.
+ */
+export function arrayInputsRead(program: Program, names: Iterable<string>): string[] {
+  const arrays = new Set((program.arrayInputs ?? []).map(i => i.name));
+  if (!arrays.size) return [];
+  const definitions = new Map(program.definitions.map(d => [d.name, d]));
+  const seen = new Set<string>();
+  const queue = [...names];
+  while (queue.length) {
+    const name = queue.pop()!;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const definition = definitions.get(name);
+    if (definition) queue.push(...definition.deps);
+  }
+  return [...arrays].filter(name => seen.has(name));
 }
 
 const rank = (part: RowsPart): number => (part === 'from' ? -3 : part === 'next' ? -2 : part === 'until' ? -1 : part);

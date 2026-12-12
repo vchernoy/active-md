@@ -270,6 +270,10 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   an error in every reader ("depends on an error in xs").
 - **Hosts:** `names` lists an array name with kind `'array'` and `Program.arrays` holds its
   expression. `session.get` returns `undefined` for it; there is no host result kind yet.
+- **Array inputs (#86, after 0.25.0):** `input extras = [10] in 0..100` declares an input whose value is
+  a canonical array of distinct numbers (sorted, `-0` as `0`). It is read like any document array;
+  hosts set it with `session.set` and read it with `session.allInputValues()`. See DESIGN §4.8,
+  "Array inputs".
 
 **Not in phase 1** (open in #108): indexing and its base, array patterns, arrays of records or
 arrays, arrays in functions (parameters, results, bodies), `==` on arrays, display of a whole

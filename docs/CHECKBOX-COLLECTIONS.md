@@ -1,6 +1,12 @@
 # Checkbox collections: research and proposed boundaries
 
-Status: **proposal for #86, not an approved API or implementation**. No checkbox
+Status: **research for #86**. Its model part is now implemented as array inputs
+(`input extras = [10] in 0..100`, numeric members only; see DESIGN §4.8, "Array inputs"):
+canonical sorted arrays, rejected duplicates, typed `allInputValues()` beside the unchanged
+numeric `inputValues()`. The checkbox control and host typed persistence are not done.
+The text below is the original research, unchanged.
+
+Original status: **proposal for #86, not an approved API or implementation**. No checkbox
 control, collection declaration, encoding, package release or TypeBridge support
 is introduced by this document. Radio #85 and select #87 remain separate numeric
 scalar work. Control names/labels follow #89; the illustrated checkbox syntax in

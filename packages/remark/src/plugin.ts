@@ -6,7 +6,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, ROW, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, ROW, arrayInputsRead, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
@@ -120,7 +120,13 @@ export function remarkActive(options: ActiveOptions = {}) {
     };
     for (const d of structural) report({ message: d.message, severity: 'error' }, at(d.node));
     const inputNames = new Set(program.inputs.map(input => input.name));
-    const inputDependent = new Set(inputNames);
+    const arrayInputNames = new Set((program.arrayInputs ?? []).map(input => input.name));
+    const inputDependent = new Set([...inputNames, ...arrayInputNames]);
+    /** Quiz snapshots copy numeric inputs only, so a quiz can't read an array input yet (#86). */
+    const quizArrayProblem = (deps: ReadonlySet<string>): string | undefined => {
+      const name = arrayInputsRead(program, deps)[0];
+      return name === undefined ? undefined : `quizzes can't read the array input "${name}" yet`;
+    };
     for (const def of (program.source ?? program).definitions) {
       if ([...def.deps].some(name => inputDependent.has(name))) inputDependent.add(def.name);
     }
@@ -155,9 +161,12 @@ export function remarkActive(options: ActiveOptions = {}) {
         report({ message: 'quiz answer relative must be a boolean flag (true or false)', severity: 'error' }, at(node));
       }
       const expression = labelSource(node, file).trim();
-      for (const diagnostic of session.compile(expression, 'quiz-answer').diagnostics) {
+      const compiled = session.compile(expression, 'quiz-answer');
+      for (const diagnostic of compiled.diagnostics) {
         report({ message: `quiz answer: ${diagnostic.message}`, severity: diagnostic.severity }, at(node));
       }
+      const arrayProblem = quizArrayProblem(compiled.deps);
+      if (arrayProblem) report({ message: `quiz answer: ${arrayProblem}`, severity: 'error' }, at(node));
     }
     const visible = new WeakMap<object, boolean>();
     let whenId = 0;
@@ -211,9 +220,12 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (!conditions.has(condition.expression)) conditions.set(condition.expression, condition.source);
         }
         for (const [expression, source] of conditions) {
-          for (const diagnostic of session.compile(expression, 'quiz-condition').diagnostics) {
+          const compiled = session.compile(expression, 'quiz-condition');
+          for (const diagnostic of compiled.diagnostics) {
             report({ message: `quiz condition: ${diagnostic.message}`, severity: diagnostic.severity }, source);
           }
+          const arrayProblem = quizArrayProblem(compiled.deps);
+          if (arrayProblem) report({ message: `quiz condition: ${arrayProblem}`, severity: 'error' }, source);
         }
         for (const group of quiz.manifest.groups) {
           if (scoreQuizGroup(group.questions.map(question => ({ correct: false, points: question.points }))).kind === 'invalid') {
@@ -345,7 +357,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const fail = (message: string) => { showError(node, message); node.children = []; };
       if (Object.keys(attrs).some(key => key !== 'input')) return fail(`${node.name} accepts only input=; defaults belong in calc`);
       const def = program.inputs.find(input => input.name === name);
-      if (!def) return fail(`${node.name} input= must name a declared calc input`);
+      if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; a ${node.name} edits one number` : `${node.name} input= must name a declared calc input`);
       const label = node.children[0];
       const hasLabel = label?.type === 'paragraph' && label.data?.directiveLabel;
       const title = hasLabel ? controlLabel(label).trim() : '';
@@ -1781,7 +1793,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const name = controlName(node);
       const def = program.inputs.find(i => i.name === name);
       const fail = (message: string) => showError(node, message);
-      if (!def) return fail(program.names.has(name) ? `"${name}" is not an input, so it can't have a control` : `unknown input "${name}"`);
+      if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; this control edits one number` : program.names.has(name) ? `"${name}" is not an input, so it can't have a control` : `unknown input "${name}"`);
       const widget = attrs.widget ?? 'number';
       if (widget !== 'number' && widget !== 'slider') return fail(`unknown widget "${widget}" (use number or slider)`);
       const num = (key: string): number | undefined | string => {

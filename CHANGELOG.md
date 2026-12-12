@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc: array inputs, the model for checkbox groups (#86, part 1). `input extras = [10] in 0..100` declares an input whose value is a set of distinct numbers, always in one canonical form: sorted ascending, `-0` as `0`, frozen. `input picked = []` is a real empty set. `in a..b` bounds every member. Members are constants; a repeated or out-of-range member is a positioned error, as are more than 256 members per input or 2,000 in all array inputs of a document. Formulas read it like any array: `len(extras)`, `sum(extras)`, `for x in extras do …`, and membership as `sum(for x in extras do x == 10)`; only readers recompute when it changes. **API:** `session.set(name, value)` and `evaluate(program, values)` take `number | readonly number[]` (`InputValue`); an array input accepts any order, rejects duplicates and values of the wrong type, and an equivalent reordering is no change. `session.inputValues()` is unchanged and never includes array inputs; the new `session.allInputValues()` includes them. `mount(…, { initialInputs })` accepts arrays, and a number saved for what is now an array input is skipped, so old numeric snapshots restore everything else. New exports: `InputValue`, `ArrayInput`, `MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`, `arrayInputsRead`, and `Program.arrayInputs`. Numeric controls bound to an array input, and quiz answers or conditions that read one, are positioned errors; a quiz group that reads one stays inert. The checkbox control follows in part 2.
+
 - Live chart titles: an open overflowing data table updates its accessible scroll-group name after a title-only input change, without waiting for a resize (#392).
 
 ## 0.25.0

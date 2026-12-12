@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it } from 'vitest';
+import katex from 'katex';
+import { renderActive } from '@vchernoy/remark-active';
+import type { InputValue } from '@vchernoy/calc';
+import { mount } from '../src/index.js';
+
+// #86: array inputs through the runtime's public API (no checkbox control yet).
+const source = '```calc\ninput extras = [10] in 0..100\ninput qty = 2 in 1..9\ntotal = qty * 50 + sum(extras)\n```\n\nTotal :value[total], extras :value[len(extras)], insured :value[sum(for x in extras do x == 10)]\n\n$t={{total}}$\n\n:::when[len(extras) > 1]\nSeveral extras\n:::\n\n:edit{input=qty}';
+function fixture(text = source) {
+  const root = document.createElement('div');
+  const rendered = renderActive(text);
+  expect(rendered.messages).toEqual([]);
+  root.innerHTML = rendered.html;
+  document.body.append(root);
+  return root;
+}
+const outputs = (root: HTMLElement) => [...root.querySelectorAll('output')].map(o => o.textContent);
+const shown = (root: HTMLElement) => !root.querySelector<HTMLElement>('[data-active-when]')!.hidden;
+afterEach(() => { document.body.innerHTML = ''; });
+
+it('renders array-input formulas with the default and updates them live from the session', async () => {
+  const root = fixture();
+  expect(outputs(root)).toEqual(['110', '1', '1']);
+  const live = mount(root, { loadKatex: async () => katex });
+  expect(live.session.set('extras', [30, 10, 20])).toBeUndefined();
+  await live.settled();
+  expect(outputs(root)).toEqual(['160', '3', '1']);
+  expect(root.querySelector('math mn')?.textContent).toBe('160');
+  expect(shown(root)).toBe(true);
+  live.session.set('extras', []);
+  await live.settled();
+  expect(outputs(root)).toEqual(['100', '0', '0']);
+  expect(shown(root)).toBe(false);
+  live.destroy();
+});
+
+it('restores typed initial inputs in canonical form before the first refresh, and resets them', async () => {
+  const root = fixture();
+  const live = mount(root, { initialInputs: new Map<string, InputValue>([['extras', [20, 10]], ['qty', 3]]), loadKatex: async () => katex });
+  let notifications = 0;
+  live.session.subscribe(() => notifications++);
+  expect([...live.session.allInputValues()]).toEqual([['qty', 3], ['extras', [10, 20]]]);
+  expect([...live.session.inputValues()]).toEqual([['qty', 3]]);
+  expect(outputs(root)).toEqual(['180', '2', '1']);
+  expect(shown(root)).toBe(true);
+  live.resetInputs();
+  await live.settled();
+  expect([...live.session.allInputValues()]).toEqual([['qty', 2], ['extras', [10]]]);
+  expect(outputs(root)).toEqual(['110', '1', '1']);
+  expect(root.querySelector<HTMLInputElement>('input[data-active-input="qty"]')!.value).toBe('2');
+  expect(notifications).toBe(1);
+  live.destroy();
+});
+
+it.each<[string, unknown]>([
+  ['a numeric snapshot from before the input became an array', 20],
+  ['a duplicate', [10, 10]],
+  ['an out-of-range member', [10, 101]],
+  ['a nonnumeric member', ['10']],
+  ['a string', '10,20'],
+  ['null', null],
+])('skips %s for an array input and restores the other inputs', (_, value) => {
+  const root = fixture();
+  const live = mount(root, { initialInputs: new Map([['extras', value as InputValue], ['qty', 4]]) });
+  expect([...live.session.allInputValues()]).toEqual([['qty', 4], ['extras', [10]]]);
+  expect(outputs(root)).toEqual(['210', '1', '1']);
+  live.destroy();
+});
+
+it('round-trips the typed snapshot of one mount into another; the numeric one keeps numbers only', () => {
+  const first = mount(fixture());
+  first.session.set('extras', [40, 20]);
+  first.session.set('qty', 5);
+  const typed = first.session.allInputValues();
+  const numeric = first.session.inputValues();
+  first.destroy();
+  document.body.innerHTML = '';
+  const second = mount(fixture(), { initialInputs: typed });
+  expect([...second.session.allInputValues()]).toEqual([['qty', 5], ['extras', [20, 40]]]);
+  second.destroy();
+  document.body.innerHTML = '';
+  const legacy = mount(fixture(), { initialInputs: numeric });
+  expect([...legacy.session.allInputValues()]).toEqual([['qty', 5], ['extras', [10]]]);
+  legacy.destroy();
+});
+
+it('leaves a quiz group that reads an array input inert, even with a manifest built elsewhere', () => {
+  const text = '```calc\ninput extras = [10]\ninput a = 1\n```\n\n:::question{type=number}\nHow many?\n\n:answer[len(extras)]\n:::\n\n::quiz-submit[Check]\n';
+  const rendered = renderActive(text, { quizManifest: true });
+  expect(rendered.messages.map(m => m.message)).toEqual(['quiz answer: quizzes can\'t read the array input "extras" yet']);
+  expect(rendered.quiz).toBeUndefined();
+  // A host could still pass a manifest of a similar document; the runtime refuses it too.
+  const twin = renderActive(text.replace('len(extras)', 'a'), { quizManifest: true });
+  const root = document.createElement('div');
+  root.innerHTML = twin.html;
+  document.body.append(root);
+  const live = mount(root, { quiz: JSON.parse(JSON.stringify(twin.quiz).replace('"a"', '"len(extras)"')) });
+  expect(root.querySelector('.active-quiz-status')?.textContent).toBe('This quiz cannot be checked here.');
+  live.destroy();
+});
+
+it('leaves a quiz group inert when only a value shown in its questions reads an array input', () => {
+  const text = '```calc\ninput extras = [10]\n```\n\n:::question{type=number}\nYou chose :value[len(extras)] extras. Answer 1.\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n';
+  const rendered = renderActive(text, { quizManifest: true });
+  expect(rendered.messages).toEqual([]);
+  const root = document.createElement('div');
+  root.innerHTML = rendered.html;
+  document.body.append(root);
+  const live = mount(root, { quiz: rendered.quiz });
+  expect(root.querySelector('.active-quiz-status')?.textContent).toBe('This quiz cannot be checked here.');
+  live.destroy();
+});

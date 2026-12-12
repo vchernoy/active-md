@@ -811,6 +811,8 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   values keeps its span; a scale whose ticks would not be finite and increasing falls back to equal steps.
   Equal steps use fewer intervals when intermediate ticks would round to the same floating-point number,
   preserving both fixed ends and strictly increasing ticks (#383).
+- **Drawing:** the server generates values, labels and table rows without building the SVG. Rehype builds it
+  once from the strictly parsed values after sanitizing; live runtime updates use the shared drawing builder.
 - **Errors and gaps:** a failing or non-finite value leaves a gap in its line at that row; a point with gaps on both
   sides is a zero-length segment with round caps, a dot. The data table shows `⚠ message` in the cell, the status
   line the first problem (`⚠ With fees, row 4: division by zero`, after the generator's own status), and the render

@@ -1090,7 +1090,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       warnRowShadow(node, 'line chart');
       const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
       const shows = series.map(s => (shown ? s.showCompiled?.evaluate() : undefined));
-      const built = result ? generatedLine(t, result, shows, { format, xformat, locale: options.locale, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), limit: gen.limit, hasUntil: gen.until !== undefined }) : undefined;
+      const built = result ? generatedLine(t, result, shows, { draw: false, format, xformat, locale: options.locale, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), limit: gen.limit, hasUntil: gen.until !== undefined }) : undefined;
       if (result) {
         reportRows(node, `line "${title}"`, result, gen.limit, gen.until !== undefined);
         for (const p of built!.problems) {

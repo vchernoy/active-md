@@ -433,7 +433,11 @@ export function lineDrawing(d: LineData, shown: readonly boolean[], colors: read
   return { tag: 'svg', attrs: [['class', 'active-line-svg'], ['viewBox', '0 0 1 1'], ['preserveAspectRatio', 'none'], ['aria-hidden', 'true'], ['focusable', 'false']], children };
 }
 
-export type LineOptions = { format: Format; xformat: Format; locale: string | undefined; min?: number; max?: number; limit: number; hasUntil: boolean };
+export type LineOptions = {
+  format: Format; xformat: Format; locale: string | undefined; min?: number; max?: number; limit: number; hasUntil: boolean;
+  /** False when the server defers drawing until after sanitizing. Defaults to true. */
+  draw?: boolean;
+};
 
 export type GeneratedLine = {
   /** Per series: whether it is shown (show= is not 0). Hidden series leave the drawing, the scale, the legend and the table. */
@@ -509,7 +513,7 @@ export function generatedLine(t: LineTemplate, result: RowsResult, shows: readon
     xLabels: scale ? slots.map((text): Piece => ({ tag: 'span', ...(text !== undefined ? { children: [{ tag: 'span', children: [text] }] } : {}) })) : [],
     rows,
     ...(result.count > 0 ? { values: lineValuesAttribute(data) } : {}),
-    ...(scale ? { drawing: lineDrawing(data, shown, t.series.map(s => s.color), scale) } : {}),
+    ...(scale && o.draw !== false ? { drawing: lineDrawing(data, shown, t.series.map(s => s.color), scale) } : {}),
     status: [rowsStatus(result.end, o.limit, o.hasUntil), nothing, problemText].filter(Boolean).join(' '),
     problems,
   };

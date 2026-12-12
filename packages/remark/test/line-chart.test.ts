@@ -160,6 +160,15 @@ describe('generatedLine', () => {
   const result = (cells: Result[][], end: RowsResult['end'] = { kind: 'until' }): RowsResult => ({ count: cells.length, shown: cells.map((_, i) => i), cells, end });
   const o = { format: { kind: 'int' } as const, xformat: { kind: 'auto' } as const, locale: 'en-US', limit: 10, hasUntil: true };
 
+  it('can defer the drawing while preserving values, labels, rows and diagnostics', () => {
+    const cells = result([[v(0), v(1), v(10)], [v(1), err('boom'), v(20)]]);
+    const { drawing, ...expected } = generatedLine(t, cells, [undefined, v(1)], o);
+    expect(drawing).toBeDefined();
+    const deferred = generatedLine(t, cells, [undefined, v(1)], { ...o, draw: false });
+    expect(deferred.drawing).toBeUndefined();
+    expect(deferred).toEqual(expected);
+  });
+
   it('breaks a line at an error, shows it in the table and the status line, and never throws', () => {
     const r = generatedLine(t, result([[v(0), v(1), v(10)], [v(1), err('boom'), v(20)], [v(2), v(3), v(Infinity)]]), [undefined, v(1)], o);
     expect(r.problems).toEqual([{ kind: 'value', series: 0, row: 1, message: 'boom' }, { kind: 'value', series: 1, row: 2, message: 'a line value must be a finite number' }]);

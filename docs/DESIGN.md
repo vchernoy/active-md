@@ -580,7 +580,8 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   positioned error and the chart is not rendered.
 - **Values are weights.** Each slice is `value / total` of the circle, drawn clockwise from 12 o'clock.
   A negative or non-finite value, or an evaluation error, is reported at that slice (the legend shows
-  `⚠ message` and no circle is drawn). A total of 0 shows "Nothing to show: every slice is 0."
+  `⚠ message` and no circle is drawn). A total of 0 shows "Nothing to show: every slice is 0."; when `show=` hides
+  every slice, the status is "Nothing to show." (#372)
 - **Labels:** `percent` (default; `share=percent:N`, N 0–15), `value` (`format`, the `:value` specs),
   `both` ("6,000 (60%)") or `none`. `digits=N`, the 0.14 spelling, is a synonym of `share=percent:N`;
   giving both is an error. `share` must be a `percent` spec, since shares are fractions of the total.
@@ -657,12 +658,22 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   it, and an all-zero bar is empty. Segments are not widened to a minimum size, so a tiny one may not show.
 - **Direction:** `direction=up` uses the same layout turned upward: columns share one height, a negative part hangs
   below a zero line across each column, the value is above and the label under each column. The list becomes a grid
-  of columns (subgrid rows, so values, columns and labels line up; a flex fallback without subgrid) that scrolls
-  sideways inside the chart when it is wider than the page.
+  of columns (subgrid rows, so values, columns and labels line up; a flex fallback without subgrid, where each value is
+  centered over its column) that scrolls sideways inside the chart when it is wider than the page. While it overflows,
+  the runtime gives the list `tabindex="0"` (it keeps its "Bar chart: …" name), so the keyboard can scroll it in Safari,
+  which unlike Chrome and Firefox doesn't focus scrollers itself; a chart that fits adds no tab stop. The server HTML
+  has no `tabindex`, so the sanitize schema is unchanged (#372).
 - **Show:** `show=expr` on `::bar`, `::segment` and `::slice` hides the item when it is 0, live: it gets the `hidden`
   attribute, has no drawing, no text and no place on the scale (pie shares are taken among the shown slices). A legend
-  entry of a segment is hidden when that segment is hidden in every bar. An evaluation error keeps the item shown, is
+  entry of a segment is hidden when that segment is hidden in every bar. A stacked bar whose segments are all hidden is
+  hidden as a whole. An evaluation error keeps the item shown, is
   reported at its line, and the item's text (for a segment, its bar's total) shows `⚠ show: message`.
+- **Nothing shown (#372):** a bar chart with any `show=` has a status paragraph after its list (and legend), hidden
+  while some bar is shown. When every bar is hidden, the list is hidden and the status says "Nothing to show.", on the
+  server and live. A chart without `show=` can't be emptied and has no status, so its HTML is unchanged.
+- **Huge totals (#372):** a stacked bar's total is summed after scaling, so the layout works near the numeric limit,
+  but a total beyond the largest number can't be written: its text is empty and the "; total " before it is hidden.
+  The segments keep their values.
 - **Output:** a stacked chart's figure has `data-active-bar-stack` and its values as `a,b,c;d,e,f`. Each row is the
   label (with a visually hidden ": "), the track, the parts (one `<span data-active-segment>` per segment, carrying its
   text: "Contributed 70,000", ", Growth 45,000"; visible with `labels=value`), a visually hidden "; total " and the
@@ -714,7 +725,8 @@ that keeps the chart invariants: bounded work, sanitized HTML, and an SVG built 
   `grid-auto-columns` take two sizes), so layer r is track 2r−1 and the gap after it 2r. Cells are 10em × 4em
   with 3em gaps; with `direction=right` the figure gets `active-flow-right` and CSS swaps rows and columns
   (layer gaps are 5em there, slot gaps 2em). A margin after the last slot holds back edges. The figure scrolls
-  sideways inside itself (`overflow-x: auto`), never the page.
+  sideways inside itself (`overflow-x: auto`), never the page. While it overflows, the runtime makes the scroller a
+  tab stop named "Scrollable flowchart" (`role="group"`), as for vertical columns (#372).
 - **Edges:** one `aria-hidden` SVG over the grid, whose viewBox is the grid in em with `width`/`height` in em,
   so the scale is uniform and arrowheads keep their shape. Lines start at the source's center (under the opaque
   node) and end at the target's border, computed for each shape. Outgoing edges leave at ports spread along the

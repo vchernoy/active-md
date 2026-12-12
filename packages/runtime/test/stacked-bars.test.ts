@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { renderActive } from '@vchernoy/remark-active';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mount } from '../src/index.js';
 
 function setup(md: string) {
@@ -134,4 +134,114 @@ it('reports an invalid show= from a hidden when branch once it is revealed (#366
   const slice = host.querySelectorAll<HTMLElement>('[data-active-show="missingName"]')[2]!;
   expect(slice.hidden).toBe(false);
   expect(slice.textContent).toContain('⚠ show:');
+});
+
+describe('all-hidden charts, huge totals and scrollers (#372)', () => {
+  const toggles = '```calc\ninput p = 1 in 0..1\ninput q = 1 in 0..1\n```\n\n:edit{input=p}\n:edit{input=q}\n\n';
+  const charts = ':::pie[Pie]\n::slice[A]{value=1 show=p}\n::slice[B]{value=2 show=q}\n:::\n\n'
+    + ':::bars[Plain]{direction=up}\n::bar[A]{value=1 show=p}\n::bar[B]{value=2 show=q}\n:::\n\n'
+    + ':::bars[Stacked]\n::bar[A]\n::segment[X]{value=1 show=p}\n::segment[Y]{value=2 show=p}\n::bar[B]\n::segment[X]{value=3 show=q}\n::segment[Y]{value=4 show=q}\n:::\n';
+  const md = toggles + charts;
+  // The live page and a fresh server render of the same values must match: the SVG namespace aside, and the values the
+  // server wrote for its own drawing, which the runtime doesn't update.
+  const figures = (root: Element) => [...root.querySelectorAll('figure')].map(f => f.outerHTML.replace(/ xmlns="[^"]*"| data-active-(?:bar-values|pie-shares)="[^"]*"/g, ''));
+  const server = (p: number, q: number) => {
+    const el = document.createElement('div');
+    el.innerHTML = renderActive(md.replace('p = 1', `p = ${p}`).replace('q = 1', `q = ${q}`), { locale: 'en-US' }).html;
+    return figures(el);
+  };
+  const statuses = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('figure > .active-chart-status')].map(s => (s.hidden ? '' : s.textContent));
+
+  it('switches every chart to a neutral status when all its items are hidden, and back, as the server renders it', () => {
+    const { host, set } = setup(md);
+    expect(statuses(host)).toEqual(['', '', '']);
+    set('p', '0');
+    // Stacked bar A has both segments hidden: the row goes, not "A: ; total".
+    const stacked = host.querySelectorAll('.active-bars-list')[1]!;
+    expect([...stacked.querySelectorAll<HTMLElement>(':scope > li')].map(li => li.hidden)).toEqual([true, false]);
+    expect(figures(host)).toEqual(server(0, 1));
+    set('q', '0');
+    expect(statuses(host)).toEqual(['Nothing to show.', 'Nothing to show.', 'Nothing to show.']);
+    expect([...host.querySelectorAll<HTMLElement>('.active-bars-list')].map(l => l.hidden)).toEqual([true, true]);
+    expect(host.querySelector('.active-bars svg rect, .active-pie svg *')).toBeNull();
+    expect(figures(host)).toEqual(server(0, 0));
+    set('p', '1');
+    expect(statuses(host)).toEqual(['', '', '']);
+    expect(figures(host)).toEqual(server(1, 0));
+    set('q', '1');
+    expect(figures(host)).toEqual(server(1, 1));
+  });
+
+  it('hides a stacked bar whose last shown segment is toggled off, then shows it again', () => {
+    const { host, set } = setup(md);
+    const a = host.querySelectorAll('.active-bars-list')[1]!.querySelector<HTMLElement>(':scope > li')!;
+    expect(a.textContent).toBe('A: X 1, Y 2; total 3');
+    set('p', '0');
+    expect(a.hidden).toBe(true);
+    set('p', '1');
+    expect(a.hidden).toBe(false);
+    expect(a.textContent).toBe('A: X 1, Y 2; total 3');
+    expect(a.querySelectorAll('rect')).toHaveLength(2);
+  });
+
+  it('leaves out a total too large for a number, live and on the server alike', () => {
+    const md = '```calc\ninput big = 1 in 0..1\nv = if big then 1e308 else 1\n```\n\n:edit{input=big}\n\n:::bars[S]\n::bar[A]\n::segment[X]{value=v}\n::segment[Y]{value=v}\n:::\n';
+    const { host, set } = setup(md.replace('big = 1', 'big = 0'));
+    const li = host.querySelector<HTMLElement>('.active-bars-list > li')!;
+    expect(li.textContent).toBe('A: X 1, Y 1; total 2');
+    set('big', '1');
+    const prefix = li.querySelector<HTMLElement>('.active-chart-share')!.previousElementSibling as HTMLElement;
+    expect(li.querySelector('.active-chart-share')!.textContent).toBe('');
+    expect(prefix.hidden).toBe(true);
+    expect(li.querySelectorAll('rect')).toHaveLength(2);
+    const fresh = document.createElement('div');
+    fresh.innerHTML = renderActive(md, { locale: 'en-US' }).html;
+    expect(figures(host)).toEqual(figures(fresh));
+    set('big', '0');
+    expect(prefix.hidden).toBe(false);
+    expect(li.textContent).toBe('A: X 1, Y 1; total 2');
+  });
+
+  it('makes an overflowing flow or row of columns a tab stop, and only while it overflows', () => {
+    const observers: { callback: () => void; disconnected: boolean }[] = [];
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      record: { callback: () => void; disconnected: boolean };
+      constructor(callback: () => void) { this.record = { callback, disconnected: false }; observers.push(this.record); }
+      observe() {}
+      unobserve() {}
+      disconnect() { this.record.disconnected = true; }
+    } as unknown as typeof ResizeObserver;
+    try {
+      const html = renderActive(':::bars[V]{direction=up}\n::bar[A]{value=1}\n:::\n\n:::bars[H]\n::bar[A]{value=1}\n:::\n\n:::flow[F]\n::node[A]{id=a}\n:::\n', { locale: 'en-US' }).html;
+      const host = document.createElement('div');
+      host.innerHTML = html;
+      document.body.append(host);
+      const columns = host.querySelector<HTMLElement>('.active-bars-up .active-bars-list')!;
+      const rows = host.querySelectorAll<HTMLElement>('.active-bars-list')[1]!;
+      const flow = host.querySelector<HTMLElement>('.active-flow-scroll')!;
+      let wide = true;
+      for (const el of [columns, rows, flow]) {
+        Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => 300 });
+        Object.defineProperty(el, 'scrollWidth', { configurable: true, get: () => (wide ? 900 : 300) });
+      }
+      const m = mount(host, { locale: 'en-US' });
+      expect([columns.getAttribute('tabindex'), flow.getAttribute('tabindex')]).toEqual(['0', '0']);
+      // Horizontal rows never scroll sideways; they aren't watched.
+      expect(rows.hasAttribute('tabindex')).toBe(false);
+      expect([flow.getAttribute('role'), flow.getAttribute('aria-label')]).toEqual(['group', 'Scrollable flowchart']);
+      expect(columns.getAttribute('aria-label')).toBe('Bar chart: V');
+      wide = false;
+      observers.forEach(o => o.callback());
+      expect([columns.hasAttribute('tabindex'), flow.hasAttribute('tabindex'), flow.hasAttribute('role'), flow.hasAttribute('aria-label')]).toEqual([false, false, false, false]);
+      wide = true;
+      observers.forEach(o => o.callback());
+      expect(flow.tabIndex).toBe(0);
+      m.destroy();
+      expect(observers.every(o => o.disconnected)).toBe(true);
+      expect([columns.hasAttribute('tabindex'), flow.hasAttribute('tabindex'), flow.hasAttribute('role')]).toEqual([false, false, false]);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
 });

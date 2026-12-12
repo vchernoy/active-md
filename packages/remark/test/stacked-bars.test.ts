@@ -310,4 +310,76 @@ describe('vertical fallback without subgrid (#366 review)', () => {
     const block = fallback.slice(0, fallback.indexOf('\n}\n'));
     expect(block).toMatch(/\.active-chart-item\[hidden\]\s*\{\s*display:\s*none;?\s*\}/);
   });
+
+  it('centers the value above a column in the flex fallback, not at the right edge (#372)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../../runtime/style.css', import.meta.url), 'utf8');
+    const fallback = css.slice(css.indexOf('@supports not (grid-template-columns: subgrid) {\n  .active-doc .active-bars-up'));
+    const block = fallback.slice(0, fallback.indexOf('\n}\n'));
+    // The subgrid rule's align-self: end would push it right in the column flex box.
+    expect(block).toMatch(/\.active-chart-share\s*\{[^}]*align-self:\s*(auto|center|stretch)/);
+  });
+});
+
+describe('all-hidden charts and huge totals (#372)', () => {
+  const calc = '```calc\ninput on = 0 in 0..1\n```\n\n';
+  const status = (fig: Element) => fig.querySelector(':scope > .active-chart-status');
+
+  it('gives a pie whose slices are all hidden a neutral status, not "every slice is 0"', () => {
+    expect(pieTexts(pieState([v(1), v(2)], [false, false]), 2, 'percent', 0, { kind: 'auto' }, undefined, [false, false]).status).toBe('Nothing to show.');
+    expect(pieTexts(pieState([v(0), v(2)], [true, false]), 2, 'percent', 0, { kind: 'auto' }, undefined, [true, false]).status).toBe('Nothing to show: every slice is 0.');
+    const fig = doc(renderActive(calc + ':::pie[P]\n::slice[A]{value=1 show=on}\n::slice[B]{value=2 show=on}\n:::\n').html).querySelector('figure')!;
+    expect(status(fig)!.textContent).toBe('Nothing to show.');
+    expect(status(fig)!.hasAttribute('hidden')).toBe(false);
+  });
+
+  it('hides the list of plain bars that are all hidden, and says so', () => {
+    const fig = doc(renderActive(calc + ':::bars[B]\n::bar[A]{value=1 show=on}\n::bar[C]{value=2 show=on}\n:::\n').html).querySelector('figure')!;
+    expect(fig.querySelector('ul')!.hasAttribute('hidden')).toBe(true);
+    expect(status(fig)!.textContent).toBe('Nothing to show.');
+    expect(status(fig)!.hasAttribute('hidden')).toBe(false);
+    // With one bar shown the status is there, hidden and empty, for the runtime.
+    const one = doc(renderActive(calc + ':::bars[B]\n::bar[A]{value=1 show=on}\n::bar[C]{value=2}\n:::\n').html).querySelector('figure')!;
+    expect(one.querySelector('ul')!.hasAttribute('hidden')).toBe(false);
+    expect(status(one)!.outerHTML).toBe('<p class="active-chart-status" hidden=""></p>');
+  });
+
+  it('adds no status to bars without show=', () => {
+    const { html } = renderActive(':::bars[B]\n::bar[A]{value=1}\n:::\n\n:::bars[S]\n::bar[A]\n::segment[X]{value=1}\n:::\n');
+    expect(doc(html).querySelector('.active-chart-status')).toBeNull();
+  });
+
+  it('hides a stacked bar whose segments are all hidden, and the chart when every bar is', () => {
+    const md = calc + ':::bars[S]\n::bar[A]\n::segment[X]{value=1 show=on}\n::segment[Y]{value=2 show=on}\n::bar[B]\n::segment[X]{value=3}\n::segment[Y]{value=4 show=on}\n:::\n';
+    const fig = doc(renderActive(md, { locale: 'en-US' }).html).querySelector('figure')!;
+    const rows = [...fig.querySelectorAll<HTMLElement>('.active-bars-list > li')];
+    expect(rows.map(li => li.hasAttribute('hidden'))).toEqual([true, false]);
+    expect(rows[1]!.textContent).toBe('B: X 3; total 3');
+    expect(status(fig)!.hasAttribute('hidden')).toBe(true);
+    const none = doc(renderActive(md.replace('::segment[X]{value=3}', '::segment[X]{value=3 show=on}')).html).querySelector('figure')!;
+    expect([...none.querySelectorAll('.active-bars-list > li')].every(li => li.hasAttribute('hidden'))).toBe(true);
+    expect(none.querySelector('.active-bars-list')!.hasAttribute('hidden')).toBe(true);
+    expect(status(none)!.textContent).toBe('Nothing to show.');
+    expect(none.querySelector('svg')).toBeNull();
+  });
+
+  it('leaves out a total too large for a number, with its "; total"', () => {
+    const state = stackState([[v(1e308), v(1e308)]], [[true, true]], 'sum');
+    expect(stackTexts(state, [[true, true]], ['X', 'Y'], 'sum', { kind: 'auto' }, 'en-US').totals).toEqual(['']);
+    const fig = doc(renderActive(':::bars[S]\n::bar[A]\n::segment[X]{value=1e308}\n::segment[Y]{value=1e308}\n::bar[B]\n::segment[X]{value=1}\n::segment[Y]{value=1}\n:::\n', { locale: 'en-US' }).html).querySelector('figure')!;
+    const [huge, small] = [...fig.querySelectorAll<HTMLElement>('.active-bars-list > li')];
+    // The text a screen reader gets: every text node outside a [hidden] element.
+    const visibleText = (li: HTMLElement): string => [...li.childNodes].map(n => (n.nodeType === 3 ? n.textContent : (n as HTMLElement).hasAttribute?.('hidden') ? '' : visibleText(n as HTMLElement))).join('');
+    expect(visibleText(huge!)).not.toMatch(/∞|total/);
+    expect(huge!.querySelectorAll('rect')).toHaveLength(2);
+    expect(visibleText(small!)).toBe('B: X 1, Y 1; total 2');
+    expect(small!.querySelector('[hidden]')).toBeNull();
+  });
+});
+
+describe('scrollers (#372)', () => {
+  it('leaves tabindex to the runtime: the server markup has none', () => {
+    const { html } = renderActive(':::bars[V]{direction=up}\n::bar[A]{value=1}\n:::\n\n:::flow[F]\n::node[A]{id=a}\n:::\n');
+    expect(html).not.toMatch(/tabindex/i);
+  });
 });

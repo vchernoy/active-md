@@ -5,7 +5,7 @@ import type { VFile } from 'vfile';
 import { renderKatex, type MathOutput } from './tex.js';
 import { barSvg, pieSvg, shownBarLayout, sliceColor, stackLayout, stackSvg, type BarDirection, type BarStack } from './chart.js';
 import { flowSvg, parseFlowEdges, parseFlowSize } from './flow.js';
-import { lineDrawing, lineScale, parseLineValues, stepFloor, svgMarkup } from './generator.js';
+import { formatScale, lineDrawing, parseLineValues, svgMarkup } from './generator.js';
 import { parseFormat } from '@vchernoy/calc';
 
 export type KatexOptions = { output?: MathOutput };
@@ -145,7 +145,7 @@ function drawLine(figure: Element): void {
   const shown = items.map(li => !li.properties.hidden);
   const finite = data.values.flatMap((list, s) => (shown[s] ? list.filter((v): v is number => v !== undefined) : []));
   if (!finite.length) return;
-  const scale = lineScale(finite, min, max, typeof format === 'string' ? 0 : stepFloor(format));
+  const scale = formatScale(finite, format, min, max);
   const colors = items.map(li => Number(li.properties.dataActiveColor));
   graph.children = [{ type: 'raw', value: svgMarkup(lineDrawing(data, shown, colors, scale)) } as unknown as ElementContent];
 }

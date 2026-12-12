@@ -3,17 +3,31 @@
  * Formats: "auto" (default; up to 6 significant decimals), "fixed" (0 digits), "fixed:N", "int",
  * "percent:N" for a fraction (0.08 → 8%) and "pct:N" for a number already in percent (8 → 8%).
  * "percent" and "pct" alone mean N = 0, like "fixed".
+ * "plain" and "plain:N" are "auto" and "fixed:N" without digit grouping (a year: 2026, not 2,026) (#144).
+ * "compact:N" writes large numbers short in the locale's words (1.2K, 3.4M) with N significant digits
+ * (1 to 15); "compact" alone means N = 2 (#144).
  */
-export type Format = { kind: 'auto' } | { kind: 'fixed'; digits: number } | { kind: 'percent'; digits: number } | { kind: 'pct'; digits: number } | { kind: 'int' };
+export type Format =
+  | { kind: 'auto' }
+  | { kind: 'fixed'; digits: number }
+  | { kind: 'percent'; digits: number }
+  | { kind: 'pct'; digits: number }
+  | { kind: 'int' }
+  | { kind: 'plain'; digits?: number }
+  | { kind: 'compact'; digits: number };
+
+const FORMATS = 'auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent';
 
 export function parseFormat(spec: string | undefined): Format | string {
   if (!spec || spec === 'auto') return { kind: 'auto' };
   if (spec === 'fixed') return { kind: 'fixed', digits: 0 };
   if (spec === 'int') return { kind: 'int' };
+  if (spec === 'plain') return { kind: 'plain' };
+  if (spec === 'compact') return { kind: 'compact', digits: 2 };
   if (spec === 'percent' || spec === 'pct') return { kind: spec, digits: 0 };
-  const m = /^(fixed|percent|pct):(\d{1,2})$/.exec(spec);
-  if (m && Number(m[2]) <= 15) return { kind: m[1] as 'fixed' | 'percent' | 'pct', digits: Number(m[2]) };
-  return `unknown format "${spec}" (use auto, int, fixed:N, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15)`;
+  const m = /^(fixed|percent|pct|plain|compact):(\d{1,2})$/.exec(spec);
+  if (m && Number(m[2]) <= 15 && !(m[1] === 'compact' && Number(m[2]) === 0)) return { kind: m[1] as 'fixed' | 'percent' | 'pct' | 'plain' | 'compact', digits: Number(m[2]) };
+  return `unknown format "${spec}" (use ${FORMATS}, with N from 0 to 15, or 1 to 15 for compact)`;
 }
 
 export function formatNumber(value: number, format: Format = { kind: 'auto' }, locale?: string): string {
@@ -40,6 +54,8 @@ export function formatNumber(value: number, format: Format = { kind: 'auto' }, l
     format.kind === 'fixed' ? { minimumFractionDigits: format.digits, maximumFractionDigits: format.digits }
     : format.kind === 'percent' ? { style: 'percent', minimumFractionDigits: format.digits, maximumFractionDigits: format.digits }
     : format.kind === 'int' ? { maximumFractionDigits: 0 }
+    : format.kind === 'plain' ? (format.digits === undefined ? { maximumFractionDigits: 6, useGrouping: false } : { minimumFractionDigits: format.digits, maximumFractionDigits: format.digits, useGrouping: false })
+    : format.kind === 'compact' ? { notation: 'compact', maximumSignificantDigits: format.digits }
     : { maximumFractionDigits: 6 };
   const nf = new Intl.NumberFormat(locale, opts);
   // A negative value that rounds to zero would show as "-0" in any locale's spelling; show zero instead.

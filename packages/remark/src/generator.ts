@@ -237,12 +237,44 @@ export function lineCells(t: LineTemplate): string[] {
 const clean = (n: number) => { const r = Number(n.toPrecision(12)); return Object.is(r, -0) ? 0 : r; };
 const round4 = (n: number) => { const r = Math.round(n * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
 
-/** The smallest tick step a format can tell apart (1 for int, 0.01 for fixed:2 …), so two ticks never show the same text. */
-export function stepFloor(format: Format): number {
+/**
+ * The smallest tick step a format can tell apart (1 for int, 0.01 for fixed:2 …), so two ticks never show the same
+ * text. `auto` and `plain` show at most six decimals (#383). `compact:N` shows N significant digits, so its floor
+ * follows the size of the largest number on the axis (`magnitude`): for 12,345 with compact (2 digits), 1,000.
+ */
+export function stepFloor(format: Format, magnitude = 0): number {
   if (format.kind === 'int') return 1;
   if (format.kind === 'fixed' || format.kind === 'pct') return 10 ** -format.digits;
   if (format.kind === 'percent') return 10 ** -(format.digits + 2);
-  return 0;
+  if (format.kind === 'plain' && format.digits !== undefined) return 10 ** -format.digits;
+  if (format.kind === 'compact') return magnitude > 0 && Number.isFinite(magnitude) ? 10 ** (Math.floor(Math.log10(magnitude)) - format.digits + 1) : 0;
+  return 1e-6;
+}
+
+/** The step floor of a line chart's value axis: the format's, for the largest of the values and the fixed ends. */
+export function scaleFloor(format: Format | string, values: readonly number[], min?: number, max?: number): number {
+  // A format that doesn't parse (only in hand-edited markup) is formatted as auto by the runtime, so its floor is auto's.
+  if (typeof format === 'string') return stepFloor({ kind: 'auto' });
+  const magnitude = [...values, min ?? 0, max ?? 0].reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  return stepFloor(format, magnitude);
+}
+
+/**
+ * A line chart's value axis for a format: lineScale with the format's step floor. Rounding the ends out can reach a
+ * larger number than any value (min=9950 and 9960 give a top tick of 10,050), and compact shows its N significant
+ * digits of that larger number, so the floor is taken again from the scale's own ends until it holds (#387 review).
+ * The server, the sanitized SVG and the runtime all use this, so they draw the same scale.
+ */
+export function formatScale(values: readonly number[], format: Format | string, min?: number, max?: number): LineScale {
+  let floor = scaleFloor(format, values, min, max);
+  let scale = lineScale(values, min, max, floor);
+  for (let i = 0; i < 3; i++) {
+    const wider = scaleFloor(format, [scale.lo, scale.hi], min, max);
+    if (!(wider > floor)) break;
+    floor = wider;
+    scale = lineScale(values, min, max, floor);
+  }
+  return scale;
 }
 
 /** A round tick step of at least `raw` (and `floor`): 1, 2, 2.5 (from 25 up) or 5 times a power of ten. */
@@ -274,6 +306,8 @@ export function lineScale(values: readonly number[], min?: number, max?: number,
   // Ticks lo + i·step, computed in halves so the top one can't overflow; undefined unless they are finite and
   // strictly increasing. `top` replaces the last tick (a fixed max).
   const stepped = (lo: number, step: number, n: number, top?: number): LineScale | undefined => {
+    // Rounding out near ±1.7e308 can overflow to Infinity intervals; a scale has at most a handful (#387 review).
+    if (!(n >= 1 && n <= 100)) return undefined;
     const ticks = Array.from({ length: n + 1 }, (_, i) => (i === 0 ? lo : i === n && top !== undefined ? top : snap(2 * (lo / 2 + i * (step / 2)), step)));
     return ticks.every((t, i) => Number.isFinite(t) && (i === 0 || t > ticks[i - 1]!)) ? { lo, hi: ticks[n]!, ticks } : undefined;
   };
@@ -300,7 +334,8 @@ export function lineScale(values: readonly number[], min?: number, max?: number,
   if (min !== undefined) {
     const top = Math.max(largest, min);
     if (!(top > min)) {
-      const up = min + (floor || 1);
+      // Every value at or below min: one step up, at least 1, so a flat line at min=5 reads 5 and 6, not 5.000001.
+      const up = min + Math.max(floor, 1);
       return even(min, up > min ? up : min + Math.abs(min) / 2 ** 40, 1);
     }
     const step = niceStep((top / 2 - min / 2) / 2, floor);
@@ -485,7 +520,7 @@ export function generatedLine(t: LineTemplate, result: RowsResult, shows: readon
     return (r as { value: number }).value;
   }));
   const finite = values.flat().filter((v): v is number => v !== undefined);
-  const scale = finite.length ? lineScale(finite, o.min, o.max, stepFloor(o.format)) : undefined;
+  const scale = finite.length ? formatScale(finite, o.format, o.min, o.max) : undefined;
   const data: LineData = { count: result.count, rows: result.shown, values };
   const labeled = xTicks(result.shown, result.count);
   const slots: (string | undefined)[] = Array.from({ length: result.count }, () => undefined);

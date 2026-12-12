@@ -30,3 +30,17 @@ it('renders no readout with output=none while the author\'s own values update', 
   slide('vti', '80');
   expect([...host.querySelectorAll('output')].map(o => o.textContent)).toEqual(['80', '20']);
 });
+
+it('updates a legacy :input slider readout with format=, and plain and compact values (#144)', () => {
+  // The range stays within 0..100: jsdom clamps a range input's value to 100 when value comes before max.
+  const doc = '```calc\ninput n = 15 in 0..100\nbig = n * 100000\nyear = 2000 + n\n```\n\n:input[n]{widget=slider step=0.5 format=fixed:1} :value[year]{format=plain} :value[big]{format=compact}';
+  const { host, slide } = setup(doc);
+  const readout = host.querySelector('label output[data-active-value="n"]')!;
+  expect(readout.textContent).toBe('15.0');
+  slide('n', '42.5');
+  expect(readout.textContent).toBe('42.5');
+  expect(host.querySelector('output[data-active-value="year"]')!.textContent).toBe('2042.5');
+  expect(host.querySelector('output[data-active-value="big"]')!.textContent).toBe('4.3M');
+  slide('n', '26');
+  expect(host.querySelector('output[data-active-value="year"]')!.textContent).toBe('2026');
+});

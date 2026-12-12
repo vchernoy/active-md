@@ -1727,13 +1727,21 @@ may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a 
   label. Those views also depend on the label expressions, so a change that reaches only a label still updates them.
   The runtime's HTML stays the same as a fresh server render after any change (tested per chart kind).
 - **Identity.** Stacked segments must match across bars and line series must differ; a live label is compared by its
-  source, not its current text, so the check doesn't depend on input values.
+  source as written (trimmed), not its current text, so the check doesn't depend on input values (#392). This is by
+  design: `::series[S {{n}}]` beside `::series[S 3]` is accepted and reads `S 3` twice while n is 3, and
+  `S {{n}}` and `S {{ n }}` are different labels. A server warning for labels that happen to read the same would hold
+  only for the initial values (and never in a hidden branch), so there is none. Only bar 0's segment labels are
+  rendered (the legend); a later bar's segment label with the same source is not evaluated, charged or reported again.
+- **Messages.** A diagnostic that names a chart, bar, segment, slice or series quotes a live label's source
+  (`slice "A :value[x / y]": …`), not its current text, which may be `⚠ …` or empty in a hidden branch (#392).
 - **Errors.** A value that fails at evaluation shows `⚠ message` in its span (class `active-error`), live, and is
   reported at the `:value` (or at the label for `{{…}}`) when the chart is shown. A `:value` that doesn't compile or has
   an attribute other than `format` is a fixed `⚠ message` with no binding. An invalid `{{…}}` leaves the label's source
-  visible and is reported at the label, as in control labels. Inside a hidden `when` branch values render empty, with
-  no diagnostics, and fill in when the branch is revealed.
-- **Budget.** Each live value and each `{{…}}` of such a label counts toward the 256 label expressions per document.
+  visible and is reported at the label, as in control labels. Both compile problems are reported whether or not the
+  chart is shown, since they don't depend on values (#392). Inside a hidden `when` branch, values that compile render
+  empty, with no evaluation diagnostics, and fill in when the branch is revealed.
+- **Budget.** Each live value and each `{{…}}` of such a label counts toward the 256 label expressions per document,
+  once per rendered label: a stacked chart's repeated segment labels count once (#392).
 
 ### Playground Content Security Policy (#321)
 

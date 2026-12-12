@@ -11,6 +11,7 @@ All three packages share one version.
 - Line charts (#391): when both `min` and `max` are fixed closer together than `format` can show, the end labels get the least extra precision that tells them apart, up to 15 digits: `min=9950 max=10050 format=compact` reads 9.95K and 10.1K instead of 10K twice. Labels that already differ, and the data table, are unchanged.
 
 - Live chart titles: an open overflowing data table updates its accessible scroll-group name after a title-only input change, without waiting for a resize (#392).
+- Live chart labels (#392): a stacked chart's segment labels count toward the 256 label expressions, and are reported, once instead of once per bar. A `:value` in a chart label that doesn't compile is now reported inside a hidden `when` too, like an invalid `{{…}}`. Diagnostics name a live label by its source rather than its current text. Rendered HTML is unchanged, except for the text of error notes (which now name a live label by its source) and documents near the label budget, where fewer expressions are now charged.
 
 ## 0.25.0
 

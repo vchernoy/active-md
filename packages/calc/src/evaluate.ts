@@ -64,6 +64,12 @@ function array(values: number[], e: Expr): ArrayValue {
   return { items: values };
 }
 
+/**
+ * What a `for` body gives for an element it leaves out (#396). The parser allows a skip only as the
+ * body's result, so the value only ever reaches the loop below, never an operator or a reader.
+ */
+const SKIPPED = Object.freeze({ items: [] as number[] }) as unknown as Value;
+
 function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.enter();
   try { return evalNode(expr, lookup, budget, frame); }
@@ -181,6 +187,7 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
       return { cell: name => fields.get(name), names: () => [...fields.keys()] };
     }
+    case 'skip': return SKIPPED;
     case 'arrayRef': {
       // A document array is evaluated in document scope, never in the frame of the code reading it.
       if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
@@ -201,7 +208,8 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
         budget.step();
         const each: Frame = { defs, values: new Map([[expr.name, item]]), ...(frame ? { parent: frame } : {}) };
         if (expr.filter && num(evalExpr(expr.filter, lookup, budget, each), expr.filter) === 0) continue;
-        out.push(num(evalExpr(expr.body, lookup, budget, each), expr.body));
+        const v = evalExpr(expr.body, lookup, budget, each);
+        if (v !== SKIPPED) out.push(num(v, expr.body));
       }
       return array(out, expr);
     }

@@ -217,7 +217,7 @@ total = sum(prices)                         // 49.5
 avg = mean(prices)                          // 16.5
 months = range(1, 12)                       // [1, 2, …, 12], inclusive
 growth = for m in months do 1000 * (1 + rate / 100) ^ (m / 12)
-big = for p in prices if p > 10 do p * 2    // [24, 60]
+big = for p in prices if p > 10 then p * 2  // [24, 60]
 count = len(big)                            // 2
 top = max(prices)                           // 30; min and max also take one array
 paid = sum(for m in range(1, 12) do 100)    // 1200
@@ -231,10 +231,28 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   are spaces, as inside `( )`.
 - **`range(a, b)`:** whole numbers from `a` to `b` inclusive, empty when `b < a`. Ends that are
   not whole numbers, or a range longer than the limit, are errors.
-- **`for x in A do E`** maps, and **`for x in A if C do E`** also filters. The body extends to the
-  end of the expression, like `else`. `x` is visible only in `C` and `E`. With the newline rule
-  (#361), `in`, `if` and `do` can start the next line. This is the `for` of #108's comment on
-  iteration without lambdas; `map` and `filter` with lambdas stay later work.
+- **`for x in A do E`** maps. The body extends to the end of the expression, like `else`, and `x`
+  is visible only in it. With the newline rule (#361), `in`, `if`, `then`, `do` and `{` can start
+  the next line. This is the `for` of #108's comment on iteration without lambdas; `map` and
+  `filter` with lambdas stay later work.
+- **Bodies and filters (#396, unreleased):**
+
+  ```
+  ForE -> for name in E do Body
+        | for name in E Body        -- Body starts with "{", "if" or "for"; for "{",
+                                    --  the source doesn't end in "}"
+  Body -> E | if E then E | if E then E else Body | { S… Body }
+  ```
+
+  An `if` always has `else`, except as the result of a `for` body: there, a missing `else` leaves
+  the element out. That covers the body itself, a block's result and the end of an `else if`
+  chain; anywhere else (an operand, an argument, a local, a `then` branch) it is a positioned
+  error. `do` may be left out before `{`, `if` or `for`, since none of them can continue an
+  expression; `} {` is never adjacent, so a source ending in `}` needs `do`. Examples:
+  `for p in prices if p > 10 then p`, `for x in xs { t = x * 1.2; if t > 15 then t }`, and
+  `for x in temps if x > 30 then x else if x < -10 then -x`. The 0.23.0 filter
+  `for x in A if C do E` still works, with a warning that suggests `then`; `else` after it is an
+  error.
 - **Aggregates:** `sum`, `len`, `mean`, and `min`/`max` with a single array argument. `sum([])`
   and `len([])` are 0; `mean`, `min` and `max` of an empty array are error values.
 - **Names:** `sum`, `len`, `mean` and `range` are not reserved: they stay usable as names for

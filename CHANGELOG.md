@@ -2,6 +2,11 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Calc: nested `for` loops are prepared in time linear in their depth (#397 review). Since 0.23.0, a `for` whose source or filter held another `for` was costed three times per level, so 20 nested levels could stall `parse` for minutes; they now take milliseconds.
+- Calc: `for` bodies (#396). `do` can be left out before a body that starts with `{`, `if` or `for`, which can't continue the expression before them: `for x in xs { y = x * 2; y + 1 }`. A body that ends in an `if` without `else` leaves the element out: `for p in prices if p > 10 then p`, `for x in xs { t = x * 1.2; if t > 15 then t }` (the condition sees the body's locals), and `if … then … else if … then …` with no final `else`. That is the only place an `if` may lack `else`; in an operand, an argument, a local or a `then` branch it is a positioned error. A source that ends in `}` needs `do` before a `{` body. The 0.23.0 filter `for x in xs if c do e` keeps working, with a warning that suggests `then`, and `else` after it is an error. Documents and examples now use `then`.
+
 ## 0.24.0
 
 - **Line charts, live chart labels and two number formats.** `:::line` over generated rows (with its scale fixes), live values from `:value[…]` and `{{…}}` in chart titles and labels, the `plain` and `compact` formats, `format=` on a legacy `:input` slider, and the empty array `[]`. **Behaviour changes for documents:** `:value` inside a pie, bars or line title or label now shows the live value instead of the variable name and a warning; `format=` on a legacy `:input` number box, which was silently ignored, is now a positioned error that points to `:edit{format=…}`, and an unknown format on a legacy slider is an error too.

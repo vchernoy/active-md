@@ -14,7 +14,7 @@ input pass = 70 in 0..100     // a passing quiz score
 
 quizzes = [q1, q2, q3, q4]
 average = mean(quizzes)
-passed = len(for q in quizzes if q >= pass do q)
+passed = len(for q in quizzes if q >= pass then q)
 dropped = (sum(quizzes) - min(quizzes)) / (len(quizzes) - 1)   // the lowest quiz dropped
 
 fn needed(quizAverage) (target - quizAverage * (1 - weight / 100)) / (weight / 100)
@@ -69,6 +69,6 @@ Then you would need :value[max(needDropped, 0)]{format=fixed:1} on the final.
 
 :::tip[How it works]
 `quizzes = [q1, q2, q3, q4]` is an array. `mean`, `min`, `max`, `sum` and `len` turn it into one
-number. `for q in quizzes if q >= pass do q` keeps the passing scores, and `len` counts them. A whole
+number. `for q in quizzes if q >= pass then q` keeps the passing scores, and `len` counts them. A whole
 array can't be shown or used in arithmetic: read a number from it first.
 :::

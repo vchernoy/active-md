@@ -38,7 +38,12 @@ export type Expr = Preparation & (
    * `for name in source if filter do body` (#376): an array of `body` for each element of `source`
    * that passes `filter`. `name` is visible only in `filter` and `body`.
    */
-  | { kind: 'for'; name: string; nameSpan: Span; source: Expr; filter?: Expr; body: Expr; span: Span }
+  | { kind: 'for'; name: string; nameSpan: Span; source: Expr; filter?: Expr; body: Expr; span: Span; doFilter?: Span }
+  /**
+   * The missing else-branch of an `if` at the end of a `for` body (#396): this element is left out.
+   * The parser only builds it there, and only where the body's value is the result (a tail position).
+   */
+  | { kind: 'skip'; span: Span }
   /**
    * A read of the document array `name` (#376). Its expression is in `cell`, filled once the array
    * is checked, and is evaluated in document scope, so a consumer's locals never capture its names

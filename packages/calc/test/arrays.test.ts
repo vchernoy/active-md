@@ -41,16 +41,17 @@ describe('arrays: making and reading them', () => {
   it('maps and filters with for … in … do', () => {
     const prices = 'prices = [12, 30, 7.5]';
     expect(v('sum(for p in prices do p * 2)', prices)).toEqual(num(99));
-    expect(v('len(for p in prices if p > 10 do p)', prices)).toEqual(num(2));
-    expect(v('sum(for i in range(1, 4) if i % 2 == 1 do i ^ 2)')).toEqual(num(1 + 9));
-    // The body extends to the end of the expression, and if and do can start lines.
-    expect(v('sum(for x in [1, 2, 3]\n  if x > 1\n  do x * 10 + 1)')).toEqual(num(21 + 31));
+    expect(v('len(for p in prices if p > 10 then p)', prices)).toEqual(num(2));
+    expect(v('sum(for i in range(1, 4) if i % 2 == 1 then i ^ 2)')).toEqual(num(1 + 9));
+    // The body extends to the end of the expression, and if, then and do can start lines.
+    expect(v('sum(for x in [1, 2, 3]\n  if x > 1\n  then x * 10 + 1)')).toEqual(num(21 + 31));
+    expect(v('sum(for x in [1, 2, 3]\n  do x * 10 + 1)')).toEqual(num(11 + 21 + 31));
     // A for over a for, and the name shadows an outer one.
     expect(v('sum(for y in (for x in [1, 2] do x * 3) do y + x)', 'x = 100')).toEqual(num(3 + 6 + 200));
   });
 
   it('names arrays in definitions and blocks, and reads them in if branches', () => {
-    const p = program('xs = [1, 2, 3]\nsq = for x in xs do x * x\ntotal = sum(sq)\nn = len(xs)\nt = { ys = for x in xs if x > 1 do x; sum(ys) * 2 }\nu = sum(if n > 2 then xs else [0])');
+    const p = program('xs = [1, 2, 3]\nsq = for x in xs do x * x\ntotal = sum(sq)\nn = len(xs)\nt = { ys = for x in xs if x > 1 then x; sum(ys) * 2 }\nu = sum(if n > 2 then xs else [0])');
     expect(p.diagnostics).toEqual([]);
     const s = createSession(p);
     expect([s.get('total'), s.get('n'), s.get('t'), s.get('u')]).toEqual([num(14), num(3), num(10), num(6)]);
@@ -147,7 +148,7 @@ describe('arrays: the empty literal [] (#388)', () => {
     expect(s.get('v')).toEqual(num(14));
     expect(v('sum(for x in [] do x * 2)')).toEqual(num(0));
     expect(v('{ ys = []; len(ys) }')).toEqual(num(0));
-    expect(v('len(if 1 then [] else [1, 2]) + len(if 0 then [] else for x in [1, 2] if x > 1 do x)')).toEqual(num(1));
+    expect(v('len(if 1 then [] else [1, 2]) + len(if 0 then [] else for x in [1, 2] if x > 1 then x)')).toEqual(num(1));
     expect(v('sum([]) + 1')).toEqual(num(1));
     expect(createSession(program('x = 1')).compile('len([]) + sum([])').evaluate()).toEqual(num(0));
   });
@@ -172,6 +173,95 @@ describe('arrays: the empty literal [] (#388)', () => {
   });
 });
 
+describe('arrays: for bodies (#396)', () => {
+  const arr = 'arr = [-5, 50, 150, 3]';
+  it('reads do, or starts the body at "{", "if" or "for"', () => {
+    expect(v('sum(for x in arr do x * 2)', arr)).toEqual(num(396));
+    expect(v('sum(for x in arr { x * 2 })', arr)).toEqual(num(396));
+    expect(v('sum(for x in arr do { x * 2 })', arr)).toEqual(num(396));
+    expect(v('sum(for x in arr if x > 0 then x else 0)', arr)).toEqual(num(203));
+    expect(v('sum(for x in range(1, 4) do sum(for y in range(1, x) do y))')).toEqual(num(20));
+    // A source that ends in "}" needs "do" before a "{" body.
+    expect(v('sum(for x in { ys = [1, 2]; ys } do { x })')).toEqual(num(3));
+    // The body can start on the next line.
+    expect(v('sum(for x in arr\n  { x * 3 })', arr)).toEqual(num(594));
+    expect(v('len(for x in arr\n  if x > 0\n  then x)', arr)).toEqual(num(3));
+  });
+
+  it('leaves an element out when the body ends in an if without else', () => {
+    expect(v('len(for x in arr if x > 0 then x)', arr)).toEqual(num(3));
+    expect(v('sum(for x in arr do if x > 0 then x)', arr)).toEqual(num(203));
+    // The condition can read the body's locals.
+    expect(v('sum(for x in arr { y = x * 2; if y > 10 then y })', arr)).toEqual(num(400));
+    // A chain without a final else leaves out what no branch takes.
+    expect(v('sum(for x in arr\n  if x > 100 then x\n  else if x < 0 then -x)', arr)).toEqual(num(155));
+    expect(v('sum(for x in arr if x > 0 then x else { d = -x; if d > 3 then d })', arr)).toEqual(num(208));
+    // A constant condition folds; the array is empty or whole.
+    expect(v('len(for x in arr if 1 > 2 then x)', arr)).toEqual(num(0));
+    expect(v('len(for x in arr if 2 > 1 then x)', arr)).toEqual(num(4));
+  });
+
+  it('follows inputs through the condition', () => {
+    const p = program('input lo = 0 in -10..200\narr = [-5, 50, 150, 3]\nv = len(for x in arr if x > lo then x)');
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    expect(s.get('v')).toEqual(num(3));
+    s.set('lo', 100);
+    expect(s.get('v')).toEqual(num(1));
+  });
+
+  it('allows a missing else only at the end of a for body', () => {
+    const here = 'if needs else here; an element can be skipped only by the result of the for body';
+    expect(onlyError('arr = [1]\nv = sum(for x in arr do (if x > 0 then x) + 1)')).toEqual({ message: here, line: 2, column: 26 });
+    expect(onlyError('arr = [1]\nv = sum(for x in arr { a = if x > 0 then x; a })')).toMatchObject({ message: here, line: 2, column: 28 });
+    expect(onlyError('arr = [1]\nv = sum(for x in arr do max(if x > 0 then x, 1))')).toMatchObject({ message: here, line: 2, column: 29 });
+    expect(onlyError('arr = [1]\nv = sum(for x in arr if x > 0 then (if x < 100 then x) else 0)')).toMatchObject({ message: here, line: 2, column: 37 });
+    expect(onlyError('arr = [1]\nv = sum(for x in (if 1 then arr) do x)')).toMatchObject({ line: 2 });
+    expect(onlyError('v = if 1 > 0 then 1')).toMatchObject({ message: 'expected "else": an if needs both branches, if condition then a else b', line: 1, column: 20 });
+  });
+
+  it('needs do before any other body, and after a source that ends in "}"', () => {
+    expect(onlyError('arr = [1]\nv = sum(for x in arr -x)')).toMatchObject({ message: 'expected "do": for x in array do expression, or for x in array { … }', line: 2, column: 24 });
+    expect(onlyError('v = sum(for x in { ys = [1]; ys } { x })')).toEqual({ message: 'expected "do": "{" right after "}" needs it, for x in array do { … }', line: 1, column: 35 });
+  });
+
+  it('reads a call-form if as an ordinary body (#397 review)', () => {
+    expect(v('sum(for x in [1, 2] if(x > 1, x, 0))')).toEqual(num(2));
+    expect(v('sum(for x in [1, 2] do if(x > 1, x, 0))')).toEqual(num(2));
+  });
+
+  it('parses and prepares nested loops in time linear in their depth (#397 review)', () => {
+    // Each level's source or condition holds the level below. Read twice per level, or measured
+    // three times per level for its cost, 25 levels would take hours.
+    const nest = (level: (i: number, inner: string) => string) => {
+      let src = '[1]';
+      for (let i = 0; i < 25; i++) src = level(i, src);
+      return `v = len(${src})`;
+    };
+    for (const level of [
+      (i: number, inner: string) => `for y${i} in [1] if len(${inner}) > 0 then y${i}`,
+      (i: number, inner: string) => `for y${i} in [1] do if len(${inner}) > 0 then y${i}`,
+      (i: number, inner: string) => `for y${i} in [1] if len(${inner}) > 0 do y${i}`,
+      (i: number, inner: string) => `for y${i} in [1] do len(${inner}) + y${i}`,
+    ]) {
+      const started = performance.now();
+      const p = program(nest(level));
+      expect(performance.now() - started).toBeLessThan(2000);
+      expect(errors(p)).toEqual([]);
+      expect(get(p, 'v')).toEqual(num(1));
+    }
+  });
+
+  it('keeps the 0.23.0 filter "if c do e", with a warning that suggests then', () => {
+    const p = program('arr = [-5, 50, 150, 3]\nv = len(for x in arr if x > 0 do x)');
+    expect(p.diagnostics).toEqual([expect.objectContaining({ severity: 'warning', message: 'write "then" here: for x in … if condition then value; "if … do" is the older form', span: expect.objectContaining({ line: 2, column: 31 }) })]);
+    expect(get(p, 'v')).toEqual(num(3));
+    // An array name defined with it gets the warning too.
+    expect(program('xs = for x in [1, 2] if x > 1 do x').diagnostics).toMatchObject([{ severity: 'warning', name: 'xs' }]);
+    expect(onlyError('arr = [1]\nv = sum(for x in arr if x > 0 do x else 0)')).toEqual({ message: '"else" doesn\'t follow "if … do"; write if condition then a else b', line: 2, column: 36 });
+  });
+});
+
 describe('arrays: limits and errors at evaluation', () => {
   it('bounds a range and reports what is wrong with its ends', () => {
     expect(get(program('v = len(range(1, 20000))'), 'v')).toMatchObject({ kind: 'error', message: 'range(1, 20000) would have 20000 elements (limit 10000)' });
@@ -180,7 +270,7 @@ describe('arrays: limits and errors at evaluation', () => {
   });
 
   it('gives 0 for sum and len of an empty array, and an error for mean, min and max', () => {
-    const empty = 'for x in [1] if x > 5 do x';
+    const empty = 'for x in [1] if x > 5 then x';
     expect([v(`sum(${empty})`), v(`len(${empty})`)]).toEqual([num(0), num(0)]);
     for (const fn of ['mean', 'min', 'max']) expect(get(program(`v = ${fn}(${empty})`), 'v')).toMatchObject({ kind: 'error', message: `${fn} of an empty array` });
   });
@@ -245,8 +335,8 @@ describe('arrays: errors at the author, with positions', () => {
       ['v = sum([1 2])', 'expected "," or "]" in the array', 12],
       ['v = sum(for 1 in [1] do 2)', 'expected a name after "for": for x in array do expression', 13],
       ['v = sum(for x of [1] do 2)', 'expected "in" after "for x": for x in array do expression', 15],
-      ['v = sum(for x in [1] x)', 'expected "do": for x in array do expression', 22],
-      ['v = sum(for x in [1] if x x)', 'expected "do": for x in array if condition do expression', 27],
+      ['v = sum(for x in [1] x)', 'expected "do": for x in array do expression, or for x in array { … }', 22],
+      ['v = sum(for x in [1] if x x)', 'expected "then" after the condition: if condition then a else b', 27],
       ['v = sum([1], 2)', 'sum takes 1 argument, got 2', 5],
       ['v = sum(range(1))', 'range takes 2 arguments, got 1', 9],
     ];

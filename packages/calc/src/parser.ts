@@ -39,8 +39,39 @@ function canStart(t: Token): boolean {
   return t.t === 'op' && ['(', '-', '+', '{'].includes(t.value);
 }
 
+const SKIP_HERE = 'if needs else here; an element can be skipped only by the result of the for body';
+/**
+ * Reject a skip (an `if` with no else in a `for` body, #396) anywhere but the body's result: the
+ * body itself, a block's result, or the else-branch of an `if` that is itself the result. Nothing
+ * else can leave the element out, since the value would be used.
+ */
+function checkSkips(e: Expr, tail: boolean): void {
+  switch (e.kind) {
+    case 'skip': if (!tail) throw new ParseError(SKIP_HERE, e.span); return;
+    case 'if': {
+      const last = e.args.length - 1;
+      if (!tail && e.args[last]!.kind === 'skip') throw new ParseError(SKIP_HERE, e.span);
+      e.args.forEach((a, i) => checkSkips(a, tail && i === last));
+      return;
+    }
+    case 'block': for (const d of e.defs) checkSkips(d.expr, false); checkSkips(e.result, tail); return;
+    // A nested for checked its own body; only its source and filter belong to this one.
+    case 'for': checkSkips(e.source, false); if (e.filter) checkSkips(e.filter, false); return;
+    case 'num': case 'ref': case 'arrayRef': return;
+    case 'neg': case 'not': checkSkips(e.arg, false); return;
+    case 'bin': checkSkips(e.left, false); checkSkips(e.right, false); return;
+    case 'call': for (const a of e.args) checkSkips(a, false); return;
+    case 'record': for (const f of e.fields) checkSkips(f.expr, false); return;
+    case 'field': checkSkips(e.of, false); return;
+    case 'with': checkSkips(e.base, false); checkSkips(e.rec, false); return;
+    case 'array': for (const item of e.items) checkSkips(item, false); return;
+  }
+}
+
 class ExprParser {
   private p = 0;
+  /** Above 0 while a `for` body is read: there an `if` may leave out else to skip the element (#396). */
+  private forBodies = 0;
   /** Height of every node built so far. Left-associative chains grow the tree without recursing, so recursion depth alone doesn't bound it. */
   private heights = new WeakMap<Expr, number>();
   /** `firstLine`: the document line of the block's first line; calls then record their document line (#286). */
@@ -265,13 +296,15 @@ class ExprParser {
     const line = (this.firstLine ?? 1) + start.span.line - 1;
     throw new ParseError(`"${word.value}" is a reserved word, so "${word.value} = …" can't define it; it was read as the ${word.value} of the if on line ${line}, which has no ${word.value} branch yet`, word.span);
   }
-  private ifThenElse(start: Token, depth: number): Expr {
+  /** `first`: the first condition, when the caller has already read it (a `for` body, #396). */
+  private ifThenElse(start: Token, depth: number, first?: Expr): Expr {
     // An `else if` chain is read in a loop, not by recursion, so its length isn't bounded by the
     // nesting limit: it is one flat multi-branch if, as `if(c1, a, c2, b, d)` (#363 review).
     const args: Expr[] = [];
     for (;;) {
       const open = this.peek();
-      const cond = this.expr(0, depth + 1);
+      const cond = first ?? this.expr(0, depth + 1);
+      first = undefined;
       this.continueIf(n => this.isWord(n, 'then'));
       const then = this.next();
       if (!this.isWord(then, 'then')) {
@@ -282,6 +315,11 @@ class ExprParser {
       this.notDefinition(then, start);
       const yes = this.expr(0, depth + 1);
       this.continueIf(n => this.isWord(n, 'else'));
+      if (!this.isWord(this.peek(), 'else') && this.forBodies > 0) {
+        // In a for body, a missing else leaves the element out; checkSkips allows it only at the end (#396).
+        args.push(cond, yes, { kind: 'skip', span: { ...yes.span, start: yes.span.end } });
+        return this.node({ kind: 'if', args, span: join(start.span, yes.span) }, ...args);
+      }
       const otherwise = this.next();
       if (!this.isWord(otherwise, 'else')) throw new ParseError('expected "else": an if needs both branches, if condition then a else b', otherwise.span);
       this.notDefinition(otherwise, start);
@@ -316,7 +354,7 @@ class ExprParser {
     }
   }
   /**
-   * `for x in A do E` and `for x in A if C do E` (#376); `for` has been read. The body extends to
+   * `for x in A do E`, `for x in A { … }`, `for x in A if C then E` (#376, #396); `for` has been read. The body extends to
    * the end of the expression, like an else-branch.
    */
   private comprehension(start: Token, depth: number): Expr {
@@ -328,17 +366,45 @@ class ExprParser {
     const inWord = this.next();
     if (!this.isWord(inWord, 'in')) throw new ParseError(`expected "in" after "for ${name.value}": for ${name.value} in array do expression`, inWord.span);
     const source = this.expr(0, depth + 1);
-    this.continueIf(n => this.isWord(n, 'if') || this.isWord(n, 'do'));
+    // The body follows "do", or starts right away with "{", "if" or "for" (#396): none of them can
+    // continue an expression. A "{" right after "}" would be two blocks in a row, so it needs "do".
+    const afterBrace = (): boolean => { const last = this.tokens[this.p - 1]; return !!last && last.t === 'op' && last.value === '}'; };
+    const opens = (n: Token): boolean => this.isWord(n, 'do') || this.isWord(n, 'if') || this.isWord(n, 'for') || (this.isOp(n, '{') && !afterBrace());
+    this.continueIf(opens);
     let filter: Expr | undefined;
-    if (this.isWord(this.peek(), 'if')) {
-      this.next();
-      filter = this.expr(0, depth + 1);
-      this.continueIf(n => this.isWord(n, 'do'));
+    let doFilter: Span | undefined;
+    /** A body `if c then …` whose condition was already read while looking for the 0.23.0 `if c do`. */
+    let started: { token: Token; cond: Expr } | undefined;
+    const next = this.peek();
+    if (this.isWord(next, 'do')) this.next();
+    else if (this.isWord(next, 'if')) {
+      // `for x in a if c do e` is the 0.23.0 filter; `for x in a if c then e` is a body (#396). The
+      // condition is read once either way: reading it again would double the work at every nested
+      // level (#397 review). The call form `if(c, a, b)` is an ordinary body.
+      const before = this.p;
+      const token = this.next();
+      if (this.ifCall()) this.p = before;
+      else {
+        const cond = this.expr(0, depth + 1);
+        this.continueIf(n => this.isWord(n, 'do') || this.isWord(n, 'then'));
+        if (this.isWord(this.peek(), 'do')) { filter = cond; doFilter = this.next().span; }
+        else started = { token, cond };
+      }
+    } else if (!opens(next)) {
+      throw new ParseError(this.isOp(next, '{')
+        ? `expected "do": "{" right after "}" needs it, for ${name.value} in array do { … }`
+        : `expected "do": for ${name.value} in array do expression, or for ${name.value} in array { … }`, next.span);
     }
-    const doWord = this.next();
-    if (!this.isWord(doWord, 'do')) throw new ParseError(`expected "do": for ${name.value} in array ${filter ? 'if condition ' : ''}do expression`, doWord.span);
-    const body = this.expr(0, depth + 1);
-    return this.node({ kind: 'for', name: name.value, nameSpan: name.span, source, ...(filter ? { filter } : {}), body, span: join(start.span, body.span) }, source, ...(filter ? [filter] : []), body);
+    this.forBodies++;
+    let body: Expr;
+    try { body = started ? this.ifThenElse(started.token, depth + 1, started.cond) : this.expr(0, depth + 1); }
+    finally { this.forBodies--; }
+    if (doFilter && this.isWord(this.peek(), 'else'))
+      throw new ParseError('"else" doesn\'t follow "if … do"; write if condition then a else b', this.peek().span);
+    checkSkips(body, true);
+    if (filter) checkSkips(filter, false);
+    checkSkips(source, false);
+    return this.node({ kind: 'for', name: name.value, nameSpan: name.span, source, ...(filter ? { filter } : {}), body, span: join(start.span, body.span), ...(doFilter ? { doFilter } : {}) }, source, ...(filter ? [filter] : []), body);
   }
   /** `{ defs; result }` (#217). `{` has been read. */
   private block(open: Token, depth: number): Expr {
@@ -657,7 +723,8 @@ type RefContext = {
 export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagnostic[], context: RefContext = {}): void {
   const visit = (e: Expr): void => collectRefs(e, refs, problems, context);
   switch (expr.kind) {
-    case 'num': return;
+    case 'num':
+    case 'skip': return;
     case 'ref': {
       for (let s = context.scope; s; s = s.parent) {
         if (s.visible.has(expr.name)) { s.used.add(expr.name); context.onLocalUse?.(s.names.get(expr.name)!); return; }
@@ -703,6 +770,8 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     // A document array is read by name; its own names were checked at its definition (#376).
     case 'arrayRef': if (!refs.has(expr.name)) refs.set(expr.name, expr.span); return;
     case 'for': {
+      // The 0.23.0 filter `if c do e` still works; the body form `if c then e` is the one to use (#396).
+      if (expr.doFilter) context.warnings?.push({ severity: 'warning', span: expr.doFilter, message: `write "then" here: for ${expr.name} in … if condition then value; "if … do" is the older form` });
       // The source is read outside the loop; the name is visible in the filter and the body (#376).
       visit(expr.source);
       const scope: Scope = { names: new Map([[expr.name, expr.nameSpan]]), visible: new Set([expr.name]), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
@@ -888,6 +957,7 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
   switch (e.kind) {
     case 'num':
     case 'ref':
+    case 'skip':
     case 'arrayRef': return e; // bound at the array's definition (#376)
     case 'neg':
     case 'not': return { ...e, arg: bind(e.arg) };
@@ -1057,7 +1127,9 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       const problems: Diagnostic[] = [];
       const refs = new Map<string, Span>();
       const calls: Call[] = [];
-      collectRefs(r.expr, refs, problems, { warnings: [], locals, calls, ...localContext(r.name) });
+      const warnings: Diagnostic[] = [];
+      collectRefs(r.expr, refs, problems, { warnings, locals, calls, ...localContext(r.name) });
+      for (const w of warnings) diagnostics.push({ ...w, name: r.name });
       checkCalls(calls, undefined, names, firstAt, functions, problems);
       for (const [ref, span] of refs) {
         if (names.has(ref)) continue;
@@ -1218,6 +1290,7 @@ function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bo
   const sub = (x: Expr): Expr => substituteConstants(x, constants, bound);
   switch (e.kind) {
     case 'num':
+    case 'skip':
     case 'arrayRef': return e; // the array reads document names, never scoped constants (#376)
     case 'ref': {
       const value = bound.has(e.name) ? undefined : constants.get(e.name);

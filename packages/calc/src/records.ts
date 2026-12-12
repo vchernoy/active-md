@@ -252,6 +252,8 @@ function resolve(e: Expr, cx: Context): Resolved {
   switch (e.kind) {
     case 'num': return { t: 'number', expr: e };
     case 'arrayRef': return { t: 'array', expr: e };
+    // A left-out element (#396) fits the number branches of its if; a body gives numbers in phase 1.
+    case 'skip': return { t: 'number', expr: e };
     case 'ref': {
       const scoped = cx.scoped?.get(e.name);
       if (scoped !== undefined && !cx.layers.some(layer => layer.vars.has(e.name) || layer.declared?.has(e.name)))

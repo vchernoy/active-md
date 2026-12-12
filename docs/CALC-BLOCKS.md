@@ -252,9 +252,10 @@ Lambdas for arrays are #108.
   locals. Names in unused locals are still validated.
 - **D3, shadowing inputs:** decided. Allowed by rule 3, with no warning. Rules 5 and 6 already
   stop a block from reading an outer name it shadows.
-- **D4, `if cond { … } else { … }`:** a separate design, #222. Its branches are blocks, its
-  condition can be a block, and `else` is required. Not part of the first blocks version;
-  `if(...)` with block branches covers it until then.
+- **D4, a keyword `if` with block branches:** decided in #222 as `if E then E else E`. The
+  condition and branches are any expression, blocks included, and `else` is required. The
+  rejected spellings were `if c { … } else { … }` (a branch would have to be a block), `if c a
+  else b` (the condition swallows the branch), `if (c) a else b` and `a if c else b`. See DESIGN.md.
 - **D5, `{{name}}` in math:** decided. `{{…}}` evaluates its expression and inserts the value,
   for a name defined by a block as for any other. The proposal to typeset a definition from a
   lone `{{name}}` (DESIGN §6) is dropped, so no rule for typesetting a block is needed.

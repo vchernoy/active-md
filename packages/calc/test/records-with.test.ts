@@ -314,7 +314,7 @@ describe('a large non-literal base (#330, #332)', () => {
       const errs = errors(program(`${deep(17)}\n${line}`).diagnostics);
       expect(errs).toEqual([expect.objectContaining({ name: 'y', message: expect.stringMatching(new RegExp(`^"${name}" would be a record with \\d+ ${limit.source}`)) })]);
     }
-    expect(errors(program(`${deep(17)}\ny = (d(missing) with {v: 2}).v`).diagnostics).map(d => d.message)).toEqual(['unknown name "missing"']);
+    expect(errors(program(`${deep(17)}\ny = (d(absent) with {v: 2}).v`).diagnostics).map(d => d.message)).toEqual(['unknown name "absent"']);
     // A record literal is still bounded as written (phase 1).
     expect(errors(program(`${deep(17)}\ny = ({ v: 1, t: d(1).t } with {v: 2}).v`).diagnostics).map(d => d.message)).toEqual([expect.stringMatching(limit)]);
   });

@@ -134,8 +134,8 @@ describe('functions: diagnostics', () => {
   });
 
   it('spreads an error in a function definition to its callers', () => {
-    const p = prog('fn f(x) { x + missing }\na = f(1) + 1');
-    expect(errors(p)).toEqual(['unknown name "missing"']);
+    const p = prog('fn f(x) { x + absent }\na = f(1) + 1');
+    expect(errors(p)).toEqual(['unknown name "absent"']);
     expect(evaluate(p).get('a')).toMatchObject({ kind: 'error', message: 'depends on an error in f' });
   });
   it('bounds how deeply a chain of functions nests, instead of overflowing the stack', () => {

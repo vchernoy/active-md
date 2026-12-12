@@ -22,8 +22,8 @@ describe('derive dependency errors (#331)', () => {
     for (const name of ['x', 'y']) expect(evaluate(p).get(name)).toMatchObject({ kind: 'error', message: expect.stringMatching(/^depends on an error in bad/) });
   });
   it('still checks the other side for source errors', () => {
-    const p = program(prefix + 'x = bad with { q: missing }\ny = { q: missing } with bad');
-    expect(p.diagnostics.filter(d => /unknown name "missing"/.test(d.message))).toHaveLength(2);
+    const p = program(prefix + 'x = bad with { q: absent }\ny = { q: absent } with bad');
+    expect(p.diagnostics.filter(d => /unknown name "absent"/.test(d.message))).toHaveLength(2);
   });
   it('keeps valid discarded fields lazy', () => {
     const p = program('x = ({ q: 1/0 } with { q: 2 }).q');

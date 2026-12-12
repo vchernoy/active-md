@@ -225,7 +225,9 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
 
 - **Values:** arrays of numbers. Length is not part of the type and can depend on an input
   (`range(1, n)`), up to 10,000 elements (`MAX_ARRAY_LENGTH`).
-- **Literal** `[a, b, c]`: at least one element, a trailing comma allowed. Newlines inside `[ ]`
+- **Literal** `[a, b, c]`: a trailing comma allowed. `[]` is the empty array (#388, after 0.23.0),
+  which fits wherever any array does, such as `if n > 0 then range(1, n) else []`; a name whose
+  value is only ever `[]` gets a warning, since nothing can be added to it. Newlines inside `[ ]`
   are spaces, as inside `( )`.
 - **`range(a, b)`:** whole numbers from `a` to `b` inclusive, empty when `b < a`. Ends that are
   not whole numbers, or a range longer than the limit, are errors.

@@ -228,7 +228,7 @@ A function may call itself only within its own clauses. Calls would be limited b
 
 ### 4.8 Lists (v2)
 
-**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (at least one element), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C do E`, and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Not yet: indexing, arrays of records or arrays, arrays in user functions, `==` on arrays, displaying an array and a host result kind. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1".
+**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (and `[]`, the empty array, since #388), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C do E`, and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Not yet: indexing, arrays of records or arrays, arrays in user functions, `==` on arrays, displaying an array and a host result kind. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1".
 
 ```calc
 prices = [12, 30, 7.5]

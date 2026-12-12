@@ -61,6 +61,16 @@ describe('newlines: a statement continues as long as it can', () => {
     expect([get(p, 'a'), get(p, 'bb'), get(p, 'y'), get(p, 'z'), get(p, 'w')]).toEqual([num(3), num(4), num(4), num(6), num(3)]);
   });
 
+  it('reads a record whose first or later field has ":" on the next line (#362 review)', () => {
+    for (const text of ['r = { a\n  : 1, b: 2 }', 'r = { a: 1, b\n  : 2 }', 'r = {\n  a\n  : 1,\n  b\n  : 2\n}']) {
+      const p = program(`${text}\nv = r.a * 10 + r.b`);
+      expect(p.diagnostics, text).toEqual([]);
+      expect(get(p, 'v'), text).toEqual(num(12));
+    }
+    // A block is still a block.
+    expect(get(program('v = { a = 1\n  a + 1 }'), 'v')).toEqual(num(2));
+  });
+
   it('still ends a statement where the next line can start one', () => {
     // A name can't continue an expression, so an indented next line is still its own statement.
     const p = program('a = 1\nb = a\n  c = 2');

@@ -237,7 +237,7 @@ class ExprParser {
     // A record may start on the next line: `{` newline `name:` (#298).
     let k = this.p;
     while (this.tokens[k]!.t === 'nl') k++;
-    if (this.tokens[k]!.t === 'name' && this.isOp(this.tokens[k + 1]!, ':')) return this.record(open, depth);
+    if (this.tokens[k]!.t === 'name' && this.isOp(this.tokens[this.past(k + 1)]!, ':')) return this.record(open, depth);
     const defs: LocalDefinition[] = [];
     let result: Expr | undefined;
     for (;;) {

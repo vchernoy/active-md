@@ -148,3 +148,33 @@ it('fills a table inside a hidden when once it is shown', () => {
   set('on', '1');
   expect(cells(host)).toHaveLength(4);
 });
+
+it('keeps generated chart empty states consistent with written charts', () => {
+  const md = calc() + PLAIN.replace('value=row.balance color=2', 'value=row.balance color=2 show=on') + BARS;
+  const { host, set } = setup(md);
+  set('on', '0');
+  for (const fig of host.querySelectorAll('figure.active-bars')) {
+    expect(fig.querySelector<HTMLElement>('.active-bars-list')!.hidden).toBe(true);
+    expect(fig.querySelector('.active-chart-status')!.textContent).toBe('Nothing to show.');
+  }
+});
+
+it('keeps a generated bar show error visible when its segments are all hidden', () => {
+  const chart = ':::bars[One]{from=0 next="row+1" until="row>=0" limit=1}\n::bar[A]{show="1/on"}\n::segment[X]{value=2 show=0}\n:::\n';
+  const { host, set } = setup(calc() + chart);
+  const list = host.querySelector<HTMLElement>('.active-bars-list')!;
+  expect(list.hidden).toBe(true);
+  set('on', '0');
+  expect(list.hidden).toBe(false);
+  expect(list.querySelector<HTMLElement>('li')!.hidden).toBe(false);
+  expect(list.querySelector('.active-error')!.textContent).toContain('show: division by zero');
+  expect(host.querySelector<HTMLElement>('.active-chart-status')!.hidden).toBe(true);
+});
+
+it('omits an unrepresentable generated total and its text prefix', () => {
+  const chart = ':::bars[One]{from=0 next="row+1" until="row>=0" limit=1}\n::bar[A]\n::segment[X]{value=1e308}\n::segment[Y]{value=1e308}\n:::\n';
+  const { host } = setup(calc() + chart);
+  const total = host.querySelector<HTMLElement>('.active-chart-share')!;
+  expect(total.textContent).toBe('');
+  expect((total.previousElementSibling as HTMLElement).hidden).toBe(true);
+});

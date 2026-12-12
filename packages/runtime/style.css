@@ -360,6 +360,8 @@
 }
 /* Stacked bars, vertical columns and show= (#364). A hidden item takes no space; segments are split by a thin gap. */
 .active-doc :is(.active-chart-item, .active-bar-part)[hidden] { display: none; }
+/* A list whose bars are all hidden (#372); more specific than the grid and flex rules for the list. */
+.active-doc .active-bars .active-bars-list[hidden] { display: none; }
 .active-doc .active-chart-segment { stroke: var(--active-chart-gap); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 .active-doc .active-bars-list > .active-chart-item > .active-bar-parts:not(.active-visually-hidden) { grid-column: 2 / -1; grid-row: 2; font-size: 0.875em; }
 .active-doc .active-bars-key { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.5rem; font-size: 0.9em; }
@@ -385,7 +387,8 @@
   .active-doc .active-bars-up .active-bars-list > .active-chart-item { display: flex; flex-direction: column; align-items: stretch; flex: 0 0 5rem; margin: 0; }
   /* The flex rule above is more specific than the shared [hidden] rule (#366 review). */
   .active-doc .active-bars-up .active-bars-list > .active-chart-item[hidden] { display: none; }
-  .active-doc .active-bars-up .active-bars-list .active-chart-share { order: 1; }
+  /* align-self: end bottom-aligns the value in the subgrid row; in this flex column it would push it right (#372). */
+  .active-doc .active-bars-up .active-bars-list .active-chart-share { order: 1; align-self: auto; }
   .active-doc .active-bars-up .active-bar-track { order: 2; height: 11rem; }
   .active-doc .active-bars-up .active-bars-list .active-chart-label { order: 3; }
   .active-doc .active-bars-up .active-bar-parts { order: 4; }
@@ -421,6 +424,8 @@
 .active-doc .active-flow { margin: 1em 0; min-width: 0; }
 .active-doc .active-flow .active-chart-title { margin-bottom: 0.5rem; }
 .active-doc .active-flow-scroll { overflow-x: auto; max-width: 100%; padding-block: 0.25em; }
+/* While a flow or a row of columns overflows, the runtime makes it a tab stop, so the keyboard can scroll it (#372). */
+.active-doc :is(.active-flow-scroll, .active-bars-list)[tabindex]:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .active-doc .active-flow-grid {
   position: relative; isolation: isolate; display: grid; width: max-content; margin-inline: auto;
   grid-auto-rows: 4em 3em; grid-auto-columns: 10em 3em; padding-inline-end: 3em;

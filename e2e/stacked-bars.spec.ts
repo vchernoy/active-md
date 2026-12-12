@@ -111,3 +111,86 @@ test('many columns scroll inside the chart, negatives hang below the zero line, 
   await expect(first.locator('line')).toHaveCount(0);
   await expect(first).toHaveText('Year 1: In 10, Out 0; total 10');
 });
+
+async function render(page: Page, source: string) {
+  await page.goto(server.resolvedUrls!.local[0]!);
+  const paths = {
+    remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
+    runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname,
+  };
+  await page.evaluate(async ({ paths, source }) => {
+    const { renderActive } = await import(paths.remark) as typeof import('../packages/remark/src/index.js');
+    const { mount } = await import(paths.runtime) as typeof import('../packages/runtime/src/index.js');
+    const root = document.createElement('div');
+    root.innerHTML = renderActive(source, { locale: 'en-US' }).html;
+    document.body.replaceChildren(root);
+    mount(root, { locale: 'en-US' });
+  }, { paths, source });
+}
+
+test('without subgrid, the value above a column stays centered over it (#372)', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  await render(page, ':::bars[Fallback]{direction=up format=int}\n::bar[A]{value=5}\n::bar[B]{value=10}\n:::\n');
+  // Browsers here have subgrid, so apply the @supports not (subgrid) block's rules unconditionally, as an older one would.
+  await page.evaluate(() => {
+    const rules: string[] = [];
+    for (const sheet of document.styleSheets) {
+      for (const rule of sheet.cssRules) {
+        if (rule instanceof CSSSupportsRule && rule.conditionText.includes('not (grid-template-columns: subgrid)') && rule.cssText.includes('active-bars-up')) {
+          for (const inner of rule.cssRules) rules.push(inner.cssText);
+        }
+      }
+    }
+    if (!rules.length) throw new Error('no fallback block found');
+    const style = document.createElement('style');
+    style.textContent = rules.join('\n');
+    document.head.append(style);
+  });
+  const item = page.getByRole('list', { name: 'Bar chart: Fallback' }).getByRole('listitem').first();
+  expect(await item.evaluate(li => getComputedStyle(li).display)).toBe('flex');
+  const [value, track] = await item.evaluate(li => ['.active-chart-share', '.active-bar-track'].map(s => {
+    const r = li.querySelector(s)!.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(li.querySelector(s)!);
+    const text = range.getBoundingClientRect();
+    return { center: r.left + r.width / 2, textCenter: text.left + text.width / 2 };
+  }));
+  // The value's text is centered over the column, not pushed to its right edge.
+  expect(Math.abs(value!.textCenter - track!.center)).toBeLessThan(2);
+});
+
+test('a row of columns is a tab stop only while it overflows, and the keyboard scrolls it (#372)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const bars = Array.from({ length: 24 }, (_, i) => `::bar[Year ${i + 1}]{value=${i + 1}}`).join('\n');
+  await render(page, ':::bars[Many]{direction=up}\n' + bars + '\n:::\n\n:::bars[Few]{direction=up}\n::bar[A]{value=1}\n:::\n');
+  const many = page.getByRole('list', { name: 'Bar chart: Many' });
+  const few = page.getByRole('list', { name: 'Bar chart: Few' });
+  await expect(many).toHaveAttribute('tabindex', '0');
+  await expect(few).not.toHaveAttribute('tabindex');
+  await page.keyboard.press('Tab');
+  await expect(many).toBeFocused();
+  expect(await many.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => many.evaluate(el => el.scrollLeft)).toBeGreaterThan(50);
+  // Wide enough to fit: no tab stop.
+  await page.setViewportSize({ width: 2400, height: 800 });
+  await expect(many).not.toHaveAttribute('tabindex');
+});
+
+test('all-hidden charts show a neutral status, live (#372)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await render(page, '```calc\ninput on = 1 in 0..1\n```\n\n:edit[On]{input=on}\n\n:::bars[Cols]{direction=up}\n::bar[A]{value=1 show=on}\n:::\n\n:::bars[Stack]\n::bar[A]\n::segment[X]{value=1 show=on}\n:::\n\n:::pie[Pie]\n::slice[A]{value=1 show=on}\n:::\n');
+  const statuses = page.locator('figure > .active-chart-status');
+  await expect(statuses).toHaveCount(3);
+  for (const s of await statuses.all()) await expect(s).toBeHidden();
+  const cols = page.getByRole('list', { name: 'Bar chart: Cols' });
+  await page.getByRole('spinbutton', { name: 'On' }).fill('0');
+  for (const s of await statuses.all()) await expect(s).toHaveText('Nothing to show.');
+  for (const s of await statuses.all()) await expect(s).toBeVisible();
+  await expect(cols).toBeHidden();
+  // The empty column grid takes no room.
+  expect(await page.locator('.active-bars-up').evaluate(fig => fig.getBoundingClientRect().height)).toBeLessThan(80);
+  await page.getByRole('spinbutton', { name: 'On' }).fill('1');
+  await expect(cols.getByRole('listitem')).toHaveText(['A1']);
+  for (const s of await statuses.all()) await expect(s).toBeHidden();
+});

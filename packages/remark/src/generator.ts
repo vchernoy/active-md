@@ -1,5 +1,5 @@
 import { formatNumber, parseFormat, type Format, type Result, type RowsEnd, type RowsResult } from '@vchernoy/calc';
-import { barState, barTexts, shownBarLayout, sliceColor, stackLayout, stackState, stackTexts, type BarStack, type StackLabels, type BarLabels } from './chart.js';
+import { NOTHING_SHOWN, barState, barTexts, shownBarLayout, sliceColor, stackLayout, stackState, stackTexts, type BarStack, type StackLabels, type BarLabels } from './chart.js';
 
 /**
  * Generated rows (#365): `from` / `next` / `until` / `limit` / `every` on `:::table` and `:::bars`
@@ -128,6 +128,8 @@ export type GeneratedBars = {
   /** Per segment: whether its legend entry shows (it is shown in some bar). */
   key: boolean[];
   status: string;
+  /** No row is visible, so the chart's list is hidden. */
+  empty: boolean;
   /** The first problem, for the render's diagnostics: in a value (`segment` or -1), a show= (`show`), or a label. */
   problem?: { row: number; label: string; message: string; where: 'value' | 'show' | 'label'; segment: number };
 };
@@ -177,7 +179,8 @@ export function generatedBars(t: BarsTemplate, result: RowsResult, o: BarsOption
       };
     });
     const tracks = rows.map((_, i) => { const bar = layout?.bars[i]; return bar ? [{ ...bar, color }] : undefined; });
-    return { items, ...(state.kind === 'ok' ? { values: state.values.join(',') } : {}), tracks, ...(layout?.zero !== undefined ? { zero: layout.zero } : {}), key: [], status, ...(problem ? { problem } : {}) };
+    const empty = !visible.some(Boolean);
+    return { items, ...(state.kind === 'ok' ? { values: state.values.join(',') } : {}), tracks, ...(layout?.zero !== undefined ? { zero: layout.zero } : {}), key: [], empty, status: status || (empty ? NOTHING_SHOWN : ''), ...(problem ? { problem } : {}) };
   }
   const names = segs.map(s => s.label);
   const colors = segs.map((s, i) => sliceColor(i, s.color));
@@ -190,25 +193,27 @@ export function generatedBars(t: BarsTemplate, result: RowsResult, o: BarsOption
     row.segShows.forEach((r, s) => { if (r?.kind === 'error') note({ row: result.shown[b]!, label: row.label.text, message: r.message, where: 'show', segment: s }); });
   });
   if (state.kind === 'error') problem = { row: result.shown[state.bar]!, label: rows[state.bar]!.label.text, message: state.message, where: 'value', segment: state.segment };
+  const rowShown = visible.map((row, b) => row.some(Boolean) || rows[b]!.barShow?.kind === 'error');
   const items = rows.map((row, b): Piece => {
     const failed = state.kind === 'error' && state.bar === b;
     const segError = row.segShows.findIndex(r => r?.kind === 'error');
     const showProblem = failed ? undefined : row.barShow?.kind === 'error' ? `show: ${row.barShow.message}` : segError >= 0 ? `${names[segError]}: show: ${(row.segShows[segError] as { message: string }).message}` : undefined;
     return {
-      tag: 'li', props: { className: ['active-chart-item'], ...(shown(row.barShow) ? {} : { hidden: true }) }, children: [
+      tag: 'li', props: { className: ['active-chart-item'], ...(rowShown[b] ? {} : { hidden: true }) }, children: [
         { tag: 'span', props: { className: ['active-chart-label', ...(row.label.error !== undefined ? ['active-error'] : [])] }, children: [row.label.text, span(['active-visually-hidden'], ': ')] },
         { tag: 'span', props: { className: ['active-bar-track'] } },
         { tag: 'span', props: { className: ['active-bar-parts', ...(o.labels === 'value' ? [] : ['active-visually-hidden'])] }, children: segs.map((_, s) => span(['active-bar-part'], texts.parts[b]![s]!, {
           dataActiveColor: String(colors[s]), ...(shown(row.segShows[s]) ? {} : { hidden: true }),
         })) },
-        span(['active-visually-hidden'], '; total '),
+        span(['active-visually-hidden'], '; total ', state.kind === 'ok' && rowShown[b] && !showProblem && !texts.totals[b] ? { hidden: true } : {}),
         span(['active-chart-share', ...(failed || showProblem ? ['active-error'] : o.labels === 'total' ? [] : ['active-visually-hidden'])], showProblem ? `⚠ ${showProblem}` : texts.totals[b]!),
       ],
     };
   });
   const tracks = rows.map((row, b) => (layout && shown(row.barShow) ? layout.bars[b]!.map(part => ({ ...part, color: colors[part.segment]! })) : undefined));
+  const empty = !rowShown.some(Boolean);
   return {
     items, ...(state.kind === 'ok' ? { values: state.values.map(r => r.join(',')).join(';') } : {}), tracks, ...(layout?.zero !== undefined ? { zero: layout.zero } : {}),
-    key: segs.map((_, s) => visible.some(r => r[s])), status, ...(problem ? { problem } : {}),
+    key: segs.map((_, s) => visible.some(r => r[s])), empty, status: status || (empty ? NOTHING_SHOWN : ''), ...(problem ? { problem } : {}),
   };
 }

@@ -91,6 +91,8 @@ class ExprParser {
   fieldOf(of: Expr, f: PatternField): Expr {
     return this.node({ kind: 'field', of, name: f.field, nameSpan: f.fieldSpan, span: f.fieldSpan }, of);
   }
+  /** A function body that is a single expression, as a block with no definitions (#356). */
+  asBlock(result: Expr): Expr { return this.node({ kind: 'block', defs: [], result, span: result.span }, result); }
   expectOp(value: string): Token {
     const t = this.next();
     if (t.t !== 'op' || t.value !== value) throw new ParseError(`expected "${value}"`, t.span);
@@ -406,7 +408,7 @@ function parseDestructuring(p: ExprParser): Raw[] {
   return fields.map(f => ({ kind: 'value', name: f.name, nameSpan: f.nameSpan, expr: p.fieldOf(expr, f), span: join(open.span, expr.span) }));
 }
 
-/** `fn name(params) { … }` (#275); `fn` has been read. The body is one block and nothing follows it. */
+/** `fn name(params) body` (#275); `fn` has been read. The body is one expression (#356), or one block or record with nothing after it. */
 function parseFunction(p: ExprParser, start: Span, tokens: Token[]): Raw {
   const name = p.next();
   if (name.t !== 'name') throw new ParseError('expected the function\'s name after "fn"', name.span);
@@ -428,14 +430,22 @@ function parseFunction(p: ExprParser, start: Span, tokens: Token[]): Raw {
       break;
     }
   }
-  p.expectOp(')');
-  const brace = p.peek();
-  if (!isOp(brace, '{')) throw new ParseError(`the body of ${name.value} must be a block: fn ${name.value}(…) { … }`, brace.span);
-  const body = p.expr();
-  if (body.kind !== 'block' || !p.atEnd()) {
-    const at = p.atEnd() ? body.span : p.peek().span;
+  const close = p.expectOp(')');
+  // The body is any expression, as on the right side of `=` (#356): `fn f(x) x + 1`, a block or a record.
+  const first = p.peek();
+  if (p.atEnd()) throw new ParseError(`fn ${name.value}(…) needs a body on the same line: an expression or a block { … }`, close.span);
+  if (isOp(first, '=')) throw new ParseError(`write the body of ${name.value} without "=": fn ${name.value}(…) expression`, first.span);
+  const expr = p.expr();
+  if (isOp(first, '{') && (expr.kind !== 'block' && expr.kind !== 'record' || !p.atEnd())) {
+    // A braced body is one block or record, with nothing after it: `fn f(x) { x } + 1` stays an error.
+    const at = p.atEnd() ? expr.span : p.peek().span;
     throw new ParseError(`the body of ${name.value} must be one block { … }, with nothing after it`, at);
   }
+  if (!p.atEnd()) {
+    const t = p.peek();
+    throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the body of ${name.value}`, t.span);
+  }
+  const body = expr.kind === 'block' ? expr : p.asBlock(expr);
   return { kind: 'function', name: name.value, nameSpan: name.span, params, paramSpans, body, span: join(start, tokens[tokens.length - 2]!.span) };
 }
 

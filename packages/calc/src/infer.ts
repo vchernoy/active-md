@@ -415,8 +415,14 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           if (e.fn === 'range') return { t: ARR, e: { ...e, args: e.args.map(a => number(walk(a), a)) } };
           return { t: NUM, e: { ...e, args: e.args.map(a => array(walk(a), a, `${e.fn} needs an array, such as [1, 2, 3], range(1, 10) or for x in … do …`)) } };
         }
-        if ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1 && lookup(e.fn) === undefined && !sigs(e.fn))
-          return { t: NUM, e: { ...e, args: [array(walk(e.args[0]!), e.args[0]!, `${e.fn} of one value needs an array`)] } };
+        // min/max of one value take a number or an array, as at the top level. A value whose type is
+        // still open (a parameter used nowhere else) stays open, so the function takes either (#409 review).
+        if ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1 && lookup(e.fn) === undefined && !sigs(e.fn)) {
+          const only = walk(e.args[0]!);
+          const ot = store.prune(only.t);
+          if (ot.k === 'rec' || (ot.k === 'var' && store.needs.get(ot.id)?.size)) fail(e.args[0]!.span, `${what(e.args[0]!)} is a record; ${e.fn} takes a number or an array`);
+          return { t: NUM, e: { ...e, args: [only.e] } };
+        }
         const walked = e.args.map(walk);
         if (builtin(e.fn)) return { t: NUM, e: { ...e, args: walked.map((w, i) => number(w, e.args[i]!)) } };
         const sig = lookup(e.fn) !== undefined ? undefined : sigs(e.fn);

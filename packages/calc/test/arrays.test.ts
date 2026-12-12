@@ -302,6 +302,12 @@ describe('arrays: in functions (#406)', () => {
     expect(v('first(range(5, 9))', 'fn first(xs) xs[0]')).toEqual(num(5));
     expect(v('len(mk(4))', 'fn mk(n) range(1, n)')).toEqual(num(4));
     expect(v('m([4, 9, 1])', 'fn m(xs) min(xs) + max(xs)')).toEqual(num(10));
+    // min and max of one value still take a number in a body, and a generic one takes either (#409 review).
+    expect(v('f(4)', 'fn f(x) min(x)')).toEqual(num(4));
+    expect(v('f([4, 9, 1]) + f(3)', 'fn f(x) max(x)')).toEqual(num(12));
+    expect(v('g()', 'fn g() max(4)')).toEqual(num(4));
+    expect(v('h(5)', 'fn h(x) min(x) + x')).toEqual(num(10));
+    expect(onlyError('fn k(r) min(r.a) + max(r)')).toMatchObject({ message: expect.stringContaining('is a record; max takes a number or an array') });
     expect(v('len(upTo(0)) + len(upTo(3))', 'fn upTo(n) if n > 0 then range(1, n) else []')).toEqual(num(3));
     expect(v('sum(pick(1, [1, 2], [3]))', 'fn pick(c, a, b) if c then a else b')).toEqual(num(3));
     expect(v('len(id([1, 2, 3]))', 'fn id(x) x')).toEqual(num(3));

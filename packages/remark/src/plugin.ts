@@ -290,7 +290,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (node.type === 'textDirective' && node.name === 'input') {
         // Legacy :input (#144): format= formats a slider's readout, as on :slider; a number box keeps its plain field.
         const spec = attrs.format;
-        if (spec !== undefined && attrs.widget !== 'slider') showError(node, 'format on :input formats a slider\'s number (widget=slider); for a formatted number box use :edit{input=… format=…}');
+        if (spec !== undefined && (attrs.widget ?? 'number') === 'number') showError(node, 'format on :input formats a slider\'s number (widget=slider); for a formatted number box use :edit{input=… format=…}');
         else if (spec !== undefined && typeof parseFormat(spec ?? undefined) === 'string') showError(node, parseFormat(spec ?? undefined) as string);
         else input(node, attrs);
         return undefined;

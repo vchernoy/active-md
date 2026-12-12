@@ -129,6 +129,7 @@ it('formats a legacy :input slider readout with format=, and rejects it elsewher
   for (const [directive, message] of [
     [':input[n]{format=compact}', /formats a slider's number/],
     [':input[n]{widget=slider format=money}', /unknown format "money"/],
+    [':input[n]{widget=Slider format=int}', /unknown widget "Slider"/],
   ] as const) {
     const result = renderActive(big + directive);
     expect(result.messages).toHaveLength(1);

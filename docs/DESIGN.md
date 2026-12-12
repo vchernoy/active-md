@@ -803,8 +803,10 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   up) or 5 × 10ⁿ, at least a quarter of the span, giving 2–6 equal intervals. Including 0 matches bars and doesn't
   exaggerate growth. The step is never smaller than the format can tell apart (1 for `int`, 0.01 for `fixed:2`,
   0.000001 for `auto` and `plain`, which show at most six decimals, and for `compact:N` a step that N significant
-  digits of the largest number on the axis can show: 1,000 for 12,345 with `compact`), so two labels never read the
-  same (#144, #383). `min` and `max` fix an end: both give up to four equal steps, never narrower than
+  digits of the largest number on the axis can show: 1,000 for 12,345 with `compact`; when rounding the ends out
+  reaches a larger number, such as 10,050 from `min=9950`, the floor is taken again from those ends), so two labels
+  never read the same (#144, #383). A flat series at a fixed `min` steps up by at least 1, and a scale whose rounded
+  ends overflow near ±1.7e308 falls back to equal steps instead of failing. `min` and `max` fix an end: both give up to four equal steps, never narrower than
   the format shows; `max` alone (> 0) counts
   round steps down from it (or those equal steps from 0 when nothing is negative); `min` alone counts round steps up.
   Values beyond a fixed end are clamped to it, as bars clamp to `max`. Ticks are always evenly spaced, so the value

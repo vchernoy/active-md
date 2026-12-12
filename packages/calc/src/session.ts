@@ -41,22 +41,74 @@ const same = (a: Result | undefined, b: Result | undefined): boolean =>
 export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS): Session {
   program = evaluationProgram(program, limits);
   const values = new Map<string, number>(program.inputs.map(i => [i.name, i.default]));
-  let results = evaluate(program, values, limits);
+  const results = evaluate(program, values, limits);
   const listeners = new Set<(changed: ReadonlySet<string>) => void>();
 
-  // Definitions are in a valid order, so one forward pass over the affected ones is enough.
-  const recompute = (dirty: Set<string>): void => {
-    const changed = new Set<string>();
-    const next = new Map(results);
-    const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
-    for (const def of program.definitions) {
-      const affected = dirty.has(def.name) || [...def.deps].some(d => changed.has(d));
-      if (!affected) continue;
-      const r = evaluateDefinition(program, def.name, next, values, budget);
-      if (!same(r, next.get(def.name))) changed.add(def.name);
-      next.set(def.name, r);
+  // Definitions are in a valid order: each reads only earlier ones. A pass recomputes a definition
+  // when its input changed or a definition it reads changed, in document order. It visits only
+  // those (#371): the later definitions that read each definition are listed once, so a change
+  // costs what it reaches, not the length of the program.
+  const defs = program.definitions;
+  const indexOf = new Map<string, number>();
+  defs.forEach((d, i) => indexOf.set(d.name, i));
+  const readers: number[][] = defs.map(() => []);
+  defs.forEach((d, i) => {
+    for (const dep of d.deps) {
+      const j = indexOf.get(dep);
+      if (j !== undefined && j < i) readers[j]!.push(i);
     }
-    results = next;
+  });
+  // Marks a definition queued in the current pass, so each is queued once without clearing an array per pass.
+  const queued = new Uint32Array(defs.length);
+  let pass = 0;
+  const recompute = (dirty: ReadonlySet<string>): void => {
+    const changed = new Set<string>();
+    const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+    pass++;
+    const heap: number[] = [];
+    const queue = (i: number): void => {
+      if (queued[i] === pass) return;
+      queued[i] = pass;
+      heap.push(i);
+      for (let k = heap.length - 1; k > 0;) {
+        const parent = (k - 1) >> 1;
+        const up = heap[parent]!;
+        if (up <= i) break;
+        heap[k] = up;
+        heap[parent] = i;
+        k = parent;
+      }
+    };
+    const next = (): number => {
+      const top = heap[0]!;
+      const last = heap.pop()!;
+      if (heap.length) {
+        heap[0] = last;
+        for (let k = 0; ;) {
+          const l = 2 * k + 1, r = l + 1;
+          let m = k;
+          if (l < heap.length && heap[l]! < heap[m]!) m = l;
+          if (r < heap.length && heap[r]! < heap[m]!) m = r;
+          if (m === k) break;
+          const down = heap[m]!;
+          heap[m] = heap[k]!;
+          heap[k] = down;
+          k = m;
+        }
+      }
+      return top;
+    };
+    for (const name of dirty) { const i = indexOf.get(name); if (i !== undefined) queue(i); }
+    while (heap.length) {
+      const i = next();
+      const def = defs[i]!;
+      const r = evaluateDefinition(program, def.name, results, values, budget);
+      if (!same(r, results.get(def.name))) {
+        changed.add(def.name);
+        for (const j of readers[i]!) queue(j);
+      }
+      results.set(def.name, r);
+    }
     if (changed.size) for (const l of [...listeners]) l(changed);
   };
 

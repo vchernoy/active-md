@@ -379,6 +379,11 @@ session.set(name, value: number): string | undefined   // an error message (noth
 session.reset()                                         // every input back to its default
 session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void   // returns unsubscribe
 session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
+```
+
+`set` and `reset` recompute only what the change reaches (#371). The session lists, once, the later definitions that read each definition, and visits them in document order from the changed input. A definition is recomputed when its input or a definition it reads changed in this pass. So a `set` costs the definitions it reaches, not the length of the program, and listeners get exactly the names whose results changed.
+
+```ts
 
 parseExpression(program, text, id?, limits?, constants?)  // { expr?, deps, sourceDeps, diagnostics }
 evaluateExpr(expr, lookup, budget?): Result   // lookup: (name) => NameResult | undefined; session.get fits

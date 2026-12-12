@@ -50,6 +50,7 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
     }
     case 'record': return 1 + Math.max(...e.fields.map(f => n(f.expr)));
     case 'field': return 1 + n(e.of);
+    case 'index': return 1 + Math.max(n(e.of), n(e.index));
     case 'with': return 1 + Math.max(n(e.base), n(e.rec));
   }
 }
@@ -127,7 +128,7 @@ function bodyCost(fn: UserFunction): number {
 const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
   : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
   : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result]
-  : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of]
+  : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of] : e.kind === 'index' ? [e.of, e.index]
   : e.kind === 'with' ? [e.base, e.rec]
   : e.kind === 'array' ? e.items : e.kind === 'for' ? [e.source, ...(e.filter ? [e.filter] : []), e.body] : [];
 
@@ -366,6 +367,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     else if (e.kind === 'with') return { ...e, base: visit(e.base, scope), rec: visit(e.rec, scope) };
     // Arrays (#376) are never folded, only their parts. A closed aggregate of one folds below.
     else if (e.kind === 'array') return { ...e, items: e.items.map(item => visit(item, scope)) };
+    // An element of an array (#406); a closed one folds below, like any other number.
+    else if (e.kind === 'index') next = { ...e, of: visit(e.of, scope), index: visit(e.index, scope) };
     // A document array is simplified once, in document scope: the reader's locals never apply (#376).
     else if (e.kind === 'arrayRef') {
       if (!e.cell.expr) return e;

@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc: arrays phase 2a (#406). `xs[i]` reads an element, counted from 0, of any array (a name, a literal, `range(…)`, `(for …)`, a call); the index can follow an input, and one that is not a whole number from 0 to `len(xs) - 1` is a positioned error value. Like `.field`, `[` reads an element only on the same line. Functions take, build and return arrays of numbers, with types inferred as for records: `fn big(xs, limit) for x in xs if x > limit then x`, then `total = sum(big(prices, 10))` or `top = big(prices, 10)` as a document array; an array where a number is needed (or the reverse) is an error at the call, and a record still can't hold an array, also through a generic function. **Type change for hosts:** `session.get` returns `{ kind: 'array', items }` (`ArrayResult`, frozen, evaluated on request with the session's limits) for an array name instead of `undefined`, so `NameResult` is `Result | RecordResult | ArrayResult`.
 - Live chart titles: an open overflowing data table updates its accessible scroll-group name after a title-only input change, without waiting for a resize (#392).
 
 ## 0.25.0

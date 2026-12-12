@@ -1,5 +1,5 @@
 import { constant } from './builtins.js';
-import { Budget, checkInputValue, evaluate, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, type RowsResult } from './evaluate.js';
+import { Budget, checkInputValue, evaluate, evaluateArray, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, type RowsResult } from './evaluate.js';
 import { parseExpression, parseRowExpression } from './parser.js';
 import { fieldList, sameShape } from './records.js';
 import { DEFAULT_LIMITS, type Diagnostic, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
@@ -149,9 +149,17 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   const records = new Map<string, NameResult>();
   // Shared by every get: frozen, so a host can't change what later calls return.
   for (const [name, shape] of program.records ?? []) records.set(name, Object.freeze({ kind: 'record', fields: Object.freeze([...shape.keys()]) }));
+  // An array name (#406) is evaluated when asked for, with the session's limits, against the current values.
+  const arrayResult = (name: string): NameResult | undefined => {
+    const expr = program.arrays?.get(name);
+    if (expr) return evaluateArray(expr, n => results.get(n), new Budget(limits.maxSteps, limits.maxDepth * 5));
+    // An array name with an error reads as that error.
+    const broken = program.names.get(name)?.kind === 'array' ? program.broken.get(name) : undefined;
+    return broken ? { kind: 'error', message: broken.message, ...(broken.span ? { span: broken.span } : {}) } : undefined;
+  };
   return {
     program,
-    get: name => lookup(name) ?? records.get(name),
+    get: name => lookup(name) ?? records.get(name) ?? arrayResult(name),
     inputValues: () => new Map(values),
     set(name, value) {
       const problem = checkInputValue(program, name, value);

@@ -58,7 +58,7 @@ describe('arrays: making and reading them', () => {
     // An array name is not a definition: it has no result of its own.
     expect(p.definitions.map(d => d.name)).toEqual(['total', 'n', 't', 'u']);
     expect(p.names.get('xs')).toMatchObject({ kind: 'array' });
-    expect(s.get('xs')).toBeUndefined();
+    expect(s.get('xs')).toEqual({ kind: 'array', items: [1, 2, 3] });
   });
 
   it('follows inputs, lengths included', () => {
@@ -262,6 +262,94 @@ describe('arrays: for bodies (#396)', () => {
   });
 });
 
+describe('arrays: indexing from 0 (#406)', () => {
+  const prices = 'prices = [12, 30, 7.5]';
+  it('reads an element of any array', () => {
+    expect(v('prices[0] + prices[len(prices) - 1]', prices)).toEqual(num(19.5));
+    expect(v('[1, 2, 3][1] + range(1, 5)[4] + (for x in [1, 2] do x * 10)[1]')).toEqual(num(27));
+    expect(v('{ first = prices[0]; first * 2 }', prices)).toEqual(num(24));
+    expect(createSession(program(prices)).compile('prices[2] * 2').evaluate()).toEqual(num(15));
+  });
+
+  it('follows an input index, and reports one out of range or not whole where it is', () => {
+    const p = program(`input k = 1 in 0..5\n${prices}\nv = prices[k]`);
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    expect(s.get('v')).toEqual(num(30));
+    s.set('k', 3);
+    expect(s.get('v')).toEqual({ kind: 'error', message: 'index 3 is outside the array: it has 3 elements, indexes 0 to 2', span: expect.objectContaining({ line: 3, column: 12 }) });
+    expect(v('[1, 2][1.5]')).toMatchObject({ kind: 'error', message: 'an index must be a whole number, got 1.5', span: { line: 1, column: 12 } });
+    expect(v('[1][-1]')).toMatchObject({ kind: 'error', message: 'index -1 is outside the array: it has 1 element, indexes 0 to 0' });
+    expect(v('(for x in [1] if x > 5 then x)[0]')).toMatchObject({ kind: 'error', message: 'index 0 is outside the array: it is empty' });
+  });
+
+  it('indexes only arrays, on the same line', () => {
+    expect(onlyError('x = 3\nv = x[0]')).toEqual({ message: '"x" is a number, not an array, so it can\'t be indexed', line: 2, column: 5 });
+    expect(onlyError('r = { a: 1 }\nv = r[0]')).toEqual({ message: '"r" is a record, not an array; read it by field, such as .a', line: 2, column: 5 });
+    expect(onlyError('v = [1, 2][]')).toEqual({ message: 'expected an index between "[" and "]", such as xs[0]', line: 1, column: 11 });
+    expect(onlyError('v = [1, 2][0')).toMatchObject({ message: 'missing "]" for the index opened on line 1' });
+    // On the next line, "[" starts an array literal: a block's result stays an array.
+    expect(v('sum({ ys = [5]\n[sum(ys), 2] })')).toEqual(num(7));
+  });
+});
+
+describe('arrays: in functions (#406)', () => {
+  it('passes, returns and builds arrays', () => {
+    const p = program('fn total(xs) sum(xs)\nfn big(xs, limit) for x in xs if x > limit then x\nfn scaled(xs, k) for x in xs do x * k\nprices = [12, 30, 7.5]\nt = total(big(prices, 10))\ns = scaled(prices, 2)\nu = sum(s) + s[1]');
+    expect(p.diagnostics).toEqual([]);
+    expect([get(p, 't'), get(p, 'u')]).toEqual([num(42), num(159)]);
+    expect(p.names.get('s')).toMatchObject({ kind: 'array' });
+    expect(v('first(range(5, 9))', 'fn first(xs) xs[0]')).toEqual(num(5));
+    expect(v('len(mk(4))', 'fn mk(n) range(1, n)')).toEqual(num(4));
+    expect(v('m([4, 9, 1])', 'fn m(xs) min(xs) + max(xs)')).toEqual(num(10));
+    expect(v('len(upTo(0)) + len(upTo(3))', 'fn upTo(n) if n > 0 then range(1, n) else []')).toEqual(num(3));
+    expect(v('sum(pick(1, [1, 2], [3]))', 'fn pick(c, a, b) if c then a else b')).toEqual(num(3));
+    expect(v('len(id([1, 2, 3]))', 'fn id(x) x')).toEqual(num(3));
+  });
+
+  it('reads document arrays in document scope, and follows inputs through a call', () => {
+    expect(v('withDoc(2)', 'prices = [1, 2, 3]\nfn withDoc(k) sum(prices) * k')).toEqual(num(12));
+    const p = program('input n = 3 in 1..10\nfn upTo(m) range(1, m)\nxs = upTo(n)\nv = sum(xs)');
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    expect(s.get('v')).toEqual(num(6));
+    s.set('n', 4);
+    expect(s.get('v')).toEqual(num(10));
+    expect(s.get('xs')).toEqual({ kind: 'array', items: [1, 2, 3, 4] });
+  });
+
+  it('reports arrays and numbers in each other\'s place, at the call or in the body', () => {
+    expect(onlyError('fn total(xs) sum(xs)\nv = total(5)')).toEqual({ message: 'argument 1 of total is a number, but an array is needed', line: 2, column: 11 });
+    expect(onlyError('fn inc(x) x + 1\nv = inc([1])')).toMatchObject({ message: 'argument 1 of inc is an array, but a number is needed', line: 2, column: 9 });
+    expect(onlyError('fn f(xs) xs.a\nv = f([1])')).toMatchObject({ message: 'argument 1 of f is an array, but a record with "a" is needed' });
+    expect(onlyError('fn pick(c, a, b) if c then a else b\nv = pick(1, [1, 2], 3)')).toMatchObject({ message: 'argument 3 of pick is a number, but an array is needed', line: 2, column: 21 });
+    expect(onlyError('fn bad(x) [1, 2] + x')).toMatchObject({ message: 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it', line: 1, column: 11 });
+    expect(onlyError('fn nest(x) [[x]]')).toEqual({ message: 'an array holds numbers in this version, not arrays', line: 1, column: 13 });
+    expect(onlyError('fn f(xs) xs[0] + len(xs.a)')).toMatchObject({ message: '"xs" is an array, not a record, so it has no field "a"' });
+    expect(onlyError('fn f(x) len(x) + x')).toMatchObject({ message: expect.stringContaining('"x"') });
+    expect(onlyError('fn eq(xs) xs == [1]')).toMatchObject({ message: 'arrays can\'t be compared with == yet; compare numbers such as len(…) or sum(…)' });
+  });
+
+  it('lets a function named like an array function replace it, in bodies too', () => {
+    expect(v('sum(4)', 'fn sum(a) a * 2')).toEqual(num(8));
+    expect(v('twice(3)', 'fn sum(a) a * 2\nfn twice(x) sum(x)')).toEqual(num(6));
+  });
+});
+
+describe('arrays: host results (#406)', () => {
+  it('gives an array name its elements, frozen, and errors as errors', () => {
+    const p = program('input n = 3 in 0..20000\nxs = range(1, n)\nfn sq(a) for x in a do x * x\nys = sq(xs)\nbad = [nope]\nnope = 1\nbig = range(1, n * 10)');
+    const s = createSession(p);
+    expect(s.get('ys')).toEqual({ kind: 'array', items: [1, 4, 9] });
+    expect(Object.isFrozen(s.get('xs'))).toBe(true);
+    expect(Object.isFrozen((s.get('xs') as { items: readonly number[] }).items)).toBe(true);
+    expect(s.get('bad')).toMatchObject({ kind: 'error', message: '"nope" is used before it is defined (line 6)' });
+    s.set('n', 2000);
+    expect(s.get('big')).toMatchObject({ kind: 'error', message: 'range(1, 20000) would have 20000 elements (limit 10000)' });
+    expect(s.get('missing_name')).toBeUndefined();
+  });
+});
+
 describe('arrays: limits and errors at evaluation', () => {
   it('bounds a range and reports what is wrong with its ends', () => {
     expect(get(program('v = len(range(1, 20000))'), 'v')).toMatchObject({ kind: 'error', message: 'range(1, 20000) would have 20000 elements (limit 10000)' });
@@ -321,12 +409,9 @@ describe('arrays: errors at the author, with positions', () => {
     expect(onlyError('v = sum(if 1 then [1] else 2)')).toMatchObject({ message: 'the branches of if must all be arrays, all numbers, or all records with the same fields' });
   });
 
-  it('keeps arrays out of functions for now', () => {
-    const inBody = 'arrays can\'t be used in a function yet; compute the array outside it and pass sum(…), len(…), mean(…), min(…) or max(…)';
-    expect(onlyError('fn f(x) sum([x, 2])')).toEqual({ message: inBody, line: 1, column: 9 });
-    expect(onlyError('fn f(x) len(for i in range(1, x) do i)')).toMatchObject({ message: inBody });
-    expect(onlyError('xs = [1, 2]\nfn f(x) x + sum(xs)')).toMatchObject({ message: inBody });
-    expect(onlyError('xs = [1, 2]\nfn f(x) x\nv = f(xs)')).toEqual({ message: 'an array can\'t be passed to a function yet; use sum(…), len(…), mean(…), min(…) or max(…) to pass a number', line: 3, column: 7 });
+  it('keeps records from holding arrays, also through a function (#406)', () => {
+    expect(onlyError('fn rec(xs) { a: xs }\nv = len(rec([1, 2]).a)')).toEqual({ message: 'rec would give a record that holds an array here; records can\'t hold arrays yet', line: 2, column: 9 });
+    expect(onlyError('fn f(x) { a: [x] }')).toMatchObject({ message: 'a record field can\'t hold an array yet; "a" could hold sum(…), len(…), mean(…), min(…) or max(…) of it', line: 1, column: 14 });
   });
 
   it('reports malformed syntax', () => {

@@ -76,10 +76,10 @@ describe('the nesting limit (#243)', () => {
     expect(renderActive(source(3).replace('{ '.repeat(98), '{ ').replace(' }'.repeat(98), ' }')).messages).toEqual([]);
   });
 
-  it('leaves macro-built nesting to the catch (#250)', () => {
-    // The source nests 2 levels; KaTeX expands \a until maxExpand and overflows or stops with a parse error.
+  it('refuses macro-built nesting before KaTeX sees it (#250)', () => {
+    // The source nests 2 levels; KaTeX would expand \a until maxExpand.
     const html = renderTex('\\def\\a{\\frac{\\a}{y}}\\a', true);
-    expect(html).toContain('katex-error');
+    expect(html).toContain('title="macro definitions aren&#39;t supported in ActiveMD math"');
   });
 
   it('does not report formulas within the limit or inside hidden conditions', () => {

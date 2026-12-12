@@ -309,6 +309,7 @@ The following v1–v3 entries are proposals unless already described above:
 | Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
 | Shapes in one drawing | 600 | `visuals.ts` |
 | Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
+| Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
 
 Grid cells count toward the document budget in source order, including grids inside
 `when` branches. Even a constant-false branch consumes cells before it is removed,
@@ -1002,7 +1003,15 @@ context handling, not symbolic algebra or a general TeX parser (#30, 0.5.0).
 For other macros that enter text mode only during expansion, generated grouping uses
 KaTeX’s built-in `\TextOrMath` to select unchanged numeric text versus mathematical
 parentheses at parse time. JavaScript does not expand document macros; KaTeX’s existing
-expansion limit still applies.
+expansion limit still applies to its built-in macros.
+
+**No macro definitions (#250).** A formula that uses `\def`, `\gdef`, `\edef`, `\xdef`, `\let`,
+`\futurelet`, `\global`, `\newcommand`, `\renewcommand` or `\providecommand` is not passed to KaTeX: it shows
+its source in KaTeX's error style ("macro definitions aren't supported in ActiveMD math"), and the author gets a
+positioned error naming the command when the formula is visible. A macro can build nesting or work that the source
+doesn't show, so the depth limit could not bound it. Whole command names are matched as KaTeX reads them (letters
+and `@`), skipping `%` comments and `\verb` text, so `\definecolor` or `\letter` are not affected (`texMacro` in
+`tex.ts`). The server render and live updates share the check through `renderKatex`.
 
 ### Calc blocks
 
@@ -1047,7 +1056,7 @@ implemented; any future initializer contract must preserve accepted restored inp
   - MathML output by default (no CSS or fonts needed);
   - HTML output optional where the host ships KaTeX CSS, as course-platform already does;
   - always `trust: false`;
-  - never throws (#244, #243). KaTeX parses groups recursively with no depth limit, so a deep enough formula overflows the stack, and that `RangeError` is not covered by `throwOnError: false`. A formula whose `{…}`, `\left…\right` or `\begin…\end` groups nest more than 100 levels deep (`MAX_TEX_DEPTH`) is not passed to KaTeX: it shows its source in KaTeX's error style, and the author gets a positioned error (a warning when only some values would pass the limit). The depth is counted from the source, skipping `%` comments and `\verb` text, so nesting built by macros is not seen; it and anything else KaTeX throws still shows the same way through the catch (#250). The server render and live updates share `renderKatex`.
+  - never throws (#244, #243). KaTeX parses groups recursively with no depth limit, so a deep enough formula overflows the stack, and that `RangeError` is not covered by `throwOnError: false`. A formula whose `{…}`, `\left…\right` or `\begin…\end` groups nest more than 100 levels deep (`MAX_TEX_DEPTH`) is not passed to KaTeX: it shows its source in KaTeX's error style, and the author gets a positioned error (a warning when only some values would pass the limit). The depth is counted from the source, skipping `%` comments and `\verb` text, so nesting built by macros would not be seen; formulas that define macros are refused the same way instead (#250, §6 "Inside math"), and anything else KaTeX throws still shows the same way through the catch. The server render and live updates share `renderKatex`.
 - **Accessibility:**
   - controls have labels;
   - result views use `aria-live="polite"`;

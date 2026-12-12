@@ -230,8 +230,8 @@ export function katexSettings(displayMode: boolean, output: MathOutput = 'mathml
  * limit of its own: `\frac{` nested about 600 levels deep overflows the stack in Node, and about
  * 300 on half the stack, so the depth at which it fails depends on the browser. Real formulas
  * rarely nest more than 15 levels; 100 keeps a wide margin and makes the outcome the same everywhere.
- * The depth is counted from the source: nesting built by macros (`\def`, `\newcommand`) is not seen
- * here and is covered only by the catch in {@link renderKatex} (#250).
+ * The depth is counted from the source; nesting that macros could build while rendering is not seen
+ * here, which is why formulas that define macros are refused ({@link texMacro}, #250).
  */
 export const MAX_TEX_DEPTH = 100;
 
@@ -286,14 +286,61 @@ export function texDepth(tex: string): number {
 }
 
 /**
+ * The TeX commands that define macros (#250). A macro can build nesting or work that the source
+ * doesn't show, so {@link texDepth} can't bound it; formulas that define one are refused instead.
+ */
+export const TEX_MACRO_COMMANDS: readonly string[] = ['def', 'gdef', 'edef', 'xdef', 'let', 'futurelet', 'global', 'newcommand', 'renewcommand', 'providecommand'];
+const macroCommands = new Set(TEX_MACRO_COMMANDS);
+
+/** The positioned message for a formula that defines a macro with `\\name`. */
+export const texMacroMessage = (name: string): string => `formula defines a macro with \\${name}; macro definitions aren't supported in ActiveMD math, so it is shown as source`;
+
+/**
+ * The first macro-defining command in a formula (`'newcommand'` for `\newcommand`), or undefined.
+ * Matches whole control words as KaTeX reads them (letters and `@`), so `\definecolor`, `\letter`
+ * and `\def@x` are not matched, nor is `\\def` (a line break, then text). A `%` comment and a
+ * `\verb` body are literal text, as in {@link texDepth}. Linear time.
+ */
+export function texMacro(tex: string): string | undefined {
+  for (let i = 0; i < tex.length; i++) {
+    const ch = tex[i];
+    if (ch === '%') {
+      const end = tex.indexOf('\n', i);
+      if (end < 0) break;
+      i = end;
+      continue;
+    }
+    if (ch !== '\\') continue;
+    let end = i + 1;
+    while (end < tex.length && isLetter(tex.charCodeAt(end))) end++;
+    if (tex.slice(i + 1, end) === 'verb') {
+      if (tex[end] === '*') end++;
+      const delimiter = tex[end];
+      const close = delimiter === undefined ? -1 : tex.indexOf(delimiter, end + 1);
+      if (close < 0) break;
+      i = close;
+      continue;
+    }
+    // Outside \verb, KaTeX reads `@` as a letter in a command name.
+    while (end < tex.length && (isLetter(tex.charCodeAt(end)) || tex[end] === '@')) end++;
+    const word = tex.slice(i + 1, end);
+    if (macroCommands.has(word)) return word;
+    i = word ? end - 1 : i + 1;
+  }
+  return undefined;
+}
+
+/**
  * Render TeX with KaTeX and never throw. KaTeX reports parse errors in place itself, but its
  * recursive parser can overflow the stack on very deep nesting (#244). A formula deeper than
- * {@link MAX_TEX_DEPTH} is not handed to KaTeX at all (#243); it and anything KaTeX still throws
- * become the same red error KaTeX shows for a parse error, with the source as text.
+ * {@link MAX_TEX_DEPTH} (#243), or one that defines a macro ({@link texMacro}, #250), is not
+ * handed to KaTeX at all; it and anything KaTeX still throws become the same red error KaTeX
+ * shows for a parse error, with the source as text.
  */
 export function renderKatex(k: { renderToString(tex: string, options?: KatexSettings): string }, tex: string, displayMode: boolean, output?: MathOutput): string {
   const escape = (text: string): string => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const error = (reason: string): string => `<span class="katex-error" title="${escape(reason)}" style="color:#cc0000">${escape(tex)}</span>`;
+  if (texMacro(tex) !== undefined) return error("macro definitions aren't supported in ActiveMD math");
   if (texDepth(tex) > MAX_TEX_DEPTH) return error('the formula is nested too deeply');
   try { return k.renderToString(tex, katexSettings(displayMode, output)); }
   catch (e) { return error(e instanceof RangeError ? 'the formula is nested too deeply' : 'the formula could not be rendered'); }

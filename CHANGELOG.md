@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- **Behaviour change for documents:** math can no longer define macros (#250). A formula that uses `\def`, `\gdef`, `\edef`, `\xdef`, `\let`, `\futurelet`, `\global`, `\newcommand`, `\renewcommand` or `\providecommand` is not handed to KaTeX: it shows its source in red ("macro definitions aren't supported in ActiveMD math"), on the server and after live updates, and the author gets a positioned error naming the command. Before, KaTeX expanded such macros, which could build nesting that the 100-level limit (#243) doesn't see, with an outcome that could depend on the browser. Only whole command names match, so `\definecolor` or `\letter` are unaffected. No example or documented formula used them. New exports: `texMacro(tex)` and `TEX_MACRO_COMMANDS`.
 - Live chart titles: an open overflowing data table updates its accessible scroll-group name after a title-only input change, without waiting for a resize (#392).
 
 ## 0.25.0

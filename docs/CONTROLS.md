@@ -18,7 +18,7 @@ Every directive ActiveMD accepts, with each attribute's kind. [DESIGN.md](DESIGN
 
 **Quotes.** Quote any expression that contains a space or one of `< > = " ' \``, and since 0.19.0 any that contains `{` or `}` (a Calc block): `value="a + b"`, `value='x >= y'`, `max="{ u = 10; u * 100 }"`. `value=min(a,b)` needs none. An unquoted value ends at the first space, and one of those characters makes the whole attribute block invalid. An unquoted value with spaces gets a positioned error that shows the quoted spelling.
 
-**Constant or live.** Whatever defines the page's shape is a `constexpr`: control ranges and steps, option values, labels, chart scales. Whatever shows a result is an `expr`: values, conditions, chart data. Controls and axes never move while the reader works, and saved reader values keep fitting.
+**Constant or live.** Whatever defines the page's shape is a `constexpr`: control ranges and steps, option values, labels, chart scales. Whatever shows a result is an `expr`: values, conditions, chart data. Controls and axes never move while the reader works, and saved reader values keep fitting. The one exception is the number of rows of a [generated table or chart](#generated-rows): it is live, under a constant `limit`.
 
 For constant chart and control labels, use `{{constexpr}}`. A nested `:value[…]` or control directive produces a warning. Place a live value beside the chart or control.
 ## Calc blocks
@@ -128,6 +128,36 @@ $$ … {{expr | fmt?}} … $$
 `show=expr` on a bar, segment or slice: a value of 0 removes the item from the drawing, the legend, the scale and the text for screen readers, live. A stacked bar whose segments are all hidden is hidden too. When every item of a chart is hidden, the chart says "Nothing to show." (a pie whose shown slices are all 0 still says "Nothing to show: every slice is 0."). An evaluation error leaves it shown, with a positioned error and a ⚠ note in its chart.
 
 `color=N` picks one of the eight chart colors, so a meaning can keep one color across charts.
+
+## Generated rows
+
+A `:::table` or a `:::bars` with `from` and `next` makes its rows from a first row and a step, instead of listing them.
+
+```markdown
+:::table[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?}
+::col[Header {{constexpr}}]{value=expr  format=fmt?}
+:::
+
+:::bars[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  …bars attributes}
+::bar[Label {{expr | fmt}}]{value=expr  color=1..8?  show=expr?}
+:::
+
+:::bars[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  stack=sum|percent?  …}
+::bar[Label {{expr | fmt}}]{show=expr?}
+::segment[Label {{constexpr}}]{value=expr  color=1..8?  show=expr?}
+:::
+```
+
+- **`row`.** Inside `next`, `until`, every `value`, `show` and the `{{…}}` of the bar label, `row` is the current row. It is not a document name: it exists only there, a block local named `row` hides it, and if the document defines its own `row`, the generator's `row` hides that one (with a warning). `from` gives the first row, so it never sees the current `row`: it reads the document's own `row` if there is one, and otherwise `row` is an error there.
+- **`from`** is the first row: a record (usually) or a number. **`next`** gives the row after `row`, of the same type, for example `step(row)` with `fn step(r) r with { year: r.year + 1, … }`.
+- **`until`** is a live stop condition over `row`. Rows are made while it is false; **the row for which it is true is the last one shown**. So `from=y0` (year 0) with `until="row.year >= years"` shows years 0 to `years`. Without `until`, there are exactly `limit` rows.
+- **`limit`** (required) is the most rows the generator may make: a whole number from 1 to 200. If `until` is still false at the limit, the rows stop there, a line under the control says so, and rendering gives a warning. Size it for the largest input: years 0..40 need `limit=41`. (It is not called `max` because `:::bars` already uses `max` for its scale.)
+- **`every`** shows every Nth row (rows 0, N, 2N, …), and **always the last row**, so the final year appears. 1 to `limit`; default 1.
+- The number of rows is live: rows are added and removed as inputs change. Columns, segments, colors and `limit` are constant.
+- **Table:** 1–12 `::col` lines; the header is the bracket label. The first column is each row's header cell. `format` on the table is the default for columns without their own.
+- **Bars:** the one `::bar` line is the template of every bar: with `value` a plain bar, or followed by `::segment` lines a stacked one. Its label is text with up to 4 live `{{expr | fmt}}` placeholders that read `row`, such as `::bar[Year {{row.year}}]`. Everything else (`direction`, `stack`, `labels`, `format`, `max`, `show`, colors, the text for screen readers) is as in a written chart. A second `::bar` line is an error.
+- **Errors:** an invalid expression is an error at its line. When evaluation fails in `from`, `next` or `until`, the rows stop there and the line under the control shows the error; a failing cell shows `⚠ message` in its cell (reported once per column); a failing bar value stops the drawing, as in a written chart.
+- **Limits:** every step of every row counts toward the calc step limit (1,000,000 per update). A table counts its most shown rows (`limit`, or about `limit / every` + 1) times its columns toward 4,000 generated table cells per document; a generated chart counts its most shown bars times its segments toward the 2,000 bars and segments of all bar charts.
 
 ## Visuals
 

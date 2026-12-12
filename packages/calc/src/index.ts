@@ -1,6 +1,7 @@
 export { parse, parseExpression } from './parser.js';
 export { evaluate, evaluateExpr, checkInputValue } from './evaluate.js';
-export { createSession, type Session, type CompiledExpression } from './session.js';
+export { createSession, ROW, type Session, type CompiledExpression, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
+export { pickRows, type RowsResult, type RowsEnd } from './evaluate.js';
 export { formatNumber, parseFormat, parseUserNumber, type Format } from './format.js';
 export { BUILTINS } from './builtins.js';
 export { DEFAULT_LIMITS } from './types.js';

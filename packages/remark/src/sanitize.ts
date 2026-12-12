@@ -11,6 +11,8 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
   'dataActiveBar', 'dataActiveBarColor', 'dataActiveBarLabels', 'dataActiveBarMax', 'dataActiveBarValues',
   // Vertical and stacked bars, and show= on bars, segments and slices (#364).
   'dataActiveBarDirection', 'dataActiveBarStack', 'dataActiveSegment', 'dataActiveShow',
+  // Generated rows (#365): the generator's expressions and constant limits, a table column's expression, a bar label template (JSON text, checked strictly by the runtime).
+  'dataActiveRowFrom', 'dataActiveRowNext', 'dataActiveRowUntil', 'dataActiveRowLimit', 'dataActiveRowEvery', 'dataActiveRowLabel', 'dataActiveRowShow', 'dataActiveCell',
   // Flowcharts (#162): highlight expressions, edge indexes, grid size and edge cells (numbers); the SVG is added after sanitizing.
   'dataActiveFlowOn', 'dataActiveFlowEdge', 'dataActiveFlowSize', 'dataActiveFlowEdges', 'dataActiveFlowDirection',
   // Number lines, meters, grids, shapes and tone (#167–#171): constant layout, live expressions, and the drawing as
@@ -26,7 +28,7 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
 export const activeSchema: Schema = {
   ...defaultSchema,
   // <picture>/<source> would fetch images on display; images become links instead (rehypeActiveImages).
-  tagNames: [...(defaultSchema.tagNames ?? []).filter(t => t !== 'picture' && t !== 'source'), 'input', 'output', 'aside', 'label', 'select', 'option', 'fieldset', 'legend', 'button', 'figure', 'figcaption', 'meter'],
+  tagNames: [...(defaultSchema.tagNames ?? []).filter(t => t !== 'picture' && t !== 'source'), 'input', 'output', 'aside', 'label', 'select', 'option', 'fieldset', 'legend', 'button', 'figure', 'figcaption', 'meter', 'caption'],
   attributes: {
     ...defaultSchema.attributes,
     '*': [...(defaultSchema.attributes?.['*'] ?? []), ...ACTIVE, 'hidden', 'className', 'role', 'ariaLive', 'ariaLabel', 'ariaHidden', 'title'],

@@ -247,6 +247,10 @@ m = [[1, 2], [3, 4]]       // a matrix is a list of lists
 
 Lambdas `(a, b) => expr` exist only as arguments to built-in functions. They can't be stored in a name in v2.
 
+Before lists, a schedule (every year of a recurrence, in a table or a chart) is a **generated control** (#365, see
+"Generated rows" in §6): `from`, `next` and `until` on `:::table` and `:::bars` make the rows from a record and a step
+function, with no list value in calc. When lists land, these controls also take `rows=list`, with the same syntax otherwise.
+
 How arrays of mixed types, and lambdas applied to each element, can be type-checked without annotations is researched in [CALC-ARRAYS.md](CALC-ARRAYS.md) (#108).
 
 ### 4.9 Built-in functions
@@ -294,7 +298,9 @@ The following v1–v3 entries are proposals unless already described above:
 | Options in one `select` / `radio` | 1–256 | `plugin.ts` |
 | Label expressions (`{{…}}` in control, option and flow labels) per document | 256 | `plugin.ts` |
 | Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
-| Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
+| Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
+| Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generator.ts` (`MAX_ROWS`, `MAX_COLUMNS`) |
+| Generated table cells per document (most shown rows × columns, all generated tables together) | 4,000 | `generator.ts` (`MAX_TABLE_CELLS`) |
 | Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
@@ -314,7 +320,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 
 **Fixed in calc (0.23.0, #376):** an array has at most 10,000 elements (§4.8); a longer `range` or `for` result is an error value, and each element costs evaluation steps.
 
-**Proposed** with features that don't exist yet: rows in a generated table 1,000, and a recursion depth (§4.7).
+**Proposed** with features that don't exist yet: a recursion depth (§4.7). Generated rows (#365) have their own limits, listed above.
 
 Going over a limit is an **error** in the affected name or directive. It never freezes the page.
 
@@ -473,14 +479,14 @@ forward/back target handling. Released in 0.6.2.
 | `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider: `output=none`, `format` (#142); edit: `format=int|fixed:N` (#190) |
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
 | `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format`; per slice `color`, `show` (#364) |
-| `:::bars[Title]` with `::bar[Label]{value=expr}`, or `::bar[Label]` followed by `::segment[Label]{value=expr}` lines | Bars or vertical columns on one scale, plain or stacked; negatives go left of (below) zero (#160, #364) | `labels` (`value` \| `none`; stacked: `total` \| `value` \| `none`); `format`; `max` (a constant > 0); `direction` (`right` \| `up`); `stack` (`sum` \| `percent`); per item `color`, `show` |
+| `:::bars[Title]` with `::bar[Label]{value=expr}`, or `::bar[Label]` followed by `::segment[Label]{value=expr}` lines | Bars or vertical columns on one scale, plain or stacked; negatives go left of (below) zero (#160, #364); with `from`/`next`, one `::bar` line is the template of generated rows (#365) | `labels` (`value` \| `none`; stacked: `total` \| `value` \| `none`); `format`; `max` (a constant > 0); `direction` (`right` \| `up`); `stack` (`sum` \| `percent`); per item `color`, `show`; generated: `from`, `next`, `until`, `limit`, `every` |
 | `:::flow[Title]` with `::node[Label]{id=…}` and `::edge[Label]{from=… to=…}` | A flowchart or decision tree with a highlighted path (#162) | `direction` (`down` \| `right`); node: `id`, `shape` (`box` \| `round` \| `diamond`), `active`; edge: `from`, `to`, `active` |
 | `:::numberline[Title]` with `::point[Label]{value=expr}` / `::range[Label]{from=expr to=expr}` | Points and ranges on a constant axis (#167) | `min`, `max` (constants); `ticks` (a constant step); `format`; per mark `color` |
 | `::meter[Label]{value=expr}` / `:meter[…]` | A native `<meter>` with the value as text (#168) | `min`, `max`, `low`, `high`, `optimum` (constants); `format` |
 | `::grid[Label]{total=n filled=expr}` | N of M as a grid of cells (#169) | `total` (1–400), `columns` (1–20), `color` |
 | `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
 | `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N`); `good`/`bad` conditions for tone (#170) |
-| `::table{columns="a, b"}` / `:::table{for="x in list"}` | Planned (v2): a table generated from lists | `columns`; `for`, with a template row; `max` |
+| `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365); later also from lists (`rows=list`) | `from`, `next`, `until`, `limit`, `every`, `format`; per column `format` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
 
 Callout labels and `details` summaries preserve Markdown phrasing: emphasis, code and
@@ -643,7 +649,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   bar's attributes are reported at the chart, like pies; evaluation errors at the bar.
   Bars inside a hidden `when` are not evaluated until shown.
 - **Colors:** every bar is `--active-chart-1` unless it has its own `color=1`…`8`, to highlight one bar.
-- **Later:** grouped bars (`stack=none`), axis ticks, and bars generated from rows (#365).
+- **Later:** grouped bars (`stack=none`) and axis ticks. Bars generated from rows are in #365 (below).
 
 ### Vertical, stacked and hideable bars (#364)
 
@@ -698,6 +704,76 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   same HTML as before.
 - **Budget:** bars and segments of all bar charts count toward 2,000 per document (a plain bar 1, a stacked bar its
   segment count), in source order, including hidden `when` branches, like grid cells.
+
+### Generated rows (#365)
+
+```markdown
+:::table[Year by year]{from=y0 next="step(row)" until="row.year >= years" limit=41 format=int}
+::col[Year]{value=row.year}
+::col[Balance]{value=row.balance}
+:::
+
+:::bars[By year]{direction=up from=y0 next="step(row)" until="row.year >= years" limit=41 every=5 format=int}
+::bar[Year {{row.year}}]
+::segment[Contributed]{value=row.paid color=1}
+::segment[Growth]{value="row.balance - row.paid" color=3}
+:::
+```
+
+The problem: a schedule (a balance every year) was written as one definition per year (`y1 = step(y0)` … `y40`)
+and one hand-written table row per year, padded with zeros once the plan ended. A generator makes the rows from a
+first row and a step function instead, with no list value in calc (§4.8) and no recursion (§4.7).
+
+- **Attributes:** `from` (the first row: a record, or a number), `next` (the row after `row`, of the same type),
+  `until` (optional, live), `limit` (required constant, 1–200) and `every` (constant, 1–`limit`, default 1). The cap is
+  `limit`, not `max`, because `:::bars` already uses `max` for its scale end, and one name should mean one thing on
+  every generated control (`:::table`, `:::bars`, and next `:::line`).
+- **Semantics:** row 0 is `from`. While fewer than `limit` rows exist and `until` is false for the newest row, `next`
+  makes another. **The row for which `until` holds is the last row**, like a do-until loop: with year 0 as the first
+  row, `until="row.year >= years"` gives years 0..`years`, and a loan stops with the year whose balance reaches 0.
+  Without `until`, there are `limit` rows. `every=N` shows rows 0, N, 2N, … and always the last row, so the end of the
+  schedule is never skipped. If `until` is still false at `limit`, the rows stop and a status line says "Stopped at
+  limit=N rows; until was not reached."; the render gives a warning (examples must have none at their defaults).
+- **`row`:** a name bound to the current row inside `next`, `until`, the cells, `show` and label placeholders, and
+  nowhere else: `from` gives the first row, so it never sees the current `row` (it reads the document's own `row` if
+  there is one, and otherwise says that `row` isn't available there). It is not a document name and not reserved: a document may define its
+  own `row`, which the generator's `row` hides inside these expressions (a positioned warning says so); a block local
+  `row` hides the generator's. Calc type-checks it as `from`'s type: a field it lacks is an error at compile time, and
+  `next` must give the same type (`next must give a record with the same fields as from: …`). It is a run-time value,
+  passed to functions like any record argument (`step(row)`); functions themselves stay second-order (CALC-FUNCTIONS
+  F5): `next` is an expression, not a function value.
+- **Evaluation:** calc compiles the generator once (`session.compileRows`) and evaluates the whole chain within one
+  step budget per update, so every step of every row and cell counts toward `maxSteps`. Each new row is finished
+  before the next one is made (every field read once; a failing field keeps its error), so a chain of 200 rows never
+  nests 200 rows deep, and an error in a field nobody reads is never shown. The runtime recomputes the chain when any
+  name it reads changes and rebuilds the rows from the same shared code as the server (`generator.ts`), so the page is
+  the same HTML as a fresh render for the same inputs.
+- **Page shape:** the number of rows is live, which relaxes "the shape of the page is constant" for these controls
+  only. What stays constant: the columns (or segments and colors), the title and labels' text around placeholders, and
+  `limit`, which bounds the HTML. A reader's saved inputs therefore always fit, but a table can grow or shrink under the
+  reader as an input changes.
+- **Errors:** invalid expressions are positioned at their line (generator attributes at the control) and the control
+  is replaced by the error. An evaluation error in `from`, `next` or `until` stops the rows there (the row whose
+  `until` failed is shown) and shows `⚠ until, row 4: …` in the status line; a failing cell shows `⚠ message` in its
+  cell and is reported once per column; a failing bar value is reported at its line and nothing is drawn, as in a
+  written chart. Nothing throws.
+- **Table output:** `<div class="active-table" data-active-chart="table" data-active-row-*>` around a focusable
+  scrolling `<div role="region" tabindex="0" aria-label="Title">` (it scrolls sideways inside itself, never the page),
+  a `<table>` with a `<caption>`, `<th scope="col" data-active-cell="expr">` headers, and one `<tr>` per shown row whose
+  first cell is `<th scope="row">`; then a status `<p>`. Numbers are right-aligned in tabular figures, on the
+  document's own colors, so every style and theme applies.
+- **Bars output:** the rows of a written plain or stacked chart (#160, #364), so the server's SVG and the CSS are
+  shared. The template is on the figure (`data-active-bar`, `data-active-row-label` as checked JSON,
+  `data-active-row-show`) and, for stacked charts, on the legend items (`data-active-segment`). The bar label is a
+  template with live `{{expr | fmt}}` placeholders rather than a `label=` attribute, which would be easy to confuse
+  with `labels=`, and the stacked syntax is unchanged: one `::bar` line followed by its `::segment` lines.
+- **Budgets:** a table counts `min(limit, ceil(limit / every) + 1)` rows times its columns toward 4,000 generated
+  table cells per document; a generated chart counts the same rows times its segments (1 for plain) toward the 2,000
+  bars and segments of all bar charts. Both are constants, counted in source order including hidden `when` branches.
+- **Sanitizing:** `<caption>` and the `data-active-row-*`/`data-active-cell` attributes are allowed; rows contain only
+  fixed tags, fixed classes, numbers and text.
+- **Later:** `:::line` with the same generator (it reuses `generator.ts` and `compileRows` unchanged), `rows=list` when
+  lists land (#108), and a `repeat(n, init, f)` built-in for a final value in prose.
 
 ### Flowcharts (#162)
 

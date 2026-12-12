@@ -36,6 +36,10 @@
       "types": "./dist/chart.d.ts",
       "import": "./dist/chart.js"
     },
+    "./generator": {
+      "types": "./dist/generator.d.ts",
+      "import": "./dist/generator.js"
+    },
     "./flow": {
       "types": "./dist/flow.d.ts",
       "import": "./dist/flow.js"

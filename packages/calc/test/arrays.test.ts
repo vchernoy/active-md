@@ -4,7 +4,7 @@
  * definitions, block locals and if branches; a number is needed everywhere else.
  */
 import { describe, expect, it } from 'vitest';
-import { createSession, evaluate, parse, parseExpression, type Program } from '../src/index.js';
+import { createSession, DEFAULT_LIMITS, evaluate, parse, parseExpression, type Program } from '../src/index.js';
 
 const program = (text: string) => parse([{ id: 'b', text }]);
 const num = (value: number) => ({ kind: 'value', value });
@@ -88,6 +88,52 @@ describe('arrays: making and reading them', () => {
     expect(v('sum * 2', 'range = 5\nsum = range + 1\nlen = 1\nmean = 2')).toEqual(num(12));
     expect(v('sum(3)', 'fn sum(x) x * 10')).toEqual(num(30));
     expect(v('len(2, 3)', 'fn len(a, b) a + b')).toEqual(num(5));
+  });
+});
+
+describe('arrays: a named array means what it meant where it was defined', () => {
+  it('reads document names, whatever locals or loop names the reader has', () => {
+    const p = program('x = 100\nxs = [x, 1]\nv = { x = 1; sum(xs) + x }\nw = sum(for x in [1, 2] do sum(xs))');
+    expect(errors(p)).toEqual([]);
+    expect(get(p, 'v')).toEqual(num(102));
+    expect(get(p, 'w')).toEqual(num(202));
+    // In a binding too, and a local array of the same name still wins inside its block.
+    expect(createSession(p).compile('{ x = 5; sum(xs) * x }').evaluate()).toEqual(num(505));
+    expect(v('{ xs = [2]; sum(xs) }', 'xs = [1]')).toEqual(num(2));
+  });
+
+  it('keeps the functions visible at its definition', () => {
+    const p = program('xs = range(1, 3)\nfn range(a, b) a + b\nv = sum(xs)\nw = range(1, 3)');
+    expect(errors(p)).toEqual([]);
+    expect(get(p, 'v')).toEqual(num(6));
+    expect(get(p, 'w')).toEqual(num(4));
+  });
+
+  it('passes its error to its readers', () => {
+    const p = program('xs = [nope]\nnope = 5\nv = sum(xs)\nw = len(for x in xs do x)');
+    expect(errors(p).map(d => d.message)).toEqual(['"nope" is used before it is defined (line 2)']);
+    expect(get(p, 'v')).toMatchObject({ kind: 'error', message: 'depends on an error in xs' });
+    expect(get(p, 'w')).toMatchObject({ kind: 'error', message: 'depends on an error in xs' });
+    expect(createSession(p).compile('sum(xs)').evaluate()).toMatchObject({ kind: 'error' });
+  });
+
+  it('follows the inputs it reads, through every reader', () => {
+    const p = program('input n = 3 in 1..10\ninput k = 2 in 1..10\nxs = for i in range(1, n) do i * k\nv = { n = 100; sum(xs) + n }\nw = len(xs)');
+    expect(errors(p)).toEqual([]);
+    const s = createSession(p);
+    expect([s.get('v'), s.get('w')]).toEqual([num(112), num(3)]);
+    s.set('n', 4);
+    expect([s.get('v'), s.get('w')]).toEqual([num(120), num(4)]);
+    s.set('k', 1);
+    expect([s.get('v'), s.get('w')]).toEqual([num(110), num(4)]);
+  });
+
+  it('is evaluated once per reader, however often the reader reads it', () => {
+    const big = 'input n = 9000 in 1..9000\nxs = range(1, n)\n';
+    const once = createSession(program(`${big}v = sum(xs)`), { ...DEFAULT_LIMITS, maxSteps: 40_000 });
+    expect(once.get('v')).toEqual(num(9000 * 9001 / 2));
+    const thrice = createSession(program(`${big}v = sum(xs) + len(xs) + max(xs)`), { ...DEFAULT_LIMITS, maxSteps: 40_000 });
+    expect(thrice.get('v')).toEqual(num(9000 * 9001 / 2 + 9000 + 9000));
   });
 });
 

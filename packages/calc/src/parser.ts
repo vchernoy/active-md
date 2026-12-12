@@ -2,7 +2,7 @@ import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './sim
 import { Budget, evaluateExpr } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, type ArrayCell, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
@@ -18,7 +18,7 @@ type Raw =
   /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
   | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
   /** An array-valued name (#376): not a definition; every use reads `expr` in place. */
-  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr }
+  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true };
 
@@ -697,6 +697,8 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     case 'with': visit(expr.base); visit(expr.rec); return;
     case 'field': visit(expr.of); return;
     case 'array': for (const item of expr.items) visit(item); return;
+    // A document array is read by name; its own names were checked at its definition (#376).
+    case 'arrayRef': if (!refs.has(expr.name)) refs.set(expr.name, expr.span); return;
     case 'for': {
       // The source is read outside the loop; the name is visible in the filter and the body (#376).
       visit(expr.source);
@@ -882,7 +884,8 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
   const bind = (x: Expr): Expr => bindCalls(x, functions);
   switch (e.kind) {
     case 'num':
-    case 'ref': return e;
+    case 'ref':
+    case 'arrayRef': return e; // bound at the array's definition (#376)
     case 'neg':
     case 'not': return { ...e, arg: bind(e.arg) };
     case 'if': return { ...e, args: e.args.map(bind) };
@@ -909,8 +912,9 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
 function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untyped: Set<string>): Raw[] {
   const types = new Map<string, Type>();
   const doc: DocTypes = name => types.get(name);
-  const arrayExprs = new Map<string, Expr>();
-  const arrays = (name: string): Expr | undefined => arrayExprs.get(name);
+  // Each array's uses share its cell, which the names pass fills with its checked expression.
+  const cells = new Map<string, ArrayCell>();
+  const arrays = (name: string): ArrayCell | undefined => cells.get(name);
   const signatures = new Map<string, Signature>();
   const sigs = (fn: string): Signature | undefined => signatures.get(fn);
   const out: Raw[] = [];
@@ -955,12 +959,13 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
     const { result, problems: found } = resolveRecords(r.expr, doc, { current: r.name, sigs, arrays });
     problems.push(...found);
     if (result.t === 'array') {
-      // An array-valued name (#376) is read in place by every use, so it never becomes a result.
+      // An array-valued name (#376) never becomes a result: its uses evaluate it (an arrayRef).
       tooLarge(r, [result.expr], problems);
       if (problems.length) { failed(r, problems); continue; }
       types.set(r.name, 'array');
-      arrayExprs.set(r.name, result.expr);
-      out.push({ kind: 'array', name: r.name, nameSpan: r.nameSpan, span: r.span, expr: result.expr });
+      const cell: ArrayCell = {};
+      cells.set(r.name, cell);
+      out.push({ kind: 'array', name: r.name, nameSpan: r.nameSpan, span: r.span, expr: result.expr, cell });
       continue;
     }
     if (result.t !== 'record') {
@@ -1059,7 +1064,12 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       }
       names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
       if (problems.length) { for (const d of problems) diagnostics.push({ ...d, name: r.name }); broken.set(r.name, { ...problems[0]!, name: r.name }); }
-      else arrays.set(r.name, bindCalls(r.expr, functions));
+      else {
+        // Calls bind to the functions visible here, and every use shares this one expression.
+        const bound = bindCalls(r.expr, functions);
+        arrays.set(r.name, bound);
+        r.cell.expr = bound;
+      }
       continue;
     }
     if (r.kind === 'record') {
@@ -1201,7 +1211,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
 function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bound: ReadonlySet<string> = new Set()): Expr {
   const sub = (x: Expr): Expr => substituteConstants(x, constants, bound);
   switch (e.kind) {
-    case 'num': return e;
+    case 'num':
+    case 'arrayRef': return e; // the array reads document names, never scoped constants (#376)
     case 'ref': {
       const value = bound.has(e.name) ? undefined : constants.get(e.name);
       if (value === undefined) return e;
@@ -1254,7 +1265,10 @@ export function parseExpression(program: Program, text: string, id = 'expression
     const doc: DocTypes = name => constants?.has(name) ? 'number' : program.records?.get(name)
       ?? (program.arrays?.has(name) ? 'array' : undefined)
       ?? (program.broken.has(name) || program.untyped?.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
-    const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, arrays: name => constants?.has(name) ? undefined : program.arrays?.get(name) });
+    const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, arrays: name => {
+      const expr = constants?.has(name) ? undefined : program.arrays?.get(name);
+      return expr ? { expr } : undefined;
+    } });
     expr = asNumber(result, problems);
     if (!problems.length && countNodes([expr]) > MAX_RESOLVED_NODES)
       problems.push({ severity: 'error', span: expr.span, message: `the expression is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });

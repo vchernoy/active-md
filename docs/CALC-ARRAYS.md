@@ -244,7 +244,10 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   suggests `sum(…)`, `len(…)` and so on.
 - **Evaluation:** strict. An array's elements are computed when the array is, and an error in any
   element is the array's error. Steps are charged per element, and the static cost estimate
-  counts a computed array at the length limit.
+  counts a computed array at the length limit. A named array means what it meant at its
+  definition: its names are document names even where a reader has a local of the same name, its
+  calls use the functions defined above it, and it is evaluated once per reader. An error in it is
+  an error in every reader ("depends on an error in xs").
 - **Hosts:** `names` lists an array name with kind `'array'` and `Program.arrays` holds its
   expression. `session.get` returns `undefined` for it; there is no host result kind yet.
 

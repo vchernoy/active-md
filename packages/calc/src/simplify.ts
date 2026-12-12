@@ -30,6 +30,8 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
     case 'bin': return 1 + Math.max(n(e.left), n(e.right));
     case 'call': return 1 + (e.target?.depth ?? 0) + Math.max(0, ...e.args.map(n));
     case 'array': return 1 + Math.max(...e.items.map(n));
+    // A document array is evaluated in document scope, where no local is visible (#376).
+    case 'arrayRef': return 1 + (e.cell.expr ? nesting(e.cell.expr, new Map()) : 0);
     case 'for': {
       const inner = new Map(local).set(e.name, 0);
       return 1 + Math.max(n(e.source), ...(e.filter ? [nesting(e.filter, inner)] : []), nesting(e.body, inner));
@@ -68,6 +70,13 @@ const ready = new WeakSet<UserFunction>();
 /** At most this many specialised copies per expression; further calls keep the prepared function. */
 const MAX_SPECIALISATIONS = 64;
 const bodyCosts = new WeakMap<UserFunction, number>();
+/** Document arrays simplified against a program's facts (#376), shared by its definitions and bindings. */
+const simplifiedArrays = new WeakMap<ReadonlyMap<string, Fact>, Map<Expr, Expr>>();
+function arraysSimplified(known: ReadonlyMap<string, Fact>): Map<Expr, Expr> {
+  let m = simplifiedArrays.get(known);
+  if (!m) simplifiedArrays.set(known, m = new Map());
+  return m;
+}
 /** A prepared function's body reduced to one field and simplified, per field (#351). */
 const projections = new WeakMap<UserFunction, Map<string, Expr>>();
 /**
@@ -94,13 +103,15 @@ function arrayCost(e: Expr): number {
     return n * (1 + (e.filter ? cost(e.filter) : 0) + cost(e.body)) - (e.filter ? cost(e.filter) : 0) - cost(e.body);
   }
   if (e.kind === 'array') return e.items.length;
+  if (e.kind === 'arrayRef') return e.cell.expr ? cost(e.cell.expr) : 0;
   if (e.kind === 'call' && !e.target && (arrayFunction(e.fn) || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))
     return e.fn === 'range' ? MAX_ARRAY_LENGTH : arrayLength(e.args[0]!);
   return 0;
 }
 /** The most elements `e` can have, if it is an array. */
 function arrayLength(e: Expr): number {
-  return e.kind === 'array' ? e.items.length : e.kind === 'for' ? arrayLength(e.source) : MAX_ARRAY_LENGTH;
+  return e.kind === 'array' ? e.items.length : e.kind === 'for' ? arrayLength(e.source)
+    : e.kind === 'arrayRef' && e.cell.expr ? arrayLength(e.cell.expr) : MAX_ARRAY_LENGTH;
 }
 function bodyCost(fn: UserFunction): number {
   let c = bodyCosts.get(fn);
@@ -121,6 +132,8 @@ const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
  */
 function references(e: Expr, out = new Set<string>(), bound: ReadonlySet<string> = new Set()): Set<string> {
   if (e.kind === 'ref') { if (!bound.has(e.name)) out.add(e.name); return out; }
+  // A document array reads document names, whatever the reader binds (#376).
+  if (e.kind === 'arrayRef') return e.cell.expr ? references(e.cell.expr, out) : out;
   if (e.kind === 'call') {
     if (e.target) for (const name of e.target.free) out.add(name);
     else if (!builtin(e.fn) && !arrayFunction(e.fn)) out.add(e.fn); // an array function (#376) reads no name
@@ -150,6 +163,7 @@ function free(e: Expr): ReadonlySet<string> {
   if (cached) return cached;
   const out = new Set<string>();
   if (e.kind === 'ref') out.add(e.name);
+  else if (e.kind === 'arrayRef') { if (e.cell.expr) for (const n of free(e.cell.expr)) out.add(n); }
   else if (e.kind === 'block') {
     const bound = new Set<string>();
     for (const d of e.defs) { for (const n of free(d.expr)) if (!bound.has(n)) out.add(n); bound.add(d.name); }
@@ -219,6 +233,8 @@ type Locals = ReadonlyMap<string, number | null>;
 function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program['names'], budget: Budget, prepared: Map<string, UserFunction> = new Map()): Simplified {
   const literal = (e: Expr, value: number, steps = cost(e)): Expr => ({ kind: 'num', value, span: e.span, steps });
   let specialisations = 0;
+  /** Document arrays simplified in this pass (#376), by their checked expression. */
+  const arrayBodies = arraysSimplified(known);
   /** A function's body with constants folded and its live free names; parameters stay live. */
   const prepare = (fn: UserFunction): UserFunction => {
     if (ready.has(fn)) return fn;
@@ -344,6 +360,13 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     else if (e.kind === 'with') return { ...e, base: visit(e.base, scope), rec: visit(e.rec, scope) };
     // Arrays (#376) are never folded, only their parts. A closed aggregate of one folds below.
     else if (e.kind === 'array') return { ...e, items: e.items.map(item => visit(item, scope)) };
+    // A document array is simplified once, in document scope: the reader's locals never apply (#376).
+    else if (e.kind === 'arrayRef') {
+      if (!e.cell.expr) return e;
+      let expr = arrayBodies.get(e.cell.expr);
+      if (!expr) arrayBodies.set(e.cell.expr, expr = visit(e.cell.expr));
+      return { ...e, cell: { expr } };
+    }
     else if (e.kind === 'for') {
       const inner = new Map(scope).set(e.name, null);
       return { ...e, source: visit(e.source, scope), ...(e.filter ? { filter: visit(e.filter, inner) } : {}), body: visit(e.body, inner) } as Expr;

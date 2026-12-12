@@ -300,9 +300,12 @@ class ExprParser {
       return this.node({ kind: 'if', args, span: join(start.span, no.span) }, ...args);
     }
   }
-  /** `[a, b, c]` (#376); `[` has been read. Newlines inside are spaces (the lexer drops them). */
+  /**
+   * `[a, b, c]` (#376); `[` has been read. Newlines inside are spaces (the lexer drops them).
+   * `[]` is the empty array (#388), which fits wherever any array does.
+   */
   private array(open: Token, depth: number): Expr {
-    if (this.isOp(this.peek(), ']')) throw new ParseError('an array needs at least one element', join(open.span, this.next().span));
+    if (this.isOp(this.peek(), ']')) return this.node({ kind: 'array', items: [], span: join(open.span, this.next().span) });
     const items: Expr[] = [];
     for (;;) {
       items.push(this.expr(0, depth + 1));
@@ -1063,6 +1066,9 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         problems.push({ severity: 'error', name: r.name, span, message: ref === r.name ? `"${ref}" can't refer to itself` : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals) });
       }
       names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
+      // Nothing can be added to an array later (single assignment), so `xs = []` stays empty (#388).
+      if (r.expr.kind === 'array' && !r.expr.items.length)
+        diagnostics.push({ severity: 'warning', name: r.name, span: r.span, message: `"${r.name}" is always an empty array; [] is useful as a branch, such as if c then xs else []` });
       if (problems.length) { for (const d of problems) diagnostics.push({ ...d, name: r.name }); broken.set(r.name, { ...problems[0]!, name: r.name }); }
       else {
         // Calls bind to the functions visible here, and every use shares this one expression.

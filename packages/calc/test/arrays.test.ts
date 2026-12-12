@@ -137,6 +137,41 @@ describe('arrays: a named array means what it meant where it was defined', () =>
   });
 });
 
+describe('arrays: the empty literal [] (#388)', () => {
+  it('is an empty array wherever an array fits', () => {
+    const p = program('input n = 0 in 0..10\nxs = if n > 0 then range(1, n) else []\nv = sum(xs) + len(xs)');
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    expect(s.get('v')).toEqual(num(0));
+    s.set('n', 4);
+    expect(s.get('v')).toEqual(num(14));
+    expect(v('sum(for x in [] do x * 2)')).toEqual(num(0));
+    expect(v('{ ys = []; len(ys) }')).toEqual(num(0));
+    expect(v('len(if 1 then [] else [1, 2]) + len(if 0 then [] else for x in [1, 2] if x > 1 do x)')).toEqual(num(1));
+    expect(v('sum([]) + 1')).toEqual(num(1));
+    expect(createSession(program('x = 1')).compile('len([]) + sum([])').evaluate()).toEqual(num(0));
+  });
+
+  it('gives errors for mean, min and max of it, as for any empty array', () => {
+    for (const fn of ['mean', 'min', 'max']) expect(v(`${fn}([])`)).toMatchObject({ kind: 'error', message: `${fn} of an empty array`, span: { line: 1, column: 5 } });
+  });
+
+  it('warns when a name is only ever empty', () => {
+    const p = program('xs = []\nv = len(xs)');
+    expect(p.diagnostics).toEqual([expect.objectContaining({ severity: 'warning', message: '"xs" is always an empty array; [] is useful as a branch, such as if c then xs else []', span: expect.objectContaining({ line: 1, column: 1 }) })]);
+    expect(get(p, 'v')).toEqual(num(0));
+    // Not when it is one of several branches.
+    expect(program('xs = if 1 then [] else [1]').diagnostics).toEqual([]);
+  });
+
+  it('keeps the errors for malformed or nested literals', () => {
+    expect(onlyError('v = len([,])')).toEqual({ message: 'unexpected ","', line: 1, column: 10 });
+    expect(onlyError('v = len([')).toMatchObject({ line: 1 });
+    expect(onlyError('v = len([[]])')).toMatchObject({ message: 'an array holds numbers in this version, not arrays' });
+    expect(onlyError('xs = []\nv = xs + 1')).toMatchObject({ message: expect.stringMatching(/^"xs" is an array; use sum\(xs\)/), line: 2, column: 5 });
+  });
+});
+
 describe('arrays: limits and errors at evaluation', () => {
   it('bounds a range and reports what is wrong with its ends', () => {
     expect(get(program('v = len(range(1, 20000))'), 'v')).toMatchObject({ kind: 'error', message: 'range(1, 20000) would have 20000 elements (limit 10000)' });
@@ -186,7 +221,7 @@ describe('arrays: errors at the author, with positions', () => {
   });
 
   it('reports what phase 1 leaves out', () => {
-    expect(onlyError('v = []')).toEqual({ message: 'an array needs at least one element', line: 1, column: 5 });
+    expect(onlyError('v = len([[]])')).toEqual({ message: 'an array holds numbers in this version, not arrays', line: 1, column: 10 });
     expect(onlyError('v = sum([[1], 2])')).toEqual({ message: 'an array holds numbers in this version, not arrays', line: 1, column: 10 });
     expect(onlyError('v = sum([{ a: 1 }])')).toEqual({ message: 'an array holds numbers in this version, not records', line: 1, column: 10 });
     expect(onlyError('v = sum(for x in [1] do [x])')).toMatchObject({ message: 'for … do gives an array of numbers in this version; this body is an array', line: 1, column: 25 });

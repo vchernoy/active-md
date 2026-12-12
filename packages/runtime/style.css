@@ -358,6 +358,36 @@
   .active-doc .active-bars-list { display: block; }
   .active-doc .active-bars-list > .active-chart-item { grid-template-columns: minmax(0, 30%) minmax(4rem, 1fr) minmax(0, 25%); column-gap: 0.75rem; margin: 0.25rem 0; }
 }
+/* Stacked bars, vertical columns and show= (#364). A hidden item takes no space; segments are split by a thin gap. */
+.active-doc :is(.active-chart-item, .active-bar-part)[hidden] { display: none; }
+.active-doc .active-chart-segment { stroke: var(--active-chart-gap); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.active-doc .active-bars-list > .active-chart-item > .active-bar-parts:not(.active-visually-hidden) { grid-column: 2 / -1; grid-row: 2; font-size: 0.875em; }
+.active-doc .active-bars-key { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.5rem; font-size: 0.9em; }
+.active-doc .active-bars-key > .active-chart-item { align-items: center; margin: 0; }
+/* direction=up: one column per bar (value, column, label, parts), on a shared row grid so every column has the same
+   height and scale. Many columns scroll inside the chart, never the page. */
+.active-doc .active-bars-up { min-width: 0; }
+.active-doc .active-bars-up .active-bars-list {
+  position: relative; grid-auto-flow: column; grid-auto-columns: minmax(3.5rem, 6rem); grid-template-columns: none;
+  grid-template-rows: auto 11rem auto auto; gap: 0 0.5rem; justify-content: start; overflow-x: auto; padding-block-end: 0.25rem;
+}
+.active-doc .active-bars-up .active-bars-list > .active-chart-item {
+  grid-column: auto; grid-row: 1 / -1; grid-template-columns: none; grid-template-rows: subgrid; row-gap: 0.25rem;
+  align-items: start; justify-items: center; text-align: center;
+}
+.active-doc .active-bars-up .active-bars-list .active-chart-share { grid-row: 1; align-self: end; text-align: center; white-space: nowrap; font-size: 0.875em; }
+.active-doc .active-bars-up .active-bars-list .active-chart-share.active-error { white-space: normal; }
+.active-doc .active-bars-up .active-bar-track { grid-row: 2; align-self: stretch; justify-self: stretch; height: auto; }
+.active-doc .active-bars-up .active-bars-list .active-chart-label { grid-row: 3; font-size: 0.875em; }
+.active-doc .active-bars-up .active-bars-list > .active-chart-item > .active-bar-parts:not(.active-visually-hidden) { grid-column: auto; grid-row: 4; font-size: 0.8em; }
+@supports not (grid-template-columns: subgrid) {
+  .active-doc .active-bars-up .active-bars-list { display: flex; align-items: flex-start; }
+  .active-doc .active-bars-up .active-bars-list > .active-chart-item { display: flex; flex-direction: column; align-items: stretch; flex: 0 0 5rem; margin: 0; }
+  .active-doc .active-bars-up .active-bars-list .active-chart-share { order: 1; }
+  .active-doc .active-bars-up .active-bar-track { order: 2; height: 11rem; }
+  .active-doc .active-bars-up .active-bars-list .active-chart-label { order: 3; }
+  .active-doc .active-bars-up .active-bar-parts { order: 4; }
+}
 /* Flowcharts (#162). Nodes are HTML on a grid of fixed cells: node tracks alternate with gap tracks, so layer
    r is track 2r-1 and the gap after it 2r (likewise for slots). direction=right swaps rows and columns. The edges
    are one aria-hidden SVG over the grid, in em, drawn from numbers only. The figure scrolls inside itself. */

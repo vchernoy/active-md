@@ -6,7 +6,7 @@ import type { CompletedQuizAttempt } from './quiz-attempt.js';
 import { createSession, formatNumber, parse, parseFormat, type Format, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
-import { BAR_LABELS, PIE_LABELS, barLayout, barState, barTexts, pieShapes, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from '@vchernoy/remark-active/chart';
+import { BAR_LABELS, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
 import type katex from 'katex';
 
@@ -516,25 +516,29 @@ function drawDrawing(box: HTMLElement, drawing: Drawing | undefined, cls: string
   box.replaceChildren(svg);
 }
 
-/** Redraw one bar's row with DOM calls only; an empty row when the chart has an error. */
-function drawBar(track: HTMLElement, bar: { x: number; width: number } | undefined, color: number, zero: number | undefined): void {
-  if (!bar) { track.replaceChildren(); return; }
-  const svg = track.ownerDocument.createElementNS(SVG, 'svg');
+/** Redraw one bar's row with DOM calls only, from its segments (one for a plain bar); an empty row when there is nothing to draw. */
+function drawBar(track: HTMLElement, parts: readonly { x: number; width: number; color: number }[] | undefined, zero: number | undefined, direction: BarDirection, segments = false): void {
+  if (!parts) { track.replaceChildren(); return; }
+  const doc = track.ownerDocument;
+  const svg = doc.createElementNS(SVG, 'svg');
   svg.setAttribute('class', 'active-bar-svg');
   svg.setAttribute('viewBox', '0 0 1 1');
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
-  if (bar.width > 0) {
-    const rect = track.ownerDocument.createElementNS(SVG, 'rect');
-    rect.setAttribute('class', `active-chart-bar active-chart-c${color}`);
-    for (const [name, value] of [['x', bar.x], ['y', 0.15], ['width', bar.width], ['height', 0.7]] as const) rect.setAttribute(name, String(value));
+  for (const part of parts) {
+    if (!(part.width > 0)) continue;
+    const rect = doc.createElementNS(SVG, 'rect');
+    rect.setAttribute('class', `active-chart-bar${segments ? ' active-chart-segment' : ''} active-chart-c${part.color}`);
+    const r = barRect(part, direction);
+    for (const [name, value] of [['x', r.x], ['y', r.y], ['width', r.width], ['height', r.height]] as const) rect.setAttribute(name, String(value));
     svg.append(rect);
   }
   if (zero !== undefined) {
-    const line = track.ownerDocument.createElementNS(SVG, 'line');
+    const line = doc.createElementNS(SVG, 'line');
     line.setAttribute('class', 'active-bar-zero');
-    for (const [name, value] of [['x1', zero], ['x2', zero], ['y1', 0], ['y2', 1]] as const) line.setAttribute(name, String(value));
+    const z = zeroLine(zero, direction);
+    for (const [name, value] of [['x1', z.x1], ['x2', z.x2], ['y1', z.y1], ['y2', z.y2]] as const) line.setAttribute(name, String(value));
     svg.append(line);
   }
   track.replaceChildren(svg);
@@ -738,16 +742,24 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const colors = (fig.dataset.activePieColors ?? '').split(',').map(Number);
     const box = fig.querySelector<HTMLElement>('.active-pie-graphic');
     const status = fig.querySelector<HTMLElement>('.active-chart-status');
+    // show= (#364): a falsy value leaves the slice out of the pie, the legend and the text.
+    const shows = items.map(li => (li.dataset.activeShow !== undefined ? session.compile(li.dataset.activeShow, 'value') : undefined));
     views.push({
-      el: fig, deps: new Set(compiled.flatMap(c => [...c.deps])),
+      el: fig, deps: new Set([...compiled, ...shows].flatMap(c => (c ? [...c.deps] : []))),
       update: () => {
-        const state = pieState(compiled.map(c => c.evaluate()));
-        const text = pieTexts(state, items.length, labels, share, format, ctx.locale);
+        const showResults = shows.map(c => c?.evaluate());
+        const visible = showResults.map(shownBy);
+        const state = pieState(compiled.map(c => c.evaluate()), visible);
+        const text = pieTexts(state, items.length, labels, share, format, ctx.locale, visible);
         items.forEach((li, i) => {
+          li.hidden = !visible[i];
           const share = li.querySelector<HTMLElement>('.active-chart-share');
           if (!share) return;
-          if (share.textContent !== text.texts[i]) share.textContent = text.texts[i]!;
-          share.classList.toggle('active-error', state.kind === 'error' && state.index === i);
+          const failed = state.kind === 'error' && state.index === i;
+          const r = showResults[i];
+          const message = !failed && r?.kind === 'error' ? `⚠ show: ${r.message}` : text.texts[i]!;
+          if (share.textContent !== message) share.textContent = message;
+          share.classList.toggle('active-error', failed || (r?.kind === 'error'));
         });
         if (status) { status.hidden = !text.status; status.textContent = text.status; }
         if (box) drawPie(box, state.kind === 'ok' ? state.shares : [], colors);
@@ -755,34 +767,97 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     });
   }
 
-  // Bar charts (#160): <figure data-active-chart="bars"> with <li data-active-bar="expr"> rows.
+  // Bar charts (#160, #364): <figure data-active-chart="bars"> with <li data-active-bar="expr"> rows, or with
+  // data-active-bar-stack, rows of <span data-active-segment="expr"> parts. show= hides a bar or a segment.
   for (const fig of all<HTMLElement>('figure[data-active-chart="bars"]')) {
-    const rows = [...fig.querySelectorAll<HTMLElement>('li[data-active-bar]')];
-    const compiled = rows.map(li => session.compile(li.dataset.activeBar ?? '', 'value'));
-    const rawLabels = fig.dataset.activeBarLabels as BarLabels | undefined;
-    const labels: BarLabels = rawLabels && BAR_LABELS.includes(rawLabels) ? rawLabels : 'value';
     const parsed = parseFormat(fig.dataset.activeFormat);
     const format: Format = typeof parsed === 'string' ? { kind: 'auto' } : parsed;
     const rawMax = Number(fig.dataset.activeBarMax);
     const max = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : undefined;
-    const colors = rows.map(li => sliceColor(0, Number(li.dataset.activeBarColor)));
+    const direction: BarDirection = fig.dataset.activeBarDirection === 'up' ? 'up' : 'right';
+    const showOf = (el: HTMLElement) => (el.dataset.activeShow !== undefined ? session.compile(el.dataset.activeShow, 'value') : undefined);
+    const rawStack = fig.dataset.activeBarStack;
+    if (rawStack === undefined) {
+      const rows = [...fig.querySelectorAll<HTMLElement>('li[data-active-bar]')];
+      const compiled = rows.map(li => session.compile(li.dataset.activeBar ?? '', 'value'));
+      const shows = rows.map(showOf);
+      const rawLabels = fig.dataset.activeBarLabels as BarLabels | undefined;
+      const labels: BarLabels = rawLabels && BAR_LABELS.includes(rawLabels) ? rawLabels : 'value';
+      const colors = rows.map(li => sliceColor(0, Number(li.dataset.activeBarColor)));
+      views.push({
+        el: fig, deps: new Set([...compiled, ...shows].flatMap(c => (c ? [...c.deps] : []))),
+        update: () => {
+          const showResults = shows.map(c => c?.evaluate());
+          const visible = showResults.map(shownBy);
+          const state = barState(compiled.map(c => c.evaluate()), visible);
+          const texts = barTexts(state, rows.length, format, ctx.locale, visible);
+          const layout = state.kind === 'ok' ? shownBarLayout(state.values, max, visible) : undefined;
+          rows.forEach((li, i) => {
+            li.hidden = !visible[i];
+            const value = li.querySelector<HTMLElement>('.active-chart-share');
+            if (value) {
+              const failed = state.kind === 'error' && state.index === i;
+              // A show= that failed keeps the bar shown; its text says so.
+              const r = showResults[i];
+              const problem = !failed && r?.kind === 'error';
+              const message = problem ? `⚠ show: ${r.message}` : texts[i]!;
+              if (value.textContent !== message) value.textContent = message;
+              value.classList.toggle('active-error', failed || problem);
+              // labels=none hides the value from sight, not from screen readers; an error stays visible.
+              value.classList.toggle('active-visually-hidden', labels === 'none' && !failed && !problem);
+            }
+            const track = li.querySelector<HTMLElement>('.active-bar-track');
+            const bar = layout?.bars[i];
+            if (track) drawBar(track, bar ? [{ ...bar, color: colors[i]! }] : undefined, layout?.zero, direction);
+          });
+        },
+      });
+      continue;
+    }
+    const stack: BarStack = rawStack === 'percent' ? 'percent' : 'sum';
+    const rawLabels = fig.dataset.activeBarLabels as StackLabels | undefined;
+    const labels: StackLabels = rawLabels && STACK_LABELS.includes(rawLabels) ? rawLabels : 'total';
+    const rows = [...(fig.querySelector('.active-bars-list')?.children ?? [])].filter((el): el is HTMLElement => el.tagName === 'LI');
+    const bars = rows.map(li => {
+      const parts = [...li.querySelectorAll<HTMLElement>('[data-active-segment]')];
+      return {
+        li, show: showOf(li), parts, track: li.querySelector<HTMLElement>('.active-bar-track'), total: li.querySelector<HTMLElement>('.active-chart-share'),
+        compiled: parts.map(el => session.compile(el.dataset.activeSegment ?? '', 'value')), shows: parts.map(showOf),
+        colors: parts.map((el, s) => sliceColor(s, Number(el.dataset.activeColor))),
+      };
+    });
+    const key = [...fig.querySelectorAll<HTMLElement>('.active-bars-key > li')];
+    const names = key.map(li => li.querySelector('.active-chart-label')?.textContent ?? '');
+    if (!bars.every(bar => bar.parts.length === names.length)) continue;
     views.push({
-      el: fig, deps: new Set(compiled.flatMap(c => [...c.deps])),
+      el: fig, deps: new Set(bars.flatMap(bar => [bar.show, ...bar.compiled, ...bar.shows].flatMap(c => (c ? [...c.deps] : [])))),
       update: () => {
-        const state = barState(compiled.map(c => c.evaluate()));
-        const texts = barTexts(state, rows.length, format, ctx.locale);
-        const layout = state.kind === 'ok' ? barLayout(state.values, max) : undefined;
-        rows.forEach((li, i) => {
-          const value = li.querySelector<HTMLElement>('.active-chart-share');
-          if (value) {
-            if (value.textContent !== texts[i]) value.textContent = texts[i]!;
-            const failed = state.kind === 'error' && state.index === i;
-            value.classList.toggle('active-error', failed);
-            // labels=none hides the value from sight, not from screen readers; an error stays visible.
-            value.classList.toggle('active-visually-hidden', labels === 'none' && !failed);
+        const barShows = bars.map(bar => bar.show?.evaluate());
+        const segShows = bars.map(bar => bar.shows.map(c => c?.evaluate()));
+        const visible = bars.map((_, b) => segShows[b]!.map(r => shownBy(barShows[b]) && shownBy(r)));
+        const state = stackState(bars.map(bar => bar.compiled.map(c => c.evaluate())), visible, stack);
+        const texts = stackTexts(state, visible, names, stack, format, ctx.locale);
+        const layout = state.kind === 'ok' ? stackLayout(state.values, visible, stack, max) : undefined;
+        key.forEach((li, s) => { li.hidden = !visible.some(row => row[s]); });
+        bars.forEach((bar, b) => {
+          bar.li.hidden = !shownBy(barShows[b]);
+          bar.parts.forEach((el, s) => {
+            el.hidden = !shownBy(segShows[b]![s]);
+            const text = texts.parts[b]![s]!;
+            if (el.textContent !== text) el.textContent = text;
+          });
+          if (bar.total) {
+            const failed = state.kind === 'error' && state.bar === b;
+            // A show= that failed keeps its item shown; the bar's text says so.
+            const barShow = barShows[b];
+            const segError = segShows[b]!.findIndex(r => r?.kind === 'error');
+            const problem = failed ? undefined : barShow?.kind === 'error' ? `show: ${barShow.message}` : segError >= 0 ? `${names[segError]}: show: ${(segShows[b]![segError] as { message: string }).message}` : undefined;
+            const message = problem ? `⚠ ${problem}` : texts.totals[b]!;
+            if (bar.total.textContent !== message) bar.total.textContent = message;
+            bar.total.classList.toggle('active-error', failed || !!problem);
+            bar.total.classList.toggle('active-visually-hidden', labels !== 'total' && !failed && !problem);
           }
-          const track = li.querySelector<HTMLElement>('.active-bar-track');
-          if (track) drawBar(track, layout?.bars[i], colors[i]!, layout?.zero);
+          if (bar.track) drawBar(bar.track, layout && !bar.li.hidden ? layout.bars[b]!.map(part => ({ ...part, color: bar.colors[part.segment]! })) : undefined, layout?.zero, direction, true);
         });
       },
     });

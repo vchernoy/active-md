@@ -50,6 +50,20 @@ describe('if then else: form and evaluation', () => {
     expect(e.kind === 'if' && e.args.length).toBe(7);
   });
 
+  it('reads a long else if chain without the nesting limit, as the call form (#363 review)', () => {
+    const chain = (n: number) => Array.from({ length: n }, (_, i) => `if s == ${i} then ${i}`).join(' else ') + ' else -1';
+    for (const n of [300, 1500]) {
+      const p = program(`input s = ${n - 1}\nv = ${chain(n)}`);
+      expect(p.diagnostics, String(n)).toEqual([]);
+      expect(get(p, 'v'), String(n)).toEqual(num(n - 1));
+      const e = expr(p, 'v');
+      expect(e.kind === 'if' && e.args.length, String(n)).toBe(2 * n + 1);
+    }
+    // An else-branch in the call form, or in parentheses, still joins the chain.
+    expect(v('if 1 then 2 else if(0, 3, 4)')).toEqual(num(2));
+    expect(v('if 0 then 2 else if 0 then 3 else (if 1 then 4 else 5)')).toEqual(num(4));
+  });
+
   it('extends the else-branch to the end of the expression', () => {
     expect(v('1 + if c then 2 else 3 * 4', 'c = 0')).toEqual(num(13));
     expect(v('if c then 1 else 2 + 1', 'c = 1')).toEqual(num(1));
@@ -109,7 +123,8 @@ describe('if then else: errors and positions', () => {
       ['v = if 1 then 2 else', 'the expression is incomplete', 21],
       ['v = if then 2 else 3', '"then" is a reserved word', 8],
       ['v = if', 'the expression is incomplete', 7],
-      ['v = if (1) 2', 'expected "then" after the condition: if condition then a else b', 12],
+      ['v = if (1) 2', 'expected "then" after the condition: if condition then a else b, or if(condition, a, b)', 12],
+      ['v = if(1)', 'expected "then" after the condition: if condition then a else b, or if(condition, a, b)', 10],
     ];
     for (const [text, message, column] of cases) {
       const found = errors(program(text));
@@ -120,6 +135,8 @@ describe('if then else: errors and positions', () => {
 
   it('keeps the call form\'s own errors', () => {
     expect(errors(program('v = if(1, 2)')).map(d => d.message)).toEqual(['if needs an odd number of arguments, at least 3 (including otherwise)']);
+    // Empty parentheses are the call form too (#363 review).
+    expect(errors(program('v = if()')).map(d => d.message)).toEqual(['if needs an odd number of arguments, at least 3 (including otherwise)']);
   });
 
   it('keeps branch and condition type checks', () => {

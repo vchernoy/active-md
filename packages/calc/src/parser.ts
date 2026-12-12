@@ -237,6 +237,7 @@ class ExprParser {
   private ifCall(): boolean {
     let k = this.past();
     if (!this.isOp(this.tokens[k]!, '(')) return false;
+    if (this.isOp(this.tokens[k + 1]!, ')')) return true; // `if()` keeps the call form's arity message
     for (let depth = 0; this.tokens[k]!.t !== 'eof'; k++) {
       const t = this.tokens[k]!;
       if (this.isOp(t, '(') || this.isOp(t, '{')) depth++;
@@ -251,18 +252,36 @@ class ExprParser {
    * An `else if` chain is one multi-branch `if`, as `if(c1, a, c2, b, d)`.
    */
   private ifThenElse(start: Token, depth: number): Expr {
-    const cond = this.expr(0, depth + 1);
-    this.continueIf(n => this.isWord(n, 'then'));
-    const then = this.next();
-    if (!this.isWord(then, 'then')) throw new ParseError('expected "then" after the condition: if condition then a else b', then.span);
-    const yes = this.expr(0, depth + 1);
-    this.continueIf(n => this.isWord(n, 'else'));
-    const otherwise = this.next();
-    if (!this.isWord(otherwise, 'else')) throw new ParseError('expected "else": an if needs both branches, if condition then a else b', otherwise.span);
-    const no = this.expr(0, depth + 1);
-    // `if(c1, a, c2, b, d)` is `if(c1, a, if(c2, b, d))`, so an else-branch that is an if joins this one.
-    const args = no.kind === 'if' ? [cond, yes, ...no.args] : [cond, yes, no];
-    return this.node({ kind: 'if', args, span: join(start.span, no.span) }, cond, yes, no);
+    // An `else if` chain is read in a loop, not by recursion, so its length isn't bounded by the
+    // nesting limit: it is one flat multi-branch if, as `if(c1, a, c2, b, d)` (#363 review).
+    const args: Expr[] = [];
+    for (;;) {
+      const open = this.peek();
+      const cond = this.expr(0, depth + 1);
+      this.continueIf(n => this.isWord(n, 'then'));
+      const then = this.next();
+      if (!this.isWord(then, 'then')) {
+        // `if(c)` without `then` may be a call form missing its branches.
+        const call = this.isOp(open, '(') ? ', or if(condition, a, b)' : '';
+        throw new ParseError(`expected "then" after the condition: if condition then a else b${call}`, then.span);
+      }
+      const yes = this.expr(0, depth + 1);
+      this.continueIf(n => this.isWord(n, 'else'));
+      const otherwise = this.next();
+      if (!this.isWord(otherwise, 'else')) throw new ParseError('expected "else": an if needs both branches, if condition then a else b', otherwise.span);
+      args.push(cond, yes);
+      this.continueLine();
+      const before = this.pos;
+      if (this.isWord(this.peek(), 'if')) {
+        this.next();
+        if (!this.ifCall()) continue;
+        this.pos = before;
+      }
+      const no = this.expr(0, depth + 1);
+      // `if(c1, a, c2, b, d)` is `if(c1, a, if(c2, b, d))`, so an else-branch that is an if joins this one.
+      if (no.kind === 'if') args.push(...no.args); else args.push(no);
+      return this.node({ kind: 'if', args, span: join(start.span, no.span) }, ...args);
+    }
   }
   /** `{ defs; result }` (#217). `{` has been read. */
   private block(open: Token, depth: number): Expr {

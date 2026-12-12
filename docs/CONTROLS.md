@@ -134,7 +134,7 @@ $$ … {{expr | fmt?}} … $$
 ::grid[Label {{constexpr}}]{total=constexpr  filled=expr  columns=constexpr?  color=1..8?}
 ```
 
-- `total` is a whole number from 1 to 400; `columns` from 1 to 20 (default: 10, or `total` if smaller).
+- `total` is a whole number from 1 to 400; `columns` from 1 to 20 (default: 10, or `total` if smaller). All grids of a document together have at most 2,000 cells; a grid past that shows an error instead.
 - `filled` is rounded and clamped to `0..total`. The text "N of M" under the grid is the accessible version.
 
 ```markdown

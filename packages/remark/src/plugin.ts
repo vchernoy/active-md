@@ -4,7 +4,7 @@ import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
-import { MAX_GRID, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
+import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_LABELS, MAX_BARS, MAX_SLICES, PIE_LABELS, barLayout, barState, barTexts, parseSliceColor, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from './chart.js';
 import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
@@ -122,6 +122,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if ([...def.deps].some(name => inputDependent.has(name))) inputDependent.add(def.name);
     }
     let labelExpressions = 0;
+    let gridCells = 0;
     const boundSeeds = new Set<string>();
     for (const node of submitNodes) {
       const seed = node.attributes?.seed;
@@ -734,6 +735,14 @@ export function remarkActive(options: ActiveOptions = {}) {
       const filled = result.kind === 'error' ? result.message : gridFilled(result.value, total);
       if (shown && typeof filled === 'string') report({ message: `grid "${label}": ${filled}`, severity: 'error' }, at(node));
       const count = shown && typeof filled === 'number' ? filled : 0;
+      // Charged only for a grid that renders its cells; reported even in a hidden branch, since it is
+      // about the document, not the branch.
+      if (gridCells + total > MAX_GRID_CELLS) {
+        const message = `document exceeds ${MAX_GRID_CELLS} grid cells in total`;
+        if (!shown) report({ message, severity: 'error' }, at(node));
+        return showError(node, message);
+      }
+      gridCells += total;
       node.children = [];
       node.data = {
         hName: 'figure',

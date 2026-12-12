@@ -689,6 +689,9 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     });
   }
 
+  /** The names read by the live values (#240) in a chart's labels: the value views above update their text. */
+  const liveDeps = (els: readonly (Element | null | undefined)[]): string[] => els.flatMap(el => (el ? [...el.querySelectorAll<HTMLElement>('[data-active-value]')] : []))
+    .flatMap(v => [...session.compile(v.dataset.activeValue ?? '', 'value').deps]);
   const formatOf = (raw: string | undefined): Format => { const parsed = parseFormat(raw); return typeof parsed === 'string' ? { kind: 'auto' } : parsed; };
   const numberOf = (r: Result): number | string => (r.kind === 'error' ? r.message : Number.isFinite(r.value) ? r.value : 'a value must be a finite number');
 
@@ -949,11 +952,14 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       };
     });
     const key = [...fig.querySelectorAll<HTMLElement>('.active-bars-key > li')];
-    const names = key.map(li => li.querySelector('.active-chart-label')?.textContent ?? '');
-    if (!bars.every(bar => bar.parts.length === names.length)) continue;
+    const segmentLabels = key.map(li => li.querySelector<HTMLElement>('.active-chart-label'));
+    if (!bars.every(bar => bar.parts.length === key.length)) continue;
     views.push({
-      el: fig, deps: new Set(bars.flatMap(bar => [bar.show, ...bar.compiled, ...bar.shows].flatMap(c => (c ? [...c.deps] : [])))),
+      // A segment label with live values (#240) is part of every bar's text, so the chart follows it too.
+      el: fig, deps: new Set([...bars.flatMap(bar => [bar.show, ...bar.compiled, ...bar.shows].flatMap(c => (c ? [...c.deps] : []))), ...liveDeps(segmentLabels)]),
       update: () => {
+        // Read now: the value views, which run first, have already updated the labels' live values.
+        const names = segmentLabels.map(el => el?.textContent ?? '');
         const barShows = bars.map(bar => bar.show?.evaluate());
         const segShows = bars.map(bar => bar.shows.map(c => c?.evaluate()));
         const visible = bars.map((_, b) => segShows[b]!.map(r => shownBy(barShows[b]) && shownBy(r)));
@@ -992,6 +998,19 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     });
   }
 
+  // Chart titles with live values (#240): the value views update the caption, and the chart's name follows it. The
+  // view is on the caption, since a figure's own view tracks the figure's visibility.
+  for (const fig of all<HTMLElement>('figure[data-active-chart="pie"], figure[data-active-chart="bars"]')) {
+    const caption = fig.querySelector<HTMLElement>(':scope > figcaption');
+    const named = fig.querySelector<HTMLElement>(':scope > .active-pie-graphic, :scope > .active-bars-list');
+    if (!caption || !named || !caption.querySelector('[data-active-value]')) continue;
+    const what = fig.dataset.activeChart === 'pie' ? 'Pie chart' : 'Bar chart';
+    views.push({
+      el: caption, deps: new Set(liveDeps([caption])),
+      update: () => { named.setAttribute('aria-label', `${what}: ${caption.textContent ?? ''}`); },
+    });
+  }
+
   // Generated tables (#365): <div data-active-chart="table" data-active-row-from|next|until|limit|every> with one
   // <th data-active-cell="expr"> per column. The rows are rebuilt from the shared generator code on every change.
   for (const box of all<HTMLElement>('[data-active-chart="table"]')) {
@@ -1026,19 +1045,19 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const status = fig.querySelector<HTMLElement>(':scope > .active-chart-status');
     if (!spec || !yAxis || !xAxis || !graph || !body || heads.length !== key.length + 1 || !key.length) continue;
     const [xHead, ...seriesHeads] = heads as [HTMLElement, ...HTMLElement[]];
-    const template: LineTemplate = {
-      ...(xHead.dataset.activeCell !== undefined ? { x: xHead.dataset.activeCell } : {}),
-      series: key.map((li, s) => ({ label: seriesHeads[s]!.textContent ?? '', value: seriesHeads[s]!.dataset.activeCell ?? '', color: sliceColor(s, Number(li.dataset.activeColor)), ...(li.dataset.activeShow !== undefined ? { show: li.dataset.activeShow } : {}) })),
-    };
+    const series = key.map((li, s) => ({ label: seriesHeads[s]!.textContent ?? '', value: seriesHeads[s]!.dataset.activeCell ?? '', color: sliceColor(s, Number(li.dataset.activeColor)), ...(li.dataset.activeShow !== undefined ? { show: li.dataset.activeShow } : {}) }));
+    const template: LineTemplate = { ...(xHead.dataset.activeCell !== undefined ? { x: xHead.dataset.activeCell } : {}), series };
     const end = (raw: string | undefined) => { const n = raw === undefined ? NaN : Number(raw); return Number.isFinite(n) ? n : undefined; };
     const min = end(fig.dataset.activeMin), max = end(fig.dataset.activeMax);
     const options = { format: formatOf(fig.dataset.activeFormat), xformat: formatOf(xHead.dataset.activeFormat), locale: ctx.locale, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), limit: spec.limit, hasUntil: spec.until !== undefined };
     const rows = session.compileRows({ from: spec.from, next: spec.next, ...(spec.until !== undefined ? { until: spec.until } : {}), cells: lineCells(template) });
     const shows = template.series.map(s => (s.show !== undefined ? session.compile(s.show, 'value') : undefined));
     views.push({
-      el: fig, deps: new Set([...rows.deps, ...shows.flatMap(c => [...(c?.deps ?? [])])]),
+      // Series labels with live values (#240) name a series in the status text, so they are read on every update.
+      el: fig, deps: new Set([...rows.deps, ...shows.flatMap(c => [...(c?.deps ?? [])]), ...liveDeps(seriesHeads)]),
       update: () => {
         const doc = fig.ownerDocument;
+        series.forEach((s, i) => { s.label = seriesHeads[i]!.textContent ?? ''; });
         const built = generatedLine(template, rows.evaluate(spec.limit, spec.every), shows.map(c => c?.evaluate()), options);
         yAxis.replaceChildren(...built.yLabels.map(p => fromPiece(doc, p)));
         xAxis.replaceChildren(...built.xLabels.map(p => fromPiece(doc, p)));

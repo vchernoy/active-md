@@ -100,11 +100,12 @@ it('keeps an option label\'s scoped value inside a block, and lets a local named
 });
 
 it.each([
-  [':::bars[Title :value[n]]\n::bar[A]{value=n}\n:::', 1, 15],
-  [':::pie[Pie]\n::slice[Slice :value[n]]{value=n}\n:::', 2, 15],
-  [':::numberline[Line]{min=0 max=5}\n::point[Point :value[n]]{value=n}\n:::', 2, 15],
-  [':::numberline[Line]{min=0 max=5}\n::range[Range :value[n]]{from=0 to=n}\n:::', 2, 15],
-])('warns at a nested value directive in %s', (source, line, column) => {
+  // Bars and pies show live values in their labels (#240); a control nested in them still can't run.
+  [':::bars[Title :slider[n]]\n::bar[A]{value=n}\n:::', 1, 15, ':slider'],
+  [':::pie[Pie]\n::slice[Slice :value[n] :edit[n]]{value=n}\n:::', 2, 25, ':edit'],
+  [':::numberline[Line]{min=0 max=5}\n::point[Point :value[n]]{value=n}\n:::', 2, 15, ':value'],
+  [':::numberline[Line]{min=0 max=5}\n::range[Range :value[n]]{from=0 to=n}\n:::', 2, 15, ':value'],
+])('warns at a nested value directive in %s', (source, line, column, name) => {
   const { messages } = renderActive('~~~calc\nn = 2\n~~~\n\n' + source);
   expect(messages.map(message => ({
     line: message.line,
@@ -113,7 +114,7 @@ it.each([
   }))).toEqual([{
     line: line + 4,
     column,
-    message: expect.stringContaining(':value does not run inside a label'),
+    message: expect.stringContaining(`${name} does not run inside a label`),
   }]);
 });
 

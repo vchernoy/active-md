@@ -183,6 +183,45 @@ and LaTeX boundaries"), so `max="{ lim: 10 }.lim"` reaches the parser whole.
 - If functions ever become values (for example lambdas for `scan`), they will be the one kind of
   value that is not hashable.
 
+## Destructuring (#357)
+
+`{ x, y } = p` defines one name per field it lists, each reading that field of `p`:
+
+```calc
+p = { x: 3, y: 4 }
+{ x, y } = p                            // x = p.x, y = p.y
+d = sqrt(x^2 + y^2)                     // 5
+d = { { x, y } = p; sqrt(x^2 + y^2) }   // in a block the names are local
+{ x: px, y: py } = p                    // renaming: field x into name px
+{ x } = p                               // a partial pattern: other fields are not needed
+fn norm(q) { { x, y } = q; sqrt(x^2 + y^2) }
+```
+
+- **It is ordinary definitions.** The names follow single assignment and define-before-use, and
+  get the usual errors for a duplicate, a reserved word, a built-in, or a name already defined. In
+  a block they are locals, with the usual unused-local warning at the name in the pattern, and the
+  block still needs a result.
+- **The right side** is any record expression: a name, a field chain, a call, `with`, `if`. At the
+  top level each name reads its field through that expression. Records are lazy, so a name
+  evaluates only what its field needs, and its dependencies are its own field's. In a block a
+  right side that is not a name is one hidden local, evaluated once. Messages never show the
+  hidden local; they say "the record".
+- **Errors keep the field messages, positioned at the pattern:**
+  - a missing field, at the field: `"p" has no field "z"; did you mean "x"? It has x, y`;
+  - a number on the right: `"p" is a number, not a record, so it has no field "x"`;
+  - a parameter that lacks a destructured field, at the argument, as for `q.x`.
+
+  An error in the shared right side is reported once.
+- **A malformed pattern** is a positioned error: `{ } = p`, a missing `,`, a field that isn't a
+  name, `{ x: 2 }`. Its names still exist, as errors, so their uses add no "unknown name".
+- **Recognised by `=` after the matching `}`.** A braced line with no `=` is still not a statement,
+  and a block result `{ … }` keeps its meaning.
+- **Not in this version:**
+  - nested patterns (`{ pos: { x, y } } = s`);
+  - parameter patterns (`fn dist({ x, y }) …`);
+  - `_` placeholders;
+  - array patterns (#108).
+
 ## Host API
 
 - `session.get(name)` returns a `NameResult`: a `Result` (a number or an error) or, for a
@@ -221,6 +260,8 @@ All positioned:
 - function bodies, at the use: ""x" is used as a record with "a", but a number is needed", "the
   branches of if must have the same type: this branch has a field "other" that a record
   { balance } doesn't have";
+- destructuring (#357): a missing field at the field in the pattern; a number on the right; a
+  malformed pattern;
 - types or results past the limits above.
 
 ## Before and after

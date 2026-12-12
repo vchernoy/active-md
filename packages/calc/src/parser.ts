@@ -6,6 +6,9 @@ import { DEFAULT_LIMITS, type Definition, type Diagnostic, type Expr, type Limit
 import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
+/** One name of a destructuring pattern (#357): `field` read into `name` (the same unless renamed). */
+type PatternField = { field: string; fieldSpan: Span; name: string; nameSpan: Span };
+
 type Raw =
   | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span }
   /** `record`: the record-valued name this numeric field belongs to (#298). */
@@ -41,6 +44,53 @@ class ExprParser {
     return e;
   }
   atEnd(): boolean { const t = this.peek(); return t.t === 'nl' || t.t === 'eof'; }
+  /** True when a destructuring `{ … } =` starts here (#357): `{`, its matching `}`, then `=`. */
+  atPattern(): boolean {
+    if (!this.isOp(this.peek(), '{')) return false;
+    for (let k = this.p, depth = 0; k < this.tokens.length; k++) {
+      const t = this.tokens[k]!;
+      if (t.t === 'eof') return false;
+      if (this.isOp(t, '{') || this.isOp(t, '(')) depth++;
+      else if (this.isOp(t, '}') || this.isOp(t, ')')) { if (--depth === 0) return this.isOp(this.tokens[k + 1]!, '='); }
+    }
+    return false;
+  }
+  /** `{ x, y: name, … } = expr` (#357), at `{`: the names it defines, each reading one field of `expr`. */
+  destructure(depth: number): { open: Token; fields: PatternField[]; expr: Expr } {
+    const open = this.next();
+    const fields: PatternField[] = [];
+    const skipLines = (): void => { while (this.peek().t === 'nl') this.next(); };
+    for (;;) {
+      skipLines();
+      const field = this.next();
+      if (this.isOp(field, '}') && !fields.length) throw new ParseError('a pattern names at least one field: { x, y } = record', join(open.span, field.span));
+      if (field.t !== 'name') throw new ParseError('expected a field name in the pattern', field.span);
+      if (RESERVED.has(field.value)) throw new ParseError(`"${field.value}" is a reserved word`, field.span);
+      let name = field;
+      if (this.isOp(this.peek(), ':')) {
+        this.next();
+        skipLines();
+        const renamed = this.next();
+        if (renamed.t !== 'name') throw new ParseError(`expected a name after "${field.value}:" in the pattern`, renamed.span);
+        name = renamed;
+      }
+      checkName(name.value, name.span);
+      if (fields.length === MAX_FIELDS) throw new ParseError(`a pattern can name at most ${MAX_FIELDS} fields`, field.span);
+      fields.push({ field: field.value, fieldSpan: field.span, name: name.value, nameSpan: name.span });
+      skipLines();
+      const sep = this.next();
+      if (this.isOp(sep, ',')) continue;
+      if (this.isOp(sep, '}')) break;
+      throw new ParseError(sep.t === 'sep' ? 'pattern fields are separated by ","' : 'expected "," or "}" after a pattern field', sep.span);
+    }
+    this.expectOp('=');
+    if (this.atEnd() || this.peek().t === 'sep' || this.isOp(this.peek(), '}')) throw new ParseError('the expression is incomplete', this.peek().span);
+    return { open, fields, expr: this.expr(0, depth + 1) };
+  }
+  /** `of.field`, read by a destructured name (#357), positioned at the field in the pattern. */
+  fieldOf(of: Expr, f: PatternField): Expr {
+    return this.node({ kind: 'field', of, name: f.field, nameSpan: f.fieldSpan, span: f.fieldSpan }, of);
+  }
   /** A function body that is a single expression, as a block with no definitions (#356). */
   asBlock(result: Expr): Expr { return this.node({ kind: 'block', defs: [], result, span: result.span }, result); }
   expectOp(value: string): Token {
@@ -170,6 +220,19 @@ class ExprParser {
       if (result) throw new ParseError('a block\'s result must be its last statement', t.span);
       if (t.t === 'name' && t.value === 'input') throw new ParseError('inputs are defined only at the top level of a calc block, not inside { }', t.span);
       if (t.t === 'name' && t.value === 'fn') throw new ParseError('functions are defined only at the top level of a calc block, not inside { }', t.span);
+      if (this.atPattern()) {
+        // `{ x, y } = e` (#357): one local per name. A source that isn't a name is a hidden local, evaluated once.
+        const { open: at, fields, expr } = this.destructure(depth);
+        this.endOfStatement();
+        let of = expr;
+        if (expr.kind !== 'ref') {
+          const hidden = `${UNREAD}pattern${defs.length}`;
+          defs.push({ name: hidden, nameSpan: expr.span, expr, span: expr.span });
+          of = { kind: 'ref', name: hidden, span: expr.span };
+        }
+        for (const f of fields) defs.push({ name: f.name, nameSpan: f.nameSpan, expr: this.fieldOf(of, f), span: join(at.span, expr.span) });
+        continue;
+      }
       if (t.t === 'name' && this.isOp(this.tokens[this.p + 1]!, '=')) {
         this.next(); this.next();
         checkName(t.value, t.span);
@@ -246,12 +309,17 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
     i = tokens[j]!.t === 'eof' ? j : j + 1;
     if (stmt.length === 1) continue;
     try {
-      out.push(parseStatement(stmt, limits, firstLine));
+      const parsed = parseStatement(stmt, limits, firstLine);
+      if (Array.isArray(parsed)) out.push(...parsed); else out.push(parsed);
     } catch (e) {
       if (!(e instanceof ParseError)) throw e;
       const error: Diagnostic = { severity: 'error', message: e.message, span: e.span };
       const named = definedName(stmt);
+      const pattern = named ? [] : patternNames(stmt);
       if (named) out.push({ kind: 'broken', name: named.value, nameSpan: named.span, error });
+      // A malformed destructuring still defines its names, as errors (#357), so their uses don't add
+      // "unknown name". The shared error is reported once.
+      else if (pattern.length) for (const n of pattern) out.push({ kind: 'broken', name: n.value, nameSpan: n.span, error });
       else diagnostics.push(error);
     }
   }
@@ -267,8 +335,28 @@ function definedName(tokens: Token[]): { value: string; span: Span } | undefined
   return { value: name.value, span: name.span };
 }
 
-function parseStatement(tokens: Token[], limits: Limits, firstLine: number): Raw {
+/** The names a statement `{ … } = …` (#357) would define, read as far as its pattern is well-formed. */
+function patternNames(tokens: Token[]): { value: string; span: Span }[] {
+  const isOp = (t: Token | undefined, v: string): boolean => t?.t === 'op' && t.value === v;
+  if (!isOp(tokens[0], '{')) return [];
+  let close = -1;
+  for (let k = 0, depth = 0; k < tokens.length; k++) {
+    if (isOp(tokens[k], '{') || isOp(tokens[k], '(')) depth++;
+    else if ((isOp(tokens[k], '}') || isOp(tokens[k], ')')) && --depth === 0) { close = k; break; }
+  }
+  if (close < 0 || !isOp(tokens[close + 1], '=')) return [];
+  const names: { value: string; span: Span }[] = [];
+  for (let k = 1; k < close; k++) {
+    const t = tokens[k]!;
+    if (t.t !== 'name' || isOp(tokens[k + 1], ':') || RESERVED.has(t.value) || builtin(t.value)) continue;
+    if (!names.some(n => n.value === t.value)) names.push({ value: t.value, span: t.span });
+  }
+  return names;
+}
+
+function parseStatement(tokens: Token[], limits: Limits, firstLine: number): Raw | Raw[] {
   const p = new ExprParser(tokens, limits.maxDepth, firstLine);
+  if (p.atPattern()) return parseDestructuring(p);
   const first = p.next();
   const start = first.span;
   if (first.t === 'name' && first.value === 'input') {
@@ -304,6 +392,20 @@ function parseStatement(tokens: Token[], limits: Limits, firstLine: number): Raw
     throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the expression`, t.span);
   }
   return { kind: 'value', name: first.value, nameSpan: first.span, expr, span: join(start, expr.span) };
+}
+
+/**
+ * `{ x, y: name } = expr` (#357): one definition per name, reading that field of `expr`. Each reads
+ * its field through the same expression: records are lazy, so a name evaluates only what its field
+ * needs, and a name or field chain on the right costs nothing more.
+ */
+function parseDestructuring(p: ExprParser): Raw[] {
+  const { open, fields, expr } = p.destructure(0);
+  if (!p.atEnd()) {
+    const t = p.peek();
+    throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the expression`, t.span);
+  }
+  return fields.map(f => ({ kind: 'value', name: f.name, nameSpan: f.nameSpan, expr: p.fieldOf(expr, f), span: join(open.span, expr.span) }));
 }
 
 /** `fn name(params) body` (#275); `fn` has been read. The body is one expression (#356), or one block or record with nothing after it. */
@@ -849,7 +951,15 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     for (const i of indices) definitions[i] = { ...definitions[i]!, deps };
   }
   const suppressed = new Set([...unusedLocals].filter(([key]) => usedLocals.has(key)).map(([, diagnostic]) => diagnostic));
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d)) });
+  // The names of one destructuring (#357) share their source expression: report its problem once.
+  const reported = new Set<string>();
+  const once = (d: Diagnostic): boolean => {
+    const key = JSON.stringify([d.severity, d.message, d.span ? localKey(d.span) : '']);
+    if (reported.has(key)) return false;
+    reported.add(key);
+    return true;
+  };
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)) });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */

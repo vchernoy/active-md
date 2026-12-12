@@ -15,7 +15,7 @@ program.diagnostics;              // errors and warnings, with spans
 const s = createSession(program);
 s.subscribe(changed => { /* re-render bindings that use these names */ });
 s.set('years', 20);               // undefined, or an error message if rejected
-const r = s.get('growth');        // { kind: 'value', value: 4.66… } or { kind: 'error', message }
+const r = s.get('growth');        // { kind: 'value', value: 4.66… }, { kind: 'error', message } or, for a record, { kind: 'record', fields }
 formatNumber(r.kind === 'value' ? r.value : NaN, { kind: 'fixed', digits: 2 });
 s.compile('round(growth, 2)').evaluate();   // for :value[…] and {{…}} bindings
 ```
@@ -25,6 +25,8 @@ Language: `input name = number [in min..max]`, `name = expression`; numbers, `+ 
 Blocks (0.19.0): `{ defs; result }` is an expression with immutable local definitions, separated by newlines or `;`, and exactly one result: `tax = { taxable = max(0, income - 14600); taxable * 0.1 }`. Locals are visible from their definition to the end of the block and never outside it; only the locals the result needs are evaluated. See [docs/CALC-BLOCKS.md](../../docs/CALC-BLOCKS.md).
 
 Functions (0.20.0): `fn name(params) { … }` at the top level of a calc block defines a function whose body is a block: `fn grow(amount, years) { amount * (1 + rate / 100) ^ years }`, then `total = grow(1000, 10)`. A body sees its parameters and the document names defined above the `fn`, never the caller's locals; a function can call only functions defined above it, so there is no recursion. Arguments are evaluated only when the body uses them. `fn` is a reserved word. `Program.functions` holds the valid functions, and `names` lists them with kind `'function'`. See [docs/CALC-FUNCTIONS.md](../../docs/CALC-FUNCTIONS.md).
+
+Records (0.22.0): `student = { age: 25, income: 100000 }` defines a record and `student.age` reads a field; records nest, and can be block locals, `if` results, function arguments and function results, with types inferred from each function's body: `fn year(a) { a with { balance: a.balance * 1.05 } }`. `base with { f: … }` replaces fields, `base with new { g: … }` adds them, and `==`/`!=` compare records field by field. Each numeric field is its own name (`s.get('student.age')`), and `s.get('student')` returns `{ kind: 'record', fields: ['age', 'income'] }`, so `session.get` returns `NameResult` (`Result | RecordResult`). `with` and `new` are reserved words. See [docs/CALC-RECORDS.md](../../docs/CALC-RECORDS.md).
 
 ## Choice self-check API (0.6.0)
 

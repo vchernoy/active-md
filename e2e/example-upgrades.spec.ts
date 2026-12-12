@@ -68,3 +68,24 @@ test('running pace: times at the same pace follow the result', async ({ page }) 
   await km.fill('50'); await km.press('Enter');
   await expect(doc.getByText('Real races are slower')).toBeHidden();
 });
+
+test('monitor: the resolution select picks one record of width and height', async ({ page }) => {
+  const doc = await open(page, 'monitor');
+  const width = doc.locator('output[data-active-value="screen.width"]');
+  const height = doc.locator('output[data-active-value="screen.height"]');
+  await expect(width).toHaveText('3,840');
+  await expect(height).toHaveText('2,160');
+  await doc.getByRole('combobox', { name: 'Resolution' }).selectOption({ label: 'Ultrawide — 3440 × 1440 (43:18)' });
+  await expect(width).toHaveText('3,440');
+  await expect(height).toHaveText('1,440');
+});
+
+test('savings: each year follows the inputs through the record function', async ({ page }) => {
+  const doc = await open(page, 'savings-years');
+  const y5 = doc.locator('output[data-active-value="y5.balance"]').first();
+  await expect(y5).toHaveText('19,394');
+  const add = doc.getByRole('textbox', { name: 'Added each year' }).or(doc.getByRole('spinbutton', { name: 'Added each year' }));
+  await add.fill('0'); await add.press('Enter');
+  await expect(y5).toHaveText('12,763');
+  await expect(doc.getByRole('row', { name: /^1 / })).toContainText('10,500');
+});

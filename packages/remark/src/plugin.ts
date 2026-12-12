@@ -43,6 +43,8 @@ const CALLOUTS: Record<string, string> = {
 };
 
 type Directive = TextDirective | LeafDirective | ContainerDirective;
+/** A chart title or item label (#240): its current text, an identity for comparisons, and its markup. */
+type ChartLabel = { text: string; key: string; content: ElementContent[] };
 type ControlDirective = Directive;
 
 const isChoice = (node: { type: string; name?: string }) => node.type === 'containerDirective' && (node.name === 'select' || node.name === 'radio');
@@ -417,14 +419,13 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (typeof parsed === 'string') return fail(parsed);
         format = parsed;
       }
-      const label = node.children[0];
-      const hasTitle = label?.type === 'paragraph' && label.data?.directiveLabel;
-      const title = hasTitle ? controlLabel(label).trim() : '';
-      if (!title) return fail('pie needs a nonempty bracket title, e.g. :::pie[Portfolio]');
+      const shown = isVisible(node);
+      const heading = chartTitle(node, shown);
+      const title = heading.text;
+      if (!heading.content.length) return fail('pie needs a nonempty bracket title, e.g. :::pie[Portfolio]');
       const slices = node.children.slice(1);
       if (!slices.length || slices.length > MAX_SLICES) return fail(`pie needs 1 to ${MAX_SLICES} slices`);
-      const shown = isVisible(node);
-      const items: { label: string; expression: string; result: Result; color: number; show?: string; showCompiled?: ReturnType<typeof session.compile>; node: LeafDirective }[] = [];
+      const items: { label: string; content: ElementContent[]; expression: string; result: Result; color: number; show?: string; showCompiled?: ReturnType<typeof session.compile>; node: LeafDirective }[] = [];
       for (const slice of slices) {
         if (slice.type !== 'leafDirective' || slice.name !== 'slice') return fail('pie children must be ::slice[label]{value=expression}');
         const raw = slice.attributes?.value;
@@ -432,8 +433,9 @@ export function remarkActive(options: ActiveOptions = {}) {
         const rawColor = slice.attributes?.color;
         const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor);
         if (typeof explicit === 'string') return fail(explicit);
-        const name = controlLabel(slice).trim();
-        if (!name) return fail('each slice needs a nonempty bracket label');
+        const sliceLabel = chartLabel(slice, shown);
+        const name = sliceLabel.text;
+        if (!sliceLabel.content.length) return fail('each slice needs a nonempty bracket label');
         const compiled = session.compile(raw.trim(), 'value');
         const diagnostic = compiled.diagnostics[0];
         if (diagnostic && shown) return fail(`slice "${name}": ${diagnostic.message}`);
@@ -443,7 +445,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (typeof checked === 'string' && (shown || !rawShow?.trim())) return fail(checked);
         // Hidden `when`: keep an invalid expression for the runtime to report when revealed (#366 review).
         const show = typeof checked === 'string' ? session.compile(rawShow!.trim(), 'value') : checked;
-        items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, explicit), ...(show && typeof show !== 'string' ? { show: rawShow!.trim(), showCompiled: show } : {}), node: slice });
+        items.push({ label: name, content: sliceLabel.content, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, explicit), ...(show && typeof show !== 'string' ? { show: rawShow!.trim(), showCompiled: show } : {}), node: slice });
       }
       const shows = items.map(item => {
         const r = shown ? item.showCompiled?.evaluate() : undefined;
@@ -462,7 +464,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         return {
           type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveSlice: item.expression, ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(shows[i]!.hidden ? { hidden: true } : {}) }, children: [
             { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${item.color}`] }, children: [] },
-            { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
+            { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: item.content },
             { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(failed || problem ? ['active-error'] : [])] }, children: [{ type: 'text', value: problem ? `⚠ ${problem}` : text.texts[i]! }] },
           ],
         };
@@ -478,7 +480,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           dataActivePieColors: items.map(item => item.color).join(','),
         },
         hChildren: [
-          { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
+          caption(heading),
           // A named image; its data is in the legend list beside it, which stays outside the image.
           { type: 'element', tagName: 'div', properties: { className: ['active-pie-graphic'], role: 'img', ariaLabel: `Pie chart: ${title}` }, children: [] },
           { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend'] }, children: legend },
@@ -531,10 +533,10 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (!(parsed > 0)) return fail('max must be greater than 0');
         max = parsed;
       }
-      const label = node.children[0];
-      const hasTitle = label?.type === 'paragraph' && label.data?.directiveLabel;
-      const title = hasTitle ? controlLabel(label).trim() : '';
-      if (!title) return fail('bars needs a nonempty bracket title, e.g. :::bars[Monthly costs]');
+      const shown = isVisible(node);
+      const heading = chartTitle(node, shown);
+      const title = heading.text;
+      if (!heading.content.length) return fail('bars needs a nonempty bracket title, e.g. :::bars[Monthly costs]');
       // A stacked bar's segments are the ::segment lines after its ::bar, up to the next ::bar.
       const groups: { bar: LeafDirective; segments: LeafDirective[] }[] = [];
       for (const row of node.children.slice(1)) {
@@ -549,7 +551,6 @@ export function remarkActive(options: ActiveOptions = {}) {
         groups.push({ bar: row, segments: [] });
       }
       if (!groups.length || groups.length > MAX_BARS) return fail(`bars needs 1 to ${MAX_BARS} bars`);
-      const shown = isVisible(node);
       /** A show= attribute (#364): compiled, undefined without one, or a message. */
       const showOf = (raw: string | null | undefined, what: string) => {
         if (raw === undefined) return undefined;
@@ -587,7 +588,7 @@ export function remarkActive(options: ActiveOptions = {}) {
             ...extra,
           },
           hChildren: [
-            { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
+            caption(heading),
             // role=list: WebKit drops list semantics (and with them this name) from lists styled without bullets.
             ...children,
           ],
@@ -600,21 +601,22 @@ export function remarkActive(options: ActiveOptions = {}) {
         : [];
 
       if (!segmented) {
-        const items: { label: string; expression: string; compiled: ReturnType<typeof session.compile>; color: number; show?: string; showCompiled?: ReturnType<typeof session.compile>; node: LeafDirective }[] = [];
+        const items: { label: string; content: ElementContent[]; expression: string; compiled: ReturnType<typeof session.compile>; color: number; show?: string; showCompiled?: ReturnType<typeof session.compile>; node: LeafDirective }[] = [];
         for (const { bar: row } of groups) {
           const raw = row.attributes?.value;
           if (!raw?.trim() || Object.keys(row.attributes ?? {}).some(key => !['value', 'color', 'show'].includes(key))) return fail('each bar needs value= with a calc expression, and optionally color= and show=');
           const rawColor = row.attributes?.color;
           const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor, 'bar');
           if (typeof explicit === 'string') return fail(explicit);
-          const name = controlLabel(row).trim();
-          if (!name) return fail('each bar needs a nonempty bracket label');
+          const barLabel = chartLabel(row, shown);
+          const name = barLabel.text;
+          if (!barLabel.content.length) return fail('each bar needs a nonempty bracket label');
           const compiled = session.compile(raw.trim(), 'value');
           const diagnostic = compiled.diagnostics[0];
           if (diagnostic && shown) return fail(`bar "${name}": ${diagnostic.message}`);
           const show = showOf(row.attributes?.show, `bar "${name}"`);
           if (typeof show === 'string') return failAt(row, show);
-          items.push({ label: name, expression: raw.trim(), compiled, color: explicit ?? 1, ...(show ? { show: (row.attributes!.show ?? '').trim(), showCompiled: show } : {}), node: row });
+          items.push({ label: name, content: barLabel.content, expression: raw.trim(), compiled, color: explicit ?? 1, ...(show ? { show: (row.attributes!.show ?? '').trim(), showCompiled: show } : {}), node: row });
         }
         if (!charge(items.length)) return;
         const shows = items.map(item => evaluateShow(item.showCompiled, `bar "${item.label}"`, item.node));
@@ -627,7 +629,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           const problem = !failed && shows[i]!.problem;
           return {
             type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveBar: item.expression, dataActiveBarColor: String(item.color), ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(shows[i]!.hidden ? { hidden: true } : {}) }, children: [
-              { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
+              { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: item.content },
               // The row's bar; its SVG is added after sanitizing (server) or drawn by the runtime.
               { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
               // With labels=none the value stays in the row for screen readers, visually hidden; an error stays visible.
@@ -643,29 +645,35 @@ export function remarkActive(options: ActiveOptions = {}) {
       // Stacked bars: every bar has the same segments in the same order, so the chart has one legend.
       type Compiled = ReturnType<typeof session.compile>;
       const names: string[] = [];
+      const keys: string[] = [];
+      const nameContent: ElementContent[][] = [];
       const colors: (number | undefined)[] = [];
       const colorFrom: string[] = [];
-      const items: { label: string; show?: string; showCompiled?: Compiled; node: LeafDirective; segments: { expression: string; compiled: Compiled; show?: string; showCompiled?: Compiled; node: LeafDirective }[] }[] = [];
+      const items: { label: string; content: ElementContent[]; show?: string; showCompiled?: Compiled; node: LeafDirective; segments: { expression: string; compiled: Compiled; show?: string; showCompiled?: Compiled; node: LeafDirective }[] }[] = [];
       for (const [b, { bar, segments }] of groups.entries()) {
-        const name = controlLabel(bar).trim();
-        if (!name) return failAt(bar, 'each bar needs a nonempty bracket label');
+        const barLabel = chartLabel(bar, shown);
+        const name = barLabel.text;
+        if (!barLabel.content.length) return failAt(bar, 'each bar needs a nonempty bracket label');
         if (!segments.length) return failAt(bar, `bar "${name}" has no ::segment lines; in a stacked chart every bar needs them`);
         if (bar.attributes?.value !== undefined) return failAt(bar, `bar "${name}" has value= and ::segment lines; give one or the other`);
         if (Object.keys(bar.attributes ?? {}).some(key => key !== 'show')) return failAt(bar, `bar "${name}" has segments, so it takes only show=; values and colors go on its ::segment lines`);
         if (segments.length > MAX_SEGMENTS) return failAt(segments[MAX_SEGMENTS]!, `bar "${name}" has ${segments.length} segments; a bar has at most ${MAX_SEGMENTS}`);
         const show = showOf(bar.attributes?.show, `bar "${name}"`);
         if (typeof show === 'string') return failAt(bar, show);
-        const item: (typeof items)[number] = { label: name, ...(show ? { show: (bar.attributes!.show ?? '').trim(), showCompiled: show } : {}), node: bar, segments: [] };
+        const item: (typeof items)[number] = { label: name, content: barLabel.content, ...(show ? { show: (bar.attributes!.show ?? '').trim(), showCompiled: show } : {}), node: bar, segments: [] };
         for (const [s, seg] of segments.entries()) {
           const raw = seg.attributes?.value;
           if (!raw?.trim() || Object.keys(seg.attributes ?? {}).some(key => !['value', 'color', 'show'].includes(key))) return failAt(seg, 'each segment needs value= with a calc expression, and optionally color= and show=');
-          const segLabel = controlLabel(seg).trim();
-          if (!segLabel) return failAt(seg, 'each segment needs a nonempty bracket label');
+          const segment = chartLabel(seg, shown);
+          const segLabel = segment.text;
+          if (!segment.content.length) return failAt(seg, 'each segment needs a nonempty bracket label');
           if (b === 0) {
-            if (names.includes(segLabel)) return failAt(seg, `segment "${segLabel}" appears twice in bar "${name}"; the segments of a bar need different labels`);
+            if (keys.includes(segment.key)) return failAt(seg, `segment "${segLabel}" appears twice in bar "${name}"; the segments of a bar need different labels`);
             names.push(segLabel);
-          } else if (names[s] !== segLabel || segments.length !== names.length) {
-            return failAt(names[s] === segLabel ? bar : seg, `bar "${name}" must have the same segments as bar "${items[0]!.label}", in the same order (${names.join(', ')}), so the chart has one legend`);
+            keys.push(segment.key);
+            nameContent.push(segment.content);
+          } else if (keys[s] !== segment.key || segments.length !== names.length) {
+            return failAt(keys[s] === segment.key ? bar : seg, `bar "${name}" must have the same segments as bar "${items[0]!.label}", in the same order (${names.join(', ')}), so the chart has one legend`);
           }
           const rawColor = seg.attributes?.color;
           const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor, 'segment');
@@ -703,7 +711,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         const problem = failed ? undefined : barShows[b]!.problem ?? (segProblem >= 0 ? `${names[segProblem]}: ${segShows[b]![segProblem]!.problem}` : undefined);
         return {
           type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(rowShown[b] ? {} : { hidden: true }) }, children: [
-            { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }, span(['active-visually-hidden'], ': ')] },
+            { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [...item.content, span(['active-visually-hidden'], ': ')] },
             { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
             // The bar's text alternative, one part per segment; shown with labels=value, otherwise for screen readers only.
             { type: 'element', tagName: 'span', properties: { className: ['active-bar-parts', ...(labels === 'value' ? [] : ['active-visually-hidden'])] }, children: item.segments.map((seg, s) => span(['active-bar-part'], texts.parts[b]![s]!, {
@@ -720,7 +728,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const key: ElementContent = { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-key'], ariaHidden: 'true' }, children: names.map((name, s): ElementContent => ({
         type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveColor: String(segColors[s]), ...(visible.some(row => row[s]) || !shown ? {} : { hidden: true }) }, children: [
           { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${segColors[s]}`] }, children: [] },
-          span(['active-chart-label'], name),
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: nameContent[s]! },
         ],
       })) };
       const empty = !rowShown.some(Boolean);
@@ -905,8 +913,9 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (!(parsed > 0)) return fail('max must be greater than 0');
         max = parsed;
       }
-      const title = titleOf(node);
-      if (!title) return fail('bars needs a nonempty bracket title, e.g. :::bars[Monthly costs]');
+      const heading = chartTitle(node, shown);
+      const title = heading.text;
+      if (!heading.content.length) return fail('bars needs a nonempty bracket title, e.g. :::bars[Monthly costs]');
       // The template's label: text with live {{expr | fmt}} placeholders that read row.
       const label: LabelPart[] = [];
       {
@@ -1004,7 +1013,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           ...(built?.values !== undefined ? { dataActiveBarValues: built.values } : {}),
         },
         hChildren: [
-          { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
+          caption(heading),
           { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}`, ...(built?.empty ? { hidden: true } : {}) }, children: (built?.items ?? []).map(toHast) },
           ...(segmented ? [{ type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-key'], ariaHidden: 'true' }, children: key } as ElementContent] : []),
           { type: 'element', tagName: 'p', properties: { className: ['active-chart-status'], hidden: !built?.status }, children: [{ type: 'text', value: built?.status ?? '' }] },
@@ -1047,18 +1056,20 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (min === undefined && max !== undefined && !(max > 0)) return fail('max must be greater than 0 (the scale starts at 0 or below); give min too for a scale below 0');
       if (attrs.x !== undefined && !attrs.x?.trim()) return fail('x needs a calc expression over row, e.g. x=row.year');
       if (attrs.xlabel !== undefined && !attrs.xlabel?.trim()) return fail('xlabel needs text, e.g. xlabel=Year');
-      const title = titleOf(node);
-      if (!title) return fail('line needs a nonempty bracket title, e.g. :::line[Balance over time]');
+      const heading = chartTitle(node, shown);
+      const title = heading.text;
+      if (!heading.content.length) return fail('line needs a nonempty bracket title, e.g. :::line[Balance over time]');
       const lines = node.children.slice(1);
-      const series: (LineTemplate['series'][number] & { node: LeafDirective; showCompiled?: ReturnType<typeof session.compile> })[] = [];
+      const series: (LineTemplate['series'][number] & { key: string; content: ElementContent[]; node: LeafDirective; showCompiled?: ReturnType<typeof session.compile> })[] = [];
       for (const child of lines) {
         if (child.type !== 'leafDirective' || child.name !== 'series') return fail('line children must be ::series[Label]{value=expression}', child);
         if (series.length >= MAX_SERIES) return fail(`a line chart has at most ${MAX_SERIES} series`, child);
         const a = child.attributes ?? {};
         if (!a.value?.trim() || Object.keys(a).some(key => !['value', 'color', 'show'].includes(key))) return fail('each series needs value= with a calc expression over row, and optionally color= and show=', child);
-        const name = controlLabel(child).trim();
-        if (!name) return fail('each series needs a nonempty bracket label, e.g. ::series[Balance]{value=row.balance}', child);
-        if (series.some(x => x.label === name)) return fail(`series "${name}" appears twice; the series of a line chart need different labels`, child);
+        const seriesLabel = chartLabel(child, shown);
+        const name = seriesLabel.text;
+        if (!seriesLabel.content.length) return fail('each series needs a nonempty bracket label, e.g. ::series[Balance]{value=row.balance}', child);
+        if (series.some(x => x.key === seriesLabel.key)) return fail(`series "${name}" appears twice; the series of a line chart need different labels`, child);
         const explicit = a.color === undefined || a.color === null ? undefined : parseSliceColor(a.color, 'series');
         if (typeof explicit === 'string') return fail(explicit, child);
         let showCompiled: ReturnType<typeof session.compile> | undefined;
@@ -1067,7 +1078,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (typeof compiled === 'string') return fail(compiled, child);
           showCompiled = compiled;
         }
-        series.push({ label: name, value: a.value.trim(), color: sliceColor(series.length, explicit), ...(a.show !== undefined ? { show: (a.show ?? '').trim() } : {}), node: child, ...(showCompiled ? { showCompiled } : {}) });
+        series.push({ label: name, key: seriesLabel.key, content: seriesLabel.content, value: a.value.trim(), color: sliceColor(series.length, explicit), ...(a.show !== undefined ? { show: (a.show ?? '').trim() } : {}), node: child, ...(showCompiled ? { showCompiled } : {}) });
       }
       if (!series.length) return fail('line needs 1 to 8 ::series[Label]{value=expression} lines');
       const t: LineTemplate = { ...(attrs.x !== undefined ? { x: attrs.x!.trim() } : {}), series: series.map(({ label, value, color, show }) => ({ label, value, color, ...(show !== undefined ? { show } : {}) })) };
@@ -1112,11 +1123,11 @@ export function remarkActive(options: ActiveOptions = {}) {
           ...(built?.values !== undefined ? { dataActiveLineValues: built.values } : {}),
         },
         hChildren: [
-          caption(title),
+          caption(heading),
           // The legend and the plot are pictures of the table below, which is what assistive technology reads.
           el('ul', { className: ['active-chart-legend', 'active-line-key'], ariaHidden: 'true' }, series.map((s, i) => el('li', {
             className: ['active-chart-item'], dataActiveColor: String(s.color), ...(s.show !== undefined ? { dataActiveShow: s.show } : {}), ...(isShown(i) ? {} : { hidden: true }),
-          }, [el('span', { className: ['active-chart-swatch', `active-chart-c${s.color}`] }), el('span', { className: ['active-chart-label'] }, [text(s.label)])]))),
+          }, [el('span', { className: ['active-chart-swatch', `active-chart-c${s.color}`] }), el('span', { className: ['active-chart-label'] }, s.content)]))),
           el('div', { className: ['active-line-plot'], ariaHidden: 'true' }, [
             el('div', { className: ['active-line-y'] }, (built?.yLabels ?? []).map(toHast)),
             el('div', { className: ['active-line-graph'] }),
@@ -1126,10 +1137,10 @@ export function remarkActive(options: ActiveOptions = {}) {
           el('details', { className: ['active-line-toggle'] }, [el('summary', {}, [text('Show data')])]),
           el('div', { className: ['active-line-data'] }, [
             el('table', {}, [
-              el('caption', {}, [text(title)]),
+              el('caption', {}, cloneContent(heading.content)),
               el('thead', {}, [el('tr', {}, [
                 el('th', { scope: 'col', ...(t.x !== undefined ? { dataActiveCell: t.x } : {}), ...(attrs.xformat !== undefined ? { dataActiveFormat: attrs.xformat ?? '' } : {}) }, [text(xHeader)]),
-                ...series.map((s, i) => el('th', { scope: 'col', dataActiveCell: s.value, ...(isShown(i) ? {} : { hidden: true }) }, [text(s.label)])),
+                ...series.map((s, i) => el('th', { scope: 'col', dataActiveCell: s.value, ...(isShown(i) ? {} : { hidden: true }) }, cloneContent(s.content))),
               ])]),
               el('tbody', {}, (built?.rows ?? []).map(toHast)),
             ]),
@@ -1158,8 +1169,14 @@ export function remarkActive(options: ActiveOptions = {}) {
       return raw === undefined || raw === null ? { kind: 'auto' } : parseFormat(raw);
     }
 
-    function caption(title: string): ElementContent {
-      return { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] };
+    function caption(title: string | ChartLabel): ElementContent {
+      return { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: typeof title === 'string' ? [{ type: 'text', value: title }] : title.content };
+    }
+
+    /** A chart's title from its container's bracket label, with live values (#240); empty without one. */
+    function chartTitle(node: ContainerDirective, shown: boolean): ChartLabel {
+      const label = node.children[0];
+      return label?.type === 'paragraph' && label.data?.directiveLabel ? chartLabel(label, shown) : { text: '', key: '', content: [] };
     }
 
     /**
@@ -1614,6 +1631,125 @@ export function remarkActive(options: ActiveOptions = {}) {
       return rendered;
     }
 
+    /**
+     * A chart title or item label (#240). Without live values it is exactly controlLabel's text. With a
+     * :value[expr]{format=…} or a non-constant {{expr | format}} the label is taken as written (as labels with
+     * {{…}} are), constant placeholders are filled in, and each live value is the span a flow label uses for
+     * its placeholders, so the runtime's value views update it. `text` is the current text (for messages and
+     * text alternatives), `key` identifies the label for duplicate and same-segments checks, and `content` is
+     * the label's markup: text nodes and live spans, never HTML from the label.
+     */
+    function chartLabel(node: LeafDirective | Paragraph, shown: boolean): ChartLabel {
+      const values: TextDirective[] = [];
+      labelValues(node, values);
+      const source = labelSource(node, file);
+      if (!values.length && !(source.includes('{{') && hasLivePlaceholder(source))) {
+        const text = controlLabel(node).trim();
+        return { text, key: text, content: text ? [{ type: 'text', value: text }] : [] };
+      }
+      // Controls (:slider, :edit …) still cannot run inside a label.
+      const directive = nestedLabelControl(node, true);
+      if (directive) {
+        report({
+          message: `:${directive.name} does not run inside a label. Use {{constant}} for a fixed value or put :value beside the chart or control for a live result`,
+          severity: 'warning',
+        }, at(directive));
+      }
+      const plain = (text: string): ChartLabel => ({ text, key: text, content: text ? [{ type: 'text', value: text }] : [] });
+      const fail = (message: string): ChartLabel => {
+        report({ message: `chart label: ${message}`, severity: 'error' }, at(node));
+        return plain(source.trim());
+      };
+      const limit = Math.min(4096, (options.limits ?? DEFAULT_LIMITS).maxSourceLength);
+      if (source.length > limit) return fail('label exceeds the source limit');
+      const base = node.children[0]?.position?.start.offset ?? 0;
+      const parts: (string | ElementContent)[] = [];
+      const live = (expression: string, spec: string | undefined, format: Format, compiled: ReturnType<typeof session.compile>, where: { position?: Root['position'] }): ElementContent => {
+        const result: Result = shown ? compiled.evaluate() : { kind: 'value', value: 0 };
+        if (result.kind === 'error' && shown) report({ message: `chart label: ${expression}: ${result.message}`, severity: 'error' }, at(where));
+        return {
+          type: 'element', tagName: 'span',
+          properties: { className: ['active-value', ...(result.kind === 'error' ? ['active-error'] : [])], dataActiveValue: expression, ...(spec ? { dataActiveFormat: spec } : {}) },
+          children: [{ type: 'text', value: shown ? show(result, format) : '' }],
+        };
+      };
+      /** Text as written, with its {{…}} placeholders: constants filled in, the rest live. A string is a problem. */
+      const scanText = (text: string): string | undefined => {
+        const scan = scanPlaceholders(text, { escapes: true });
+        if (scan.unclosed !== undefined) return 'unclosed interpolation';
+        if (scan.malformed !== undefined) return 'malformed interpolation: inner braces must form a Calc block, as in {{ { y = 2; y } }}';
+        for (const piece of scan.parts) {
+          if (typeof piece === 'string') { parts.push(piece); continue; }
+          if (++labelExpressions > 256) return 'document exceeds 256 label expressions';
+          const placeholder = piece.source.trim();
+          if (!placeholder) return 'malformed interpolation';
+          const { expression, format, problem } = numericBinding(placeholder);
+          if (problem) return problem;
+          const compiled = session.compile(expression, 'value');
+          const diagnostic = compiled.diagnostics[0];
+          if (diagnostic) return diagnostic.message + blockSpaceHint(text, piece);
+          if (compiled.constant !== undefined && Number.isFinite(compiled.constant)) { parts.push(formatNumber(compiled.constant, format ?? { kind: 'auto' }, options.locale)); continue; }
+          if (!compiled.deps.size) {
+            const result = compiled.evaluate();
+            return result.kind === 'error' ? result.message : 'interpolation needs a proven finite numeric constant';
+          }
+          const spec = placeholder.includes('|') ? placeholder.slice(placeholder.indexOf('|') + 1).trim() : undefined;
+          parts.push(live(expression, spec, format ?? { kind: 'auto' }, compiled, node));
+        }
+        return undefined;
+      };
+      let cursor = 0;
+      for (const v of values) {
+        const start = (v.position?.start.offset ?? base) - base, end = (v.position?.end.offset ?? base) - base;
+        const problem = scanText(source.slice(cursor, start));
+        if (problem) return fail(problem);
+        cursor = end;
+        if (++labelExpressions > 256) return fail('document exceeds 256 label expressions');
+        // A :value in a label takes only format=; a problem shows ⚠ in its place, as a :value does.
+        const expression = labelSource(v, file).trim();
+        const attrs = v.attributes ?? {};
+        const format = parseFormat(attrs.format ?? undefined);
+        const compiled = session.compile(expression, 'value');
+        const problem2 = Object.keys(attrs).some(key => key !== 'format') ? 'a :value in a chart label accepts only format'
+          : typeof format === 'string' ? format : compiled.diagnostics[0]?.message;
+        if (problem2) {
+          if (shown) report({ message: `chart label: ${problem2}`, severity: 'error' }, at(v));
+          parts.push({ type: 'element', tagName: 'span', properties: { className: ['active-error'] }, children: [{ type: 'text', value: `⚠ ${problem2}` }] });
+          continue;
+        }
+        parts.push(live(expression, attrs.format ?? undefined, format as Format, compiled, v));
+      }
+      const problem = scanText(source.slice(cursor));
+      if (problem) return fail(problem);
+      // Trim like the plain label; adjacent text merges into one node.
+      const first = parts[0], last = parts.at(-1);
+      if (typeof first === 'string') parts[0] = first.trimStart();
+      if (typeof last === 'string') parts[parts.length - 1] = (parts.length === 1 ? parts[0] as string : last).trimEnd();
+      const content: ElementContent[] = [];
+      for (const part of parts) {
+        if (typeof part !== 'string') { content.push(part); continue; }
+        if (!part) continue;
+        const prev = content.at(-1);
+        if (prev?.type === 'text') prev.value += part;
+        else content.push({ type: 'text', value: part });
+      }
+      const text = content.map(c => (c.type === 'text' ? c.value : c.type === 'element' ? c.children.map(t => (t.type === 'text' ? t.value : '')).join('') : '')).join('');
+      return { text, key: `\u0000${source.trim()}`, content };
+    }
+
+    /** Whether a label's source has a {{…}} placeholder that is valid and not a constant: a live value. */
+    function hasLivePlaceholder(source: string): boolean {
+      const scan = scanPlaceholders(source, { escapes: true });
+      if (scan.unclosed !== undefined || scan.malformed !== undefined) return false;
+      return scan.parts.some(piece => {
+        if (typeof piece === 'string') return false;
+        const { expression, problem } = numericBinding(piece.source.trim());
+        if (problem || !expression) return false;
+        const compiled = session.compile(expression, 'value');
+        return !compiled.diagnostics.length && compiled.constant === undefined && compiled.deps.size > 0;
+      });
+    }
+
     function constantControlValue(raw: string, field: string): number | string {
       // Preserve the directive grammar's existing finite literal spellings.
       const literal = Number(raw);
@@ -1857,16 +1993,34 @@ function labelSource(node: ControlDirective | Paragraph, file: VFile): string {
 /** Text directive names the compiler gives meaning to; any other ":name" is literal text. */
 const KNOWN_TEXT_DIRECTIVES = new Set(['input', 'edit', 'slider', 'value', 'mark', 'answer', 'meter']);
 
-/** Find the first active binding that would be flattened rather than rendered in a label. */
-function nestedLabelControl(node: Parent): TextDirective | undefined {
+/**
+ * Find the first active binding that would be flattened rather than rendered in a label. A chart label
+ * (`liveValues`) renders :value (#240), so only controls are left.
+ */
+function nestedLabelControl(node: Parent, liveValues = false): TextDirective | undefined {
   for (const child of node.children) {
     // Unknown directives are preserved as one literal source string by labelText.
     if (child.type === 'textDirective' && !KNOWN_TEXT_DIRECTIVES.has(child.name)) continue;
+    if (child.type === 'textDirective' && liveValues && child.name === 'value') continue;
     if (child.type === 'textDirective' && ['value', 'input', 'edit', 'slider', 'meter'].includes(child.name)) return child;
     if ('children' in child) {
-      const nested = nestedLabelControl(child);
+      const nested = nestedLabelControl(child, liveValues);
       if (nested) return nested;
     }
+  }
+}
+
+/** A deep copy of label markup, for a label shown in two places (#240). */
+function cloneContent(content: readonly ElementContent[]): ElementContent[] {
+  return content.map(c => (c.type === 'element' ? { ...c, properties: { ...c.properties }, children: cloneContent(c.children) } : { ...c }));
+}
+
+/** The :value directives of a label, in order (#240); unknown directives are literal text, so not searched. */
+function labelValues(node: Parent, found: TextDirective[]): void {
+  for (const child of node.children) {
+    if (child.type === 'textDirective' && !KNOWN_TEXT_DIRECTIVES.has(child.name)) continue;
+    if (child.type === 'textDirective' && child.name === 'value') { found.push(child); continue; }
+    if ('children' in child) labelValues(child, found);
   }
 }
 

@@ -296,7 +296,7 @@ The following v1–v3 entries are proposals unless already described above:
 |---|---|---|
 | `when` nesting | 8 | `plugin.ts` |
 | Options in one `select` / `radio` | 1–256 | `plugin.ts` |
-| Label expressions (`{{…}}` in control, option and flow labels) per document | 256 | `plugin.ts` |
+| Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `plugin.ts` |
 | Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
 | Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
 | Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generator.ts` (`MAX_ROWS`, `MAX_COLUMNS`) |
@@ -1680,6 +1680,37 @@ interpolations in a document use the normal Calc evaluation limits.
 Inline numeric bracket labels still supply only the accessible name.
 Standalone edit and slider bracket labels are visible as well. Selection and
 reset do not change any interpolated label.
+
+### Live values in chart titles and labels (#240)
+
+Chart titles (`:::pie`, `:::bars`, `:::line`) and the labels of written slices, bars and segments and of line series
+may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a non-constant expression. Before, a
+`:value` there showed the expression's source (with a warning since #254) and a non-constant `{{…}}` was an error.
+
+- **Which labels.** Only these. Control, option and group labels stay constant (#128): an `<option>` holds only text,
+  and a control's label is also its `aria-label`. Number lines, flowchart titles, table headers, generated-bar
+  segments and shapes are unchanged; their nested `:value` still warns. A control directive nested in any label warns.
+- **Markup.** Each live value is `<span class="active-value" data-active-value="expr" data-active-format="fmt">`, the
+  markup flow labels already use for their placeholders, so the runtime's ordinary value views update it. The rest of
+  the label is text nodes; label source never becomes HTML, and the spans pass the existing sanitizer schema. A label
+  without live values goes through `controlLabel` as before, so its HTML is byte-identical; constant `{{…}}` is still
+  filled in at render. A label with live values is taken as written (as labels with `{{…}}` already are).
+- **Text alternatives.** A bar's or slice's list text and a line chart's caption, legend and column headers contain
+  the same spans, so they update with the label. Three places hold label text that isn't markup, and the runtime
+  rebuilds them after the value views run (views update in document-scan order, value views first): the
+  `aria-label` of a pie's graphic and a bar list ("Pie chart: …", "Bar chart: …", a view on the caption, since a
+  figure's own view tracks the figure's visibility), a stacked bar's per-segment text ("Saved 25 1, Growth 2"), which
+  reads the legend's segment labels on each update, and a line chart's status, which names a series by its current
+  label. Those views also depend on the label expressions, so a change that reaches only a label still updates them.
+  The runtime's HTML stays the same as a fresh server render after any change (tested per chart kind).
+- **Identity.** Stacked segments must match across bars and line series must differ; a live label is compared by its
+  source, not its current text, so the check doesn't depend on input values.
+- **Errors.** A value that fails at evaluation shows `⚠ message` in its span (class `active-error`), live, and is
+  reported at the `:value` (or at the label for `{{…}}`) when the chart is shown. A `:value` that doesn't compile or has
+  an attribute other than `format` is a fixed `⚠ message` with no binding. An invalid `{{…}}` leaves the label's source
+  visible and is reported at the label, as in control labels. Inside a hidden `when` branch values render empty, with
+  no diagnostics, and fill in when the branch is revealed.
+- **Budget.** Each live value and each `{{…}}` of such a label counts toward the 256 label expressions per document.
 
 ### Playground Content Security Policy (#321)
 

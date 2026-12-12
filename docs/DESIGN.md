@@ -93,7 +93,7 @@ It's built for authors writing prose, not for programmers writing code.
 | **Model** | `calc` blocks, read in document order | The program: inputs, definitions, functions |
 | **Input** | `input x: number = 100 in 0..1000` | The reader can change its value. It has a type, an optional default, an optional range and an optional "may be missing". |
 | **Definition** | `y = 10 * x` | An immutable value, recomputed when what it depends on changes |
-| **Function** | `fn f(a, b) { a * b + rate }` | Pure; the body is a Calc block. Can use names defined above it and call only functions defined above it. Since 0.20.0 ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)). |
+| **Function** | `fn f(a, b) a * b + rate` or `fn f(a, b) { t = a * b; t + rate }` | Pure; the body is any Calc expression, a block or a record (#356). Can use names defined above it and call only functions defined above it. Since 0.20.0 ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)). |
 | **Record** | `student = { age: 25, income: 100000 }`, `student.age` | Immutable named fields; read through a field wherever a number is needed. Phase 1 (0.21.0, #298): literals, access, records in definitions, block locals and `if` branches. Phase 2 (0.22.0, #316): records as function arguments and results, with types inferred from function bodies. Phase 3 (0.22.0, #323): `base with { f: … }` replaces fields and `base with new { g: … }` adds them. Phase 4 (0.22.0, #327): structural `==` and `!=`; hashing waits for sets and dictionaries. Phase 5 (0.22.0, #333): `session.get` returns `{ kind: 'record', fields }` for a record-valued name ([CALC-RECORDS.md](CALC-RECORDS.md)). |
 | **Binding** | Markdown directive | Connects a name or expression to a place in the text |
 | **Control** | `:edit{input=x}`, `:slider{input=x}` | An editable binding; several controls may edit the same input |
@@ -202,7 +202,7 @@ sign = if(x < 0, -1, x > 0, 1, 0)
 
 ### 4.6 Functions with clauses (v2)
 
-Status: proposal for clauses. User functions are implemented (0.20.0) as `fn name(params) { … }` with a Calc block as the body: see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md) (#275). They replace the `cost(n) = …` sketch in §4.2; clause-style matching could come back later as `match` inside a body.
+Status: proposal for clauses. User functions are implemented (0.20.0) as `fn name(params) { … }` with a Calc block as the body (any expression since #356): see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md) (#275). They replace the `cost(n) = …` sketch in §4.2; clause-style matching could come back later as `match` inside a body.
 
 ```calc
 f(0, 0) = 1

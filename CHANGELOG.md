@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc: a function body can be any expression, as on the right side of `=` (#356): `fn foo(a) a + 1`, `fn clamp(x, lo, hi) min(max(x, lo), hi)`, and a record body without extra braces, `fn pt(x) { a: x, b: 2 }` (before, `{ { a: x, b: 2 } }`). Every body accepted before keeps its meaning. The body starts on the line of `fn`; a braced body is still one block or record with nothing after it; `fn f(x) = x` now says to drop the `=`.
 - Remark: all `::grid` blocks of a document together have at most 2,000 cells (five grids of 400). A grid that would go past it shows the error "document exceeds 2000 grid cells in total" in place of its cells (also reported when the grid is in a hidden `when` branch); a grid refused for another reason renders no cells and uses none of the budget. Each cell is an element in the HTML, so before, a document of many grids rendered to very large HTML.
 
 ## 0.22.0

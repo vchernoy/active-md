@@ -3,7 +3,7 @@ import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBo
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import { EMPTY_QUIZ_STATE, type QuizState } from './quiz-state.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
-import { createSession, formatNumber, parse, parseFormat, type Format, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
+import { canonicalArrayInputs, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
@@ -22,8 +22,14 @@ export type MountOptions = {
   /** Math output; should match the one used to render. */
   output?: MathOutput;
   limits?: Limits;
-  /** Validated reader values applied before the first refresh; accepted entries override browser autofill. */
-  initialInputs?: ReadonlyMap<string, number>;
+  /**
+   * Validated reader values applied before the first refresh; accepted entries override browser autofill.
+   * A numeric input takes a number. An array input (#86) takes an array of distinct finite numbers, in any
+   * order; it is stored sorted. An entry of the wrong type (a number saved for what is now an array input,
+   * say), an invalid one, or one for an unknown name is skipped and that input keeps its default: a
+   * numeric-only snapshot from before an input became an array restores everything else unchanged.
+   */
+  initialInputs?: ReadonlyMap<string, InputValue>;
   /** How to load KaTeX, which is needed only when a formula's values change. Default: `import('katex')`. */
   loadKatex?: () => Promise<Katex>;
   /**
@@ -180,7 +186,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // Pure calc sessions retain their model range; widgets do not alter compiler proofs.
   const setInput = session.set.bind(session);
   session.set = (name, value) => {
-    for (const input of controls.get(name) ?? []) {
+    if (typeof value === 'number') for (const input of controls.get(name) ?? []) {
       if (isSelect(input) || isRadioGroup(input)) {
         const problem = outsideControl(input, value);
         if (problem) return problem;
@@ -208,6 +214,14 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
     if ((controls.get(name) ?? []).some(input => outsideControl(input, value))) continue;
     if (!session.set(name, value)) initialAccepted.add(name);
+  }
+  // Array inputs (#86): the snapshot is checked as a whole, so the document cap applies to its final state.
+  // Shrinking selections are applied before growing ones, so no step on the way exceeds the cap either.
+  if (options.initialInputs && program.arrayInputs?.length) {
+    const accepted = canonicalArrayInputs(program, options.initialInputs);
+    const defaults = new Map(program.arrayInputs.map(input => [input.name, input.default.length]));
+    const order = [...accepted].sort(([a, x], [b, y]) => (x.length - defaults.get(a)!) - (y.length - defaults.get(b)!));
+    for (const [name, value] of order) if (!session.set(name, value)) initialAccepted.add(name);
   }
   stopInitialCollection();
   const initialValues = session.inputValues();

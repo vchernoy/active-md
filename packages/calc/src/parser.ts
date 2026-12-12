@@ -2,7 +2,7 @@ import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './sim
 import { Budget, evaluateExpr } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, type ArrayCell, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { asNumber, countNodes, fieldsOf, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
@@ -10,7 +10,8 @@ import { inferFunction } from './infer.js';
 type PatternField = { field: string; fieldSpan: Span; name: string; nameSpan: Span };
 
 type Raw =
-  | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span }
+  /** `cell`: set for an array input (#86), whose default is an array literal; its uses read the input through it. */
+  | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span; cell?: ArrayCell }
   /** `record`: the record-valued name this numeric field belongs to (#298). */
   | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string }
   /** `signature`: the function's inferred types (#316), set once its records check. */
@@ -816,6 +817,25 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
 }
 
 /**
+ * The canonical default of an array input (#86): its members sorted ascending, -0 as 0, frozen.
+ * A repeated member or one outside the range is an error at that member. `values` are the resolved
+ * members, undefined where one isn't a constant (already reported).
+ */
+function arrayInputDefault(members: readonly Expr[], values: readonly (number | undefined)[], range: { min: number; max: number } | undefined, problems: Diagnostic[]): readonly number[] | undefined {
+  const seen = new Set<number>();
+  members.forEach((member, i) => {
+    const v = values[i];
+    if (v === undefined) return;
+    const value = v === 0 ? 0 : v;
+    if (seen.has(value)) problems.push({ severity: 'error', span: member.span, message: `the default has ${value} more than once; an array input holds distinct values` });
+    else if (range && (value < range.min || value > range.max)) problems.push({ severity: 'error', span: member.span, message: `the default member ${value} is outside ${range.min}..${range.max}` });
+    seen.add(value);
+  });
+  if (problems.length || values.some(v => v === undefined)) return undefined;
+  return Object.freeze([...seen].sort((a, b) => a - b));
+}
+
+/**
  * Why input metadata isn't a constant: name the input it depends on (and the block local it goes
  * through, #217), or the live name, before falling back to the general message.
  */
@@ -1010,10 +1030,28 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       return asNumber(result, problems);
     };
     if (r.kind === 'input') {
-      const def = number(r.default);
+      // An array literal default makes an array input (#86): each member is a number, as a scalar default is.
+      const list = r.default.kind === 'array' ? r.default : undefined;
+      const member = (e: Expr): Expr => {
+        const { result, problems: found } = resolveRecords(e, doc, { sigs, arrays });
+        if (result.t === 'array' && !found.length) { problems.push({ severity: 'error', span: e.span, message: 'each member of an array input\'s default is a number' }); return e; }
+        problems.push(...found);
+        return asNumber(result, problems);
+      };
+      const computed = !list && resolveRecords(r.default, doc, { sigs, arrays }).result.t === 'array';
+      if (computed) problems.push({ severity: 'error', span: r.default.span, message: 'an array input\'s default is written as a list of constants, such as [10, 20] or []' });
+      const def = list ? { ...list, items: list.items.map(member) } : computed ? r.default : number(r.default);
       const range = r.range ? { min: number(r.range.min), max: number(r.range.max) } : undefined;
       tooLarge(r, [def, ...(range ? [range.min, range.max] : [])], problems);
       if (problems.length) { failed(r, problems); continue; }
+      if (list) {
+        // Its uses read the input's current value through this cell, filled once the default checks.
+        const cell: ArrayCell = {};
+        cells.set(r.name, cell);
+        types.set(r.name, 'array');
+        out.push({ ...r, default: def, ...(range ? { range } : {}), cell });
+        continue;
+      }
       types.set(r.name, 'number');
       out.push({ ...r, default: def, ...(range ? { range } : {}) });
       continue;
@@ -1111,6 +1149,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const functions = new Map<string, UserFunction>();
   const records = new Map<string, Shape>();
   const arrays = new Map<string, Expr>();
+  const arrayInputs: ArrayInput[] = [];
+  let arrayInputMembers = 0;
   /** Positions in `definitions` of each record's numeric fields. */
   const recordFields = new Map<string, number[]>();
   const maxNesting = MAX_NESTING;
@@ -1164,7 +1204,11 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     }
     if (r.kind === 'input') {
       const problems: Diagnostic[] = [];
-      const expressions = [r.default, ...(r.range ? [r.range.min, r.range.max] : [])];
+      // An array input (#86) checks each member of its default as a scalar default is checked.
+      const members = r.cell && r.default.kind === 'array' ? r.default.items : undefined;
+      if (members && members.length > MAX_ARRAY_INPUT_LENGTH)
+        problems.push({ severity: 'error', span: r.default.span, message: `an array input can have at most ${MAX_ARRAY_INPUT_LENGTH} members; the default has ${members.length}` });
+      const expressions = problems.length ? [] : [...(members ?? [r.default]), ...(r.range ? [r.range.min, r.range.max] : [])];
       // Validate all source references before simplifying lazy branches. Only
       // preceding definitions are visible; an input default is never a fact.
       const warnings: Diagnostic[] = [];
@@ -1184,7 +1228,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       }
       for (const w of warnings) diagnostics.push({ ...w, name: r.name });
       let prepared: Program | undefined;
-      const roles = ['default', 'range start', 'range end'];
+      const roles = [...(members ? members.map(() => 'default member') : ['default']), 'range start', 'range end'];
       const resolve = (expr: Expr, index: number): number | undefined => {
         // Preserve literal metadata even under a restrictive evaluation budget.
         if (expr.kind === 'num') return expr.value;
@@ -1203,9 +1247,30 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         return undefined;
       };
       const values = problems.length ? [] : expressions.map((e, i) => resolve(e, i));
+      const count = members?.length ?? 1;
       const def = values[0];
-      const range = r.range && values[1] !== undefined && values[2] !== undefined ? { min: values[1], max: values[2] } : undefined;
+      const [lo, hi] = [values[count], values[count + 1]];
+      const range = r.range && lo !== undefined && hi !== undefined ? { min: lo, max: hi } : undefined;
       if (range && range.min > range.max) problems.push({ severity: 'error', span: r.range!.min.span, message: `the range ${range.min}..${range.max} is empty` });
+      if (members && r.cell) {
+        const chosen = problems.length ? undefined : arrayInputDefault(members, values.slice(0, members.length), range, problems);
+        if (chosen && arrayInputMembers + chosen.length > MAX_ARRAY_INPUT_TOTAL)
+          problems.push({ severity: 'error', span: r.default.span, message: `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} members in one document` });
+        names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
+        if (problems.length || !chosen) {
+          for (const d of problems) diagnostics.push({ ...d, name: r.name });
+          if (problems[0]) broken.set(r.name, { ...problems[0], name: r.name });
+          continue;
+        }
+        arrayInputMembers += chosen.length;
+        // A read of the input is a read of its name: it stays live through simplification, and its
+        // readers depend on it.
+        const read: Expr = { kind: 'ref', name: r.name, span: r.nameSpan };
+        arrays.set(r.name, read);
+        r.cell.expr = read;
+        arrayInputs.push({ name: r.name, default: chosen, ...(range ? { range } : {}), span: r.span });
+        continue;
+      }
       if (def !== undefined && range && (def < range.min || def > range.max)) problems.push({ severity: 'error', span: r.nameSpan, message: `the default ${def} is outside ${range.min}..${range.max}` });
       if (problems.length || def === undefined) {
         names.set(r.name, { kind: 'input', span: r.nameSpan, index: -1 });
@@ -1282,7 +1347,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     reported.add(key);
     return true;
   };
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */

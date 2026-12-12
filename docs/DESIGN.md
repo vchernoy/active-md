@@ -253,6 +253,80 @@ function, with no list value in calc. When lists land, these controls also take 
 
 How arrays of mixed types, and lambdas applied to each element, can be type-checked without annotations is researched in [CALC-ARRAYS.md](CALC-ARRAYS.md) (#108).
 
+#### Array inputs (#86, phase 1)
+
+**Implemented (unreleased).** An input whose default is an array literal is an **array input**: its value is a
+set of distinct numbers, kept in one canonical form, the members in ascending order. It is the model for a
+checkbox group, following [CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md).
+
+```calc
+input extras = [10] in 0..100   // default: insurance selected; every member within 0..100
+input picked = []               // the empty set is a real empty array, not "missing"
+count = len(extras)
+cost = sum(extras)
+insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members are distinct
+```
+
+- **Syntax.** `input name = [c1, c2, …]`, optionally followed by `in a..b`. This is the smallest change to
+  `input x = 5 in 0..10`: the array literal says the type, and the same `in a..b` bounds every member, so a
+  pure session (no controls) still validates values against the model. Each member is a constant, proven like a
+  scalar default (literals, or expressions over earlier constants). A default written another way, such as
+  `range(1, 3)`, is an error that asks for a list of constants.
+- **Canonical value.** Members are sorted ascending, `-0` is `0`, and the array is frozen. The default is checked
+  at parse time: a repeated member (`[10, 10]`, `[0, -0]`) or one outside the range is an error at that member.
+  A host value is also rejected, not repaired, when it has a repeated member (the research's rule against silently
+  fixing uncertain imported state); any order is accepted and sorted.
+- **Domain.** The research leaves the option domain open. Phase 1 keeps the same split as radio and select (§6,
+  #85/#87): the model's range bounds members; the options of the controls bound to the input are the domain of a
+  mounted session. A set-valued domain declaration (`in [10, 20, 30]`) is not added.
+- **Limits.** At most 256 members per array input (`MAX_ARRAY_INPUT_LENGTH`), and at most 2,000 members in all the
+  array inputs of a document together (`MAX_ARRAY_INPUT_TOTAL`), both for declared defaults and for values set
+  later, so the number of inputs can't multiply the per-input cap. A snapshot of several inputs (`evaluate`
+  overrides, `initialInputs`) is checked as a whole by `canonicalArrayInputs`: the cap applies to its final
+  state, so one selection may grow while another shrinks. If the final state is over the cap, growing entries
+  are left out from the last declared until it fits. The runtime then applies shrinking selections first.
+- **Formulas.** An array input is read like any document array: `len`, `sum`, `mean`, `min`, `max`, a `for` source
+  or an `if` branch, and a whole array where a number is needed is a positioned error. Membership needs no new
+  built-in: with distinct members, `sum(for x in extras do x == v)` is exactly 1 or 0. Equality of two selections
+  (`==` on arrays) is not in phase 1; compare `len`, `sum` or memberships.
+- **Program.** `Program.arrayInputs` lists them (name, canonical default, optional range, span). Each is in `names`
+  with kind `'array'` and index -1, and in `arrays`, as a read of the input. It is never in `inputs` or
+  `definitions`, so code that walks numeric inputs is unchanged. Readers depend on the input's name: a change
+  recomputes only them, and the change set includes the input's name.
+- **Sessions.** `set(name, value)` takes a number or, for an array input, an array; a value of the other type is
+  rejected. Setting the same members in another order changes nothing and notifies no one. `reset()` restores
+  every input, array inputs included, as one change. `get(name)` returns `undefined` for an array input, as for
+  other arrays. Only `Array.isArray`, `length` and indexing are used on a host value, and the length is checked
+  before any member is read.
+- **Host contract.** `inputValues()` stays `ReadonlyMap<string, number>` and **never includes array inputs**, so a
+  host that saves and restores it keeps working, without the array input. The typed opt-in is
+  `allInputValues(): ReadonlyMap<string, InputValue>` (`InputValue = number | readonly number[]`): numeric inputs
+  first, then array inputs as frozen canonical arrays. `mount(…, { initialInputs })` accepts either map. An entry of
+  the wrong type (a number saved for what is now an array input), an invalid array, or an unknown name is skipped,
+  and that input keeps its default; the other entries are restored. Hosts that persist or share numeric-only
+  snapshots (such as numeric sidecars and share links) need a versioned typed format before they carry array
+  inputs; until then they persist nothing for them, and readers get the authored default.
+
+  `inputValues()` therefore **drops array inputs without saying so**. That deviates from
+  [CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md), which recommends that typed programs fail clearly on a
+  legacy path. It is accepted for now because no host loses data it could keep before: a document only has array
+  inputs once its author writes one, hosts pin an ActiveMD version and opt in when they upgrade, and typed
+  persistence and sharing are follow-up work. A host checklist:
+
+  1. Before persisting or sharing reader values through `inputValues()`, check `program.arrayInputs?.length`
+     (or compare with `allInputValues()`). When a document has array inputs, don't claim its state is saved or
+     shared: say those choices are not kept, or don't offer the action for it.
+  2. Decide whether values differ from their defaults (to show a Reset button, an "edited" mark or a
+     dirty flag) from `allInputValues()`, not `inputValues()`. Otherwise a change made only with checkboxes
+     looks like no change, and the Reset button stays hidden.
+  3. Restore with `initialInputs` from either map. A numeric map from before an input became an array is safe:
+     that entry is skipped.
+- **Quizzes.** A quiz snapshot holds numeric inputs only. A quiz answer or condition that reads an array input is a
+  positioned render error, and the runtime leaves such a group inert, as it does a group whose questions show a
+  value that reads one.
+- **Controls.** Numeric controls (`:edit`, `:slider`, `:input`, radio, select) bound to an array input are
+  positioned errors. The checkbox group is the next part of #86.
+
 ### 4.9 Built-in functions
 
 Implemented in 0.3 (Refs #41): `ln(x)` is natural log; `log(x)` is base-10 log and `log(x, base)` selects a base. Arguments must be positive; a log base must be positive and not 1. `exp(x)` computes e^x. `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `atan2(y, x)` use radians; `asin`/`acos` require inputs in [-1, 1]. `deg(radians)` and `rad(degrees)` convert units. Nonfinite results (including overflow) are positioned error values, never NaN or Infinity. Each call consumes the existing one call-node step plus its evaluated argument nodes; no budget changes.
@@ -391,14 +465,17 @@ parse(blocks: readonly { id: string; text: string; line?: number }[], limits?: L
 //          type depends on an error, so their readers report that error, not a type error; #331)
 // Expr includes { kind: 'block', defs: LocalDefinition[], result } (0.19.0);
 // LocalDefinition = { name, nameSpan, expr, span } is exported. 'function' and functions since 0.20.0.
-evaluate(program, values?: ReadonlyMap<string, number>, limits?): Map<string, Result>   // pure
+evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string, Result>   // pure
 // Result: { kind: 'value', value: number } | { kind: 'error', message, span? }
 
 createSession(program: Program, limits?: Limits): Session
 session.get(name): NameResult | undefined   // Result, or { kind: 'record', fields } for a record-valued name (#333)
-session.inputValues(): ReadonlyMap<string, number>
-session.set(name, value: number): string | undefined   // an error message (nothing changes) or undefined
+session.inputValues(): ReadonlyMap<string, number>      // numeric inputs only; never array inputs (#86)
+session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = number | readonly number[] (#86)
+session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined
 session.reset()                                         // every input back to its default
+arrayInputsRead(program, names): string[]               // array inputs that names read, through definitions (#86)
+canonicalArrayInputs(program, values, accept?): Map<string, readonly number[]>   // a snapshot's array values, checked as a whole (#86)
 session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void   // returns unsubscribe
 session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
 ```
@@ -505,8 +582,8 @@ containers keep their existing default titles.
 
 [Checkbox collections](CHECKBOX-COLLECTIONS.md) compares numeric lists/sets with
 independent scalar controls, inventories current numeric API/host constraints and
-proposes bounded typed-selection semantics and a staged plan. It is research for
-review, not approved collection syntax, API, implementation or host support.
+proposes bounded typed-selection semantics and a staged plan. Its model part is now
+implemented as array inputs (§4.8, "Array inputs"); the checkbox control follows.
 
 ### Readable numeric control names (#89, 0.6.0)
 
@@ -1054,6 +1131,8 @@ container and awaits `settled()` before revealing asynchronous math or starting 
 subscriptions. `resetInputs()` uses the original authored defaults in one model reset and
 clears stale control validation. No startup initializer/event API or input storage is
 implemented; any future initializer contract must preserve accepted restored inputs.
+Since #86 the map's values are `number | readonly number[]`: an array input takes an array
+(canonicalized), and an entry of the wrong type is skipped like any invalid one (§4.8, "Array inputs").
 
 **Rendering details:**
 

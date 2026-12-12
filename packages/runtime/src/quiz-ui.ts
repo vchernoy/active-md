@@ -1,4 +1,4 @@
-import { createSession, DEFAULT_LIMITS, shuffleChoiceIds, type Limits, type Program, type Session } from '@vchernoy/calc';
+import { arrayInputsRead, createSession, DEFAULT_LIMITS, shuffleChoiceIds, type Limits, type Program, type Session } from '@vchernoy/calc';
 import type { QuizGroup } from '@vchernoy/remark-active';
 import { checkQuizGroup, type QuizGroupCheck } from './quiz-check.js';
 import { compileQuizManifest } from './quiz-compile.js';
@@ -225,6 +225,9 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
     for (const condition of compiled.conditions.get(group.id) ?? []) for (const name of condition.deps) read.add(name);
     for (const question of group.questions) for (const name of compiled.answers.get(question.id)?.deps ?? []) read.add(name);
     if (seed !== undefined) read.add(seed);
+    // A snapshot holds numeric inputs only (#86): a group whose questions read an array input would grade
+    // against its default selection, so it stays inert.
+    if (arrayInputsRead(groupSession.program, read).length) { status.textContent = INERT; continue; }
     const inputs = inputsRead(groupSession.program, read);
     const fingerprint = quizFingerprint(group, inputs, host.calc, planned.content);
     const answerEl = (id: string) => planned.answers.get(id);

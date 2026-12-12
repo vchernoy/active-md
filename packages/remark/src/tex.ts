@@ -122,12 +122,15 @@ export function formattedTexNumber(value: number, format: Format, locale?: strin
     ',': '{,}', '%': '\\%', '\\': '\\backslash{}', '{': '\\{', '}': '\\}',
     '$': '\\$', '&': '\\&', '#': '\\#', '_': '\\_', '^': '\\text{\\textasciicircum}', '~': '\\text{\\textasciitilde}',
   };
-  let out = '', run = '';
+  let out = '', run = '', afterText = false;
   for (const char of formatNumber(value, format, locale)) {
     const math = /^[0-9.+-]$/.test(char) ? char : /\s/u.test(char) ? '\\,' : escapes[char];
     if (math === undefined) { run += char; continue; }
-    if (run) { out += `\\text{${run}}`; run = ''; }
-    out += math;
+    if (run) { out += `\\text{${run}}`; run = ''; afterText = true; }
+    // A sign right after a text run is an exponent's ("1.2E-7"): braced, KaTeX sets it as an ordinary symbol instead of
+    // a binary minus with spaces around it (#402 review).
+    out += afterText && (math === '-' || math === '+') ? `{${math}}` : math;
+    afterText = false;
   }
   return run ? `${out}\\text{${run}}` : out;
 }

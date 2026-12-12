@@ -36,6 +36,16 @@ export function parseFormat(spec: string | undefined): Format | string {
 const COMPACT_TINY = 1e-6;
 const COMPACT_HUGE = 1e15;
 
+/**
+ * Whether compact:N writes a value in scientific notation: decided on the value rounded to N significant digits, so
+ * 9.99999e-7 (which rounds to 0.000001) and 1e-6 read the same way, as do 999999999999999 and 1e15 (#402 review).
+ */
+function compactScientific(value: number, digits: number): boolean {
+  if (value === 0 || !Number.isFinite(value)) return false;
+  const rounded = Math.abs(Number(value.toPrecision(digits)));
+  return rounded < COMPACT_TINY || rounded >= COMPACT_HUGE;
+}
+
 export function formatNumber(value: number, format: Format = { kind: 'auto' }, locale?: string): string {
   // pct: the number is already in percent (8 means 8%). Dividing by 100 for the locale's percent style
   // would round a float that is slightly off (8.35 / 100 shows as 8.3%), so the number is rounded as is,
@@ -61,7 +71,7 @@ export function formatNumber(value: number, format: Format = { kind: 'auto' }, l
     : format.kind === 'percent' ? { style: 'percent', minimumFractionDigits: format.digits, maximumFractionDigits: format.digits }
     : format.kind === 'int' ? { maximumFractionDigits: 0 }
     : format.kind === 'plain' ? (format.digits === undefined ? { maximumFractionDigits: 6, useGrouping: false } : { minimumFractionDigits: format.digits, maximumFractionDigits: format.digits, useGrouping: false })
-    : format.kind === 'compact' ? { notation: value !== 0 && (Math.abs(value) < COMPACT_TINY || Math.abs(value) >= COMPACT_HUGE) ? 'scientific' : 'compact', maximumSignificantDigits: format.digits }
+    : format.kind === 'compact' ? { notation: compactScientific(value, format.digits) ? 'scientific' : 'compact', maximumSignificantDigits: format.digits }
     : { maximumFractionDigits: 6 };
   const nf = new Intl.NumberFormat(locale, opts);
   // A negative value that rounds to zero would show as "-0" in any locale's spelling; show zero instead.

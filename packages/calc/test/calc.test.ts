@@ -229,6 +229,11 @@ describe('format', () => {
     expect(compact(0)).toBe('0');
     expect(compact(-0)).toBe('0');
     expect(compact(1.2e-7, 2, 'de-DE')).toBe('1,2E-7');
+    // The notation follows the rounded value, so numbers that round to the same N digits read the same way (#402 review).
+    expect(compact(9.99999e-7)).toBe('0.000001');
+    expect(compact(999999999999999)).toBe('1E15');
+    expect(compact(9.996e14)).toBe('1E15');
+    expect(compact(9.94e14)).toBe('990T');
     // Bounded in every locale and at the most digits.
     for (const locale of ['en-US', 'de-DE', 'ru-RU', 'ar-EG', 'hi-IN', 'ja-JP'])
       for (const n of [5e-324, 1e-7, 9.99e-7, 1e14, 1e15, 1e21, 1e308, -1e308])

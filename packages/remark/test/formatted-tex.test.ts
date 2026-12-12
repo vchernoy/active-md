@@ -80,3 +80,18 @@ describe('formatted math placeholders', () => {
     }
   });
 });
+
+describe('compact scientific notation in math (#402 review)', () => {
+  it('sets an exponent sign as an ordinary symbol, not a binary minus', () => {
+    const tex = (n: number, locale = 'en-US') => substitute('{{x | compact}}', [{ kind: 'value', value: n }], locale);
+    expect(tex(1.2e-7)).toContain('1.2\\text{E}{-}7');
+    expect(tex(1.2e-7, 'de-DE')).toContain('1{,}2\\text{E}{-}7');
+    // A leading minus stays a plain sign, and a positive exponent has none.
+    expect(tex(-1.2e-7)).toContain('-1.2\\text{E}{-}7');
+    expect(tex(3e20)).toContain('3\\text{E}20');
+    expect(tex(-1234567)).toContain('-1.2\\text{M}');
+    const html = katex.renderToString('{1.2\\text{E}{-}7}', katexSettings(false, 'htmlAndMathml'));
+    expect(html).not.toContain('mbin');
+  });
+});
+

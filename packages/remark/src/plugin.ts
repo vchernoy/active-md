@@ -13,7 +13,7 @@ import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-uti
 import type { InlineMath, Math } from 'mdast-util-math';
 import { toString } from 'mdast-util-to-string';
 import type { VFile } from 'vfile';
-import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth } from './tex.js';
+import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
 import { GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, type BarsTemplate, type LabelPart, type LineTemplate, type Piece } from './generator.js';
@@ -1967,7 +1967,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       // KaTeX shows only a red formula; the author also gets the reason and the place (#243). A value
       // can add a few levels (a negative number before ^ is wrapped in \left(…\right)), so also warn
       // when the formula fits now but would not for the deepest substitution.
-      if (isVisible(node) && texDepth(tex) > MAX_TEX_DEPTH) report({ message: TEX_TOO_DEEP, severity: 'error' }, at(node));
+      // A macro could build nesting or work the source doesn't show, so it is refused (#250).
+      const macro = texMacro(tex);
+      if (isVisible(node) && macro !== undefined) report({ message: texMacroMessage(macro), severity: 'error' }, at(node));
+      else if (isVisible(node) && texDepth(tex) > MAX_TEX_DEPTH) report({ message: TEX_TOO_DEEP, severity: 'error' }, at(node));
       else if (isVisible(node) && results.length && texDepth(substitute(node.value, results.map(() => ({ kind: 'value', value: DEEPEST_TEX_VALUE })), options.locale)) > MAX_TEX_DEPTH) {
         report({ message: TEX_MAY_BE_TOO_DEEP, severity: 'warning' }, at(node));
       }

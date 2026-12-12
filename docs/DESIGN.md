@@ -307,7 +307,7 @@ insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members
   positioned render error, and the runtime leaves such a group inert, as it does a group whose questions show a
   value that reads one.
 - **Controls.** Numeric controls (`:edit`, `:slider`, `:input`, radio, select) bound to an array input are
-  positioned errors. The checkbox group is the next part of #86.
+  positioned errors; its control is the checkbox group (§6, "Checkbox groups").
 
 ### 4.9 Built-in functions
 
@@ -561,6 +561,33 @@ containers keep their existing default titles.
 independent scalar controls, inventories current numeric API/host constraints and
 proposes bounded typed-selection semantics and a staged plan. Its model part is now
 implemented as array inputs (§4.8, "Array inputs"); the checkbox control follows.
+
+### Checkbox groups (#86)
+
+**Implemented (unreleased).** `:::checkbox[Group label]{input=extras}` with `::option[Label]{value=N}` children
+edits an array input (§4.8, "Array inputs"). Syntax follows radio and select: visible group and option labels
+in brackets (#85/#87, not the accessible-only bracket names of `:edit`/`:slider` from #89), the binding in
+`input=`, option values as constants, and `{{value}}` in an option label.
+
+- **Markup.** `fieldset.active-input-checkbox[data-active-input]` with a `legend` and, per option, a `label` that
+  wraps `input type=checkbox value=N` and the label text. The default's members are rendered `checked`. No
+  `name` attribute is needed, so independent mounts of one document never interact. Allowed by the existing
+  sanitizer schema (checkbox type and `checked`).
+- **Validation (positioned errors).** `input=` must name an array input; only `input=` is accepted; a nonempty
+  bracket label; 1–256 options, each `::option` with a nonempty label and a finite constant `value` only; values
+  unique (`-0` equals `0`) and within the input's range; every member of the calc default offered; groups sharing
+  an input offer the same value set (display order and labels may differ). A `:::when` that depends on the input
+  and encloses every group of it is reported, as for numeric controls.
+- **Runtime.** A toggle sets the whole selection from the group's checked boxes; the session sorts it. Peer groups
+  and dependent views update; the group being toggled is never rewritten. Public `session.set`, `initialInputs`
+  and `resetInputs()` update every group, without synthetic events. While mounted, the offered values are the
+  input's domain: a value with a member that is not an option is rejected (`choose only available options`), as
+  radio and select do for numbers. A rejected toggle (only the document-wide member cap can cause one) puts the
+  boxes back and is announced in a polite live message tied to the fieldset by `aria-describedby`. A selection
+  the browser restored (back/forward cache) is adopted unless the host restored one. `destroy()` removes the
+  listeners and messages.
+- **Not in this part.** A `bool` toggle for one independent flag, string option values, binding-local reset and
+  typed host persistence.
 
 ### Readable numeric control names (#89, 0.6.0)
 

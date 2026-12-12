@@ -12,7 +12,9 @@ export function checkWhenControls(program: Program, blocks: readonly WhenCheck[]
   const step = () => { if (++used > maxSteps) throw exhausted; };
   try {
     const problems: WhenProblem[] = [];
-    const inputs = new Set(program.inputs.map(i => i.name));
+    // Array inputs (#86) have checkbox controls too; they are not definitions, so they start their own closures.
+    const arrayInputs = (program.arrayInputs ?? []).map(i => i.name);
+    const inputs = new Set([...program.inputs.map(i => i.name), ...arrayInputs]);
     // A gate blocks an input only when it encloses every control of that input.
     const blockers = new Map<string, Set<number>>();
     for (const control of controls) {
@@ -27,6 +29,7 @@ export function checkWhenControls(program: Program, blocks: readonly WhenCheck[]
     // Definitions are in topological order. Reuse each closure instead of walking
     // the same chain separately for every condition in an untrusted document.
     const closures = new Map<string, Set<string>>();
+    for (const name of arrayInputs) { step(); closures.set(name, new Set([name])); }
     for (const def of program.definitions) {
       step();
       const found = new Set<string>();

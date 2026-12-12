@@ -5,7 +5,7 @@ import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
-import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
+import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
 import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -587,7 +587,11 @@ export function remarkActive(options: ActiveOptions = {}) {
           ],
         };
       };
-      const listOf = (rows: ElementContent[]): ElementContent => ({ type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}` }, children: rows });
+      const listOf = (rows: ElementContent[], empty = false): ElementContent => ({ type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}`, ...(empty ? { hidden: true } : {}) }, children: rows });
+      /** With show= every bar can be hidden (#372): the list is hidden then, and this status says so. Without show= there is none. */
+      const statusOf = (withShow: boolean, empty: boolean): ElementContent[] => withShow
+        ? [{ type: 'element', tagName: 'p', properties: { className: ['active-chart-status'], hidden: !empty }, children: [{ type: 'text', value: empty ? NOTHING_SHOWN : '' }] }]
+        : [];
 
       if (!segmented) {
         const items: { label: string; expression: string; compiled: ReturnType<typeof session.compile>; color: number; show?: string; showCompiled?: ReturnType<typeof session.compile>; node: LeafDirective }[] = [];
@@ -626,7 +630,8 @@ export function remarkActive(options: ActiveOptions = {}) {
           };
         });
         // Values for the server-rendered bars (added after sanitizing); the runtime recomputes them.
-        return figure(state?.kind === 'ok' ? { dataActiveBarValues: state.values.join(',') } : {}, [listOf(list)]);
+        const empty = !visible.some(Boolean);
+        return figure(state?.kind === 'ok' ? { dataActiveBarValues: state.values.join(',') } : {}, [listOf(list, empty), ...statusOf(items.some(item => item.show !== undefined), empty)]);
       }
 
       // Stacked bars: every bar has the same segments in the same order, so the chart has one legend.
@@ -682,20 +687,24 @@ export function remarkActive(options: ActiveOptions = {}) {
       const texts = state ? stackTexts(state, visible, names, stack, format, options.locale) : { totals: items.map(() => ''), parts: items.map(() => names.map(() => '')) };
       if (state?.kind === 'error') report({ message: `bar "${items[state.bar]!.label}", segment "${names[state.segment]}": ${state.message}`, severity: 'error' }, at(items[state.bar]!.segments[state.segment]!.node));
       const span = (className: string[], value: string, extra: Record<string, unknown> = {}): ElementContent => ({ type: 'element', tagName: 'span', properties: { className, ...extra }, children: [{ type: 'text', value }] });
+      // A bar with every segment hidden is hidden as a whole (#372), unless its own show= failed: the error
+      // keeps it shown with its ⚠ note, like every other show= error (#374 review).
+      const rowShown = visible.map((row, b) => row.some(Boolean) || !!barShows[b]!.problem);
       const list: ElementContent[] = items.map((item, b) => {
         const failed = state?.kind === 'error' && state.bar === b;
         // A show= that failed keeps its item shown; the bar's text says so.
         const segProblem = segShows[b]!.findIndex(s => s.problem);
         const problem = failed ? undefined : barShows[b]!.problem ?? (segProblem >= 0 ? `${names[segProblem]}: ${segShows[b]![segProblem]!.problem}` : undefined);
         return {
-          type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(barShows[b]!.hidden ? { hidden: true } : {}) }, children: [
+          type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(rowShown[b] ? {} : { hidden: true }) }, children: [
             { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }, span(['active-visually-hidden'], ': ')] },
             { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
             // The bar's text alternative, one part per segment; shown with labels=value, otherwise for screen readers only.
             { type: 'element', tagName: 'span', properties: { className: ['active-bar-parts', ...(labels === 'value' ? [] : ['active-visually-hidden'])] }, children: item.segments.map((seg, s) => span(['active-bar-part'], texts.parts[b]![s]!, {
               dataActiveSegment: seg.expression, dataActiveColor: String(segColors[s]), ...(seg.show !== undefined ? { dataActiveShow: seg.show } : {}), ...(segShows[b]![s]!.hidden ? { hidden: true } : {}),
             })) },
-            span(['active-visually-hidden'], '; total '),
+            // A total too large for a number has no text, and then no "; total" before it (#372).
+            span(['active-visually-hidden'], '; total ', state?.kind === 'ok' && rowShown[b] && !problem && !texts.totals[b] ? { hidden: true } : {}),
             span(['active-chart-share', ...(failed || problem ? ['active-error'] : labels === 'total' ? [] : ['active-visually-hidden'])], problem ? `⚠ ${problem}` : texts.totals[b]!),
           ],
         };
@@ -708,7 +717,9 @@ export function remarkActive(options: ActiveOptions = {}) {
           span(['active-chart-label'], name),
         ],
       })) };
-      figure({ dataActiveBarStack: stack, ...(state?.kind === 'ok' ? { dataActiveBarValues: state.values.map(row => row.join(',')).join(';') } : {}) }, [listOf(list), key]);
+      const empty = !rowShown.some(Boolean);
+      const withShow = items.some(item => item.show !== undefined || item.segments.some(seg => seg.show !== undefined));
+      figure({ dataActiveBarStack: stack, ...(state?.kind === 'ok' ? { dataActiveBarValues: state.values.map(row => row.join(',')).join(';') } : {}) }, [listOf(list, empty), key, ...statusOf(withShow, empty)]);
     }
 
 

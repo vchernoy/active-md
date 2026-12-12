@@ -118,3 +118,20 @@ it('toggles pie slices with show=', () => {
   set('on', '1');
   expect(host.querySelectorAll('.active-pie path')).toHaveLength(2);
 });
+
+it('reports an invalid show= from a hidden when branch once it is revealed (#366 review)', () => {
+  const md = '```calc\ninput open = 0 in 0..1\n```\n\n:edit{input=open}\n\n:::::when[open]\n::::bars[Plain]\n::bar[A]{value=1 show=missingName}\n::bar[B]{value=2}\n::::\n\n::::bars[Stacked]\n::bar[X]\n::segment[P]{value=1 show=missingName}\n::segment[Q]{value=2}\n::::\n\n::::pie[Pie]\n::slice[S]{value=1 show=missingName}\n::slice[T]{value=1}\n::::\n:::::\n';
+  const { host, set } = setup(md);
+  // The server kept each expression, so the runtime can report it.
+  expect(host.querySelectorAll('[data-active-show="missingName"]')).toHaveLength(3);
+  set('open', '1');
+  const plain = host.querySelectorAll<HTMLElement>('.active-bars-list')[0]!.querySelectorAll<HTMLElement>(':scope > li');
+  expect(plain[0]!.hidden).toBe(false);
+  expect(plain[0]!.textContent).toContain('⚠ show:');
+  const stackedBar = host.querySelectorAll<HTMLElement>('.active-bars-list')[1]!.querySelector<HTMLElement>(':scope > li')!;
+  expect(stackedBar.hidden).toBe(false);
+  expect(stackedBar.textContent).toMatch(/⚠ P: show: unknown/);
+  const slice = host.querySelectorAll<HTMLElement>('[data-active-show="missingName"]')[2]!;
+  expect(slice.hidden).toBe(false);
+  expect(slice.textContent).toContain('⚠ show:');
+});

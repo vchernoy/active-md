@@ -383,6 +383,8 @@
 @supports not (grid-template-columns: subgrid) {
   .active-doc .active-bars-up .active-bars-list { display: flex; align-items: flex-start; }
   .active-doc .active-bars-up .active-bars-list > .active-chart-item { display: flex; flex-direction: column; align-items: stretch; flex: 0 0 5rem; margin: 0; }
+  /* The flex rule above is more specific than the shared [hidden] rule (#366 review). */
+  .active-doc .active-bars-up .active-bars-list > .active-chart-item[hidden] { display: none; }
   .active-doc .active-bars-up .active-bars-list .active-chart-share { order: 1; }
   .active-doc .active-bars-up .active-bar-track { order: 2; height: 11rem; }
   .active-doc .active-bars-up .active-bars-list .active-chart-label { order: 3; }

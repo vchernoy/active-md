@@ -435,8 +435,10 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (diagnostic && shown) return fail(`slice "${name}": ${diagnostic.message}`);
         // show= (#364): a falsy value leaves the slice out of the pie, the legend and the text.
         const rawShow = slice.attributes?.show;
-        const show = rawShow === undefined ? undefined : liveAttribute(rawShow, `slice "${name}" show`);
-        if (typeof show === 'string' && (shown || !rawShow?.trim())) return fail(show);
+        const checked = rawShow === undefined ? undefined : liveAttribute(rawShow, `slice "${name}" show`);
+        if (typeof checked === 'string' && (shown || !rawShow?.trim())) return fail(checked);
+        // Hidden `when`: keep an invalid expression for the runtime to report when revealed (#366 review).
+        const show = typeof checked === 'string' ? session.compile(rawShow!.trim(), 'value') : checked;
         items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, explicit), ...(show && typeof show !== 'string' ? { show: rawShow!.trim(), showCompiled: show } : {}), node: slice });
       }
       const shows = items.map(item => {
@@ -546,7 +548,9 @@ export function remarkActive(options: ActiveOptions = {}) {
       const showOf = (raw: string | null | undefined, what: string) => {
         if (raw === undefined) return undefined;
         const compiled = liveAttribute(raw, `${what} show`);
-        return typeof compiled === 'string' && !shown && raw?.trim() ? undefined : compiled;
+        // Inside a hidden `when` the error isn't reported yet, but the expression is kept, so the runtime
+        // reports it (and keeps the item shown) once the branch is revealed (#366 review).
+        return typeof compiled === 'string' && !shown && raw?.trim() ? session.compile(raw.trim(), 'value') : compiled;
       };
       /** Evaluates a show= attribute: falsy hides; an error keeps the item shown and is reported at its line. */
       const evaluateShow = (compiled: ReturnType<typeof session.compile> | undefined, what: string, at_: { position?: Root['position'] }): { hidden: boolean; problem?: string } => {

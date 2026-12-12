@@ -287,3 +287,27 @@ describe('stacked and vertical bars in the plugin (#364)', () => {
     expect(fig.querySelector('svg')).toBeNull();
   });
 });
+
+describe('show= inside a hidden when (#366 review)', () => {
+  it('keeps an invalid expression for the runtime without reporting it yet', () => {
+    const md = '```calc\ninput open = 0 in 0..1\n```\n\n:::::when[open]\n::::bars[B]\n::bar[A]{value=1 show=missingName}\n::::\n\n::::pie[P]\n::slice[S]{value=1 show=missingName}\n::slice[T]{value=1}\n::::\n:::::\n';
+    const { html, messages } = renderActive(md, { locale: 'en-US' });
+    expect(messages.filter(m => m.severity === 'error')).toEqual([]);
+    expect(doc(html).querySelectorAll('[data-active-show="missingName"]')).toHaveLength(2);
+  });
+
+  it('still reports it when the chart is visible', () => {
+    const { messages } = renderActive('::::bars[B]\n::bar[A]{value=1 show=missingName}\n::::\n', { locale: 'en-US' });
+    expect(messages.some(m => /missingName/.test(m.message))).toBe(true);
+  });
+});
+
+describe('vertical fallback without subgrid (#366 review)', () => {
+  it('keeps hidden columns hidden inside the @supports fallback', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../../runtime/style.css', import.meta.url), 'utf8');
+    const fallback = css.slice(css.indexOf('@supports not (grid-template-columns: subgrid) {\n  .active-doc .active-bars-up'));
+    const block = fallback.slice(0, fallback.indexOf('\n}\n'));
+    expect(block).toMatch(/\.active-chart-item\[hidden\]\s*\{\s*display:\s*none;?\s*\}/);
+  });
+});

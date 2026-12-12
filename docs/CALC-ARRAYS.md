@@ -1,6 +1,6 @@
 # Calc arrays, lambdas and types: research note
 
-Status: **research**, except phase 1, which is **implemented (unreleased, #376)**; see
+Status: **research**, except phase 1, which is **implemented in 0.23.0 (#376)**; see
 "Phase 1: arrays of numbers" below. The rest of the note looks at how arrays
 (#108) and lambdas can be type-checked without annotations, when an array holds values of
 different types and a function or lambda is applied to each element. It builds on records
@@ -207,7 +207,7 @@ zero today:
 
 ## Phase 1: arrays of numbers
 
-Implemented, unreleased (#376). It is the part of the first slice below that the open questions
+Implemented in 0.23.0 (#376). It is the part of the first slice below that the open questions
 in #108 (indexing base, patterns, data sources, sorting without lambdas) don't affect.
 
 ```calc

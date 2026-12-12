@@ -4,7 +4,7 @@ import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
-import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
+import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
 import { DEFAULT_LIMITS, ROW, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
@@ -13,7 +13,7 @@ import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-uti
 import type { InlineMath, Math } from 'mdast-util-math';
 import { toString } from 'mdast-util-to-string';
 import type { VFile } from 'vfile';
-import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth } from './tex.js';
+import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
 import { GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, type BarsTemplate, type LabelPart, type LineTemplate, type Piece } from './generator.js';
@@ -43,8 +43,11 @@ const CALLOUTS: Record<string, string> = {
 };
 
 type Directive = TextDirective | LeafDirective | ContainerDirective;
-/** A chart title or item label (#240): its current text, an identity for comparisons, and its markup. */
-type ChartLabel = { text: string; key: string; content: ElementContent[] };
+/**
+ * A chart title or item label (#240): its current text (for text alternatives), its name in messages (a live label's
+ * source, #392), an identity for comparisons, and its markup.
+ */
+type ChartLabel = { text: string; name: string; key: string; content: ElementContent[] };
 type ControlDirective = Directive;
 
 const isChoice = (node: { type: string; name?: string }) => node.type === 'containerDirective' && (node.name === 'select' || node.name === 'radio');
@@ -126,6 +129,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
     let labelExpressions = 0;
     let gridCells = 0;
+    let numberlineItems = 0;
     let barItems = 0;
     let tableCells = 0;
     const boundSeeds = new Set<string>();
@@ -441,7 +445,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor);
         if (typeof explicit === 'string') return fail(explicit);
         const sliceLabel = chartLabel(slice, shown);
-        const name = sliceLabel.text;
+        const name = sliceLabel.name;
         if (!sliceLabel.content.length) return fail('each slice needs a nonempty bracket label');
         const compiled = session.compile(raw.trim(), 'value');
         const diagnostic = compiled.diagnostics[0];
@@ -616,7 +620,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor, 'bar');
           if (typeof explicit === 'string') return fail(explicit);
           const barLabel = chartLabel(row, shown);
-          const name = barLabel.text;
+          const name = barLabel.name;
           if (!barLabel.content.length) return fail('each bar needs a nonempty bracket label');
           const compiled = session.compile(raw.trim(), 'value');
           const diagnostic = compiled.diagnostics[0];
@@ -652,6 +656,9 @@ export function remarkActive(options: ActiveOptions = {}) {
       // Stacked bars: every bar has the same segments in the same order, so the chart has one legend.
       type Compiled = ReturnType<typeof session.compile>;
       const names: string[] = [];
+      /** Segment names for messages, and the label source of bar 0's segments, which later bars are compared with (#392). */
+      const segNames: string[] = [];
+      const sources: string[] = [];
       const keys: string[] = [];
       const nameContent: ElementContent[][] = [];
       const colors: (number | undefined)[] = [];
@@ -659,7 +666,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const items: { label: string; content: ElementContent[]; show?: string; showCompiled?: Compiled; node: LeafDirective; segments: { expression: string; compiled: Compiled; show?: string; showCompiled?: Compiled; node: LeafDirective }[] }[] = [];
       for (const [b, { bar, segments }] of groups.entries()) {
         const barLabel = chartLabel(bar, shown);
-        const name = barLabel.text;
+        const name = barLabel.name;
         if (!barLabel.content.length) return failAt(bar, 'each bar needs a nonempty bracket label');
         if (!segments.length) return failAt(bar, `bar "${name}" has no ::segment lines; in a stacked chart every bar needs them`);
         if (bar.attributes?.value !== undefined) return failAt(bar, `bar "${name}" has value= and ::segment lines; give one or the other`);
@@ -671,16 +678,22 @@ export function remarkActive(options: ActiveOptions = {}) {
         for (const [s, seg] of segments.entries()) {
           const raw = seg.attributes?.value;
           if (!raw?.trim() || Object.keys(seg.attributes ?? {}).some(key => !['value', 'color', 'show'].includes(key))) return failAt(seg, 'each segment needs value= with a calc expression, and optionally color= and show=');
-          const segment = chartLabel(seg, shown);
-          const segLabel = segment.text;
-          if (!segment.content.length) return failAt(seg, 'each segment needs a nonempty bracket label');
+          // Only bar 0's segment labels are rendered (the legend). A later bar's label with the same source is the
+          // same label, so it isn't evaluated, charged to the label budget or reported again (#392).
+          const source = labelSource(seg, file).trim();
+          const same = b > 0 && s < sources.length && sources[s] === source;
+          const segment = same ? undefined : chartLabel(seg, shown);
+          const segLabel = segment ? segment.name : segNames[s]!;
+          if (segment && !segment.content.length) return failAt(seg, 'each segment needs a nonempty bracket label');
           if (b === 0) {
-            if (keys.includes(segment.key)) return failAt(seg, `segment "${segLabel}" appears twice in bar "${name}"; the segments of a bar need different labels`);
-            names.push(segLabel);
-            keys.push(segment.key);
-            nameContent.push(segment.content);
-          } else if (keys[s] !== segment.key || segments.length !== names.length) {
-            return failAt(keys[s] === segment.key ? bar : seg, `bar "${name}" must have the same segments as bar "${items[0]!.label}", in the same order (${names.join(', ')}), so the chart has one legend`);
+            if (keys.includes(segment!.key)) return failAt(seg, `segment "${segLabel}" appears twice in bar "${name}"; the segments of a bar need different labels`);
+            names.push(segment!.text);
+            segNames.push(segLabel);
+            sources.push(source);
+            keys.push(segment!.key);
+            nameContent.push(segment!.content);
+          } else if ((segment && keys[s] !== segment.key) || segments.length !== names.length) {
+            return failAt(!segment || keys[s] === segment.key ? bar : seg, `bar "${name}" must have the same segments as bar "${items[0]!.label}", in the same order (${segNames.join(', ')}), so the chart has one legend`);
           }
           const rawColor = seg.attributes?.color;
           const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor, 'segment');
@@ -702,11 +715,11 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (!charge(items.length * names.length)) return;
       const segColors = names.map((_, s) => sliceColor(s, colors[s]));
       const barShows = items.map(item => evaluateShow(item.showCompiled, `bar "${item.label}"`, item.node));
-      const segShows = items.map(item => item.segments.map((seg, s) => evaluateShow(seg.showCompiled, `bar "${item.label}", segment "${names[s]}"`, seg.node)));
+      const segShows = items.map(item => item.segments.map((seg, s) => evaluateShow(seg.showCompiled, `bar "${item.label}", segment "${segNames[s]}"`, seg.node)));
       const visible = items.map((_, b) => segShows[b]!.map(s => !barShows[b]!.hidden && !s.hidden));
       const state = shown ? stackState(items.map(item => item.segments.map(seg => seg.compiled.evaluate())), visible, stack) : undefined;
       const texts = state ? stackTexts(state, visible, names, stack, format, options.locale) : { totals: items.map(() => ''), parts: items.map(() => names.map(() => '')) };
-      if (state?.kind === 'error') report({ message: `bar "${items[state.bar]!.label}", segment "${names[state.segment]}": ${state.message}`, severity: 'error' }, at(items[state.bar]!.segments[state.segment]!.node));
+      if (state?.kind === 'error') report({ message: `bar "${items[state.bar]!.label}", segment "${segNames[state.segment]}": ${state.message}`, severity: 'error' }, at(items[state.bar]!.segments[state.segment]!.node));
       const span = (className: string[], value: string, extra: Record<string, unknown> = {}): ElementContent => ({ type: 'element', tagName: 'span', properties: { className, ...extra }, children: [{ type: 'text', value }] });
       // A bar with every segment hidden is hidden as a whole (#372), unless its own show= failed: the error
       // keeps it shown with its ⚠ note, like every other show= error (#374 review).
@@ -921,7 +934,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         max = parsed;
       }
       const heading = chartTitle(node, shown);
-      const title = heading.text;
+      // The title in messages is a live title's source (#392); the list's aria-label has its current text.
+      const title = heading.name;
       if (!heading.content.length) return fail('bars needs a nonempty bracket title, e.g. :::bars[Monthly costs]');
       // The template's label: text with live {{expr | fmt}} placeholders that read row.
       const label: LabelPart[] = [];
@@ -1021,7 +1035,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         },
         hChildren: [
           caption(heading),
-          { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}`, ...(built?.empty ? { hidden: true } : {}) }, children: (built?.items ?? []).map(toHast) },
+          { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${heading.text}`, ...(built?.empty ? { hidden: true } : {}) }, children: (built?.items ?? []).map(toHast) },
           ...(segmented ? [{ type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-key'], ariaHidden: 'true' }, children: key } as ElementContent] : []),
           { type: 'element', tagName: 'p', properties: { className: ['active-chart-status'], hidden: !built?.status }, children: [{ type: 'text', value: built?.status ?? '' }] },
         ],
@@ -1064,17 +1078,18 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (attrs.x !== undefined && !attrs.x?.trim()) return fail('x needs a calc expression over row, e.g. x=row.year');
       if (attrs.xlabel !== undefined && !attrs.xlabel?.trim()) return fail('xlabel needs text, e.g. xlabel=Year');
       const heading = chartTitle(node, shown);
-      const title = heading.text;
+      // The title in messages: a live title's source (#392).
+      const title = heading.name;
       if (!heading.content.length) return fail('line needs a nonempty bracket title, e.g. :::line[Balance over time]');
       const lines = node.children.slice(1);
-      const series: (LineTemplate['series'][number] & { key: string; content: ElementContent[]; node: LeafDirective; showCompiled?: ReturnType<typeof session.compile> })[] = [];
+      const series: (LineTemplate['series'][number] & { name: string; key: string; content: ElementContent[]; node: LeafDirective; showCompiled?: ReturnType<typeof session.compile> })[] = [];
       for (const child of lines) {
         if (child.type !== 'leafDirective' || child.name !== 'series') return fail('line children must be ::series[Label]{value=expression}', child);
         if (series.length >= MAX_SERIES) return fail(`a line chart has at most ${MAX_SERIES} series`, child);
         const a = child.attributes ?? {};
         if (!a.value?.trim() || Object.keys(a).some(key => !['value', 'color', 'show'].includes(key))) return fail('each series needs value= with a calc expression over row, and optionally color= and show=', child);
         const seriesLabel = chartLabel(child, shown);
-        const name = seriesLabel.text;
+        const name = seriesLabel.name;
         if (!seriesLabel.content.length) return fail('each series needs a nonempty bracket label, e.g. ::series[Balance]{value=row.balance}', child);
         if (series.some(x => x.key === seriesLabel.key)) return fail(`series "${name}" appears twice; the series of a line chart need different labels`, child);
         const explicit = a.color === undefined || a.color === null ? undefined : parseSliceColor(a.color, 'series');
@@ -1085,7 +1100,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (typeof compiled === 'string') return fail(compiled, child);
           showCompiled = compiled;
         }
-        series.push({ label: name, key: seriesLabel.key, content: seriesLabel.content, value: a.value.trim(), color: sliceColor(series.length, explicit), ...(a.show !== undefined ? { show: (a.show ?? '').trim() } : {}), node: child, ...(showCompiled ? { showCompiled } : {}) });
+        series.push({ label: seriesLabel.text, name, key: seriesLabel.key, content: seriesLabel.content, value: a.value.trim(), color: sliceColor(series.length, explicit), ...(a.show !== undefined ? { show: (a.show ?? '').trim() } : {}), node: child, ...(showCompiled ? { showCompiled } : {}) });
       }
       if (!series.length) return fail('line needs 1 to 8 ::series[Label]{value=expression} lines');
       const t: LineTemplate = { ...(attrs.x !== undefined ? { x: attrs.x!.trim() } : {}), series: series.map(({ label, value, color, show }) => ({ label, value, color, ...(show !== undefined ? { show } : {}) })) };
@@ -1095,7 +1110,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const cellProblem = rows.problems.find(p => typeof p.part === 'number');
       if (cellProblem) {
         const i = (cellProblem.part as number) - (t.x !== undefined ? 1 : 0);
-        return i < 0 ? fail(`line "${title}", x: ${cellProblem.diagnostic.message}`) : fail(`line "${title}", series "${series[i]!.label}": ${cellProblem.diagnostic.message}`, series[i]!.node);
+        return i < 0 ? fail(`line "${title}", x: ${cellProblem.diagnostic.message}`) : fail(`line "${title}", series "${series[i]!.name}": ${cellProblem.diagnostic.message}`, series[i]!.node);
       }
       // The data table is most of the HTML: charged like a generated table, x plus one column per series.
       const cost = rowCapacity(gen.limit, gen.every) * (series.length + 1);
@@ -1113,7 +1128,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         reportRows(node, `line "${title}"`, result, gen.limit, gen.until !== undefined);
         for (const p of built!.problems) {
           if (p.kind === 'x') report({ message: `line "${title}", x (row ${p.row + 1}): ${p.message}`, severity: 'error' }, at(node));
-          else report({ message: `line "${title}", series "${series[p.series]!.label}"${p.kind === 'show' ? ': show' : ` (row ${p.row + 1})`}: ${p.message}`, severity: 'error' }, at(series[p.series]!.node));
+          else report({ message: `line "${title}", series "${series[p.series]!.name}"${p.kind === 'show' ? ': show' : ` (row ${p.row + 1})`}: ${p.message}`, severity: 'error' }, at(series[p.series]!.node));
         }
       }
       const isShown = (s: number) => !built || built.shown[s];
@@ -1183,7 +1198,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     /** A chart's title from its container's bracket label, with live values (#240); empty without one. */
     function chartTitle(node: ContainerDirective, shown: boolean): ChartLabel {
       const label = node.children[0];
-      return label?.type === 'paragraph' && label.data?.directiveLabel ? chartLabel(label, shown) : { text: '', key: '', content: [] };
+      return label?.type === 'paragraph' && label.data?.directiveLabel ? chartLabel(label, shown) : { text: '', name: '', key: '', content: [] };
     }
 
     /**
@@ -1242,6 +1257,14 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (row.name === 'point') points++;
         items.push({ label: name, kind: row.name, exprs, color, results });
       }
+      // Charged only for a number line that renders, like grid cells; reported even in a hidden branch.
+      const cost = ticks.length + items.length;
+      if (numberlineItems + cost > MAX_NUMBERLINE_ITEMS) {
+        const message = `document exceeds ${MAX_NUMBERLINE_ITEMS} number-line ticks and marks in total`;
+        if (!shown) report({ message, severity: 'error' }, at(node));
+        return fail(message);
+      }
+      numberlineItems += cost;
       let error: { index: number; message: string } | undefined;
       for (const [index, item] of items.entries()) {
         const bad = item.results.find(r => r.kind === 'error' || !Number.isFinite(r.value));
@@ -1642,9 +1665,10 @@ export function remarkActive(options: ActiveOptions = {}) {
      * A chart title or item label (#240). Without live values it is exactly controlLabel's text. With a
      * :value[expr]{format=…} or a non-constant {{expr | format}} the label is taken as written (as labels with
      * {{…}} are), constant placeholders are filled in, and each live value is the span a flow label uses for
-     * its placeholders, so the runtime's value views update it. `text` is the current text (for messages and
-     * text alternatives), `key` identifies the label for duplicate and same-segments checks, and `content` is
-     * the label's markup: text nodes and live spans, never HTML from the label.
+     * its placeholders, so the runtime's value views update it. `text` is the current text (for text
+     * alternatives), `name` is the label in messages (a live label's source, #392), `key` identifies the label for
+     * duplicate and same-segments checks, and `content` is the label's markup: text nodes and live spans, never HTML
+     * from the label.
      */
     function chartLabel(node: LeafDirective | Paragraph, shown: boolean): ChartLabel {
       const values: TextDirective[] = [];
@@ -1652,7 +1676,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const source = labelSource(node, file);
       if (!values.length && !(source.includes('{{') && hasLivePlaceholder(source))) {
         const text = controlLabel(node).trim();
-        return { text, key: text, content: text ? [{ type: 'text', value: text }] : [] };
+        return { text, name: text, key: text, content: text ? [{ type: 'text', value: text }] : [] };
       }
       // Controls (:slider, :edit …) still cannot run inside a label.
       const directive = nestedLabelControl(node, true);
@@ -1662,7 +1686,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           severity: 'warning',
         }, at(directive));
       }
-      const plain = (text: string): ChartLabel => ({ text, key: text, content: text ? [{ type: 'text', value: text }] : [] });
+      const plain = (text: string): ChartLabel => ({ text, name: text, key: text, content: text ? [{ type: 'text', value: text }] : [] });
       const fail = (message: string): ChartLabel => {
         report({ message: `chart label: ${message}`, severity: 'error' }, at(node));
         return plain(source.trim());
@@ -1720,7 +1744,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         const problem2 = Object.keys(attrs).some(key => key !== 'format') ? 'a :value in a chart label accepts only format'
           : typeof format === 'string' ? format : compiled.diagnostics[0]?.message;
         if (problem2) {
-          if (shown) report({ message: `chart label: ${problem2}`, severity: 'error' }, at(v));
+          // Reported whether or not the chart is shown, like an invalid {{…}}: it doesn't depend on values (#392).
+          report({ message: `chart label: ${problem2}`, severity: 'error' }, at(v));
           parts.push({ type: 'element', tagName: 'span', properties: { className: ['active-error'] }, children: [{ type: 'text', value: `⚠ ${problem2}` }] });
           continue;
         }
@@ -1741,7 +1766,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         else content.push({ type: 'text', value: part });
       }
       const text = content.map(c => (c.type === 'text' ? c.value : c.type === 'element' ? c.children.map(t => (t.type === 'text' ? t.value : '')).join('') : '')).join('');
-      return { text, key: `\u0000${source.trim()}`, content };
+      return { text, name: source.trim(), key: `\u0000${source.trim()}`, content };
     }
 
     /** Whether a label's source has a {{…}} placeholder that is valid and not a constant: a live value. */
@@ -1942,7 +1967,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       // KaTeX shows only a red formula; the author also gets the reason and the place (#243). A value
       // can add a few levels (a negative number before ^ is wrapped in \left(…\right)), so also warn
       // when the formula fits now but would not for the deepest substitution.
-      if (isVisible(node) && texDepth(tex) > MAX_TEX_DEPTH) report({ message: TEX_TOO_DEEP, severity: 'error' }, at(node));
+      // A macro could build nesting or work the source doesn't show, so it is refused (#250).
+      const macro = texMacro(tex);
+      if (isVisible(node) && macro !== undefined) report({ message: texMacroMessage(macro), severity: 'error' }, at(node));
+      else if (isVisible(node) && texDepth(tex) > MAX_TEX_DEPTH) report({ message: TEX_TOO_DEEP, severity: 'error' }, at(node));
       else if (isVisible(node) && results.length && texDepth(substitute(node.value, results.map(() => ({ kind: 'value', value: DEEPEST_TEX_VALUE })), options.locale)) > MAX_TEX_DEPTH) {
         report({ message: TEX_MAY_BE_TOO_DEEP, severity: 'warning' }, at(node));
       }

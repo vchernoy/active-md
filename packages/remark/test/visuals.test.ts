@@ -137,6 +137,37 @@ it('reports number line errors with positions', () => {
   expect(d.querySelector('svg')).toBeNull();
 });
 
+it('limits number-line ticks and marks per document, in source order (#355)', () => {
+  // 50 ticks and 1 point: 51 each, 39 of them use 1989 of the 2000.
+  const big = (i: number) => `:::numberline[L${i}]{min=0 max=49 ticks=1}\n::point[p]{value=guess}\n:::`;
+  const lines = Array.from({ length: 39 }, (_, i) => big(i)).join('\n\n');
+  const points = (n: number) => Array.from({ length: n }, (_, i) => `::point[p${i}]{value=guess}`).join('\n');
+  // 2 end ticks and 9 points: exactly the remaining 11.
+  const full = `${lines}\n\n:::numberline[Last]{min=0 max=1}\n${points(9)}\n:::`;
+  expect(errors(full)).toEqual([]);
+  expect(doc(render(full).html).querySelectorAll('figure.active-numberline svg')).toHaveLength(40);
+  const r = render(`${full}\n\n:::numberline[Over]{min=0 max=1}\n::point[p]{value=guess}\n:::\n`);
+  const msgs = r.messages.filter(m => m.severity === 'error');
+  expect(msgs.map(m => m.message)).toEqual(['document exceeds 2000 number-line ticks and marks in total']);
+  // The document starts at line 9; 39 lines of 4, then Last (12 lines with its blank) and Over.
+  expect(msgs[0]!.line).toBe(9 + 39 * 4 + 12);
+  const d = doc(r.html);
+  expect(d.querySelectorAll('figure.active-numberline')).toHaveLength(40);
+  expect(d.querySelector('.active-error')!.textContent).toBe('⚠ document exceeds 2000 number-line ticks and marks in total');
+  // A number line refused for another reason uses none of the budget.
+  const refused = Array.from({ length: 40 }, (_, i) => `:::numberline[R${i}]{min=0 max=49 ticks=1 step=1}\n::point[p]{value=guess}\n:::`).join('\n\n');
+  expect(errors(`${refused}\n\n${full}`)).toEqual(Array(40).fill('numberline accepts only min, max, ticks and format'));
+});
+
+it('reports the number-line budget even in a hidden branch, at the number line', () => {
+  const lines = Array.from({ length: 40 }, (_, i) => `:::numberline[L${i}]{min=0 max=49 ticks=1}\n::point[p]{value=guess}\n:::`).join('\n\n');
+  const r = render(`::::when[a > 5]\n${lines}\n::::\n`);
+  const msgs = r.messages.filter(m => m.severity === 'error');
+  expect(msgs.map(m => m.message)).toEqual(['document exceeds 2000 number-line ticks and marks in total']);
+  // The when is at line 9, so the 40th number line starts at 10 + 39 * 4.
+  expect(msgs[0]!.line).toBe(10 + 39 * 4);
+});
+
 /* Meters (#168) */
 
 it('renders a native meter with its value as text', () => {

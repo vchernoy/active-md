@@ -3,7 +3,7 @@ import type { Element, ElementContent, Root } from 'hast';
 import katex from 'katex';
 import type { VFile } from 'vfile';
 import { renderKatex, type MathOutput } from './tex.js';
-import { barLayout, barSvg, pieSvg, sliceColor } from './chart.js';
+import { barSvg, pieSvg, shownBarLayout, sliceColor, stackLayout, stackSvg, type BarDirection, type BarStack } from './chart.js';
 import { flowSvg, parseFlowEdges, parseFlowSize } from './flow.js';
 
 export type KatexOptions = { output?: MathOutput };
@@ -83,21 +83,43 @@ export function rehypeActiveKatex(options: KatexOptions = {}) {
   };
 }
 
-/** Bar charts (#160): one SVG per row, from the strictly parsed values and max only. */
+/** Bar charts (#160, #364): one SVG per row, from the strictly parsed values and max only. Hidden rows and segments aren't drawn. */
 function drawBars(figure: Element): void {
   const raw = figure.properties.dataActiveBarValues;
-  const values = typeof raw === 'string' && raw ? raw.split(',').map(Number) : [];
   const rawMax = figure.properties.dataActiveBarMax;
   const max = typeof rawMax === 'string' && rawMax ? Number(rawMax) : undefined;
-  if (!values.length || !values.every(Number.isFinite) || (max !== undefined && !(Number.isFinite(max) && max > 0))) return;
+  if (typeof raw !== 'string' || !raw || (max !== undefined && !(Number.isFinite(max) && max > 0))) return;
+  const direction: BarDirection = figure.properties.dataActiveBarDirection === 'up' ? 'up' : 'right';
+  const rawStack = figure.properties.dataActiveBarStack;
   const list = figure.children.find((c): c is Element => c.type === 'element' && c.tagName === 'ul');
   const rows = list?.children.filter((c): c is Element => c.type === 'element' && c.tagName === 'li') ?? [];
-  if (rows.length !== values.length) return;
-  const layout = barLayout(values, max);
-  rows.forEach((row, i) => {
-    const track = row.children.find((c): c is Element => c.type === 'element' && Array.isArray(c.properties.className) && c.properties.className.includes('active-bar-track'));
-    const color = Number(row.properties.dataActiveBarColor);
-    if (track) track.children = [{ type: 'raw', value: barSvg(layout.bars[i]!, sliceColor(0, color), layout.zero) } as unknown as ElementContent];
+  const isElement = (c: ElementContent): c is Element => c.type === 'element';
+  const hasClass = (c: Element, name: string) => Array.isArray(c.properties.className) && c.properties.className.includes(name);
+  const track = (row: Element) => row.children.find((c): c is Element => isElement(c) && hasClass(c, 'active-bar-track'));
+  if (rawStack === undefined) {
+    const values = raw.split(',').map(Number);
+    if (!values.every(Number.isFinite) || rows.length !== values.length) return;
+    const layout = shownBarLayout(values, max, rows.map(row => !row.properties.hidden));
+    rows.forEach((row, i) => {
+      const color = Number(row.properties.dataActiveBarColor);
+      const box = track(row);
+      const bar = layout.bars[i];
+      if (box && bar) box.children = [{ type: 'raw', value: barSvg(bar, sliceColor(0, color), layout.zero, direction) } as unknown as ElementContent];
+    });
+    return;
+  }
+  const stack: BarStack = rawStack === 'percent' ? 'percent' : 'sum';
+  const values = raw.split(';').map(bar => bar.split(',').map(Number));
+  const segments = rows.map(row => row.children.find((c): c is Element => isElement(c) && hasClass(c, 'active-bar-parts'))?.children.filter(isElement) ?? []);
+  if (rows.length !== values.length || values.some((bar, b) => bar.length !== segments[b]!.length || !bar.every(Number.isFinite))) return;
+  if (stack === 'percent' && values.some(bar => bar.some(v => v < 0))) return;
+  const shown = rows.map((row, b) => segments[b]!.map(seg => !row.properties.hidden && !seg.properties.hidden));
+  const layout = stackLayout(values, shown, stack, max);
+  rows.forEach((row, b) => {
+    const box = track(row);
+    if (!box || row.properties.hidden) return;
+    const parts = layout.bars[b]!.map(part => ({ ...part, color: sliceColor(part.segment, Number(segments[b]![part.segment]!.properties.dataActiveColor)) }));
+    box.children = [{ type: 'raw', value: stackSvg(parts, layout.zero, direction) } as unknown as ElementContent];
   });
 }
 

@@ -5,7 +5,7 @@ import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
-import { BAR_LABELS, MAX_BARS, MAX_SLICES, PIE_LABELS, barLayout, barState, barTexts, parseSliceColor, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from './chart.js';
+import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
 import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -123,6 +123,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
     let labelExpressions = 0;
     let gridCells = 0;
+    let barItems = 0;
     const boundSeeds = new Set<string>();
     for (const node of submitNodes) {
       const seed = node.attributes?.seed;
@@ -419,11 +420,11 @@ export function remarkActive(options: ActiveOptions = {}) {
       const slices = node.children.slice(1);
       if (!slices.length || slices.length > MAX_SLICES) return fail(`pie needs 1 to ${MAX_SLICES} slices`);
       const shown = isVisible(node);
-      const items: { label: string; expression: string; result: Result; color: number }[] = [];
+      const items: { label: string; expression: string; result: Result; color: number; show?: string; showCompiled?: ReturnType<typeof session.compile>; node: LeafDirective }[] = [];
       for (const slice of slices) {
         if (slice.type !== 'leafDirective' || slice.name !== 'slice') return fail('pie children must be ::slice[label]{value=expression}');
         const raw = slice.attributes?.value;
-        if (!raw?.trim() || Object.keys(slice.attributes ?? {}).some(key => key !== 'value' && key !== 'color')) return fail('each slice needs value= with a calc expression, and optionally color=');
+        if (!raw?.trim() || Object.keys(slice.attributes ?? {}).some(key => !['value', 'color', 'show'].includes(key))) return fail('each slice needs value= with a calc expression, and optionally color= and show=');
         const rawColor = slice.attributes?.color;
         const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor);
         if (typeof explicit === 'string') return fail(explicit);
@@ -432,19 +433,36 @@ export function remarkActive(options: ActiveOptions = {}) {
         const compiled = session.compile(raw.trim(), 'value');
         const diagnostic = compiled.diagnostics[0];
         if (diagnostic && shown) return fail(`slice "${name}": ${diagnostic.message}`);
-        items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, explicit) });
+        // show= (#364): a falsy value leaves the slice out of the pie, the legend and the text.
+        const rawShow = slice.attributes?.show;
+        const checked = rawShow === undefined ? undefined : liveAttribute(rawShow, `slice "${name}" show`);
+        if (typeof checked === 'string' && (shown || !rawShow?.trim())) return fail(checked);
+        // Hidden `when`: keep an invalid expression for the runtime to report when revealed (#366 review).
+        const show = typeof checked === 'string' ? session.compile(rawShow!.trim(), 'value') : checked;
+        items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, explicit), ...(show && typeof show !== 'string' ? { show: rawShow!.trim(), showCompiled: show } : {}), node: slice });
       }
-      const state = shown ? pieState(items.map(item => item.result)) : { kind: 'empty' as const };
-      const text = shown ? pieTexts(state, items.length, labels, share, format, options.locale) : { texts: items.map(() => ''), status: '' };
+      const shows = items.map(item => {
+        const r = shown ? item.showCompiled?.evaluate() : undefined;
+        if (r?.kind !== 'error') return { hidden: !shownBy(r) };
+        report({ message: `slice "${item.label}": show: ${r.message}`, severity: 'error' }, at(item.node));
+        return { hidden: false, problem: `show: ${r.message}` };
+      });
+      const visible = shows.map(s => !s.hidden);
+      const state = shown ? pieState(items.map(item => item.result), visible) : { kind: 'empty' as const };
+      const text = shown ? pieTexts(state, items.length, labels, share, format, options.locale, visible) : { texts: items.map(() => ''), status: '' };
       if (state.kind === 'error') report({ message: `slice "${items[state.index]!.label}": ${state.message}`, severity: 'error' }, at(slices[state.index]!));
       node.children = [];
-      const legend: ElementContent[] = items.map((item, i) => ({
-        type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveSlice: item.expression }, children: [
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${item.color}`] }, children: [] },
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(state.kind === 'error' && state.index === i ? ['active-error'] : [])] }, children: [{ type: 'text', value: text.texts[i]! }] },
-        ],
-      }));
+      const legend: ElementContent[] = items.map((item, i) => {
+        const failed = state.kind === 'error' && state.index === i;
+        const problem = !failed && shows[i]!.problem;
+        return {
+          type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveSlice: item.expression, ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(shows[i]!.hidden ? { hidden: true } : {}) }, children: [
+            { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${item.color}`] }, children: [] },
+            { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
+            { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(failed || problem ? ['active-error'] : [])] }, children: [{ type: 'text', value: problem ? `⚠ ${problem}` : text.texts[i]! }] },
+          ],
+        };
+      });
       node.data = {
         hName: 'figure',
         hProperties: {
@@ -466,25 +484,42 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /**
-     * :::bars[Title]{labels=… format=… max=…} with ::bar[Label]{value=expr color=N} children (#160).
-     * Horizontal bars on one scale, one list row per bar (label, bar, value): the list is the text
-     * alternative, and each row's SVG is added after sanitizing, from numbers only.
+     * :::bars[Title]{labels=… format=… max=… direction=… stack=…} (#160, #364). A plain bar is
+     * ::bar[Label]{value=expr color=N show=expr}; a stacked bar is a ::bar[Label]{show=expr} line followed by its
+     * ::segment[Label]{value=expr color=N show=expr} lines, up to the next ::bar. One list row per bar (label, bar,
+     * value): the list is the text alternative, and each row's SVG is added after sanitizing, from numbers only.
      */
     function bars(node: ContainerDirective): void {
       const attrs = node.attributes ?? {};
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(attrs).some(key => !['labels', 'format', 'max'].includes(key))) return fail('bars accepts only labels, format and max');
-      const labels = (attrs.labels ?? 'value') as BarLabels;
-      if (!BAR_LABELS.includes(labels)) return fail(`unknown labels "${attrs.labels ?? ''}" (use value or none)`);
+      // A problem in one child line is reported at that line; the chart shows it in place of the bars.
+      const failAt = (child: { position?: Root['position'] }, message: string) => {
+        if (isVisible(node)) report({ message, severity: 'error' }, at(child));
+        node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
+        node.children = [];
+      };
+      const segmented = node.children.some(child => child.type === 'leafDirective' && child.name === 'segment');
+      if (Object.keys(attrs).some(key => !['labels', 'format', 'max', 'direction', 'stack'].includes(key))) return fail('bars accepts only labels, format, max, direction and stack');
+      const direction = (attrs.direction ?? 'right') as BarDirection;
+      if (!BAR_DIRECTIONS.includes(direction)) return fail(`unknown direction "${attrs.direction ?? ''}" (use right or up)`);
+      if (attrs.stack !== undefined && !segmented) return fail('stack needs stacked bars: ::segment lines after each ::bar');
+      const stack = (attrs.stack ?? 'sum') as BarStack;
+      if (!BAR_STACKS.includes(stack)) return fail(`unknown stack "${attrs.stack ?? ''}" (use sum or percent)`);
+      const labels = (attrs.labels ?? (segmented ? 'total' : 'value')) as BarLabels | StackLabels;
+      if (segmented ? !STACK_LABELS.includes(labels as StackLabels) : !BAR_LABELS.includes(labels as BarLabels)) {
+        if (labels === 'total') return fail('labels=total needs stacked bars (::segment lines); a plain bar shows its value with labels=value');
+        return fail(`unknown labels "${attrs.labels ?? ''}" (use ${segmented ? 'total, value or none' : 'value or none'})`);
+      }
       let format: Format = { kind: 'auto' };
       if (attrs.format !== undefined) {
-        if (labels !== 'value') return fail('format sets how values are shown; it needs labels=value');
+        if (segmented ? labels === 'none' : labels !== 'value') return fail(`format sets how values are shown; it needs ${segmented ? 'labels=total or labels=value' : 'labels=value'}`);
         const parsed = parseFormat(attrs.format ?? undefined);
         if (typeof parsed === 'string') return fail(parsed);
         format = parsed;
       }
       let max: number | undefined;
       if (attrs.max !== undefined) {
+        if (segmented && stack === 'percent') return fail('max has no effect with stack=percent: every bar fills the scale');
         const parsed = constantControlValue((attrs.max ?? '').trim(), 'max');
         if (typeof parsed === 'string') return fail(parsed);
         if (!(parsed > 0)) return fail('max must be greater than 0');
@@ -494,53 +529,186 @@ export function remarkActive(options: ActiveOptions = {}) {
       const hasTitle = label?.type === 'paragraph' && label.data?.directiveLabel;
       const title = hasTitle ? controlLabel(label).trim() : '';
       if (!title) return fail('bars needs a nonempty bracket title, e.g. :::bars[Monthly costs]');
-      const rows = node.children.slice(1);
-      if (!rows.length || rows.length > MAX_BARS) return fail(`bars needs 1 to ${MAX_BARS} bars`);
-      const shown = isVisible(node);
-      const items: { label: string; expression: string; result: Result; color: number }[] = [];
-      for (const row of rows) {
+      // A stacked bar's segments are the ::segment lines after its ::bar, up to the next ::bar.
+      const groups: { bar: LeafDirective; segments: LeafDirective[] }[] = [];
+      for (const row of node.children.slice(1)) {
+        if (row.type === 'leafDirective' && row.name === 'segment') {
+          const last = groups.at(-1);
+          if (!last) return failAt(row, 'a ::segment belongs to the ::bar line above it; start the chart with ::bar[Label]');
+          last.segments.push(row);
+          continue;
+        }
+        if (row.type === 'containerDirective' && row.name === 'bar') return failAt(row, 'write a stacked bar as a ::bar[Label] line followed by its ::segment lines, not as a :::bar container');
         if (row.type !== 'leafDirective' || row.name !== 'bar') return fail('bars children must be ::bar[label]{value=expression}');
-        const raw = row.attributes?.value;
-        if (!raw?.trim() || Object.keys(row.attributes ?? {}).some(key => key !== 'value' && key !== 'color')) return fail('each bar needs value= with a calc expression, and optionally color=');
-        const rawColor = row.attributes?.color;
-        const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor, 'bar');
-        if (typeof explicit === 'string') return fail(explicit);
-        const name = controlLabel(row).trim();
-        if (!name) return fail('each bar needs a nonempty bracket label');
-        const compiled = session.compile(raw.trim(), 'value');
-        const diagnostic = compiled.diagnostics[0];
-        if (diagnostic && shown) return fail(`bar "${name}": ${diagnostic.message}`);
-        items.push({ label: name, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: explicit ?? 1 });
+        groups.push({ bar: row, segments: [] });
       }
-      const state = shown ? barState(items.map(item => item.result)) : undefined;
-      const texts = state ? barTexts(state, items.length, format, options.locale) : items.map(() => '');
-      if (state?.kind === 'error') report({ message: `bar "${items[state.index]!.label}": ${state.message}`, severity: 'error' }, at(rows[state.index]!));
-      node.children = [];
-      const list: ElementContent[] = items.map((item, i) => ({
-        type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveBar: item.expression, dataActiveBarColor: String(item.color) }, children: [
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
-          // The row's bar; its SVG is added after sanitizing (server) or drawn by the runtime.
-          { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
-          // With labels=none the value stays in the row for screen readers, visually hidden; an error stays visible.
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(state?.kind === 'error' && state.index === i ? ['active-error'] : labels === 'none' ? ['active-visually-hidden'] : [])] }, children: [{ type: 'text', value: texts[i]! }] },
-        ],
-      }));
-      node.data = {
-        hName: 'figure',
-        hProperties: {
-          className: ['active-chart', 'active-bars'], dataActiveChart: 'bars',
-          ...(attrs.labels !== undefined ? { dataActiveBarLabels: labels } : {}),
-          ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
-          ...(max !== undefined ? { dataActiveBarMax: String(max) } : {}),
-          // Values for the server-rendered bars (added after sanitizing); the runtime recomputes them.
-          ...(state?.kind === 'ok' ? { dataActiveBarValues: state.values.join(',') } : {}),
-        },
-        hChildren: [
-          { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
-          // role=list: WebKit drops list semantics (and with them this name) from lists styled without bullets.
-          { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}` }, children: list },
-        ],
+      if (!groups.length || groups.length > MAX_BARS) return fail(`bars needs 1 to ${MAX_BARS} bars`);
+      const shown = isVisible(node);
+      /** A show= attribute (#364): compiled, undefined without one, or a message. */
+      const showOf = (raw: string | null | undefined, what: string) => {
+        if (raw === undefined) return undefined;
+        const compiled = liveAttribute(raw, `${what} show`);
+        // Inside a hidden `when` the error isn't reported yet, but the expression is kept, so the runtime
+        // reports it (and keeps the item shown) once the branch is revealed (#366 review).
+        return typeof compiled === 'string' && !shown && raw?.trim() ? session.compile(raw.trim(), 'value') : compiled;
       };
+      /** Evaluates a show= attribute: falsy hides; an error keeps the item shown and is reported at its line. */
+      const evaluateShow = (compiled: ReturnType<typeof session.compile> | undefined, what: string, at_: { position?: Root['position'] }): { hidden: boolean; problem?: string } => {
+        if (!shown || !compiled) return { hidden: false };
+        const r = compiled.evaluate();
+        if (r.kind !== 'error') return { hidden: !shownBy(r) };
+        report({ message: `${what}: show: ${r.message}`, severity: 'error' }, at(at_));
+        return { hidden: false, problem: `show: ${r.message}` };
+      };
+      /** Bars and segments count toward one budget per document; charged only for a chart that renders. */
+      const charge = (cost: number): boolean => {
+        if (barItems + cost <= MAX_BAR_ITEMS) { barItems += cost; return true; }
+        const message = `document exceeds ${MAX_BAR_ITEMS} bars and segments in total`;
+        if (!shown) report({ message, severity: 'error' }, at(node));
+        fail(message);
+        return false;
+      };
+      const figure = (extra: Record<string, string | string[]>, children: ElementContent[]) => {
+        node.children = [];
+        node.data = {
+          hName: 'figure',
+          hProperties: {
+            className: ['active-chart', 'active-bars', ...(segmented ? ['active-bars-stacked'] : []), ...(direction === 'up' ? ['active-bars-up'] : [])], dataActiveChart: 'bars',
+            ...(attrs.labels !== undefined ? { dataActiveBarLabels: labels } : {}),
+            ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
+            ...(max !== undefined ? { dataActiveBarMax: String(max) } : {}),
+            ...(direction === 'up' ? { dataActiveBarDirection: 'up' } : {}),
+            ...extra,
+          },
+          hChildren: [
+            { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
+            // role=list: WebKit drops list semantics (and with them this name) from lists styled without bullets.
+            ...children,
+          ],
+        };
+      };
+      const listOf = (rows: ElementContent[]): ElementContent => ({ type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}` }, children: rows });
+
+      if (!segmented) {
+        const items: { label: string; expression: string; compiled: ReturnType<typeof session.compile>; color: number; show?: string; showCompiled?: ReturnType<typeof session.compile>; node: LeafDirective }[] = [];
+        for (const { bar: row } of groups) {
+          const raw = row.attributes?.value;
+          if (!raw?.trim() || Object.keys(row.attributes ?? {}).some(key => !['value', 'color', 'show'].includes(key))) return fail('each bar needs value= with a calc expression, and optionally color= and show=');
+          const rawColor = row.attributes?.color;
+          const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor, 'bar');
+          if (typeof explicit === 'string') return fail(explicit);
+          const name = controlLabel(row).trim();
+          if (!name) return fail('each bar needs a nonempty bracket label');
+          const compiled = session.compile(raw.trim(), 'value');
+          const diagnostic = compiled.diagnostics[0];
+          if (diagnostic && shown) return fail(`bar "${name}": ${diagnostic.message}`);
+          const show = showOf(row.attributes?.show, `bar "${name}"`);
+          if (typeof show === 'string') return failAt(row, show);
+          items.push({ label: name, expression: raw.trim(), compiled, color: explicit ?? 1, ...(show ? { show: (row.attributes!.show ?? '').trim(), showCompiled: show } : {}), node: row });
+        }
+        if (!charge(items.length)) return;
+        const shows = items.map(item => evaluateShow(item.showCompiled, `bar "${item.label}"`, item.node));
+        const visible = shows.map(s => !s.hidden);
+        const state = shown ? barState(items.map(item => item.compiled.evaluate()), visible) : undefined;
+        const texts = state ? barTexts(state, items.length, format, options.locale, visible) : items.map(() => '');
+        if (state?.kind === 'error') report({ message: `bar "${items[state.index]!.label}": ${state.message}`, severity: 'error' }, at(items[state.index]!.node));
+        const list: ElementContent[] = items.map((item, i) => {
+          const failed = state?.kind === 'error' && state.index === i;
+          const problem = !failed && shows[i]!.problem;
+          return {
+            type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveBar: item.expression, dataActiveBarColor: String(item.color), ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(shows[i]!.hidden ? { hidden: true } : {}) }, children: [
+              { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
+              // The row's bar; its SVG is added after sanitizing (server) or drawn by the runtime.
+              { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
+              // With labels=none the value stays in the row for screen readers, visually hidden; an error stays visible.
+              { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(failed || problem ? ['active-error'] : labels === 'none' ? ['active-visually-hidden'] : [])] }, children: [{ type: 'text', value: problem ? `⚠ ${problem}` : texts[i]! }] },
+            ],
+          };
+        });
+        // Values for the server-rendered bars (added after sanitizing); the runtime recomputes them.
+        return figure(state?.kind === 'ok' ? { dataActiveBarValues: state.values.join(',') } : {}, [listOf(list)]);
+      }
+
+      // Stacked bars: every bar has the same segments in the same order, so the chart has one legend.
+      type Compiled = ReturnType<typeof session.compile>;
+      const names: string[] = [];
+      const colors: (number | undefined)[] = [];
+      const colorFrom: string[] = [];
+      const items: { label: string; show?: string; showCompiled?: Compiled; node: LeafDirective; segments: { expression: string; compiled: Compiled; show?: string; showCompiled?: Compiled; node: LeafDirective }[] }[] = [];
+      for (const [b, { bar, segments }] of groups.entries()) {
+        const name = controlLabel(bar).trim();
+        if (!name) return failAt(bar, 'each bar needs a nonempty bracket label');
+        if (!segments.length) return failAt(bar, `bar "${name}" has no ::segment lines; in a stacked chart every bar needs them`);
+        if (bar.attributes?.value !== undefined) return failAt(bar, `bar "${name}" has value= and ::segment lines; give one or the other`);
+        if (Object.keys(bar.attributes ?? {}).some(key => key !== 'show')) return failAt(bar, `bar "${name}" has segments, so it takes only show=; values and colors go on its ::segment lines`);
+        if (segments.length > MAX_SEGMENTS) return failAt(segments[MAX_SEGMENTS]!, `bar "${name}" has ${segments.length} segments; a bar has at most ${MAX_SEGMENTS}`);
+        const show = showOf(bar.attributes?.show, `bar "${name}"`);
+        if (typeof show === 'string') return failAt(bar, show);
+        const item: (typeof items)[number] = { label: name, ...(show ? { show: (bar.attributes!.show ?? '').trim(), showCompiled: show } : {}), node: bar, segments: [] };
+        for (const [s, seg] of segments.entries()) {
+          const raw = seg.attributes?.value;
+          if (!raw?.trim() || Object.keys(seg.attributes ?? {}).some(key => !['value', 'color', 'show'].includes(key))) return failAt(seg, 'each segment needs value= with a calc expression, and optionally color= and show=');
+          const segLabel = controlLabel(seg).trim();
+          if (!segLabel) return failAt(seg, 'each segment needs a nonempty bracket label');
+          if (b === 0) {
+            if (names.includes(segLabel)) return failAt(seg, `segment "${segLabel}" appears twice in bar "${name}"; the segments of a bar need different labels`);
+            names.push(segLabel);
+          } else if (names[s] !== segLabel || segments.length !== names.length) {
+            return failAt(names[s] === segLabel ? bar : seg, `bar "${name}" must have the same segments as bar "${items[0]!.label}", in the same order (${names.join(', ')}), so the chart has one legend`);
+          }
+          const rawColor = seg.attributes?.color;
+          const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor, 'segment');
+          if (typeof explicit === 'string') return failAt(seg, explicit);
+          if (explicit !== undefined) {
+            if (colors[s] !== undefined && colors[s] !== explicit) return failAt(seg, `segment "${segLabel}" has color ${explicit} here but color ${colors[s]} in bar "${colorFrom[s]}"; a segment keeps one color, for one legend`);
+            colors[s] = explicit;
+            colorFrom[s] = name;
+          }
+          const compiled = session.compile(raw.trim(), 'value');
+          const diagnostic = compiled.diagnostics[0];
+          if (diagnostic && shown) return failAt(seg, `bar "${name}", segment "${segLabel}": ${diagnostic.message}`);
+          const segShow = showOf(seg.attributes?.show, `bar "${name}", segment "${segLabel}"`);
+          if (typeof segShow === 'string') return failAt(seg, segShow);
+          item.segments.push({ expression: raw.trim(), compiled, ...(segShow ? { show: (seg.attributes!.show ?? '').trim(), showCompiled: segShow } : {}), node: seg });
+        }
+        items.push(item);
+      }
+      if (!charge(items.length * names.length)) return;
+      const segColors = names.map((_, s) => sliceColor(s, colors[s]));
+      const barShows = items.map(item => evaluateShow(item.showCompiled, `bar "${item.label}"`, item.node));
+      const segShows = items.map(item => item.segments.map((seg, s) => evaluateShow(seg.showCompiled, `bar "${item.label}", segment "${names[s]}"`, seg.node)));
+      const visible = items.map((_, b) => segShows[b]!.map(s => !barShows[b]!.hidden && !s.hidden));
+      const state = shown ? stackState(items.map(item => item.segments.map(seg => seg.compiled.evaluate())), visible, stack) : undefined;
+      const texts = state ? stackTexts(state, visible, names, stack, format, options.locale) : { totals: items.map(() => ''), parts: items.map(() => names.map(() => '')) };
+      if (state?.kind === 'error') report({ message: `bar "${items[state.bar]!.label}", segment "${names[state.segment]}": ${state.message}`, severity: 'error' }, at(items[state.bar]!.segments[state.segment]!.node));
+      const span = (className: string[], value: string, extra: Record<string, unknown> = {}): ElementContent => ({ type: 'element', tagName: 'span', properties: { className, ...extra }, children: [{ type: 'text', value }] });
+      const list: ElementContent[] = items.map((item, b) => {
+        const failed = state?.kind === 'error' && state.bar === b;
+        // A show= that failed keeps its item shown; the bar's text says so.
+        const segProblem = segShows[b]!.findIndex(s => s.problem);
+        const problem = failed ? undefined : barShows[b]!.problem ?? (segProblem >= 0 ? `${names[segProblem]}: ${segShows[b]![segProblem]!.problem}` : undefined);
+        return {
+          type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(barShows[b]!.hidden ? { hidden: true } : {}) }, children: [
+            { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }, span(['active-visually-hidden'], ': ')] },
+            { type: 'element', tagName: 'span', properties: { className: ['active-bar-track'] }, children: [] },
+            // The bar's text alternative, one part per segment; shown with labels=value, otherwise for screen readers only.
+            { type: 'element', tagName: 'span', properties: { className: ['active-bar-parts', ...(labels === 'value' ? [] : ['active-visually-hidden'])] }, children: item.segments.map((seg, s) => span(['active-bar-part'], texts.parts[b]![s]!, {
+              dataActiveSegment: seg.expression, dataActiveColor: String(segColors[s]), ...(seg.show !== undefined ? { dataActiveShow: seg.show } : {}), ...(segShows[b]![s]!.hidden ? { hidden: true } : {}),
+            })) },
+            span(['active-visually-hidden'], '; total '),
+            span(['active-chart-share', ...(failed || problem ? ['active-error'] : labels === 'total' ? [] : ['active-visually-hidden'])], problem ? `⚠ ${problem}` : texts.totals[b]!),
+          ],
+        };
+      });
+      // The legend: one swatch per segment, absent while that segment is hidden in every bar. Each bar's text names its
+      // segments, so the legend is only for sight.
+      const key: ElementContent = { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-key'], ariaHidden: 'true' }, children: names.map((name, s): ElementContent => ({
+        type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveColor: String(segColors[s]), ...(visible.some(row => row[s]) || !shown ? {} : { hidden: true }) }, children: [
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${segColors[s]}`] }, children: [] },
+          span(['active-chart-label'], name),
+        ],
+      })) };
+      figure({ dataActiveBarStack: stack, ...(state?.kind === 'ok' ? { dataActiveBarValues: state.values.map(row => row.join(',')).join(';') } : {}) }, [listOf(list), key]);
     }
 
 

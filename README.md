@@ -81,6 +81,26 @@ of a zero line). `max=100` fixes the scale for "out of" charts. `labels=value` (
 plain text, so screen readers read the numbers; the SVG is drawn from numbers only. Up to 24 bars. See
 [the budget example](examples/budget-bars.md).
 
+`direction=up` draws vertical columns instead. A stacked bar is a `::bar` line followed by its `::segment` lines
+(not yet released, #364):
+
+````markdown
+:::bars[Where the money comes from]{direction=up format=int}
+::bar[10 years]
+::segment[Contributed]{value=y10.paid color=1}
+::segment[Growth]{value=y10.growth color=3}
+::segment[Lost to fees]{value=y10.lost color=6 show="fee > 0"}
+::bar[20 years]
+::segment[Contributed]{value=y20.paid}
+::segment[Growth]{value=y20.growth}
+::segment[Lost to fees]{value=y20.lost show="fee > 0"}
+:::
+````
+
+Every bar has the same segments in the same order (up to 8, one legend); `stack=percent` makes each bar 100%.
+`show=expr` on a bar, segment or pie slice hides it while it is 0. See
+[the stacked example](examples/stacked-bars.md) and the [syntax reference](docs/CONTROLS.md#charts).
+
 ## Flowcharts (#162)
 
 ````markdown

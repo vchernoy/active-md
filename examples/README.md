@@ -20,6 +20,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 |---|---|---|
 | [Compound interest](compound-interest.md) | Deposit, rate and years; the formula is worked through with the reader's numbers | 0.18.2 (`format=int` box) |
 | [Savings, year by year](savings-years.md) | Starting balance, yearly addition and growth rate; each year is a record computed from the last by one function, in a table, bars and a pie | 0.22.0 (records in functions, `with`) |
+| [Where the money comes from](stacked-bars.md) | Monthly saving, growth and fees; contributed, growth and lost to fees at 10, 20 and 30 years in stacked columns (from one record-returning function), the fees part hidden when fees are 0, and the same money as shares of 100% | Unreleased (stacked bars) |
 | [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart | 0.20.0 (`fn`) |
 | [Loan decision flow](loan-flow.md) | Credit score and income; a flowchart highlights the path the applicant takes | 0.18.2 (`format=int` box) |
 | [Portfolio pie](portfolio-pie.md) | Amounts of three holdings; pie charts show their shares, normalized automatically | 0.18.2 (`format=int` box) |

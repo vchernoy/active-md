@@ -45,7 +45,7 @@ it('offers every bundled example after the placeholder, in one labelled group pe
   expect(options[1]).toEqual(['api-throughput', 'How long will it take to fetch 1 million records?']);
   const groups = [...picker.querySelectorAll('optgroup')];
   expect(groups.map(g => g.label)).toEqual(['Tech', 'Finance', 'Math and science', 'Toy examples', 'Controls and syntax']);
-  expect([...groups[1]!.querySelectorAll('option')].map(o => o.value)).toEqual(['compound-interest', 'savings-years', 'loan-payment', 'loan-flow', 'portfolio-pie']);
+  expect([...groups[1]!.querySelectorAll('option')].map(o => o.value)).toEqual(['compound-interest', 'savings-years', 'stacked-bars', 'loan-payment', 'loan-flow', 'portfolio-pie']);
 });
 
 it('restores reader values after reload until Reset values, without touching source', async () => {

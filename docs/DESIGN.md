@@ -1,6 +1,6 @@
 # active-md: design
 
-Status: **design intent, partly implemented** (packages at 0.22.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), and the record result kind for hosts, phase 5 (0.22.0, #333).
+Status: **design intent, partly implemented** (packages at 0.22.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), the record result kind for hosts, phase 5 (0.22.0, #333), and vertical columns, stacked bars and `show=` on chart items (unreleased, #364).
 Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
@@ -285,7 +285,8 @@ The following v1–v3 entries are proposals unless already described above:
 | `when` nesting | 8 | `plugin.ts` |
 | Options in one `select` / `radio` | 1–256 | `plugin.ts` |
 | Label expressions (`{{…}}` in control, option and flow labels) per document | 256 | `plugin.ts` |
-| Pie slices / bars | 24 / 24 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`) |
+| Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
+| Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
 | Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
@@ -461,8 +462,8 @@ forward/back target handling. Released in 0.6.2.
 |---|---|---|
 | `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider: `output=none`, `format` (#142); edit: `format=int|fixed:N` (#190) |
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
-| `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format` |
-| `:::bars[Title]` with `::bar[Label]{value=expr}` | Horizontal bars on one scale; negatives go left of zero (#160) | `labels` (`value` \| `none`); `format`; `max` (a constant > 0) |
+| `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format`; per slice `color`, `show` (#364) |
+| `:::bars[Title]` with `::bar[Label]{value=expr}`, or `::bar[Label]` followed by `::segment[Label]{value=expr}` lines | Bars or vertical columns on one scale, plain or stacked; negatives go left of (below) zero (#160, #364) | `labels` (`value` \| `none`; stacked: `total` \| `value` \| `none`); `format`; `max` (a constant > 0); `direction` (`right` \| `up`); `stack` (`sum` \| `percent`); per item `color`, `show` |
 | `:::flow[Title]` with `::node[Label]{id=…}` and `::edge[Label]{from=… to=…}` | A flowchart or decision tree with a highlighted path (#162) | `direction` (`down` \| `right`); node: `id`, `shape` (`box` \| `round` \| `diamond`), `active`; edge: `from`, `to`, `active` |
 | `:::numberline[Title]` with `::point[Label]{value=expr}` / `::range[Label]{from=expr to=expr}` | Points and ranges on a constant axis (#167) | `min`, `max` (constants); `ticks` (a constant step); `format`; per mark `color` |
 | `::meter[Label]{value=expr}` / `:meter[…]` | A native `<meter>` with the value as text (#168) | `min`, `max`, `low`, `high`, `optimum` (constants); `format` |
@@ -631,7 +632,51 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   bar's attributes are reported at the chart, like pies; evaluation errors at the bar.
   Bars inside a hidden `when` are not evaluated until shown.
 - **Colors:** every bar is `--active-chart-1` unless it has its own `color=1`…`8`, to highlight one bar.
-- **Later:** stacked or grouped bars, vertical columns and axis ticks.
+- **Later:** grouped bars (`stack=none`), axis ticks, and bars generated from rows (#365).
+
+### Vertical, stacked and hideable bars (#364)
+
+```markdown
+:::bars[Where the money comes from]{direction=up stack=sum format=int}
+::bar[10 years]
+::segment[Contributed]{value="at(10).paid" color=1}
+::segment[Growth]{value="at(10).growth" color=2}
+::segment[Lost to fees]{value="at(10).lost" color=6 show="fee > 0"}
+::bar[30 years]
+::segment[Contributed]{value="at(30).paid"}
+…
+:::
+```
+
+- **Syntax:** a stacked bar is a `::bar` leaf line followed by `::segment` leaf lines, grouped until the next `::bar`.
+  This keeps every child a direct leaf of `:::bars`, so no longer fences are needed (a `:::bar` container inside
+  `:::bars` would need `::::bars`), and a later generated chart (#365) can take `::segment` lines alone as its row
+  template. A `::segment` before any `::bar`, or a `:::bar` container, is a positioned error that says how to write it.
+- **Rules:** a bar has `value` or segments, not both; a chart's bars are all plain or all stacked; stacked bars have the
+  same segment labels in the same order (one legend), at most 8, with different labels; a segment's color is set once
+  (by its first `color=`, else its position) and a different `color=` in a later bar is an error. A stacked bar takes
+  only `show`. Every invalid mix is reported at the line that causes it (chart attributes at the chart).
+- **Scale:** `stack=sum` stacks positive segments up from 0 and negative ones down from 0; the scale runs from the
+  lowest negative stack (or 0) to the highest positive stack, or to `max`, which cuts a stack. `stack=percent`
+  normalizes each bar to 100% and needs values of 0 or more (an error at the segment otherwise); `max` is rejected with
+  it, and an all-zero bar is empty. Segments are not widened to a minimum size, so a tiny one may not show.
+- **Direction:** `direction=up` uses the same layout turned upward: columns share one height, a negative part hangs
+  below a zero line across each column, the value is above and the label under each column. The list becomes a grid
+  of columns (subgrid rows, so values, columns and labels line up; a flex fallback without subgrid) that scrolls
+  sideways inside the chart when it is wider than the page.
+- **Show:** `show=expr` on `::bar`, `::segment` and `::slice` hides the item when it is 0, live: it gets the `hidden`
+  attribute, has no drawing, no text and no place on the scale (pie shares are taken among the shown slices). A legend
+  entry of a segment is hidden when that segment is hidden in every bar. An evaluation error keeps the item shown, is
+  reported at its line, and the item's text (for a segment, its bar's total) shows `⚠ show: message`.
+- **Output:** a stacked chart's figure has `data-active-bar-stack` and its values as `a,b,c;d,e,f`. Each row is the
+  label (with a visually hidden ": "), the track, the parts (one `<span data-active-segment>` per segment, carrying its
+  text: "Contributed 70,000", ", Growth 45,000"; visible with `labels=value`), a visually hidden "; total " and the
+  total. So each row reads as one sentence, and hidden segments are absent. The legend after the list is a row of
+  swatches, `aria-hidden` because each row already names its segments. The SVG of every track is built from numbers and
+  fixed class names, after sanitizing on the server and with DOM calls in the runtime. Existing plain charts render the
+  same HTML as before.
+- **Budget:** bars and segments of all bar charts count toward 2,000 per document (a plain bar 1, a stacked bar its
+  segment count), in source order, including hidden `when` branches, like grid cells.
 
 ### Flowcharts (#162)
 

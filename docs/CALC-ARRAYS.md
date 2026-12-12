@@ -1,6 +1,7 @@
 # Calc arrays, lambdas and types: research note
 
-Status: **research, no decisions yet.** Nothing here is implemented. It looks at how arrays
+Status: **research**, except phase 1, which is **implemented (unreleased, #376)**; see
+"Phase 1: arrays of numbers" below. The rest of the note looks at how arrays
 (#108) and lambdas can be type-checked without annotations, when an array holds values of
 different types and a function or lambda is applied to each element. It builds on records
 ([CALC-RECORDS.md](CALC-RECORDS.md), #216), functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md))
@@ -203,6 +204,56 @@ zero today:
    as in Excel's `MAP(array, lambda)`. It reads left to right and chains well. DESIGN §4.8's
    `scan(months, 0, (b, m) => …)` already has this order. Recommended. The lambda arrow stays `=>`,
    as in DESIGN §4.8.
+
+## Phase 1: arrays of numbers
+
+Implemented, unreleased (#376). It is the part of the first slice below that the open questions
+in #108 (indexing base, patterns, data sources, sorting without lambdas) don't affect.
+
+```calc
+input rate = 5 in 0..20
+prices = [12, 30, 7.5]
+total = sum(prices)                         // 49.5
+avg = mean(prices)                          // 16.5
+months = range(1, 12)                       // [1, 2, …, 12], inclusive
+growth = for m in months do 1000 * (1 + rate / 100) ^ (m / 12)
+big = for p in prices if p > 10 do p * 2    // [24, 60]
+count = len(big)                            // 2
+top = max(prices)                           // 30; min and max also take one array
+paid = sum(for m in range(1, 12) do 100)    // 1200
+```
+
+- **Values:** arrays of numbers. Length is not part of the type and can depend on an input
+  (`range(1, n)`), up to 10,000 elements (`MAX_ARRAY_LENGTH`).
+- **Literal** `[a, b, c]`: at least one element, a trailing comma allowed. Newlines inside `[ ]`
+  are spaces, as inside `( )`.
+- **`range(a, b)`:** whole numbers from `a` to `b` inclusive, empty when `b < a`. Ends that are
+  not whole numbers, or a range longer than the limit, are errors.
+- **`for x in A do E`** maps, and **`for x in A if C do E`** also filters. The body extends to the
+  end of the expression, like `else`. `x` is visible only in `C` and `E`. With the newline rule
+  (#361), `in`, `if` and `do` can start the next line. This is the `for` of #108's comment on
+  iteration without lambdas; `map` and `filter` with lambdas stay later work.
+- **Aggregates:** `sum`, `len`, `mean`, and `min`/`max` with a single array argument. `sum([])`
+  and `len([])` are 0; `mean`, `min` and `max` of an empty array are error values.
+- **Names:** `sum`, `len`, `mean` and `range` are not reserved: they stay usable as names for
+  values, and only a call means the built-in. A user function with one of these names replaces
+  it. `for` and `do` were reserved in #367.
+- **Where arrays can be:** document definitions, block locals, `if` branches (all branches
+  arrays), the arguments above, and the source of a `for`. Where a number is needed (arithmetic,
+  `:value`, `{{…}}`, `when`, attributes, record fields) an array is a positioned error that
+  suggests `sum(…)`, `len(…)` and so on.
+- **Evaluation:** strict. An array's elements are computed when the array is, and an error in any
+  element is the array's error. Steps are charged per element, and the static cost estimate
+  counts a computed array at the length limit. A named array means what it meant at its
+  definition: its names are document names even where a reader has a local of the same name, its
+  calls use the functions defined above it, and it is evaluated once per reader. An error in it is
+  an error in every reader ("depends on an error in xs").
+- **Hosts:** `names` lists an array name with kind `'array'` and `Program.arrays` holds its
+  expression. `session.get` returns `undefined` for it; there is no host result kind yet.
+
+**Not in phase 1** (open in #108): indexing and its base, array patterns, arrays of records or
+arrays, arrays in functions (parameters, results, bodies), `==` on arrays, display of a whole
+array, a host result kind, `reduce`/`accumulate`, sorting, `a..b` ranges, and data sources.
 
 ## A first slice
 

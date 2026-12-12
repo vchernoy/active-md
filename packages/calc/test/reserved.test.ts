@@ -16,7 +16,8 @@ describe('reserved words', () => {
   it('rejects each word as any kind of name, at the name', () => {
     for (const word of ['cond', 'true', 'false', 'nil', 'none', 'missing', 'end', 'def', 'for', 'do', 'const']) {
       const message = `"${word}" is a reserved word`;
-      for (const text of [`${word} = 1`, `input ${word} = 1`, `fn ${word}(x) x`, `fn f(${word}) 1`, `v = { ${word} = 1; 2 }`, `p = { a: 1 }\n{ a: ${word} } = p`, `r = { ${word}: 1 }`, `v = ${word} + 1`])
+      // `for` starts a comprehension (#376), so a bare `for` reads as one.
+      for (const text of [`${word} = 1`, `input ${word} = 1`, `fn ${word}(x) x`, `fn f(${word}) 1`, `v = { ${word} = 1; 2 }`, `p = { a: 1 }\n{ a: ${word} } = p`, `r = { ${word}: 1 }`, ...(word === 'for' ? [] : [`v = ${word} + 1`])])
         expect(errors(text), text).toContain(message);
     }
   });

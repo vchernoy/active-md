@@ -180,6 +180,32 @@ Prefer one condition, such as `:::when[rate > 0 and years > 5]`, over two nested
 
 Outer fences may be longer than required. Start with five or six colons (`::::::when[…]` … `::::::`) to leave room for adding inner containers later. See [the generous-fence example](examples/generous-fences.md). A paragraph consisting only of three or more colons produces a positioned warning naming the nearby container that may have closed early and suggesting a longer outer fence or combining conditions with `and`. Code spans and fenced code remain literal; warnings do not repair fences or remove source content.
 
+The keyword form `if c then a else b` (unreleased) means the same as `if(c, a, b)`. Its branches can be blocks, and `then` and `else` can start their own lines:
+
+```calc
+grade = if score > 90 then 5
+  else if score > 75 then 4
+  else 3
+fee = if total > 10000 then 0 else { base = 300; base * 1.2 }
+```
+
+`else` is required, and the else-branch extends to the end of the expression: `1 + if c then 2 else 3 * 4` adds `3 * 4`. Write `(if … else …).field` to read a field of the result.
+
+## Statements and newlines (unreleased)
+
+A statement continues across a newline as long as the next token can continue it. So a line can end with an operator or `=`, or the next line can start with one, `then`, `else` or `with`:
+
+```calc
+total = price * quantity
+  + shipping
+fn tax(x)
+  x * 0.2
+```
+
+A newline ends a statement only where nothing can follow. Inside parentheses and records no statement can end, so newlines there are spaces. If a line is read as the continuation of the one before by mistake, for example a block result `(a + 1) * 2` after `a = b` (which reads as a call of `b`), the error says so and suggests ending the line with `;`.
+
+Reserved words can't name anything (a value, input, function, parameter, local or field): `input in if then else and or not fn with new`, plus `cond true false nil none missing end def for do const`, kept for future features.
+
 ## Math functions (0.3)
 
 `ln(x)` is natural log; `log(x)` is base 10 and `log(x, base)` selects a base. Use `exp`, `sin`/`cos`/`tan`, `asin`/`acos`/`atan`/`atan2(y, x)`, and `deg`/`rad` for unit conversion. Trig functions use radians. `pi` and `e` are constants; a document definition shadows either with a positioned warning and ordinary define-before-use rules. Invalid domains and nonfinite results are positioned error values. Engines can differ in the last bit: compare approximate results with `abs(a - b) < 1e-9` rather than exact equality.
@@ -206,7 +232,7 @@ Locals are separated by newlines or `;`, visible from their definition to the en
 
 ## Functions (0.20.0)
 
-`fn name(params) { … }` defines a function whose body is a Calc block.
+`fn name(params) { … }` defines a function whose body is a Calc block. Since the unreleased version the body can be any expression, as on the right side of `=`: `fn double(x) x * 2`, or a record, `fn point(x) { a: x, b: 2 }`.
 
 ````markdown
 ```calc
@@ -246,8 +272,32 @@ After 3 years: \$:value[y3.balance]{format=fixed:0}, of which \$:value[y3.balanc
 - **Derive:** `base with { f: … }` only replaces fields and `base with new { g: … }` only adds them, so a typo is an error instead of a new field. They chain and nest: `q with { state: q.state with { balance: 0 } }`.
 - **Compare:** `a == b` is 1 when two records have the same fields and every field is equal; `!=` is its opposite. Records with different fields can't be compared, and records can't be ordered with `<`.
 - **Hosts:** each numeric field is its own name (`session.get('y3.balance')`), and `session.get('y3')` returns `{ kind: 'record', fields: ['balance', 'paid'] }`.
+- **Destructuring** (unreleased): `{ balance, paid } = y3` defines `balance = y3.balance` and `paid = y3.paid`. `{ balance: b } = y3` renames, and it works in blocks and function bodies too: `fn growth(s) { { balance, paid } = s; balance - paid }`. The fields of one call are computed once, however many of them are read.
 
-`with` and `new` are reserved words. A schedule of many years still needs one name per year; lists and iteration are later work. See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
+`with` and `new` are reserved words. Lists of numbers are [arrays](#arrays-unreleased); arrays of records are later work. See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
+
+## Arrays (unreleased)
+
+An array is a list of numbers: write one with `[…]` or `range(a, b)`, make one from another with `for … in … do`, and get a number back with `sum`, `len`, `mean`, `min` or `max`.
+
+````markdown
+```calc
+expenses = [1200, 450, 80, 230]   // rent, food, phone, transport
+input raise = 3 in 0..10          // % per year
+monthly = sum(expenses)
+yearly = for y in range(1, 5) do 12 * monthly * (1 + raise / 100) ^ (y - 1)
+```
+
+:value[monthly] a month, :value[sum(yearly)]{format=fixed:0} over 5 years; :value[len(for e in expenses if e > 200 do e)] items cost more than 200, the largest :value[max(expenses)].
+````
+
+- **Make:** `[a, b, c]` has at least one element, and newlines inside `[ ]` are spaces. `range(a, b)` is the whole numbers from `a` to `b`, inclusive, and empty when `b < a`. Its ends can depend on inputs, so a length can too. An array has at most 10,000 elements.
+- **Transform:** `for x in xs do E` computes `E` for each element, and `for x in xs if C do E` keeps only the elements where `C` holds. `x` is visible only in `C` and `E`, and the body extends to the end of the expression, like `else`. `if` and `do` may start the next line.
+- **Read:** `sum` and `len` of an empty array are 0; `mean`, `min` and `max` of one are errors. `min` and `max` still take several numbers, too.
+- **Where:** arrays can be document names, block locals, `if` results (every branch an array) and arguments of the functions above. Wherever a number is needed (arithmetic, `:value`, `{{…}}`, `when`, attributes, record fields), a whole array is a positioned error that suggests `sum(…)` or `len(…)`.
+- **Names:** `sum`, `len`, `mean` and `range` are still usable as names for values, and a function you define with one of these names replaces the built-in. `for` and `do` are reserved words.
+
+Not yet: indexing (`xs[1]`), arrays of records or of arrays, arrays in your functions, `==` on arrays, showing a whole array, and a host result for an array name (`session.get('xs')` returns `undefined`). See [docs/CALC-ARRAYS.md](docs/CALC-ARRAYS.md).
 
 ## Packages
 

@@ -186,3 +186,18 @@ describe('shared nested records in a row (#378 review)', () => {
     expect(r.cells.map(c => c[0])).toEqual([1, 2, 3].map(value => ({ kind: 'value', value })));
   }, 10000);
 });
+
+describe('arrays in generated rows (#376, #378 integration)', () => {
+  const s = () => createSession(parse([{ id: 'r', text: 'xs = [1, 2, 3]' }]));
+  const messages = (spec: Parameters<ReturnType<typeof s>['compileRows']>[0]) => s().compileRows(spec).problems.map(p => [p.part, p.diagnostic.message]);
+  it('rejects an array as a row, in from or in next', () => {
+    expect(messages({ from: '[1, 2]', next: 'row', cells: [] })).toEqual([['from', expect.stringMatching(/is an array; use sum/)]]);
+    expect(messages({ from: 'xs', next: 'row', cells: [] })).toEqual([['from', expect.stringMatching(/"xs" is an array; use sum\(xs\)/)]]);
+    expect(messages({ from: '1', next: '[row]', cells: [] })).toEqual([['next', expect.stringMatching(/is an array; use sum/)]]);
+  });
+  it('rejects an array-valued cell with the array message, and reads an array through sum()', () => {
+    expect(messages({ from: '1', next: 'row + 1', cells: ['xs'] })).toEqual([[0, expect.stringMatching(/"xs" is an array/)]]);
+    const r = s().compileRows({ from: '1', next: 'row + 1', until: 'row >= 2', cells: ['row + sum(xs)'] }).evaluate(5);
+    expect(r.cells.map(c => c[0])).toEqual([7, 8].map(value => ({ kind: 'value', value })));
+  });
+});

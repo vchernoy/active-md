@@ -1,4 +1,4 @@
-import { builtin, constant } from './builtins.js';
+import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { DEFAULT_LIMITS, type Expr, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
@@ -18,6 +18,8 @@ export class Budget {
    * record serves every field.
    */
   readonly documentCalls = new WeakMap<Expr, Value>();
+  /** Document arrays already evaluated in this pass (#376), by name: each reads only document names. */
+  readonly documentArrays = new Map<string, Value>();
   constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5) {}
   enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); } }
   leave(): void { if (this.depth > 0) this.depth--; }
@@ -47,7 +49,20 @@ type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, Value>; pare
 type Cell = { expr: Expr; frame: Frame | undefined; value?: Value; failed?: EvalError };
 /** `names`: every field, in written order (the base's first, then fields `with new` added); used by `==` (#327). */
 type RecordValue = { cell(name: string): Cell | undefined; names(): string[] };
-type Value = number | RecordValue;
+/** An array of numbers (#376), computed in full when it is made. */
+type ArrayValue = { readonly items: readonly number[] };
+type Value = number | RecordValue | ArrayValue;
+const isArray = (v: Value): v is ArrayValue => typeof v !== 'number' && 'items' in v;
+/** The elements of an array value; anything else is a bug in a hand-built tree, reported as an error. */
+function items(v: Value, e: Expr): readonly number[] {
+  if (typeof v !== 'number' && isArray(v)) return v.items;
+  throw new EvalError({ kind: 'error', message: 'this is not an array', span: e.span });
+}
+/** A new array value, within the length limit. */
+function array(values: number[], e: Expr): ArrayValue {
+  if (values.length > MAX_ARRAY_LENGTH) throw new EvalError({ kind: 'error', message: `the array would have ${values.length} elements (limit ${MAX_ARRAY_LENGTH})`, span: e.span });
+  return { items: values };
+}
 
 function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.enter();
@@ -60,7 +75,7 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
  * open, evaluation reaches that error first; this is defence in depth, so evaluation never throws.
  */
 function num(v: Value, e: Expr): number {
-  if (typeof v !== 'number') throw new EvalError({ kind: 'error', message: 'this is a record; use one of its fields', span: e.span });
+  if (typeof v !== 'number') throw new EvalError({ kind: 'error', message: isArray(v) ? 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…)' : 'this is a record; use one of its fields', span: e.span });
   return v;
 }
 
@@ -117,6 +132,33 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
         if (v === undefined) budget.documentCalls.set(expr, v = call(expr, expr.target, lookup, budget, frame));
         return v;
       }
+      // Arrays (#376): range makes one; sum, len, mean, and min/max of one argument, read one.
+      if (expr.fn === 'range' && expr.args.length === 2) {
+        const from = ev(expr.args[0]!), to = ev(expr.args[1]!);
+        if (!Number.isInteger(from) || !Number.isInteger(to)) throw new EvalError({ kind: 'error', message: `range needs whole numbers, got ${from} and ${to}`, span: expr.span });
+        const length = Math.max(0, to - from + 1);
+        if (length > MAX_ARRAY_LENGTH) throw new EvalError({ kind: 'error', message: `range(${from}, ${to}) would have ${length} elements (limit ${MAX_ARRAY_LENGTH})`, span: expr.span });
+        budget.step(length);
+        return array(Array.from({ length }, (_, i) => from + i), expr);
+      }
+      if ((expr.fn === 'sum' || expr.fn === 'len' || expr.fn === 'mean') && expr.args.length === 1) {
+        const xs = items(value(expr.args[0]!), expr.args[0]!);
+        budget.step(xs.length);
+        if (expr.fn === 'len') return xs.length;
+        if (expr.fn === 'mean' && !xs.length) throw new EvalError({ kind: 'error', message: 'mean of an empty array', span: expr.span });
+        let total = 0;
+        for (const x of xs) total += x;
+        return finite(expr.fn === 'mean' ? total / xs.length : total, expr);
+      }
+      if ((expr.fn === 'min' || expr.fn === 'max') && expr.args.length === 1) {
+        const only = value(expr.args[0]!);
+        if (typeof only !== 'number' && isArray(only)) {
+          budget.step(only.items.length);
+          if (!only.items.length) throw new EvalError({ kind: 'error', message: `${expr.fn} of an empty array`, span: expr.span });
+          return expr.fn === 'min' ? Math.min(...only.items) : Math.max(...only.items);
+        }
+        return num(only, expr.args[0]!);
+      }
       const b = builtin(expr.fn);
       if (!b) {
         // A call to a function whose definition has an error (#275) carries that error.
@@ -139,6 +181,30 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
       return { cell: name => fields.get(name), names: () => [...fields.keys()] };
     }
+    case 'arrayRef': {
+      // A document array is evaluated in document scope, never in the frame of the code reading it.
+      if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
+      let v = budget.documentArrays.get(expr.name);
+      if (v === undefined) budget.documentArrays.set(expr.name, v = evalExpr(expr.cell.expr, lookup, budget));
+      return v;
+    }
+    case 'array': {
+      budget.step(expr.items.length);
+      return array(expr.items.map(ev), expr);
+    }
+    case 'for': {
+      // Each element binds the name in a frame of its own; the filter and the body see it (#376).
+      const source = items(value(expr.source), expr.source);
+      const out: number[] = [];
+      const defs = new Map<string, Expr>([[expr.name, expr.source]]);
+      for (const item of source) {
+        budget.step();
+        const each: Frame = { defs, values: new Map([[expr.name, item]]), ...(frame ? { parent: frame } : {}) };
+        if (expr.filter && num(evalExpr(expr.filter, lookup, budget, each), expr.filter) === 0) continue;
+        out.push(num(evalExpr(expr.body, lookup, budget, each), expr.body));
+      }
+      return array(out, expr);
+    }
     case 'with': {
       // Each side is evaluated only when a field it supplies is read, like every other part of a
       // record (#323). The derived record shares the base's cells, so an unchanged field is
@@ -150,7 +216,7 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
           let r: Value;
           try { r = evalExpr(x, lookup, budget, frame); }
           catch (e) { throw inFrame(e, frame); }
-          if (typeof r === 'number') throw new EvalError({ kind: 'error', message: 'this is a number, not a record', span: x.span });
+          if (typeof r === 'number' || isArray(r)) throw new EvalError({ kind: 'error', message: 'this is not a record', span: x.span });
           return (v = r);
         };
       };
@@ -169,8 +235,8 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
     }
     case 'field': {
       const of = value(expr.of);
-      const field = typeof of === 'number' ? undefined : of.cell(expr.name);
-      if (!field) throw new EvalError({ kind: 'error', message: typeof of === 'number' ? `this is a number, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
+      const field = typeof of === 'number' || isArray(of) ? undefined : of.cell(expr.name);
+      if (!field) throw new EvalError({ kind: 'error', message: typeof of === 'number' ? `this is a number, not a record, so it has no field "${expr.name}"` : isArray(of) ? `this is an array, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
       return force(field, lookup, budget);
     }
   }
@@ -210,6 +276,7 @@ function force(cell: Cell, lookup: Lookup, budget: Budget): Value {
  * reported. Each field compared costs a step.
  */
 function equal(a: Value, b: Value, expr: Expr, lookup: Lookup, budget: Budget): boolean {
+  if (isArray(a) || isArray(b)) throw new EvalError({ kind: 'error', message: 'arrays can\'t be compared yet', span: expr.span });
   if (typeof a === 'number' || typeof b === 'number') {
     if (typeof a === 'number' && typeof b === 'number') return a === b;
     throw new EvalError({ kind: 'error', message: 'a record can\'t be compared with a number', span: expr.span });
@@ -359,7 +426,8 @@ export function pickRows(count: number, every = 1): number[] {
  * reads it shows it); the row itself still exists.
  */
 function complete(v: Value, lookup: Lookup, budget: Budget, done = new Set<object>()): void {
-  if (typeof v === 'number') return;
+  // Numbers and arrays (#376) are already finished: an array's elements are numbers.
+  if (typeof v === 'number' || isArray(v)) return;
   // A record can be shared by many fields (a function may build {x: a, y: a} many levels deep): finish
   // each record once, and charge every field read, so the work is bounded by the step budget (#378 review).
   if (done.has(v)) return;

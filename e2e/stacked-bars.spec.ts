@@ -27,7 +27,13 @@ for (const style of ['', 'chalkboard']) {
     await expect(items.first().locator('.active-bar-parts')).toHaveCSS('position', 'absolute');
     // Every column stands on the same baseline and its height follows its total.
     const boxes = await items.evaluateAll(lis => lis.map(li => {
-      const rects = [...li.querySelectorAll('rect')].map(r => r.getBoundingClientRect());
+      // Fill geometry: the viewBox attributes scaled to the <svg> box. Firefox's getBoundingClientRect on SVG
+      // shapes includes the (non-scaling) stroke, which skews heights by a few pixels (#366 CI).
+      const rects = [...li.querySelectorAll('rect')].map(r => {
+        const box = r.ownerSVGElement!.getBoundingClientRect();
+        const top = box.top + Number(r.getAttribute('y')) * box.height;
+        return { top, bottom: top + Number(r.getAttribute('height')) * box.height, width: Number(r.getAttribute('width')) * box.width };
+      });
       return { bottom: Math.max(...rects.map(r => r.bottom)), top: Math.min(...rects.map(r => r.top)), width: rects[0]!.width, label: li.querySelector('.active-chart-label')!.getBoundingClientRect().top };
     }));
     expect(new Set(boxes.map(b => Math.round(b.bottom))).size).toBe(1);
@@ -87,8 +93,16 @@ test('many columns scroll inside the chart, negatives hang below the zero line, 
   expect(await list.evaluate(el => el.scrollWidth > el.clientWidth + 100)).toBe(true);
   expect(await noPageScroll(page)).toBe(true);
   const first = list.getByRole('listitem').first();
-  const [up, down] = await first.locator('rect').evaluateAll(els => els.map(el => el.getBoundingClientRect()));
-  const zero = await first.locator('line.active-bar-zero').evaluate(el => el.getBoundingClientRect());
+  // Fill geometry from the viewBox attributes, as above (Firefox counts the stroke in getBoundingClientRect).
+  const [up, down] = await first.locator('rect').evaluateAll(els => els.map(el => {
+    const box = (el as SVGRectElement).ownerSVGElement!.getBoundingClientRect();
+    const top = box.top + Number(el.getAttribute('y')) * box.height;
+    return { top, bottom: top + Number(el.getAttribute('height')) * box.height };
+  }));
+  const zero = await first.locator('line.active-bar-zero').evaluate(el => {
+    const box = (el as SVGLineElement).ownerSVGElement!.getBoundingClientRect();
+    return { top: box.top + Number(el.getAttribute('y1')) * box.height };
+  });
   expect(Math.abs(up!.bottom - zero.top)).toBeLessThan(1.5);
   expect(Math.abs(down!.top - zero.top)).toBeLessThan(1.5);
   await page.getByRole('spinbutton', { name: 'Shift' }).fill('0');

@@ -3,7 +3,7 @@ import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBo
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import { EMPTY_QUIZ_STATE, type QuizState } from './quiz-state.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
-import { createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
+import { canonicalArrayInputs, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
@@ -215,10 +215,13 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     if ((controls.get(name) ?? []).some(input => outsideControl(input, value))) continue;
     if (!session.set(name, value)) initialAccepted.add(name);
   }
-  // Array inputs (#86): the session canonicalizes the value and rejects one of the wrong type, as a whole.
-  for (const { name } of program.arrayInputs ?? []) {
-    const value = options.initialInputs?.get(name);
-    if (value !== undefined && !session.set(name, value)) initialAccepted.add(name);
+  // Array inputs (#86): the snapshot is checked as a whole, so the document cap applies to its final state.
+  // Shrinking selections are applied before growing ones, so no step on the way exceeds the cap either.
+  if (options.initialInputs && program.arrayInputs?.length) {
+    const accepted = canonicalArrayInputs(program, options.initialInputs);
+    const defaults = new Map(program.arrayInputs.map(input => [input.name, input.default.length]));
+    const order = [...accepted].sort(([a, x], [b, y]) => (x.length - defaults.get(a)!) - (y.length - defaults.get(b)!));
+    for (const [name, value] of order) if (!session.set(name, value)) initialAccepted.add(name);
   }
   stopInitialCollection();
   const initialValues = session.inputValues();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrayInputsRead, checkInputValue, createSession, evaluate, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, parse } from '../src/index.js';
+import { arrayInputsRead, canonicalArrayInputs, checkInputValue, createSession, evaluate, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, parse } from '../src/index.js';
 
 /** Array inputs (#86): an input whose value is a canonical array of distinct numbers. */
 const program = (text: string) => parse([{ id: 'b', text }]);
@@ -156,6 +156,26 @@ describe('formulas and sessions', () => {
     const results = evaluate(p, values);
     expect(Array.from({ length: 9 }, (_, i) => results.get(`n${i}`))).toEqual([
       ...Array.from({ length: 8 }, () => ({ kind: 'value', value: 250 })), { kind: 'value', value: 0 }]);
+  });
+
+  it('checks the document cap against the whole snapshot: one selection may grow while a later one shrinks', () => {
+    const members = (n: number) => `[${Array.from({ length: n }, (_, i) => i).join(', ')}]`;
+    // Defaults: a0 is empty, a1..a8 hold 250 each: 2,000 in all.
+    const p = program(['input a0 = []', ...Array.from({ length: 8 }, (_, i) => `input a${i + 1} = ${members(250)}`), 'n0 = len(a0)', 'n8 = len(a8)'].join('\n'));
+    expect(p.diagnostics).toEqual([]);
+    const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+    // a0 grows to 100 and a8 shrinks to 0: 1,850 in the end, although a0 alone over the defaults would be 2,100.
+    const shrinkGrow = new Map<string, readonly number[]>([['a0', range(100)], ['a8', []]]);
+    const results = evaluate(p, shrinkGrow);
+    expect([results.get('n0'), results.get('n8')]).toEqual([{ kind: 'value', value: 100 }, { kind: 'value', value: 0 }]);
+    expect([...canonicalArrayInputs(p, shrinkGrow).keys()]).toEqual(['a0', 'a8']);
+    // A snapshot whose final state is over the cap (100 + 1,750 + 160) loses its growing entries, from the
+    // last declared, until it fits; the shrinking a8 is kept.
+    const over = new Map<string, readonly number[]>([['a0', range(100)], ['a8', range(160)]]);
+    expect([...canonicalArrayInputs(p, over).keys()]).toEqual(['a8']);
+    expect(evaluate(p, over).get('n0')).toEqual({ kind: 'value', value: 0 });
+    // An entry that accept refuses is left out first, so the rest can fit.
+    expect([...canonicalArrayInputs(p, new Map([['a0', range(100)], ['a8', []]]), name => name !== 'a8').keys()]).toEqual([]);
   });
 
   it('turns a throwing Proxy into an error instead of an exception', () => {

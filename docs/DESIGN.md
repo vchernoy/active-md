@@ -281,7 +281,10 @@ insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members
   mounted session. A set-valued domain declaration (`in [10, 20, 30]`) is not added.
 - **Limits.** At most 256 members per array input (`MAX_ARRAY_INPUT_LENGTH`), and at most 2,000 members in all the
   array inputs of a document together (`MAX_ARRAY_INPUT_TOTAL`), both for declared defaults and for values set
-  later, so the number of inputs can't multiply the per-input cap.
+  later, so the number of inputs can't multiply the per-input cap. A snapshot of several inputs (`evaluate`
+  overrides, `initialInputs`) is checked as a whole by `canonicalArrayInputs`: the cap applies to its final
+  state, so one selection may grow while another shrinks. If the final state is over the cap, growing entries
+  are left out from the last declared until it fits. The runtime then applies shrinking selections first.
 - **Formulas.** An array input is read like any document array: `len`, `sum`, `mean`, `min`, `max`, a `for` source
   or an `if` branch, and a whole array where a number is needed is a positioned error. Membership needs no new
   built-in: with distinct members, `sum(for x in extras do x == v)` is exactly 1 or 0. Equality of two selections
@@ -468,6 +471,7 @@ session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = numb
 session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined
 session.reset()                                         // every input back to its default
 arrayInputsRead(program, names): string[]               // array inputs that names read, through definitions (#86)
+canonicalArrayInputs(program, values, accept?): Map<string, readonly number[]>   // a snapshot's array values, checked as a whole (#86)
 session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void   // returns unsubscribe
 session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
 ```

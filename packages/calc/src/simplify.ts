@@ -89,20 +89,25 @@ const trialAllowance = new WeakMap<Budget, number>();
  * An upper bound on evaluation steps, as for `if` and blocks. A call adds its function's body once
  * per call (arguments are evaluated at most once); there is no recursion, so this ends (#275).
  */
-const cost = (e: Expr): number => (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
-  + (e.kind === 'bin' ? e.compareSteps ?? 0 : 0)
-  + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0)
-  + arrayCost(e);
+const cost = (e: Expr): number => {
+  // A for charges its filter and body once per element. They are measured once here: measuring
+  // them again for the per-element charge made nested loops exponential (#397 review).
+  if (e.kind === 'for') {
+    const each = 1 + (e.filter ? cost(e.filter) : 0) + cost(e.body);
+    return (e.steps ?? 1) + cost(e.source) + arrayLength(e.source) * each;
+  }
+  return (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
+    + (e.kind === 'bin' ? e.compareSteps ?? 0 : 0)
+    + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0)
+    + arrayCost(e);
+};
 /**
  * Steps an array operation adds for its elements (#376), as the evaluator charges them: one per
  * element made or read, and a `for`'s filter and body once per element. The length is the
  * literal's when known, otherwise the most an array can have.
  */
 function arrayCost(e: Expr): number {
-  if (e.kind === 'for') {
-    const n = arrayLength(e.source);
-    return n * (1 + (e.filter ? cost(e.filter) : 0) + cost(e.body)) - (e.filter ? cost(e.filter) : 0) - cost(e.body);
-  }
+  // A for is charged in cost() itself.
   if (e.kind === 'array') return e.items.length;
   if (e.kind === 'arrayRef') return e.cell.expr ? cost(e.cell.expr) : 0;
   if (e.kind === 'call' && !e.target && (arrayFunction(e.fn) || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))

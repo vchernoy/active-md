@@ -225,6 +225,33 @@ describe('arrays: for bodies (#396)', () => {
     expect(onlyError('v = sum(for x in { ys = [1]; ys } { x })')).toEqual({ message: 'expected "do": "{" right after "}" needs it, for x in array do { … }', line: 1, column: 35 });
   });
 
+  it('reads a call-form if as an ordinary body (#397 review)', () => {
+    expect(v('sum(for x in [1, 2] if(x > 1, x, 0))')).toEqual(num(2));
+    expect(v('sum(for x in [1, 2] do if(x > 1, x, 0))')).toEqual(num(2));
+  });
+
+  it('parses and prepares nested loops in time linear in their depth (#397 review)', () => {
+    // Each level's source or condition holds the level below. Read twice per level, or measured
+    // three times per level for its cost, 25 levels would take hours.
+    const nest = (level: (i: number, inner: string) => string) => {
+      let src = '[1]';
+      for (let i = 0; i < 25; i++) src = level(i, src);
+      return `v = len(${src})`;
+    };
+    for (const level of [
+      (i: number, inner: string) => `for y${i} in [1] if len(${inner}) > 0 then y${i}`,
+      (i: number, inner: string) => `for y${i} in [1] do if len(${inner}) > 0 then y${i}`,
+      (i: number, inner: string) => `for y${i} in [1] if len(${inner}) > 0 do y${i}`,
+      (i: number, inner: string) => `for y${i} in [1] do len(${inner}) + y${i}`,
+    ]) {
+      const started = performance.now();
+      const p = program(nest(level));
+      expect(performance.now() - started).toBeLessThan(2000);
+      expect(errors(p)).toEqual([]);
+      expect(get(p, 'v')).toEqual(num(1));
+    }
+  });
+
   it('keeps the 0.23.0 filter "if c do e", with a warning that suggests then', () => {
     const p = program('arr = [-5, 50, 150, 3]\nv = len(for x in arr if x > 0 do x)');
     expect(p.diagnostics).toEqual([expect.objectContaining({ severity: 'warning', message: 'write "then" here: for x in … if condition then value; "if … do" is the older form', span: expect.objectContaining({ line: 2, column: 31 }) })]);

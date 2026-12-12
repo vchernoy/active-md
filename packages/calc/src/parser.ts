@@ -296,13 +296,15 @@ class ExprParser {
     const line = (this.firstLine ?? 1) + start.span.line - 1;
     throw new ParseError(`"${word.value}" is a reserved word, so "${word.value} = …" can't define it; it was read as the ${word.value} of the if on line ${line}, which has no ${word.value} branch yet`, word.span);
   }
-  private ifThenElse(start: Token, depth: number): Expr {
+  /** `first`: the first condition, when the caller has already read it (a `for` body, #396). */
+  private ifThenElse(start: Token, depth: number, first?: Expr): Expr {
     // An `else if` chain is read in a loop, not by recursion, so its length isn't bounded by the
     // nesting limit: it is one flat multi-branch if, as `if(c1, a, c2, b, d)` (#363 review).
     const args: Expr[] = [];
     for (;;) {
       const open = this.peek();
-      const cond = this.expr(0, depth + 1);
+      const cond = first ?? this.expr(0, depth + 1);
+      first = undefined;
       this.continueIf(n => this.isWord(n, 'then'));
       const then = this.next();
       if (!this.isWord(then, 'then')) {
@@ -371,16 +373,23 @@ class ExprParser {
     this.continueIf(opens);
     let filter: Expr | undefined;
     let doFilter: Span | undefined;
+    /** A body `if c then …` whose condition was already read while looking for the 0.23.0 `if c do`. */
+    let started: { token: Token; cond: Expr } | undefined;
     const next = this.peek();
     if (this.isWord(next, 'do')) this.next();
     else if (this.isWord(next, 'if')) {
-      // `for x in a if c do e` is the 0.23.0 filter; `for x in a if c then e` is a body (#396).
+      // `for x in a if c do e` is the 0.23.0 filter; `for x in a if c then e` is a body (#396). The
+      // condition is read once either way: reading it again would double the work at every nested
+      // level (#397 review). The call form `if(c, a, b)` is an ordinary body.
       const before = this.p;
-      this.next();
-      const cond = this.expr(0, depth + 1);
-      this.continueIf(n => this.isWord(n, 'do') || this.isWord(n, 'then'));
-      if (this.isWord(this.peek(), 'do')) { filter = cond; doFilter = this.next().span; }
-      else this.p = before;
+      const token = this.next();
+      if (this.ifCall()) this.p = before;
+      else {
+        const cond = this.expr(0, depth + 1);
+        this.continueIf(n => this.isWord(n, 'do') || this.isWord(n, 'then'));
+        if (this.isWord(this.peek(), 'do')) { filter = cond; doFilter = this.next().span; }
+        else started = { token, cond };
+      }
     } else if (!opens(next)) {
       throw new ParseError(this.isOp(next, '{')
         ? `expected "do": "{" right after "}" needs it, for ${name.value} in array do { … }`
@@ -388,7 +397,7 @@ class ExprParser {
     }
     this.forBodies++;
     let body: Expr;
-    try { body = this.expr(0, depth + 1); }
+    try { body = started ? this.ifThenElse(started.token, depth + 1, started.cond) : this.expr(0, depth + 1); }
     finally { this.forBodies--; }
     if (doFilter && this.isWord(this.peek(), 'else'))
       throw new ParseError('"else" doesn\'t follow "if … do"; write if condition then a else b', this.peek().span);

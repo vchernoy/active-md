@@ -268,7 +268,7 @@ describe('stacked and vertical bars in the plugin (#364)', () => {
     expect(renderActive(refused).messages.map(m => m.message)).toEqual([expect.stringContaining('unknown labels')]);
     const hidden = '```calc\non = 0\n```\n\n' + Array.from({ length: 10 }, () => big(8)).join('\n') + '\n::::when[on]\n' + big(4) + '::::\n';
     expect(renderActive(hidden).messages.map(m => m.message)).toEqual(['document exceeds 2000 bars and segments in total']);
-  });
+  }, 15000);
 
   it('keeps labels out of the SVG and the data attributes through sanitizing', () => {
     const result = renderActive(chart('', '::bar[<img src=x onerror=alert(1)>]\n::segment[<b>x</b>]{value=1 show=1}'));

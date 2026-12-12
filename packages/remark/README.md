@@ -19,7 +19,7 @@ const { html, messages } = renderActive(markdown, { locale: 'en-US' });
 - Legacy `:input[name]` is a number box. Add `{widget=slider}` for a slider, with `min`, `max` and `step` (they may only narrow the input's range) and `label="…"`. An input may have several controls (say a number box and a slider): they stay in sync and must use the same range.
 - Formatted number boxes (0.18.2): `:edit{input=name format=int}` or `format=fixed:N` shows the number with the locale's digit grouping (`1 500 000`) in a text box with `role=spinbutton`.
 - `:value[expr]{format=fixed:2|percent:1|int}`: a read-only view of a value or expression.
-- `{{expr}}` inside `$…$` and `$$…$$` inserts the value; formulas are typeset by KaTeX as MathML (`output: 'htmlAndMathml'` if the page loads KaTeX's CSS). `$$…$$` written inside a line is display math. A Calc block works too (0.19.0), with a space after `{{`: `{{ { y = x * 2; y } }}`; in a run of opening braces a placeholder opens at the last two, so `{{{ y = 2; y }}}` is reported with a hint to add the space. A formula nested more than 100 levels deep (`MAX_TEX_DEPTH`, 0.19.1) is shown as source with an error.
+- `{{expr}}` inside `$…$` and `$$…$$` inserts the value; formulas are typeset by KaTeX as MathML (`output: 'htmlAndMathml'` if the page loads KaTeX's CSS). `$$…$$` written inside a line is display math. A Calc block works too (0.19.0), with a space after `{{`: `{{ { y = x * 2; y } }}`; in a run of opening braces a placeholder opens at the last two, so `{{{ y = 2; y }}}` is reported with a hint to add the space. A formula nested more than 100 levels deep (`MAX_TEX_DEPTH`, 0.19.1), or one that defines a macro (`\def`, `\newcommand` …, #250), is shown as source with an error.
 - `:value[expr]{good=… bad=…}` colors a value and adds ▲ / ▼ when a condition holds; `:mark[text]{color=…}` colors prose.
 - `:::when[expr]` shows its content only while the condition is nonzero (nesting up to 8).
 - Charts: `:::pie[Title]` with `::slice[Label]{value=…}`, and `:::bars[Title]` with `::bar[Label]{value=…}`.
@@ -57,7 +57,8 @@ The document is wrapped in `<div class="active-doc" data-active-calc="[…calc s
 
 - `scanPlaceholders(text, { escapes? })` finds `{{…}}` placeholders the way math and labels do (0.19.0) and returns `{ parts, matches, unclosed?, malformed? }`, where each match is `{ start, end, source }`; blocks are included. `placeholders(tex)` returns just the expressions, without format specs. `PLACEHOLDER` (brace-free placeholders only) is deprecated; use `scanPlaceholders`.
 - `texDepth(tex)` counts how deeply a formula's groups (`{…}`, `\left…\right`, `\begin…\end`) nest, and `MAX_TEX_DEPTH` (100) is the deepest formula handed to KaTeX (0.19.1).
-- `renderKatex(katex, tex, displayMode, output?)` renders with the KaTeX you pass and never throws: a formula deeper than `MAX_TEX_DEPTH`, or one KaTeX can't render, becomes KaTeX's red error with the source as text (0.19.0). `renderTex(tex, displayMode, output?)` does the same with the bundled KaTeX.
+- `texMacro(tex)` returns the first macro-defining command in a formula (`'newcommand'` for `\newcommand`; the names are in `TEX_MACRO_COMMANDS`), or `undefined` (#250).
+- `renderKatex(katex, tex, displayMode, output?)` renders with the KaTeX you pass and never throws: a formula deeper than `MAX_TEX_DEPTH`, one that defines a macro, or one KaTeX can't render, becomes KaTeX's red error with the source as text (0.19.0). `renderTex(tex, displayMode, output?)` does the same with the bundled KaTeX.
 
 ## Using the plugin in your own pipeline
 

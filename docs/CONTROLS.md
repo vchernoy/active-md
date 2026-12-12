@@ -135,6 +135,7 @@ $$ … {{expr | fmt?}} … $$
 ```
 
 - `total` is a whole number from 1 to 400; `columns` from 1 to 20 (default: 10, or `total` if smaller). All grids of a document together have at most 2,000 cells; a grid past that shows an error instead.
+- Grids count in source order, including those inside `when` branches. A constant-false branch still consumes the budget before it is removed, so a later visible grid can exceed the limit.
 - `filled` is rounded and clamped to `0..total`. The text "N of M" under the grid is the accessible version.
 
 ```markdown

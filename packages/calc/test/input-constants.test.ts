@@ -62,7 +62,8 @@ describe('constant input metadata', () => {
     expect(shadow.diagnostics[0]?.message).toMatch(/before it is defined/);
   });
   it('rejects runtime seed dependencies and incomplete metadata without losing later statements', () => {
-    const p = program('input seed = 0\ndraw = rand(seed, 1)\ninput x = draw\ninput y = 1 in 0..\nafter = 4');
+    // `;` ends the incomplete range: a newline after `..` would continue it onto the next line (#361).
+    const p = program('input seed = 0\ndraw = rand(seed, 1)\ninput x = draw\ninput y = 1 in 0..;\nafter = 4');
     expect(p.inputs.map(x => x.name)).toEqual(['seed']);
     expect(p.diagnostics.filter(x => x.severity === 'error')).toHaveLength(2);
     expect(createSession(p).get('after')).toEqual({ kind: 'value', value: 4 });

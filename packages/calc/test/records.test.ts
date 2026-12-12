@@ -95,8 +95,10 @@ describe('literals and access', () => {
     const p = program('r = { a: 1 +\n  2, b: max(3,\n 4), c: {\n  t = 5\n  t * 2\n}, d: {\n  e: 6 *\n  7 } }\nv = r.a + r.b + r.c + r.d.e');
     expect(p.diagnostics).toEqual([]);
     expect(value(p, 'v')).toEqual(num(3 + 4 + 10 + 42));
-    // An expression in a block still ends at its newline: this block has two statements, not 5 + t.
-    expect(onlyError('r = { a: {\n  t = 5\n  t\n  + 1 } }').message).toMatch(/result must be its last statement/);
+    // A line starting with an operator continues the one before (#361): the block's result is t + 1.
+    expect(value(program('r = { a: {\n  t = 5\n  t\n  + 1 } }\nv = r.a'), 'v')).toEqual(num(6));
+    // A new line that can start a statement still starts one.
+    expect(onlyError('r = { a: {\n  t = 5\n  t\n  t } }').message).toMatch(/result must be its last statement/);
   });
 
   it('keeps field names apart from document names, built-ins and inputs', () => {

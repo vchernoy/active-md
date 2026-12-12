@@ -28,6 +28,15 @@ const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=']);
 const WITH_PREC = 4.5;
 
 /** Pratt parser over one statement's tokens. */
+/** A token that continues a complete expression after a newline (#361): a binary operator or `with`. */
+function infix(t: Token): boolean { return (t.t === 'op' || t.t === 'name') && (Object.hasOwn(BIN_PREC, t.value) || t.value === 'with'); }
+/** A token that could also start a statement, so reading the newline before it as a space may surprise (#361). */
+function canStart(t: Token): boolean {
+  if (t.t === 'num') return true;
+  if (t.t === 'name') return !['with', 'and', 'or', 'in', 'then', 'else'].includes(t.value);
+  return t.t === 'op' && ['(', '-', '+', '{'].includes(t.value);
+}
+
 class ExprParser {
   private p = 0;
   /** Height of every node built so far. Left-associative chains grow the tree without recursing, so recursion depth alone doesn't bound it. */
@@ -44,6 +53,27 @@ class ExprParser {
     return e;
   }
   atEnd(): boolean { const t = this.peek(); return t.t === 'nl' || t.t === 'eof'; }
+  /** Where a statement may end: a newline, `;` or the end of the text. */
+  atStatementEnd(): boolean { const t = this.peek(); return t.t === 'nl' || t.t === 'sep' || t.t === 'eof'; }
+  prev(): Token { return this.tokens[this.p - 1]!; }
+  get pos(): number { return this.p; }
+  set pos(k: number) { this.p = k; }
+  /**
+   * Newlines this parser read as spaces (#361) before a token that could also start a statement.
+   * `next` is the token's index. An error near one gets a hint to end the line with ";".
+   */
+  readonly glued: { before: Span; next: number }[] = [];
+  /** The index of the first token at or after `k` that isn't a newline. */
+  past(k = this.p): number { while (this.tokens[k]!.t === 'nl') k++; return k; }
+  /** Read newlines here as spaces (#361): the statement continues. */
+  continueLine(): void {
+    if (this.peek().t !== 'nl') return;
+    const k = this.past();
+    if (this.p > 0 && canStart(this.tokens[k]!)) this.glued.push({ before: this.tokens[this.p - 1]!.span, next: k });
+    this.p = k;
+  }
+  /** Continue across newlines when the token after them satisfies `test`, as a statement goes on as long as it can. */
+  continueIf(test: (t: Token) => boolean): void { if (this.peek().t === 'nl' && test(this.tokens[this.past()]!)) this.continueLine(); }
   /** True when a destructuring `{ … } =` starts here (#357): `{`, its matching `}`, then `=`. */
   atPattern(): boolean {
     if (!this.isOp(this.peek(), '{')) return false;
@@ -51,7 +81,7 @@ class ExprParser {
       const t = this.tokens[k]!;
       if (t.t === 'eof') return false;
       if (this.isOp(t, '{') || this.isOp(t, '(')) depth++;
-      else if (this.isOp(t, '}') || this.isOp(t, ')')) { if (--depth === 0) return this.isOp(this.tokens[k + 1]!, '='); }
+      else if (this.isOp(t, '}') || this.isOp(t, ')')) { if (--depth === 0) return this.isOp(this.tokens[this.past(k + 1)]!, '='); }
     }
     return false;
   }
@@ -83,8 +113,10 @@ class ExprParser {
       if (this.isOp(sep, '}')) break;
       throw new ParseError(sep.t === 'sep' ? 'pattern fields are separated by ","' : 'expected "," or "}" after a pattern field', sep.span);
     }
+    this.continueLine();
     this.expectOp('=');
-    if (this.atEnd() || this.peek().t === 'sep' || this.isOp(this.peek(), '}')) throw new ParseError('the expression is incomplete', this.peek().span);
+    this.continueLine();
+    if (this.atStatementEnd() || this.isOp(this.peek(), '}')) throw new ParseError('the expression is incomplete', this.peek().span);
     return { open, fields, expr: this.expr(0, depth + 1) };
   }
   /** `of.field`, read by a destructured name (#357), positioned at the field in the pattern. */
@@ -103,10 +135,12 @@ class ExprParser {
     let left = this.unary(depth);
     let compared = false;
     for (;;) {
+      this.continueIf(infix);
       const t = this.peek();
       if (t.t === 'name' && t.value === 'with') {
         if (WITH_PREC < minPrec) break;
         this.next();
+        this.continueLine();
         const after = this.peek();
         const add = after.t === 'name' && after.value === 'new' ? this.next() : undefined;
         // The right side includes arithmetic, so `y with z + 1` is `y with (z + 1)`.
@@ -129,6 +163,7 @@ class ExprParser {
     return left;
   }
   private unary(depth: number): Expr {
+    this.continueLine(); // after an operator, `=`, `(`, `then`…, the expression goes on (#361)
     const t = this.peek();
     if (t.t === 'name' && t.value === 'not') {
       this.next();
@@ -166,6 +201,7 @@ class ExprParser {
     }
     if (t.t === 'op' && t.value === '{') return this.block(t, depth);
     if (t.t === 'name') {
+      this.continueIf(n => this.isOp(n, '('));
       const after = this.peek();
       if (after.t === 'op' && after.value === '(') {
         this.next();
@@ -201,7 +237,7 @@ class ExprParser {
     // A record may start on the next line: `{` newline `name:` (#298).
     let k = this.p;
     while (this.tokens[k]!.t === 'nl') k++;
-    if (this.tokens[k]!.t === 'name' && this.isOp(this.tokens[k + 1]!, ':')) return this.record(open, depth);
+    if (this.tokens[k]!.t === 'name' && this.isOp(this.tokens[this.past(k + 1)]!, ':')) return this.record(open, depth);
     const defs: LocalDefinition[] = [];
     let result: Expr | undefined;
     for (;;) {
@@ -233,8 +269,8 @@ class ExprParser {
         for (const f of fields) defs.push({ name: f.name, nameSpan: f.nameSpan, expr: this.fieldOf(of, f), span: join(at.span, expr.span) });
         continue;
       }
-      if (t.t === 'name' && this.isOp(this.tokens[this.p + 1]!, '=')) {
-        this.next(); this.next();
+      if (t.t === 'name' && this.isOp(this.tokens[this.past(this.p + 1)]!, '=')) {
+        this.next(); this.continueLine(); this.next();
         checkName(t.value, t.span);
         const expr = this.expr(0, depth + 1);
         this.endOfStatement();
@@ -249,16 +285,7 @@ class ExprParser {
   private record(open: Token, depth: number): Expr {
     const fields: RecordField[] = [];
     const seen = new Map<string, Span>();
-    // Newlines directly inside a record are spaces, as inside parentheses, so a field's value can
-    // span lines. Nested braces keep theirs: a block needs them as statement separators, and a
-    // nested record drops its own when it is parsed. One pass to the matching `}`.
-    for (let i = this.p, depth = 0; i < this.tokens.length; i++) {
-      const t = this.tokens[i]!;
-      if (t.t === 'eof') break;
-      if (this.isOp(t, '{')) depth++;
-      else if (this.isOp(t, '}')) { if (depth === 0) break; depth--; }
-      else if (t.t === 'nl' && depth === 0) { this.tokens.splice(i, 1); i--; }
-    }
+    // Newlines directly inside a record are spaces: no statement can end there (#361).
     const skipLines = (): void => { while (this.peek().t === 'nl') this.next(); };
     for (;;) {
       skipLines();
@@ -271,6 +298,7 @@ class ExprParser {
       if (prior) throw new ParseError(`the field "${name.value}" is already in this record (line ${prior.line})`, name.span);
       if (fields.length === MAX_FIELDS) throw new ParseError(`a record can have at most ${MAX_FIELDS} fields`, name.span);
       seen.set(name.value, name.span);
+      skipLines();
       this.expectOp(':');
       const expr = this.expr(0, depth + 1);
       fields.push({ name: name.value, nameSpan: name.span, expr });
@@ -292,27 +320,37 @@ class ExprParser {
 
 function join(a: Span, b: Span): Span { return { ...a, end: b.end }; }
 
-/** Split tokens into statements at top-level newlines or semicolons and parse each. Errors are per statement. */
-function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number): Raw[] {
+/** A region where a newline was read as a space (#361): an error in it gets a hint to end the line with ";". */
+export type Glue = { block: string; start: number; end: number; line: number; prevLine: number };
+
+/**
+ * Parse a calc block's statements. A statement continues across a newline for as long as the next
+ * token can continue it (#361); a newline or `;` ends it only where nothing can follow. Errors are
+ * per statement: after one, parsing resumes at the next newline or `;` outside braces.
+ */
+function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[] = []): Raw[] {
   const tokens = tokenize(block, text);
+  const p = new ExprParser(tokens, limits.maxDepth, firstLine);
   const out: Raw[] = [];
-  let i = 0;
-  while (i < tokens.length && tokens[i]!.t !== 'eof') {
-    let j = i, braces = 0;
-    for (; tokens[j]!.t !== 'eof'; j++) {
-      const t = tokens[j]!;
-      if (t.t === 'op' && t.value === '{') braces++;
-      else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
-      else if ((t.t === 'nl' || t.t === 'sep') && braces === 0) break;
-    }
-    const stmt = [...tokens.slice(i, j), { t: 'eof' as const, span: tokens[j]!.span }];
-    i = tokens[j]!.t === 'eof' ? j : j + 1;
-    if (stmt.length === 1) continue;
+  for (;;) {
+    while (p.peek().t === 'nl' || p.peek().t === 'sep') p.next();
+    if (p.peek().t === 'eof') break;
+    const begin = p.pos;
+    const glued = p.glued.length;
+    let end: number;
     try {
-      const parsed = parseStatement(stmt, limits, firstLine);
+      const parsed = parseStatement(p);
       if (Array.isArray(parsed)) out.push(...parsed); else out.push(parsed);
+      end = p.pos;
     } catch (e) {
       if (!(e instanceof ParseError)) throw e;
+      // Resume from the token the error names, not from where the parser stopped: a failed parse may
+      // already have read the `;` or newline that ends this statement (#362 review).
+      let at = begin;
+      while (at < p.pos && tokens[at]!.span.start < e.span.start) at++;
+      end = resume(tokens, begin, at);
+      const stmt = tokens.slice(begin, end).filter(t => t.t !== 'nl');
+      stmt.push({ t: 'eof', span: tokens[end]!.span });
       const error: Diagnostic = { severity: 'error', message: e.message, span: e.span };
       const named = definedName(stmt);
       const pattern = named ? [] : patternNames(stmt);
@@ -321,9 +359,40 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
       // "unknown name". The shared error is reported once.
       else if (pattern.length) for (const n of pattern) out.push({ kind: 'broken', name: n.value, nameSpan: n.span, error });
       else diagnostics.push(error);
+      p.pos = end;
+    }
+    for (const g of p.glued.slice(glued)) {
+      if (g.next >= end) continue;
+      const next = tokens[g.next]!;
+      let last = g.next;
+      while (last + 1 < end && tokens[last + 1]!.t !== 'nl' && tokens[last + 1]!.t !== 'eof') last++;
+      glues.push({ block, start: g.before.start, end: tokens[last]!.span.end, line: firstLine + next.span.line - 1, prevLine: firstLine + g.before.line - 1 });
     }
   }
   return out;
+}
+
+/**
+ * An error where a newline was read as a space (#361) says so: the statement may have swallowed
+ * what was meant as the next one, and `;` ends a statement explicitly.
+ */
+function withGlueHint(d: Diagnostic, glues: readonly Glue[]): Diagnostic {
+  if (d.severity !== 'error' || !d.span) return d;
+  const span = d.span;
+  const g = [...glues].reverse().find(g => g.block === span.block && span.start <= g.end && span.end >= g.start);
+  return g ? { ...d, message: `${d.message} (line ${g.line} was read as a continuation of line ${g.prevLine}; end line ${g.prevLine} with ";" to start a new statement)` } : d;
+}
+
+/** Where to resume after an error in the statement starting at `begin`: the first newline or `;` outside braces, at or after `at`. */
+function resume(tokens: Token[], begin: number, at: number): number {
+  let k = begin, braces = 0;
+  for (; tokens[k]!.t !== 'eof'; k++) {
+    const t = tokens[k]!;
+    if (t.t === 'op' && t.value === '{') braces++;
+    else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
+    else if ((t.t === 'nl' || t.t === 'sep') && braces === 0 && k >= at) break;
+  }
+  return k;
 }
 
 /** The name a statement defines, if its start is well-formed ("name =", "input name" or "fn name"), and the name is allowed. */
@@ -354,8 +423,7 @@ function patternNames(tokens: Token[]): { value: string; span: Span }[] {
   return names;
 }
 
-function parseStatement(tokens: Token[], limits: Limits, firstLine: number): Raw | Raw[] {
-  const p = new ExprParser(tokens, limits.maxDepth, firstLine);
+function parseStatement(p: ExprParser): Raw | Raw[] {
   if (p.atPattern()) return parseDestructuring(p);
   const first = p.next();
   const start = first.span;
@@ -363,31 +431,35 @@ function parseStatement(tokens: Token[], limits: Limits, firstLine: number): Raw
     const name = p.next();
     if (name.t !== 'name') throw new ParseError('expected the input\'s name', name.span);
     checkName(name.value, name.span);
+    p.continueLine();
     p.expectOp('=');
     const def = p.expr();
     let range: { min: Expr; max: Expr } | undefined;
+    p.continueIf(t => t.t === 'name' && t.value === 'in');
     const t = p.peek();
     if (t.t === 'name' && t.value === 'in') {
       p.next();
       const min = p.expr();
+      p.continueIf(t => t.t === 'op' && t.value === '..');
       p.expectOp('..');
       const max = p.expr();
       range = { min, max };
     }
-    if (!p.atEnd()) throw new ParseError(`unexpected "${(p.peek() as { value?: string }).value ?? ''}" after the input definition`, p.peek().span);
-    const end = tokens[tokens.length - 2]!.span;
+    if (!p.atStatementEnd()) throw new ParseError(`unexpected "${(p.peek() as { value?: string }).value ?? ''}" after the input definition`, p.peek().span);
+    const end = p.prev().span;
     return range
       ? { kind: 'input', name: name.value, nameSpan: name.span, default: def, range, span: join(start, end) }
       : { kind: 'input', name: name.value, nameSpan: name.span, default: def, span: join(start, end) };
   }
-  if (first.t === 'name' && first.value === 'fn' && !(p.peek().t === 'op' && (p.peek() as { value: string }).value === '=')) return parseFunction(p, start, tokens);
+  if (first.t === 'name' && first.value === 'fn' && !(p.peek().t === 'op' && (p.peek() as { value: string }).value === '=')) return parseFunction(p, start);
   if (first.t !== 'name') throw new ParseError('a line must start with a name, "input" or "fn"', first.span);
   checkName(first.value, first.span);
+  p.continueLine();
   const eq = p.peek();
   if (eq.t === 'op' && eq.value === '(') throw new ParseError(`to define a function, write "fn ${first.value}(…) { … }"`, eq.span);
   p.expectOp('=');
   const expr = p.expr();
-  if (!p.atEnd()) {
+  if (!p.atStatementEnd()) {
     const t = p.peek();
     throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the expression`, t.span);
   }
@@ -401,18 +473,19 @@ function parseStatement(tokens: Token[], limits: Limits, firstLine: number): Raw
  */
 function parseDestructuring(p: ExprParser): Raw[] {
   const { open, fields, expr } = p.destructure(0);
-  if (!p.atEnd()) {
+  if (!p.atStatementEnd()) {
     const t = p.peek();
     throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the expression`, t.span);
   }
   return fields.map(f => ({ kind: 'value', name: f.name, nameSpan: f.nameSpan, expr: p.fieldOf(expr, f), span: join(open.span, expr.span) }));
 }
 
-/** `fn name(params) body` (#275); `fn` has been read. The body is one expression (#356), or one block or record with nothing after it. */
-function parseFunction(p: ExprParser, start: Span, tokens: Token[]): Raw {
+/** `fn name(params) body` (#275); `fn` has been read. The body is one expression (#356), on this line or the next (#361). */
+function parseFunction(p: ExprParser, start: Span): Raw {
   const name = p.next();
   if (name.t !== 'name') throw new ParseError('expected the function\'s name after "fn"', name.span);
   checkName(name.value, name.span);
+  p.continueLine();
   const open = p.peek();
   if (!(open.t === 'op' && open.value === '(')) throw new ParseError(`expected "(" after "fn ${name.value}"`, open.span);
   p.next();
@@ -431,22 +504,18 @@ function parseFunction(p: ExprParser, start: Span, tokens: Token[]): Raw {
     }
   }
   const close = p.expectOp(')');
-  // The body is any expression, as on the right side of `=` (#356): `fn f(x) x + 1`, a block or a record.
+  // The body is any expression, as on the right side of `=` (#356), on this line or the next (#361).
+  p.continueLine();
   const first = p.peek();
-  if (p.atEnd()) throw new ParseError(`fn ${name.value}(…) needs a body on the same line: an expression or a block { … }`, close.span);
+  if (p.atStatementEnd()) throw new ParseError(`fn ${name.value}(…) needs a body: an expression or a block { … }`, close.span);
   if (isOp(first, '=')) throw new ParseError(`write the body of ${name.value} without "=": fn ${name.value}(…) expression`, first.span);
   const expr = p.expr();
-  if (isOp(first, '{') && (expr.kind !== 'block' && expr.kind !== 'record' || !p.atEnd())) {
-    // A braced body is one block or record, with nothing after it: `fn f(x) { x } + 1` stays an error.
-    const at = p.atEnd() ? expr.span : p.peek().span;
-    throw new ParseError(`the body of ${name.value} must be one block { … }, with nothing after it`, at);
-  }
-  if (!p.atEnd()) {
+  if (!p.atStatementEnd()) {
     const t = p.peek();
     throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the body of ${name.value}`, t.span);
   }
   const body = expr.kind === 'block' ? expr : p.asBlock(expr);
-  return { kind: 'function', name: name.value, nameSpan: name.span, params, paramSpans, body, span: join(start, tokens[tokens.length - 2]!.span) };
+  return { kind: 'function', name: name.value, nameSpan: name.span, params, paramSpans, body, span: join(start, p.prev().span) };
 }
 
 function checkName(name: string, span: Span): void {
@@ -800,7 +869,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
   }
   const untyped = new Set<string>();
-  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1)), diagnostics, untyped);
+  const glues: Glue[] = [];
+  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues)), diagnostics, untyped);
   if (raws.length > limits.maxDefinitions) {
     diagnostics.push({ severity: 'error', message: `too many definitions (${raws.length}, limit ${limits.maxDefinitions})`, span: emptySpan });
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
@@ -959,7 +1029,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     reported.add(key);
     return true;
   };
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)) });
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */

@@ -44,7 +44,7 @@ b = q.state.balance                               // nested access
 ```
 
 - **Literal:** `{ field: expr, field: expr }`. Fields are separated by `,` (R2). A trailing `,` is
-  allowed. Newlines inside are ignored, as inside parentheses.
+  allowed. Newlines inside are spaces, as inside parentheses: no statement can end there (#361).
 - **Braces (R10):** after `{`, `name :` starts a record literal; anything else starts a block.
   There is no third brace form: `with` is an operator outside the braces. Future sets and
   dictionaries don't use braces (see R10).

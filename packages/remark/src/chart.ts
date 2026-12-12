@@ -68,7 +68,7 @@ export function sliceColor(index: number, explicit?: number): number {
 }
 
 /** Parses a slice's (or bar's) `color=` attribute: a whole number 1–CHART_COLORS, or an error message. */
-export function parseSliceColor(raw: string, what: 'slice' | 'bar' | 'segment' = 'slice'): number | string {
+export function parseSliceColor(raw: string, what: 'slice' | 'bar' | 'segment' | 'series' = 'slice'): number | string {
   const n = /^\d{1,2}$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
   return n >= 1 && n <= CHART_COLORS ? n : `${what} color must be a whole number from 1 to ${CHART_COLORS}`;
 }

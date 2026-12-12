@@ -300,7 +300,8 @@ The following v1–v3 entries are proposals unless already described above:
 | Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
 | Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
 | Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generator.ts` (`MAX_ROWS`, `MAX_COLUMNS`) |
-| Generated table cells per document (most shown rows × columns, all generated tables together) | 4,000 | `generator.ts` (`MAX_TABLE_CELLS`) |
+| Generated table cells per document (most shown rows × columns of every generated table, plus most shown rows × (series + 1) of every line chart) | 4,000 | `generator.ts` (`MAX_TABLE_CELLS`) |
+| Series in one line chart | 1–8 | `generator.ts` (`MAX_SERIES`) |
 | Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
@@ -487,6 +488,7 @@ forward/back target handling. Released in 0.6.2.
 | `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
 | `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N`); `good`/`bad` conditions for tone (#170) |
 | `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365); later also from lists (`rows=list`) | `from`, `next`, `until`, `limit`, `every`, `format`; per column `format` |
+| `:::line[Title]{from=… next=… until=… limit=…}` with `::series[Label]{value=expr}` | A line chart over generated rows (#365): one line per series on one value axis, with a data table for screen readers that "Show data" shows on screen | `from`, `next`, `until`, `limit`, `every`, `format`, `min`, `max` (constants), `x`, `xformat`, `xlabel`; per series `color`, `show` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
 
 Callout labels and `details` summaries preserve Markdown phrasing: emphasis, code and
@@ -617,7 +619,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   color of its position (cycled), or its own `color=N` (a whole number 1–8; anything else is a
   positioned error), so "Bonds" can keep one color across several charts (#148). Slice attributes
   are `value` and `color` only.
-- **Later:** line charts need lists (#108, #109).
+- **Later:** line charts came with generated rows (#365, below).
 
 ### Bar charts (#160)
 
@@ -727,7 +729,7 @@ first row and a step function instead, with no list value in calc (§4.8) and no
 - **Attributes:** `from` (the first row: a record, or a number), `next` (the row after `row`, of the same type),
   `until` (optional, live), `limit` (required constant, 1–200) and `every` (constant, 1–`limit`, default 1). The cap is
   `limit`, not `max`, because `:::bars` already uses `max` for its scale end, and one name should mean one thing on
-  every generated control (`:::table`, `:::bars`, and next `:::line`).
+  every generated control (`:::table`, `:::bars` and `:::line`).
 - **Semantics:** row 0 is `from`. While fewer than `limit` rows exist and `until` is false for the newest row, `next`
   makes another. **The row for which `until` holds is the last row**, like a do-until loop: with year 0 as the first
   row, `until="row.year >= years"` gives years 0..`years`, and a loan stops with the year whose balance reaches 0.
@@ -772,8 +774,71 @@ first row and a step function instead, with no list value in calc (§4.8) and no
   bars and segments of all bar charts. Both are constants, counted in source order including hidden `when` branches.
 - **Sanitizing:** `<caption>` and the `data-active-row-*`/`data-active-cell` attributes are allowed; rows contain only
   fixed tags, fixed classes, numbers and text.
-- **Later:** `:::line` with the same generator (it reuses `generator.ts` and `compileRows` unchanged), `rows=list` when
-  lists land (#108), and a `repeat(n, init, f)` built-in for a final value in prose.
+- **Later:** `rows=list` when lists land (#108), and a `repeat(n, init, f)` built-in for a final value in prose.
+
+### Generated line charts (#365)
+
+```markdown
+:::line[Balance with and without fees]{from=y0 next="year(row)" until="row.year >= years" limit=51 x=row.year xlabel=Year format=int}
+::series[Without fees]{value=row.gross color=3 show="fee > 0"}
+::series[With fees]{value=row.net color=1}
+::series[Paid in]{value=row.paid color=8}
+:::
+```
+
+The second half of #365: a schedule is often clearer as lines than as a table. The chart reuses the generator
+unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and then each series' value.
+
+- **Attributes:** the generator's (`from`, `next`, `until`, `limit`, `every`), `format` (value labels and table),
+  `min`/`max` (constants), `x` (a live expression over `row`), `xformat` and `xlabel` (text). Children are 1–8
+  `::series[Label]{value color show}` lines with different labels. Everything else is a positioned error.
+- **x:** rows are placed at the middle of equal slots, one per generated row, so the spacing follows the row number
+  even with `every` (rows 0, 5, 10, 12 are not drawn evenly). `x=` is only a label per row, not a coordinate: it need
+  not increase or be evenly spaced, which keeps the chart a picture of the generated sequence (a year, a month
+  number, an age). Without `x=` the label is the row number from 0, matching `from` as row 0. About six labels are
+  drawn: the first shown row, then rows at least `ceil((count − 1) / 5)` apart, and always the last (it replaces the
+  label before it when they would be closer than ¾ of that gap), so labels like "2,030" don't overlap at 375 px.
+- **Value axis:** automatic from min(0, smallest) to max(0, largest), both rounded out to a step of 1, 2, 2.5 (from 25
+  up) or 5 × 10ⁿ, at least a quarter of the span, giving 2–6 equal intervals. Including 0 matches bars and doesn't
+  exaggerate growth. The step is never smaller than the format can tell apart (1 for `int`, 0.01 for `fixed:2`), so
+  two labels never read the same. `min` and `max` fix an end: both give up to four equal steps, never narrower than
+  the format shows; `max` alone (> 0) counts
+  round steps down from it (or those equal steps from 0 when nothing is negative); `min` alone counts round steps up.
+  Values beyond a fixed end are clamped to it, as bars clamp to `max`. Ticks are always evenly spaced, so the value
+  labels are plain HTML spread over the graph's height with `justify-content: space-between`, each centred on its
+  gridline, and need no positions in the markup. Halved differences and ticks built in halves keep values near
+  ±1.7e308 finite, and a tick is rounded to 12 digits only when that doesn't move it, so a large `min` close to the
+  values keeps its span; a scale whose ticks would not be finite and increasing falls back to equal steps.
+- **Errors and gaps:** a failing or non-finite value leaves a gap in its line at that row; a point with gaps on both
+  sides is a zero-length segment with round caps, a dot. The data table shows `⚠ message` in the cell, the status
+  line the first problem (`⚠ With fees, row 4: division by zero`, after the generator's own status), and the render
+  reports the first per series at its line (x problems at the chart). Unlike bars, one bad value does not stop the
+  drawing: a line can go on around a gap.
+- **show=:** a document expression evaluated once per update, not per row (a series is either in the chart or not);
+  it can't read `row`. While it is 0 the series leaves the drawing, the scale, the legend and the data table (its
+  column header and cells get `hidden`). An error keeps it shown, reported at its line and in the status line.
+- **Text alternative:** the legend and plot are `aria-hidden`. A real `<table>` (caption = title, x as `<th
+  scope=row>`, one column per series) is always in the accessibility tree, visually hidden by CSS. A `<details>`
+  "Show data" toggle shows it on screen through `:has(> details[open])`, so sighted keyboard and mouse users get the
+  numbers too without any script; browsers without `:has()` keep it for assistive technology only. The table isn't
+  inside the `<details>`, because a closed `<details>` hides its content from assistive technology. A screen reader
+  user meets the toggle too; it changes nothing for them, which is harmless.
+- **Output:** `<figure class="active-line" data-active-chart="line" data-active-row-* data-active-format
+  data-active-min data-active-max data-active-line-values>`. `data-active-line-values` is `count|rows|series;…` (empty
+  entries are gaps; a hidden series is all gaps). The x and series expressions are the data table's
+  `<th data-active-cell>` (with `data-active-format` for `xformat`), and each series' color and `show` are on its legend
+  entry, so only one attribute is new. `rehypeActivePies` parses the values strictly and inserts the SVG after
+  sanitizing; the runtime builds the same SVG from the same `SvgPiece` tree with DOM calls, and rebuilds labels, rows
+  and hidden flags from the shared code, so after live changes the figure is the same HTML as a fresh render.
+- **Drawing:** one SVG, `viewBox="0 0 1 1"` stretched to the graph (`preserveAspectRatio="none"`) with
+  `vector-effect: non-scaling-stroke`, so it fills any width without distorting strokes; gridlines in `currentColor`
+  at low opacity, a zero line when 0 is inside the scale, 2.5 px series lines in `--active-chart-N`. The graph is
+  12rem tall; x labels sit in one grid slot per generated row (empty slots for unlabeled rows), centred on the point.
+  In forced colors the SVG keeps the series colours (like legend swatches) and draws the grid in `CanvasText`.
+- **Budget:** the data table is most of the HTML, so a chart counts `min(limit, ceil(limit / every) + 1)` rows times
+  (series + 1) toward the 4,000 generated table cells per document, shared with `:::table`.
+- **Not included:** point markers (beyond dots between gaps), a second axis, grouping or locale-free number formats
+  for years (every format groups digits, so x=2026 shows as "2,026").
 
 ### Flowcharts (#162)
 

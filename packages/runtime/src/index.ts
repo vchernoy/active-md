@@ -8,7 +8,7 @@ import { renderKatex, placeholders, substitute, type MathOutput } from '@vcherno
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
-import { MAX_ROWS, attributeName, barsCells, generatedBars, generatedTable, parseLabelTemplate, type BarsTemplate, type Piece } from '@vchernoy/remark-active/generator';
+import { MAX_ROWS, attributeName, barsCells, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, type BarsTemplate, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -410,22 +410,28 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
  * column list keeps its "Bar chart: …" name. Returns the cleanup that restores the markup.
  */
 function watchScrollers(doc: HTMLElement): () => void {
-  const scrollers = [...doc.querySelectorAll<HTMLElement>('.active-flow-scroll, .active-bars-up > .active-bars-list')];
+  const scrollers = [...doc.querySelectorAll<HTMLElement>('.active-flow-scroll, .active-bars-up > .active-bars-list, .active-line > .active-line-data')];
   if (!scrollers.length || typeof ResizeObserver === 'undefined') return () => {};
   const flow = (el: HTMLElement) => el.classList.contains('active-flow-scroll');
+  // A line chart's data table scrolls only while "Show data" is open; closed, it is a 1px box for screen readers
+  // and must not be a tab stop (#382 review). Opening it resizes it, which runs update.
+  const closed = (el: HTMLElement) => el.classList.contains('active-line-data') && !el.parentElement?.querySelector<HTMLDetailsElement>(':scope > .active-line-toggle')?.open;
+  // Flowcharts and data tables are named after their chart while they are tab stops; vertical columns are a list.
+  const named = (el: HTMLElement) => flow(el) || el.classList.contains('active-line-data');
   const clear = (el: HTMLElement) => {
     el.removeAttribute('tabindex');
-    if (flow(el)) { el.removeAttribute('role'); el.removeAttribute('aria-label'); }
+    if (named(el)) { el.removeAttribute('role'); el.removeAttribute('aria-label'); }
   };
   const update = () => {
     for (const el of scrollers) {
-      if (!(el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)) { clear(el); continue; }
+      if (closed(el) || !(el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)) { clear(el); continue; }
       el.tabIndex = 0;
-      if (flow(el)) {
+      if (named(el)) {
         // Name it after its chart, so several flowcharts on a page are told apart (#374 review).
         const title = el.closest('figure')?.querySelector('figcaption')?.textContent?.trim();
+        const what = flow(el) ? 'Scrollable flowchart' : 'Scrollable data';
         el.setAttribute('role', 'group');
-        el.setAttribute('aria-label', title ? `Scrollable flowchart: ${title}` : 'Scrollable flowchart');
+        el.setAttribute('aria-label', title ? `${what}: ${title}` : what);
       }
     }
   };
@@ -591,6 +597,14 @@ function fromPiece(doc: Document, piece: Piece | string): Node {
   const el = doc.createElement(piece.tag);
   for (const [prop, value] of Object.entries(piece.props ?? {})) el.setAttribute(attributeName(prop), value === true ? '' : Array.isArray(value) ? value.join(' ') : value);
   for (const child of piece.children ?? []) el.append(fromPiece(doc, child));
+  return el;
+}
+
+/** An SVG drawing from the shared generator code (#365), as SVG DOM nodes: the same markup the server inserts. */
+function fromSvgPiece(doc: Document, piece: SvgPiece): Element {
+  const el = doc.createElementNS(SVG, piece.tag);
+  for (const [name, value] of piece.attrs) el.setAttribute(name, value);
+  for (const child of piece.children ?? []) el.append(fromSvgPiece(doc, child));
   return el;
 }
 
@@ -993,6 +1007,47 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       update: () => {
         const built = generatedTable(rows.evaluate(spec.limit, spec.every), formats, ctx.locale, spec.limit, spec.until !== undefined);
         body.replaceChildren(...built.rows.map(row => fromPiece(body.ownerDocument, row)));
+        if (status) { status.hidden = !built.status; status.textContent = built.status; }
+      },
+    });
+  }
+
+  // Generated line charts (#365): <figure data-active-chart="line" data-active-row-*> with the x and series expressions
+  // on the data table's column headers and each series' color and show= on its legend entry. Everything that depends
+  // on values (axis labels, plot, table rows, hidden series, status) is rebuilt from the shared generator code.
+  for (const fig of all<HTMLElement>('figure[data-active-chart="line"]')) {
+    const spec = rowSpec(fig);
+    const heads = [...fig.querySelectorAll<HTMLElement>('.active-line-data thead th')];
+    const key = [...fig.querySelectorAll<HTMLElement>('.active-line-key > li')];
+    const yAxis = fig.querySelector<HTMLElement>('.active-line-y');
+    const xAxis = fig.querySelector<HTMLElement>('.active-line-x');
+    const graph = fig.querySelector<HTMLElement>('.active-line-graph');
+    const body = fig.querySelector<HTMLElement>('.active-line-data tbody');
+    const status = fig.querySelector<HTMLElement>(':scope > .active-chart-status');
+    if (!spec || !yAxis || !xAxis || !graph || !body || heads.length !== key.length + 1 || !key.length) continue;
+    const [xHead, ...seriesHeads] = heads as [HTMLElement, ...HTMLElement[]];
+    const template: LineTemplate = {
+      ...(xHead.dataset.activeCell !== undefined ? { x: xHead.dataset.activeCell } : {}),
+      series: key.map((li, s) => ({ label: seriesHeads[s]!.textContent ?? '', value: seriesHeads[s]!.dataset.activeCell ?? '', color: sliceColor(s, Number(li.dataset.activeColor)), ...(li.dataset.activeShow !== undefined ? { show: li.dataset.activeShow } : {}) })),
+    };
+    const end = (raw: string | undefined) => { const n = raw === undefined ? NaN : Number(raw); return Number.isFinite(n) ? n : undefined; };
+    const min = end(fig.dataset.activeMin), max = end(fig.dataset.activeMax);
+    const options = { format: formatOf(fig.dataset.activeFormat), xformat: formatOf(xHead.dataset.activeFormat), locale: ctx.locale, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), limit: spec.limit, hasUntil: spec.until !== undefined };
+    const rows = session.compileRows({ from: spec.from, next: spec.next, ...(spec.until !== undefined ? { until: spec.until } : {}), cells: lineCells(template) });
+    const shows = template.series.map(s => (s.show !== undefined ? session.compile(s.show, 'value') : undefined));
+    views.push({
+      el: fig, deps: new Set([...rows.deps, ...shows.flatMap(c => [...(c?.deps ?? [])])]),
+      update: () => {
+        const doc = fig.ownerDocument;
+        const built = generatedLine(template, rows.evaluate(spec.limit, spec.every), shows.map(c => c?.evaluate()), options);
+        yAxis.replaceChildren(...built.yLabels.map(p => fromPiece(doc, p)));
+        xAxis.replaceChildren(...built.xLabels.map(p => fromPiece(doc, p)));
+        graph.replaceChildren(...(built.drawing ? [fromSvgPiece(doc, built.drawing)] : []));
+        body.replaceChildren(...built.rows.map(p => fromPiece(doc, p)));
+        key.forEach((li, s) => { li.hidden = !built.shown[s]; seriesHeads[s]!.hidden = !built.shown[s]; });
+        // The values the server would draw from, so the page stays the same HTML as a fresh render.
+        if (built.values !== undefined) fig.dataset.activeLineValues = built.values;
+        else delete fig.dataset.activeLineValues;
         if (status) { status.hidden = !built.status; status.textContent = built.status; }
       },
     });

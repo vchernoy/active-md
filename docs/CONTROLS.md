@@ -131,7 +131,7 @@ $$ … {{expr | fmt?}} … $$
 
 ## Generated rows
 
-A `:::table` or a `:::bars` with `from` and `next` makes its rows from a first row and a step, instead of listing them.
+A `:::table`, a `:::bars` with `from` and `next`, or a `:::line` makes its rows from a first row and a step, instead of listing them.
 
 ```markdown
 :::table[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?}
@@ -146,6 +146,10 @@ A `:::table` or a `:::bars` with `from` and `next` makes its rows from a first r
 ::bar[Label {{expr | fmt}}]{show=expr?}
 ::segment[Label {{constexpr}}]{value=expr  color=1..8?  show=expr?}
 :::
+
+:::line[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  min=constexpr?  max=constexpr?  x=expr?  xformat=fmt?  xlabel=text?}
+::series[Label {{constexpr}}]{value=expr  color=1..8?  show=expr?}
+:::
 ```
 
 - **`row`.** Inside `next`, `until`, every `value`, `show` and the `{{…}}` of the bar label, `row` is the current row. It is not a document name: it exists only there, a block local named `row` hides it, and if the document defines its own `row`, the generator's `row` hides that one (with a warning). `from` gives the first row, so it never sees the current `row`: it reads the document's own `row` if there is one, and otherwise `row` is an error there.
@@ -156,8 +160,9 @@ A `:::table` or a `:::bars` with `from` and `next` makes its rows from a first r
 - The number of rows is live: rows are added and removed as inputs change. Columns, segments, colors and `limit` are constant.
 - **Table:** 1–12 `::col` lines; the header is the bracket label. The first column is each row's header cell. `format` on the table is the default for columns without their own.
 - **Bars:** the one `::bar` line is the template of every bar: with `value` a plain bar, or followed by `::segment` lines a stacked one. Its label is text with up to 4 live `{{expr | fmt}}` placeholders that read `row`, such as `::bar[Year {{row.year}}]`. Everything else (`direction`, `stack`, `labels`, `format`, `max`, `show`, colors, the text for screen readers) is as in a written chart. A second `::bar` line is an error.
+- **Line:** 1–8 `::series` lines, one line each, with different labels; `color` defaults to the series' position. All series share one value axis: from min(0, smallest shown value) to max(0, largest), rounded out to a round step (2–6 labeled gridlines, never closer than `format` can show), or from a constant `min` and/or `max` (both: up to four equal steps, fewer when `format` couldn't tell four apart, as with `min=0 max=2 format=int`; values beyond an end are drawn at it). `max` alone must be greater than 0. `format` formats the value labels and the data table. Rows are spaced evenly by row number (so with `every` the last row may be closer to the one before); `x=expr` labels them, formatted with `xformat` (default `auto`; note that formats group digits, so years show as 2,026), otherwise they are numbered from 0. x labels are not required to increase. `xlabel` names the x column of the data table and appears under the axis (default `x` with `x=`, `Row` without). `show=expr` on a series is a document expression (it can't read `row`): while it is 0 the series leaves the drawing, the scale, the legend and the data table. A value that fails breaks its line at that row; a point with gaps on both sides is a dot. The picture is hidden from screen readers; they read a data table of the same rows, which "Show data" shows on screen.
 - **Errors:** an invalid expression is an error at its line. When evaluation fails in `from`, `next` or `until`, the rows stop there and the line under the control shows the error; a failing cell shows `⚠ message` in its cell (reported once per column); a failing bar value stops the drawing, as in a written chart.
-- **Limits:** every step of every row counts toward the calc step limit (1,000,000 per update). A table counts its most shown rows (`limit`, or about `limit / every` + 1) times its columns toward 4,000 generated table cells per document; a generated chart counts its most shown bars times its segments toward the 2,000 bars and segments of all bar charts.
+- **Limits:** every step of every row counts toward the calc step limit (1,000,000 per update). A table counts its most shown rows (`limit`, or about `limit / every` + 1) times its columns toward 4,000 generated table cells per document; a generated chart counts its most shown bars times its segments toward the 2,000 bars and segments of all bar charts. A line chart counts its most shown rows times (series + 1) toward the same 4,000 generated table cells as tables.
 
 ## Visuals
 

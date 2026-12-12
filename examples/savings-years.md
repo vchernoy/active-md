@@ -2,7 +2,7 @@
 
 Start with a balance, add the same amount at the end of every year, and let it grow. Each year
 is one record, `{ year, balance, paid, growth }`, and one function turns a year into the next.
-The table and the chart make every year from those two, as many years as you ask for.
+The table and the charts make every year from those two, as many years as you ask for.
 
 ```calc
 input start = 10000 in 0..1000000   // $ at the start
@@ -51,6 +51,11 @@ After :value[years]{format=int} years you have **\$:value[final.balance]{format=
 ::segment[Growth]{value=row.growth color=3}
 :::
 
+:::line[Balance and what you paid in, in dollars]{from=y0 next="year(row)" until="row.year >= years" limit=41 x=row.year xlabel=Year format=int}
+::series[Balance]{value=row.balance color=3}
+::series[Paid in]{value=row.paid color=1}
+:::
+
 ::::when[final.balance > 0]
 :::pie[What you paid in and what it earned]{labels=both share=percent:0 format=int}
 ::slice[Paid in]{value=final.paid}
@@ -65,8 +70,9 @@ One more year would add \$:value[after(years + 1).balance - final.balance]{forma
 `fn year(prev)` takes last year's record and returns the next one: `prev with { … }` copies it
 with the listed fields replaced.
 
-The table and the chart generate their rows: `from=y0` is the first row, `next="year(row)"` makes
+The table and the charts generate their rows: `from=y0` is the first row, `next="year(row)"` makes
 the row after `row`, and `until="row.year >= years"` stops after the year you asked for, so there
 are as many rows as years, plus year 0. `limit=41` is a safety cap: the most rows they may ever
-make. The chart shows every other year (`every=2`), and always the last one.
+make. The columns show every other year (`every=2`), and always the last one. The line chart draws
+one line per `::series`, labeled by `x=row.year`; "Show data" opens its numbers as a table.
 :::

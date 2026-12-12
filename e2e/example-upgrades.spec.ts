@@ -98,3 +98,20 @@ test('savings: the generated table and columns follow the inputs, with a live nu
   await expect(doc.locator('figure.active-bars-up .active-bars-list > li')).toHaveCount(3);
   await expect(doc.locator('figure.active-bars-up .active-bars-list > li').last()).toContainText('Year 3');
 });
+
+test('final exam: the quiz array updates its average, count and the needed score live (#376)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  const doc = await open(page, 'final-exam');
+  const need = doc.locator('output[data-active-value="need"]');
+  await expect(doc.locator('output[data-active-value="average"]')).toHaveText('77.5');
+  await expect(doc.locator('output[data-active-value="passed"]')).toHaveText('3');
+  await expect(need).toHaveText('83.8');
+  const pass = doc.getByRole('spinbutton', { name: 'Passing score' });
+  await pass.fill('80'); await pass.press('Enter');
+  await expect(doc.locator('output[data-active-value="passed"]')).toHaveText('2');
+  const target = doc.getByRole('spinbutton', { name: 'Target grade' });
+  await target.fill('99'); await target.press('Enter');
+  await expect(doc.getByText('Out of reach')).toBeVisible();
+  await expect(need).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

@@ -19,11 +19,11 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | Example | What the reader changes | Needs |
 |---|---|---|
 | [Compound interest](compound-interest.md) | Deposit, rate and years; the formula is worked through with the reader's numbers | 0.18.2 (`format=int` box) |
-| [Savings, year by year](savings-years.md) | Starting balance, yearly addition, growth rate and number of years; each year is a record made from the last by one function, and a generated table, stacked columns and a line chart show as many years as asked for | Unreleased (generated rows) |
-| [Where the money comes from](stacked-bars.md) | Monthly saving, growth and fees; contributed, growth and lost to fees at 10, 20 and 30 years in stacked columns (from one record-returning function), the fees part hidden when fees are 0, and the same money as shares of 100% | Unreleased (stacked bars) |
+| [Savings, year by year](savings-years.md) | Starting balance, yearly addition, growth rate and number of years; each year is a record made from the last by one function, and a generated table, stacked columns and a line chart show as many years as asked for | Unreleased (line chart); 0.23.0 (table and bars) |
+| [Where the money comes from](stacked-bars.md) | Monthly saving, growth and fees; contributed, growth and lost to fees at 10, 20 and 30 years in stacked columns (from one record-returning function), the fees part hidden when fees are 0, and the same money as shares of 100% | 0.23.0 (stacked bars) |
 | [What fees cost over time](fees-over-time.md) | Starting balance, monthly saving, growth, fees and years; a generated line chart follows the balance with and without fees and what was paid in, year by year, and hides the no-fee line when fees are 0 | Unreleased (line chart) |
 | [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart | 0.20.0 (`fn`) |
-| [Loan schedule](loan-schedule.md) | Amount, rate, term and an extra monthly payment; an amortisation table and stacked bars of interest and principal, one row per year until the loan is paid off, so extra payments remove rows | Unreleased (generated rows) |
+| [Loan schedule](loan-schedule.md) | Amount, rate, term and an extra monthly payment; an amortisation table and stacked bars of interest and principal, one row per year until the loan is paid off, so extra payments remove rows | 0.23.0 (generated rows) |
 | [Loan decision flow](loan-flow.md) | Credit score and income; a flowchart highlights the path the applicant takes | 0.18.2 (`format=int` box) |
 | [Portfolio pie](portfolio-pie.md) | Amounts of three holdings; pie charts show their shares, normalized automatically | 0.18.2 (`format=int` box) |
 
@@ -46,7 +46,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Splitting a trip](splitting-trip.md) | Radio travel choices, a room-rate menu synchronized with a number box; lodging, total and per-person share | 0.18.2 (`format=int` box) |
 | [Pancakes for any number of people](recipe-scaler.md) | Servings; the ingredient table rescales | 0.6.0 |
 | [Running pace](running-pace.md) | Distance and time; pace, speed, times at the same pace over other distances in a table and a bar chart, and a Riegel marathon estimate | 0.22.0 (records from `fn`) |
-| [What do I need on the final?](final-exam.md) | Four quiz scores, the final's weight, a target grade and a passing score; the quiz average, best and worst, how many passed, the score needed on the final, also with the lowest quiz dropped, and the quizzes in a bar chart | Unreleased (arrays) |
+| [What do I need on the final?](final-exam.md) | Four quiz scores, the final's weight, a target grade and a passing score; the quiz average, best and worst, how many passed, the score needed on the final, also with the lowest quiz dropped, and the quizzes in a bar chart | 0.23.0 (arrays) |
 | [What an appliance costs to run](electricity-cost.md) | An appliance select with a custom power box shown only when needed, hours a day and price per kWh; yearly costs compared in a bar chart | 0.20.0 (`fn`) |
 | [Budget bars](budget-bars.md) | Income and costs; bar charts on one scale, a negative balance and a fixed `max` | 0.18.2 (`format=int` box) |
 

@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.22.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.23.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 **[Try it live: How long will it take to fetch 1 million records?](https://vchernoy.xyz/active-md/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 
@@ -193,7 +193,7 @@ Prefer one condition, such as `:::when[rate > 0 and years > 5]`, over two nested
 
 Outer fences may be longer than required. Start with five or six colons (`::::::when[…]` … `::::::`) to leave room for adding inner containers later. See [the generous-fence example](examples/generous-fences.md). A paragraph consisting only of three or more colons produces a positioned warning naming the nearby container that may have closed early and suggesting a longer outer fence or combining conditions with `and`. Code spans and fenced code remain literal; warnings do not repair fences or remove source content.
 
-The keyword form `if c then a else b` (unreleased) means the same as `if(c, a, b)`. Its branches can be blocks, and `then` and `else` can start their own lines:
+The keyword form `if c then a else b` (0.23.0) means the same as `if(c, a, b)`. Its branches can be blocks, and `then` and `else` can start their own lines:
 
 ```calc
 grade = if score > 90 then 5
@@ -204,7 +204,7 @@ fee = if total > 10000 then 0 else { base = 300; base * 1.2 }
 
 `else` is required, and the else-branch extends to the end of the expression: `1 + if c then 2 else 3 * 4` adds `3 * 4`. Write `(if … else …).field` to read a field of the result.
 
-## Statements and newlines (unreleased)
+## Statements and newlines (0.23.0)
 
 A statement continues across a newline as long as the next token can continue it. So a line can end with an operator or `=`, or the next line can start with one, `then`, `else` or `with`:
 
@@ -245,7 +245,7 @@ Locals are separated by newlines or `;`, visible from their definition to the en
 
 ## Functions (0.20.0)
 
-`fn name(params) { … }` defines a function whose body is a Calc block. Since the unreleased version the body can be any expression, as on the right side of `=`: `fn double(x) x * 2`, or a record, `fn point(x) { a: x, b: 2 }`.
+`fn name(params) { … }` defines a function whose body is a Calc block. Since 0.23.0 the body can be any expression, as on the right side of `=`: `fn double(x) x * 2`, or a record, `fn point(x) { a: x, b: 2 }`.
 
 ````markdown
 ```calc
@@ -285,11 +285,11 @@ After 3 years: \$:value[y3.balance]{format=fixed:0}, of which \$:value[y3.balanc
 - **Derive:** `base with { f: … }` only replaces fields and `base with new { g: … }` only adds them, so a typo is an error instead of a new field. They chain and nest: `q with { state: q.state with { balance: 0 } }`.
 - **Compare:** `a == b` is 1 when two records have the same fields and every field is equal; `!=` is its opposite. Records with different fields can't be compared, and records can't be ordered with `<`.
 - **Hosts:** each numeric field is its own name (`session.get('y3.balance')`), and `session.get('y3')` returns `{ kind: 'record', fields: ['balance', 'paid'] }`.
-- **Destructuring** (unreleased): `{ balance, paid } = y3` defines `balance = y3.balance` and `paid = y3.paid`. `{ balance: b } = y3` renames, and it works in blocks and function bodies too: `fn growth(s) { { balance, paid } = s; balance - paid }`. The fields of one call are computed once, however many of them are read.
+- **Destructuring** (0.23.0): `{ balance, paid } = y3` defines `balance = y3.balance` and `paid = y3.paid`. `{ balance: b } = y3` renames, and it works in blocks and function bodies too: `fn growth(s) { { balance, paid } = s; balance - paid }`. The fields of one call are computed once, however many of them are read.
 
-`with` and `new` are reserved words. Lists of numbers are [arrays](#arrays-unreleased); arrays of records are later work. See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
+`with` and `new` are reserved words. Lists of numbers are [arrays](#arrays-0230); arrays of records are later work. See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
 
-## Arrays (unreleased)
+## Arrays (0.23.0)
 
 An array is a list of numbers: write one with `[…]` or `range(a, b)`, make one from another with `for … in … do`, and get a number back with `sum`, `len`, `mean`, `min` or `max`.
 

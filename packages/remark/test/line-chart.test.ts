@@ -337,6 +337,19 @@ describe(':::line', () => {
     expect(parseLineValues('4|0,1,2,3|1,2,3,"><script>;1,2,3,4', 2)).toBeUndefined();
   });
 
+  it('reports an array as a series value, x or show at its line, and never throws (#377)', () => {
+    const head = '```calc\nprices = [1, 2, 3]\nfn step(r) r with { i: r.i + 1 }\nr0 = { i: 0 }\n```\n\n';
+    const named = (name: string) => `"${name}" is an array; use sum(${name}), len(${name}), mean(${name}), min(${name}) or max(${name}) to get a number from it`;
+    const literal = 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it';
+    const lines = (attrs: string, series: string) => renderActive(`${head}:::line[L]{from=r0 next="step(row)" limit=3${attrs}}\n${series}\n:::\n`, { locale: 'en-US' }).messages.map(m => [m.line, m.message]);
+    expect(lines('', '::series[A]{value=prices}')).toEqual([[8, `line "L", series "A": ${named('prices')}`]]);
+    expect(lines('', '::series[A]{value="[1, 2]"}')).toEqual([[8, `line "L", series "A": ${literal}`]]);
+    expect(lines(' x=prices', '::series[A]{value=row.i}')).toEqual([[7, `line "L", x: ${named('prices')}`]]);
+    expect(lines(' x="[row.i]"', '::series[A]{value=row.i}')).toEqual([[7, `line "L", x: ${literal}`]]);
+    expect(lines('', '::series[A]{value=row.i show=prices}')).toEqual([[8, `series "A" show: ${named('prices')}`]]);
+    expect(lines('', '::series[A]{value="sum(prices) + row.i"}')).toEqual([]);
+  });
+
   it('keeps a row of deep shared records bounded (#378 review)', () => {
     const defs = ['a0 = {v: n}'];
     for (let i = 1; i <= 40; i++) defs.push(`a${i} = {x: a${i - 1}, y: a${i - 1}}`);

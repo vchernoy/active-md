@@ -190,6 +190,17 @@ it('reports grid errors', () => {
   expect(errors('::grid[G]{total=10 filled="1/(a-a)"}')).toEqual(['grid "G": division by zero']);
 });
 
+it('limits grid cells per document, all grids together', () => {
+  const five = Array.from({ length: 5 }, (_, i) => `::grid[G${i}]{total=400 filled=1}`).join('\n\n');
+  expect(errors(five)).toEqual([]);
+  expect(doc(render(five).html).querySelectorAll('.active-grid-cell')).toHaveLength(2000);
+  const r = render(`${five}\n\n::grid[One more]{total=1 filled=1}\n\n::grid[Many]{total=400 filled=1}`);
+  expect(r.messages.filter(m => m.severity === 'error').map(m => m.message)).toEqual(['document exceeds 2000 grid cells in total', 'document exceeds 2000 grid cells in total']);
+  expect(doc(r.html).querySelectorAll('.active-grid-cell')).toHaveLength(2000);
+  // A grid refused for its own size doesn't use the budget.
+  expect(errors(`::grid[Big]{total=401 filled=1}\n\n${five}`)).toEqual(['total must be a whole number from 1 to 400']);
+});
+
 /* Tone (#170) */
 
 it('adds a tone class from good and bad conditions; bad wins', () => {

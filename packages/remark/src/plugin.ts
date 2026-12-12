@@ -4,7 +4,7 @@ import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
-import { MAX_GRID, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
+import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_LABELS, MAX_BARS, MAX_SLICES, PIE_LABELS, barLayout, barState, barTexts, parseSliceColor, pieState, pieTexts, sliceColor, type BarLabels, type PieLabels } from './chart.js';
 import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
@@ -122,6 +122,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if ([...def.deps].some(name => inputDependent.has(name))) inputDependent.add(def.name);
     }
     let labelExpressions = 0;
+    let gridCells = 0;
     const boundSeeds = new Set<string>();
     for (const node of submitNodes) {
       const seed = node.attributes?.seed;
@@ -716,6 +717,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       const total = constantControlValue((attrs.total ?? '').trim(), 'total');
       if (attrs.total === undefined || typeof total === 'string') return showError(node, typeof total === 'string' && attrs.total !== undefined ? total : 'grid needs total= (a whole number from 1 to 400)');
       if (!Number.isInteger(total) || total < 1 || total > MAX_GRID) return showError(node, `total must be a whole number from 1 to ${MAX_GRID}`);
+      if (gridCells + total > MAX_GRID_CELLS) return showError(node, `document exceeds ${MAX_GRID_CELLS} grid cells in total`);
+      gridCells += total;
       let columns = Math.min(total, 10);
       if (attrs.columns !== undefined) {
         const parsed = constantControlValue((attrs.columns ?? '').trim(), 'columns');

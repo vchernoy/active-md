@@ -22,7 +22,8 @@ export const MAX_NESTING = DEFAULT_LIMITS.maxDepth * 5;
 export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
   const n = (x: Expr): number => nesting(x, local);
   switch (e.kind) {
-    case 'num': return 1;
+    case 'num':
+    case 'skip': return 1;
     case 'ref': return 1 + (local.get(e.name) ?? 0);
     case 'neg':
     case 'not': return 1 + n(e.arg);
@@ -269,7 +270,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
   };
   const visit = (e: Expr, scope: Locals = new Map()): Expr => {
     budget.step();
-    if (e.kind === 'num') return e;
+    if (e.kind === 'num' || e.kind === 'skip') return e;
     if (e.kind === 'ref') {
       if (scope.has(e.name)) {
         const local = scope.get(e.name);

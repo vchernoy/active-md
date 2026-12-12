@@ -6,7 +6,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type Program, type Result } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, ROW, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
@@ -16,6 +16,7 @@ import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
+import { GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_TABLE_CELLS, barsCells, generatedBars, generatedTable, rowCapacity, type BarsTemplate, type LabelPart, type Piece } from './generator.js';
 
 export type ActiveOptions = {
   /** Prepare validated quiz metadata without changing HTML or enabling runtime controls. */
@@ -124,6 +125,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     let labelExpressions = 0;
     let gridCells = 0;
     let barItems = 0;
+    let tableCells = 0;
     const boundSeeds = new Set<string>();
     for (const node of submitNodes) {
       const seed = node.attributes?.seed;
@@ -277,6 +279,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       if (node.type === 'containerDirective' && node.name === 'pie') { pie(node); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'bars') { bars(node); return undefined; }
+      if (node.type === 'containerDirective' && node.name === 'table') { table(node); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'flow') { flow(node); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'numberline') { numberline(node); return undefined; }
       if ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter') { meter(node); return undefined; }
@@ -498,6 +501,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
         node.children = [];
       };
+      // Generated rows (#365): one ::bar line (and its segments) is the template of every row.
+      if (Object.keys(attrs).some(key => GENERATOR_KEYS.includes(key))) return generatedBarsChart(node);
       const segmented = node.children.some(child => child.type === 'leafDirective' && child.name === 'segment');
       if (Object.keys(attrs).some(key => !['labels', 'format', 'max', 'direction', 'stack'].includes(key))) return fail('bars accepts only labels, format, max, direction and stack');
       const direction = (attrs.direction ?? 'right') as BarDirection;
@@ -709,6 +714,290 @@ export function remarkActive(options: ActiveOptions = {}) {
         ],
       })) };
       figure({ dataActiveBarStack: stack, ...(state?.kind === 'ok' ? { dataActiveBarValues: state.values.map(row => row.join(',')).join(';') } : {}) }, [listOf(list), key]);
+    }
+
+    /** A neutral element from the shared generator code, as hast. */
+    function toHast(piece: Piece | string): ElementContent {
+      if (typeof piece === 'string') return { type: 'text', value: piece };
+      return { type: 'element', tagName: piece.tag, properties: { ...(piece.props ?? {}) }, children: (piece.children ?? []).map(toHast) };
+    }
+
+    /**
+     * The generator attributes (#365) of a :::table or :::bars: from= and next= (live), until= (live,
+     * optional), limit= (a constant whole number from 1 to MAX_ROWS) and every= (a constant from 1 to
+     * limit, default 1). A string is the problem.
+     */
+    function generatorOf(attrs: Record<string, string | null | undefined>, what: string): { from: string; next: string; until?: string; limit: number; every: number } | string {
+      const from = attrs.from?.trim(), next = attrs.next?.trim();
+      if (!from || !next) return `a generated ${what} needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)"`;
+      if (attrs.until !== undefined && !attrs.until?.trim()) return 'until needs a calc expression over row, e.g. until="row.year >= years"';
+      if (attrs.limit === undefined) return `a generated ${what} needs limit=, the most rows it may make (a whole number from 1 to ${MAX_ROWS})`;
+      const limit = constantControlValue((attrs.limit ?? '').trim(), 'limit');
+      if (typeof limit === 'string') return limit;
+      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_ROWS) return `limit must be a whole number from 1 to ${MAX_ROWS}`;
+      let every = 1;
+      if (attrs.every !== undefined) {
+        const parsed = constantControlValue((attrs.every ?? '').trim(), 'every');
+        if (typeof parsed === 'string') return parsed;
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > limit) return 'every must be a whole number from 1 to limit';
+        every = parsed;
+      }
+      return { from, next, ...(attrs.until !== undefined ? { until: attrs.until!.trim() } : {}), limit, every };
+    }
+
+    /** The row attributes the runtime reads, as hast properties. */
+    function rowProperties(g: { from: string; next: string; until?: string; limit: number; every: number }): Record<string, string> {
+      return { dataActiveRowFrom: g.from, dataActiveRowNext: g.next, ...(g.until !== undefined ? { dataActiveRowUntil: g.until } : {}), dataActiveRowLimit: String(g.limit), ...(g.every !== 1 ? { dataActiveRowEvery: String(g.every) } : {}) };
+    }
+
+    /** A generator problem in from, next or until, as text for the control. */
+    function chainProblem(rows: CompiledRows): string | undefined {
+      const p = rows.problems.find(problem => typeof problem.part === 'string');
+      return p && `${p.part}: ${p.diagnostic.message}`;
+    }
+
+    /** A document name `row` is hidden inside a generator, where row is the current row: say so once per control. */
+    function warnRowShadow(node: ContainerDirective, what: string): void {
+      if (program.names.has(ROW) && isVisible(node)) report({ message: `the document defines "${ROW}", but inside this ${what}'s from, next, until and values ${ROW} is the current row; rename the document's ${ROW} to use it here`, severity: 'warning' }, at(node));
+    }
+
+    /** Reports a generated control's stop reason at render: an error in from/next/until, or until not reached within limit (a warning). */
+    function reportRows(node: ContainerDirective, label: string, result: RowsResult, limit: number, hasUntil: boolean): void {
+      const end = result.end;
+      if (end.kind === 'error') report({ message: `${label}: ${end.part}${end.part === 'from' ? '' : ` (row ${end.row + 1})`}: ${end.message}`, severity: 'error' }, at(node));
+      else if (end.kind === 'max' && hasUntil) report({ message: `${label}: until was not reached within limit=${limit} rows; the rows stop there`, severity: 'warning' }, at(node));
+    }
+
+    /**
+     * :::table[Title]{from next until? limit every? format?} with ::col[Header]{value=expr format=fmt?}
+     * children (#365): a real table, one row per generated row (every Nth with every=, always the last).
+     * The row count is live; the columns and the limit are constant. Each cell reads `row`.
+     */
+    function table(node: ContainerDirective): void {
+      const attrs = node.attributes ?? {};
+      const shown = isVisible(node);
+      const fail = (message: string, where: { position?: Root['position'] } = node) => {
+        if (shown) report({ message, severity: 'error' }, at(where));
+        node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
+        node.children = [];
+      };
+      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'format'].includes(key))) return fail('table accepts only from, next, until, limit, every and format');
+      const gen = generatorOf(attrs, 'table');
+      if (typeof gen === 'string') return fail(gen);
+      const tableFormat = formatAttribute(attrs.format);
+      if (typeof tableFormat === 'string') return fail(tableFormat);
+      const title = titleOf(node);
+      if (!title) return fail('table needs a nonempty bracket title, e.g. :::table[Year by year]');
+      const cols = node.children.slice(1);
+      const columns: { header: string; expression: string; format: Format; spec?: string; node: LeafDirective }[] = [];
+      for (const col of cols) {
+        if (col.type !== 'leafDirective' || col.name !== 'col') return fail('table children must be ::col[Header]{value=expression}', col);
+        const a = col.attributes ?? {};
+        if (Object.keys(a).some(key => key !== 'value' && key !== 'format') || !a.value?.trim()) return fail('each column needs value= with a calc expression over row, and optionally format=', col);
+        const header = controlLabel(col).trim();
+        if (!header) return fail('each column needs a nonempty bracket header, e.g. ::col[Year]{value=row.year}', col);
+        const format = a.format === undefined ? tableFormat : formatAttribute(a.format);
+        if (typeof format === 'string') return fail(`column "${header}": ${format}`, col);
+        columns.push({ header, expression: a.value.trim(), format, ...(a.format !== undefined ? { spec: a.format ?? '' } : {}), node: col });
+      }
+      if (!columns.length || columns.length > MAX_COLUMNS) return fail(`table needs 1 to ${MAX_COLUMNS} columns`);
+      const rows = session.compileRows({ from: gen.from, next: gen.next, ...(gen.until !== undefined ? { until: gen.until } : {}), cells: columns.map(c => c.expression) });
+      const chain = chainProblem(rows);
+      if (chain) return fail(`table "${title}": ${chain}`);
+      const cellProblem = rows.problems.find(p => typeof p.part === 'number');
+      if (cellProblem) { const c = columns[cellProblem.part as number]!; return fail(`table "${title}", column "${c.header}": ${cellProblem.diagnostic.message}`, c.node); }
+      // Charged for a table that renders, by the most cells it can show; reported even in a hidden branch.
+      const cost = rowCapacity(gen.limit, gen.every) * columns.length;
+      if (tableCells + cost > MAX_TABLE_CELLS) {
+        const message = `document exceeds ${MAX_TABLE_CELLS} generated table cells in total (this table can show ${cost})`;
+        if (!shown) report({ message, severity: 'error' }, at(node));
+        return fail(message);
+      }
+      tableCells += cost;
+      warnRowShadow(node, 'table');
+      const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
+      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined) : undefined;
+      if (result) {
+        reportRows(node, `table "${title}"`, result, gen.limit, gen.until !== undefined);
+        for (const e of built!.errors) report({ message: `table "${title}", column "${columns[e.column]!.header}" (row ${e.row + 1}): ${e.message}`, severity: 'error' }, at(columns[e.column]!.node));
+      }
+      node.children = [];
+      node.data = {
+        hName: 'div',
+        hProperties: { className: ['active-table'], dataActiveChart: 'table', ...rowProperties(gen), ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}) },
+        hChildren: [
+          // The table scrolls sideways inside this box on narrow screens, never the page; keyboard users can focus it to scroll.
+          { type: 'element', tagName: 'div', properties: { className: ['active-table-scroll'], role: 'region', tabIndex: 0, ariaLabel: title }, children: [
+            { type: 'element', tagName: 'table', properties: {}, children: [
+              { type: 'element', tagName: 'caption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
+              { type: 'element', tagName: 'thead', properties: {}, children: [{ type: 'element', tagName: 'tr', properties: {}, children: columns.map((c): ElementContent => ({
+                type: 'element', tagName: 'th', properties: { scope: 'col', dataActiveCell: c.expression, ...(c.spec !== undefined ? { dataActiveFormat: c.spec } : {}) }, children: [{ type: 'text', value: c.header }],
+              })) }] },
+              { type: 'element', tagName: 'tbody', properties: {}, children: (built?.rows ?? []).map(toHast) },
+            ] },
+          ] },
+          { type: 'element', tagName: 'p', properties: { className: ['active-chart-status'], hidden: !built?.status }, children: [{ type: 'text', value: built?.status ?? '' }] },
+        ],
+      };
+    }
+
+    /**
+     * A generated :::bars (#365): the chart's one ::bar[Label {{row.…}}] line, with value= (plain) or followed by
+     * ::segment lines (stacked), is the template of every row. The row count is live; everything else is as in a
+     * written chart (#160, #364), whose rows these are, so the server draws them the same way.
+     */
+    function generatedBarsChart(node: ContainerDirective): void {
+      const attrs = node.attributes ?? {};
+      const shown = isVisible(node);
+      const fail = (message: string, where: { position?: Root['position'] } = node) => {
+        if (shown) report({ message, severity: 'error' }, at(where));
+        node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
+        node.children = [];
+      };
+      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'labels', 'format', 'max', 'direction', 'stack'].includes(key))) return fail('a generated bars chart accepts only from, next, until, limit, every, labels, format, max, direction and stack');
+      const gen = generatorOf(attrs, 'bars chart');
+      if (typeof gen === 'string') return fail(gen);
+      const rest = node.children.slice(1);
+      const template = rest[0];
+      if (template?.type !== 'leafDirective' || template.name !== 'bar')
+        return fail('a generated bars chart starts with one ::bar[Label {{row.…}}] line: the template of every bar', template ?? node);
+      const segments: LeafDirective[] = [];
+      for (const row of rest.slice(1)) {
+        if (row.type === 'leafDirective' && row.name === 'bar') return fail('a generated bars chart has one ::bar line, the template of every bar; its rows come from from= and next=', row);
+        if (row.type !== 'leafDirective' || row.name !== 'segment') return fail('a generated bars chart has one ::bar line, optionally followed by ::segment lines', row);
+        segments.push(row);
+      }
+      const segmented = segments.length > 0;
+      const direction = (attrs.direction ?? 'right') as BarDirection;
+      if (!BAR_DIRECTIONS.includes(direction)) return fail(`unknown direction "${attrs.direction ?? ''}" (use right or up)`);
+      if (attrs.stack !== undefined && !segmented) return fail('stack needs stacked bars: ::segment lines after the ::bar line');
+      const stack = (attrs.stack ?? 'sum') as BarStack;
+      if (!BAR_STACKS.includes(stack)) return fail(`unknown stack "${attrs.stack ?? ''}" (use sum or percent)`);
+      const labels = (attrs.labels ?? (segmented ? 'total' : 'value')) as BarLabels | StackLabels;
+      if (segmented ? !STACK_LABELS.includes(labels as StackLabels) : !BAR_LABELS.includes(labels as BarLabels)) {
+        if (labels === 'total') return fail('labels=total needs stacked bars (::segment lines); a plain bar shows its value with labels=value');
+        return fail(`unknown labels "${attrs.labels ?? ''}" (use ${segmented ? 'total, value or none' : 'value or none'})`);
+      }
+      let format: Format = { kind: 'auto' };
+      if (attrs.format !== undefined) {
+        if (segmented ? labels === 'none' : labels !== 'value') return fail(`format sets how values are shown; it needs ${segmented ? 'labels=total or labels=value' : 'labels=value'}`);
+        const parsed = parseFormat(attrs.format ?? undefined);
+        if (typeof parsed === 'string') return fail(parsed);
+        format = parsed;
+      }
+      let max: number | undefined;
+      if (attrs.max !== undefined) {
+        if (segmented && stack === 'percent') return fail('max has no effect with stack=percent: every bar fills the scale');
+        const parsed = constantControlValue((attrs.max ?? '').trim(), 'max');
+        if (typeof parsed === 'string') return fail(parsed);
+        if (!(parsed > 0)) return fail('max must be greater than 0');
+        max = parsed;
+      }
+      const title = titleOf(node);
+      if (!title) return fail('bars needs a nonempty bracket title, e.g. :::bars[Monthly costs]');
+      // The template's label: text with live {{expr | fmt}} placeholders that read row.
+      const label: LabelPart[] = [];
+      {
+        const source = labelSource(template, file).trim();
+        const scan = scanPlaceholders(source, { escapes: true });
+        if (scan.unclosed !== undefined) return fail('unclosed {{ in the bar label', template);
+        if (scan.malformed !== undefined) return fail('malformed {{…}} in the bar label: inner braces must form a Calc block, as in {{ { y = 2; y } }}', template);
+        for (const piece of scan.parts) {
+          if (typeof piece === 'string') { label.push(piece); continue; }
+          if (label.filter(p => typeof p !== 'string').length >= MAX_FLOW_PLACEHOLDERS) return fail(`a bar label can have at most ${MAX_FLOW_PLACEHOLDERS} {{…}} placeholders`, template);
+          if (++labelExpressions > 256) return fail('document exceeds 256 label expressions', template);
+          const inner = piece.source.trim();
+          if (!inner) return fail('malformed {{…}} in the bar label', template);
+          const binding = numericBinding(inner);
+          if (binding.problem) return fail(`in {{${inner}}}: ${binding.problem}`, template);
+          label.push({ expression: binding.expression, ...(inner.includes('|') ? { format: inner.slice(inner.indexOf('|') + 1).trim() } : {}) });
+        }
+        if (!label.some(p => typeof p !== 'string' || p.trim())) return fail('the ::bar line needs a nonempty bracket label, e.g. ::bar[Year {{row.year}}]', template);
+      }
+      const ta = template.attributes ?? {};
+      const t: BarsTemplate = { label, ...(ta.show !== undefined ? { show: (ta.show ?? '').trim() } : {}) } as BarsTemplate;
+      if (ta.show !== undefined && !ta.show?.trim()) return fail("the bar's show needs a calc expression", template);
+      if (!segmented) {
+        if (!ta.value?.trim() || Object.keys(ta).some(key => !['value', 'color', 'show'].includes(key))) return fail('the ::bar line needs value= with a calc expression over row, and optionally color= and show=', template);
+        const explicit = ta.color === undefined || ta.color === null ? undefined : parseSliceColor(ta.color, 'bar');
+        if (typeof explicit === 'string') return fail(explicit, template);
+        Object.assign(t, { value: ta.value.trim(), color: explicit ?? 1 });
+      } else {
+        if (ta.value !== undefined) return fail('the ::bar line has value= and ::segment lines; give one or the other', template);
+        if (Object.keys(ta).some(key => key !== 'show')) return fail('the ::bar line has segments, so it takes only show=; values and colors go on its ::segment lines', template);
+        if (segments.length > MAX_SEGMENTS) return fail(`a bar has at most ${MAX_SEGMENTS} segments`, segments[MAX_SEGMENTS]!);
+        const list: { label: string; value: string; color: number; show?: string }[] = [];
+        for (const [s, seg] of segments.entries()) {
+          const a = seg.attributes ?? {};
+          if (!a.value?.trim() || Object.keys(a).some(key => !['value', 'color', 'show'].includes(key))) return fail('each segment needs value= with a calc expression over row, and optionally color= and show=', seg);
+          const name = controlLabel(seg).trim();
+          if (!name) return fail('each segment needs a nonempty bracket label', seg);
+          if (list.some(x => x.label === name)) return fail(`segment "${name}" appears twice; the segments of a bar need different labels`, seg);
+          const explicit = a.color === undefined || a.color === null ? undefined : parseSliceColor(a.color, 'segment');
+          if (typeof explicit === 'string') return fail(explicit, seg);
+          if (a.show !== undefined && !a.show?.trim()) return fail(`segment "${name}" show needs a calc expression`, seg);
+          list.push({ label: name, value: a.value.trim(), color: sliceColor(s, explicit), ...(a.show !== undefined ? { show: (a.show ?? '').trim() } : {}) });
+        }
+        Object.assign(t, { segments: list });
+      }
+      const cells = barsCells(t);
+      const rows = session.compileRows({ from: gen.from, next: gen.next, ...(gen.until !== undefined ? { until: gen.until } : {}), cells });
+      const chain = chainProblem(rows);
+      if (chain) return fail(`bars "${title}": ${chain}`);
+      const cellProblem = rows.problems.find(p => typeof p.part === 'number');
+      if (cellProblem) {
+        // Which line the expression is on, in barsCells order: values, show conditions, label placeholders.
+        const i = cellProblem.part as number, nValues = t.segments ? t.segments.length : 1;
+        const shows: LeafDirective[] = [...(t.show !== undefined ? [template] : []), ...segments.filter(seg => seg.attributes?.show !== undefined)];
+        const where = i < nValues ? (t.segments ? segments[i]! : template) : i < nValues + shows.length ? shows[i - nValues]! : template;
+        const what = i < nValues ? (t.segments ? `segment "${t.segments[i]!.label}"` : 'value') : i < nValues + shows.length ? 'show' : 'label';
+        return fail(`bars "${title}", ${what}: ${cellProblem.diagnostic.message}`, where);
+      }
+      const cost = rowCapacity(gen.limit, gen.every) * (t.segments?.length ?? 1);
+      if (barItems + cost > MAX_BAR_ITEMS) {
+        const message = `document exceeds ${MAX_BAR_ITEMS} bars and segments in total (this generated chart can show ${cost})`;
+        if (!shown) report({ message, severity: 'error' }, at(node));
+        return fail(message);
+      }
+      barItems += cost;
+      warnRowShadow(node, 'chart');
+      const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
+      const built = result ? generatedBars(t, result, { stack, labels, format, locale: options.locale, max, limit: gen.limit, hasUntil: gen.until !== undefined }) : undefined;
+      if (result) {
+        reportRows(node, `bars "${title}"`, result, gen.limit, gen.until !== undefined);
+        const p = built!.problem;
+        if (p) {
+          const where = p.where === 'label' ? template : p.where === 'show' ? (p.segment >= 0 ? segments[p.segment]! : template) : (p.segment >= 0 ? segments[p.segment]! : template);
+          const what = p.where === 'label' ? 'label' : `${p.segment >= 0 ? `segment "${t.segments![p.segment]!.label}"` : 'bar'}${p.where === 'show' ? ' show' : ''}`;
+          report({ message: `bars "${title}", ${what} (row ${p.row + 1}): ${p.message}`, severity: 'error' }, at(where));
+        }
+      }
+      node.children = [];
+      const key: ElementContent[] = (t.segments ?? []).map((seg, s): ElementContent => ({
+        type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveColor: String(seg.color), dataActiveSegment: seg.value, ...(seg.show !== undefined ? { dataActiveShow: seg.show } : {}), ...(built && !built.key[s] ? { hidden: true } : {}) }, children: [
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${seg.color}`] }, children: [] },
+          { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: seg.label }] },
+        ],
+      }));
+      node.data = {
+        hName: 'figure',
+        hProperties: {
+          className: ['active-chart', 'active-bars', ...(segmented ? ['active-bars-stacked'] : []), ...(direction === 'up' ? ['active-bars-up'] : [])], dataActiveChart: 'bars',
+          ...(attrs.labels !== undefined ? { dataActiveBarLabels: labels } : {}),
+          ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
+          ...(max !== undefined ? { dataActiveBarMax: String(max) } : {}),
+          ...(direction === 'up' ? { dataActiveBarDirection: 'up' } : {}),
+          ...(segmented ? { dataActiveBarStack: stack } : { dataActiveBar: t.value!, dataActiveBarColor: String(t.color) }),
+          ...rowProperties(gen), dataActiveRowLabel: JSON.stringify(label), ...(t.show !== undefined ? { dataActiveRowShow: t.show } : {}),
+          ...(built?.values !== undefined ? { dataActiveBarValues: built.values } : {}),
+        },
+        hChildren: [
+          { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
+          { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}` }, children: (built?.items ?? []).map(toHast) },
+          ...(segmented ? [{ type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-bars-key'], ariaHidden: 'true' }, children: key } as ElementContent] : []),
+          { type: 'element', tagName: 'p', properties: { className: ['active-chart-status'], hidden: !built?.status }, children: [{ type: 'text', value: built?.status ?? '' }] },
+        ],
+      };
     }
 
 

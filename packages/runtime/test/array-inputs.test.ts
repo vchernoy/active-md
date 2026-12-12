@@ -68,6 +68,14 @@ it.each<[string, unknown]>([
   live.destroy();
 });
 
+it('skips a restored array whose reads throw, instead of failing to mount', () => {
+  const root = fixture();
+  const hostile = new Proxy([20], { get(target, key, receiver) { if (key === 'length') throw new Error('trap'); return Reflect.get(target, key, receiver); } });
+  const live = mount(root, { initialInputs: new Map<string, InputValue>([['extras', hostile], ['qty', 4]]) });
+  expect([...live.session.allInputValues()]).toEqual([['qty', 4], ['extras', [10]]]);
+  live.destroy();
+});
+
 it('round-trips the typed snapshot of one mount into another; the numeric one keeps numbers only', () => {
   const first = mount(fixture());
   first.session.set('extras', [40, 20]);

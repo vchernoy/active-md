@@ -88,6 +88,21 @@ test('a flow scrolls inside itself at 320px, not the page', async ({ page }) => 
   const [client, width] = await scroll.evaluate(el => [el.clientWidth, el.scrollWidth]);
   expect(width).toBeGreaterThan(client);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // While it overflows it is a named tab stop, so the keyboard can scroll it in Safari too (#372).
+  await expect(scroll).toHaveAttribute('tabindex', '0');
+  await expect(fig.getByRole('group', { name: 'Scrollable flowchart' })).toBeVisible();
+  await scroll.focus();
+  expect(await scroll.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+});
+
+test('a flow that fits adds no tab stop (#372)', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const scroll = (await show(page)).locator('.active-flow-scroll');
+  expect(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(scroll).not.toHaveAttribute('tabindex');
+  await expect(scroll).not.toHaveAttribute('role');
 });
 
 test('forced colors keep the highlighted path visible', async ({ page }) => {

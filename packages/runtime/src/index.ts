@@ -6,7 +6,7 @@ import type { CompletedQuizAttempt } from './quiz-attempt.js';
 import { createSession, formatNumber, parse, parseFormat, type Format, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
-import { BAR_LABELS, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
+import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
 import { MAX_ROWS, attributeName, barsCells, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, type BarsTemplate, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
@@ -380,6 +380,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     },
   }, options.quizState) : undefined;
   if (quizzes) cleanups.push(quizzes.destroy);
+  cleanups.push(watchScrollers(doc));
 
   return {
     session,
@@ -399,6 +400,45 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       destroyed = true;
       for (const c of cleanups.splice(0)) c();
     },
+  };
+}
+
+/**
+ * Flowcharts and vertical columns scroll sideways inside themselves (#372). Chrome and Firefox let the keyboard reach
+ * a scroller that overflows; Safari doesn't, so while one overflows it gets tabindex=0, and loses it when it fits, as
+ * those browsers do: a chart that fits adds no tab stop. A flow's scroller has no name of its own, so it gets one; the
+ * column list keeps its "Bar chart: …" name. Returns the cleanup that restores the markup.
+ */
+function watchScrollers(doc: HTMLElement): () => void {
+  const scrollers = [...doc.querySelectorAll<HTMLElement>('.active-flow-scroll, .active-bars-up > .active-bars-list')];
+  if (!scrollers.length || typeof ResizeObserver === 'undefined') return () => {};
+  const flow = (el: HTMLElement) => el.classList.contains('active-flow-scroll');
+  const clear = (el: HTMLElement) => {
+    el.removeAttribute('tabindex');
+    if (flow(el)) { el.removeAttribute('role'); el.removeAttribute('aria-label'); }
+  };
+  const update = () => {
+    for (const el of scrollers) {
+      if (!(el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)) { clear(el); continue; }
+      el.tabIndex = 0;
+      if (flow(el)) {
+        // Name it after its chart, so several flowcharts on a page are told apart (#374 review).
+        const title = el.closest('figure')?.querySelector('figcaption')?.textContent?.trim();
+        el.setAttribute('role', 'group');
+        el.setAttribute('aria-label', title ? `Scrollable flowchart: ${title}` : 'Scrollable flowchart');
+      }
+    }
+  };
+  // The scroller's own size, and its content's: a column hidden by show=, a label's text or a font changes the width.
+  const resize = new ResizeObserver(update);
+  for (const el of scrollers) {
+    resize.observe(el);
+    for (const child of el.children) resize.observe(child);
+  }
+  update();
+  return () => {
+    resize.disconnect();
+    for (const el of scrollers) clear(el);
   };
 }
 
@@ -832,6 +872,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
             if (track && built.tracks[b]) drawBar(track, built.tracks[b], built.zero, direction, stacked);
           });
           list.replaceChildren(...items);
+          list.hidden = built.empty;
           // The values the server would draw from, so the page stays the same HTML as a fresh render.
           if (built.values !== undefined) fig.dataset.activeBarValues = built.values;
           else delete fig.dataset.activeBarValues;
@@ -841,6 +882,15 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       });
       continue;
     }
+    // With show=, every bar may be hidden (#372): the list is hidden then, and the status says so.
+    const list = fig.querySelector<HTMLElement>('.active-bars-list');
+    const status = fig.querySelector<HTMLElement>(':scope > .active-chart-status');
+    const showEmpty = (empty: boolean) => {
+      if (!status || !list) return;
+      list.hidden = empty;
+      status.hidden = !empty;
+      status.textContent = empty ? NOTHING_SHOWN : '';
+    };
     const rawStack = fig.dataset.activeBarStack;
     if (rawStack === undefined) {
       const rows = [...fig.querySelectorAll<HTMLElement>('li[data-active-bar]')];
@@ -875,6 +925,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
             const bar = layout?.bars[i];
             if (track) drawBar(track, bar ? [{ ...bar, color: colors[i]! }] : undefined, layout?.zero, direction);
           });
+          showEmpty(!visible.some(Boolean));
         },
       });
       continue;
@@ -882,7 +933,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const stack: BarStack = rawStack === 'percent' ? 'percent' : 'sum';
     const rawLabels = fig.dataset.activeBarLabels as StackLabels | undefined;
     const labels: StackLabels = rawLabels && STACK_LABELS.includes(rawLabels) ? rawLabels : 'total';
-    const rows = [...(fig.querySelector('.active-bars-list')?.children ?? [])].filter((el): el is HTMLElement => el.tagName === 'LI');
+    const rows = [...(list?.children ?? [])].filter((el): el is HTMLElement => el.tagName === 'LI');
     const bars = rows.map(li => {
       const parts = [...li.querySelectorAll<HTMLElement>('[data-active-segment]')];
       return {
@@ -904,8 +955,11 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
         const texts = stackTexts(state, visible, names, stack, format, ctx.locale);
         const layout = state.kind === 'ok' ? stackLayout(state.values, visible, stack, max) : undefined;
         key.forEach((li, s) => { li.hidden = !visible.some(row => row[s]); });
+        // A bar with every segment hidden is hidden as a whole (#372).
+        // Hidden when every segment is hidden, unless the bar's own show= failed (#374 review).
+        const rowShown = visible.map((row, b) => row.some(Boolean) || barShows[b]?.kind === 'error');
         bars.forEach((bar, b) => {
-          bar.li.hidden = !shownBy(barShows[b]);
+          bar.li.hidden = !rowShown[b];
           bar.parts.forEach((el, s) => {
             el.hidden = !shownBy(segShows[b]![s]);
             const text = texts.parts[b]![s]!;
@@ -921,9 +975,13 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
             if (bar.total.textContent !== message) bar.total.textContent = message;
             bar.total.classList.toggle('active-error', failed || !!problem);
             bar.total.classList.toggle('active-visually-hidden', labels !== 'total' && !failed && !problem);
+            // A total too large for a number has no text, and then no "; total" before it (#372).
+            const prefix = bar.total.previousElementSibling as HTMLElement | null;
+            if (prefix) prefix.hidden = state.kind === 'ok' && rowShown[b]! && !message;
           }
           if (bar.track) drawBar(bar.track, layout && !bar.li.hidden ? layout.bars[b]!.map(part => ({ ...part, color: bar.colors[part.segment]! })) : undefined, layout?.zero, direction, true);
         });
+        showEmpty(!rowShown.some(Boolean));
       },
     });
   }

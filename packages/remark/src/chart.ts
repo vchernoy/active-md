@@ -39,6 +39,9 @@ export function pieState(results: readonly Result[], shown?: readonly boolean[])
 
 export type PieText = { texts: string[]; status: string };
 
+/** The status of a chart whose items are all hidden by show= (#372): neutral, since nothing is wrong or zero. */
+export const NOTHING_SHOWN = 'Nothing to show.';
+
 /** The legend text of each slice and the chart's status line (empty when the chart is drawn).
  * `share` formats the percentages: a percent format (#151), or a digit count as before 0.16. */
 export function pieTexts(state: PieState, count: number, labels: PieLabels, share: Format | number, format: Format, locale?: string, shown?: readonly boolean[]): PieText {
@@ -48,7 +51,7 @@ export function pieTexts(state: PieState, count: number, labels: PieLabels, shar
     texts[state.index] = `⚠ ${state.message}`;
     return { texts, status: '' };
   }
-  if (state.kind === 'empty') return { texts, status: 'Nothing to show: every slice is 0.' };
+  if (state.kind === 'empty') return { texts, status: shown && !shown.some(Boolean) ? NOTHING_SHOWN : 'Nothing to show: every slice is 0.' };
   if (labels === 'none') return { texts, status: '' };
   for (let i = 0; i < count; i++) {
     if (shown && !shown[i]) continue;
@@ -320,7 +323,7 @@ export type StackTexts = { totals: string[]; parts: string[][] };
 /**
  * The texts of a stacked chart, formatted with the chart's format: each bar's total, and each segment's part of the bar's
  * text alternative ("Contributed 70,000", then ", Growth 45,000" …; with `percent` also its share, "(55%)"). Hidden items
- * have no text. On an error, the failing bar's total is `⚠ segment: message` and every other text is empty.
+ * have no text, and a total too large for a number is empty. On an error, the failing bar's total is `⚠ segment: message` and every other text is empty.
  */
 export function stackTexts(state: StackState, shown: readonly (readonly boolean[])[], labels: readonly string[], stack: BarStack, format: Format, locale?: string): StackTexts {
   const count = shown.length;
@@ -337,7 +340,10 @@ export function stackTexts(state: StackState, shown: readonly (readonly boolean[
     if (!visible.some(Boolean)) continue;
     const m = Math.max(0, ...row.map(Math.abs));
     const total = m > 0 ? row.reduce((a, v, s) => a + (visible[s] ? v / m : 0), 0) : 0;
-    totals[b] = formatNumber(total * m, format, locale);
+    // A total beyond the largest number (two segments of 1e308) is left out rather than shown as ∞ (#372); the
+    // segments still lay out, and their parts still give each value.
+    const sum = total * m;
+    totals[b] = Number.isFinite(sum) ? formatNumber(sum, format, locale) : '';
     let first = true;
     row.forEach((v, s) => {
       if (!visible[s]) return;

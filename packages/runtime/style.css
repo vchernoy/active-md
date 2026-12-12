@@ -406,6 +406,47 @@
 .active-doc .active-table tbody th { font-weight: 600; }
 .active-doc .active-table td.active-error { white-space: normal; text-align: start; }
 .active-doc .active-table .active-chart-status { margin-top: 0.5rem; }
+/* Generated line charts (#365). The plot is a grid: value labels | graph, then x labels under the graph. Labels are
+   HTML on the document's font; the graph is one SVG stretched to its box with strokes that don't scale. Ticks are
+   evenly spaced, so the value labels are spread over the graph's height, each centred on its gridline. x labels sit
+   in one slot per generated row, centred on the row's point. The end margin keeps the last label inside the chart. */
+.active-doc .active-line { margin: 1em 0; min-width: 0; }
+.active-doc .active-line .active-chart-title { margin-bottom: 0.5rem; }
+.active-doc .active-line-key { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-bottom: 0.5rem; font-size: 0.9em; }
+.active-doc .active-line-key > .active-chart-item { align-items: center; margin: 0; }
+.active-doc .active-line-key .active-chart-swatch { width: 1.25em; height: 0.25em; border-radius: 1px; }
+.active-doc .active-line-plot {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: 12rem auto auto; column-gap: 0.5rem;
+  margin-inline-end: 1.25rem; padding-block: 0.6em 0; font-size: 0.8em; font-variant-numeric: tabular-nums; line-height: 1.2;
+}
+.active-doc .active-line-y { grid-row: 1; grid-column: 1; display: flex; flex-direction: column; justify-content: space-between; margin-block: -0.6em; text-align: end; }
+.active-doc .active-line-graph { grid-row: 1; grid-column: 2; min-width: 0; }
+.active-doc .active-line-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.active-doc .active-line-grid { stroke: currentColor; stroke-width: 1px; vector-effect: non-scaling-stroke; opacity: 0.18; }
+.active-doc .active-line-zero { stroke: currentColor; stroke-width: 1px; vector-effect: non-scaling-stroke; opacity: 0.6; }
+.active-doc .active-line-svg .active-line-path {
+  fill: none; stroke: var(--active-chart-color); stroke-width: 2.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round;
+}
+.active-doc .active-line-x { grid-row: 2; grid-column: 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: 1.6em; padding-top: 0.35em; }
+.active-doc .active-line-x > span { position: relative; }
+.active-doc .active-line-x > span > span { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+.active-doc .active-line-xlabel { grid-row: 3; grid-column: 2; text-align: center; }
+/* The data table is always there for assistive technology; "Show data" shows it on screen too (browsers without
+   :has() keep it for assistive technology only). It scrolls inside its box, never the page. */
+.active-doc .active-line-toggle { margin-top: 0.5rem; }
+.active-doc .active-line-toggle > summary { cursor: pointer; width: fit-content; }
+.active-doc .active-line-data { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.active-doc .active-line:has(> .active-line-toggle[open]) > .active-line-data { position: static; width: auto; height: auto; margin: 0.25rem 0 0; overflow-x: auto; clip-path: none; max-width: 100%; }
+.active-doc .active-line-data table { display: table; border-collapse: collapse; margin: 0; font-variant-numeric: tabular-nums; }
+.active-doc .active-line-data caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.active-doc .active-line-data :is(th, td) {
+  border: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  padding: 0.3em 0.5em; text-align: end; white-space: nowrap; background: none;
+}
+.active-doc .active-line-data thead th { border-bottom-width: 2px; vertical-align: bottom; font-weight: 600; }
+.active-doc .active-line-data tbody th { font-weight: 600; }
+.active-doc .active-line-data :is(th, td)[hidden] { display: none; }
+.active-doc .active-line .active-chart-status { margin-top: 0.5rem; }
 /* Flowcharts (#162). Nodes are HTML on a grid of fixed cells: node tracks alternate with gap tracks, so layer
    r is track 2r-1 and the gap after it 2r (likewise for slots). direction=right swaps rows and columns. The edges
    are one aria-hidden SVG over the grid, in em, drawn from numbers only. The figure scrolls inside itself. */
@@ -630,6 +671,10 @@
   .active-doc .active-chart-slice { stroke: CanvasText; }
   .active-doc .active-chart-bar { stroke: CanvasText; stroke-width: 1px; vector-effect: non-scaling-stroke; }
   .active-doc .active-chart-swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
+  /* Line charts keep their series colours, like the legend swatches, and draw the grid in the text colour. */
+  .active-doc .active-line-svg { forced-color-adjust: none; color: CanvasText; }
+  /* A line swatch is too thin for the swatch border: it would hide the colour. */
+  .active-doc .active-line-key .active-chart-swatch { border: 0; height: 0.35em; }
   .active-doc .active-grid-cell { forced-color-adjust: none; border-color: CanvasText; }
   .active-doc .active-grid-on { background: CanvasText; }
 }

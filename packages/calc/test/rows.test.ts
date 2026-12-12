@@ -201,3 +201,14 @@ describe('arrays in generated rows (#376, #378 integration)', () => {
     expect(r.cells.map(c => c[0])).toEqual([7, 8].map(value => ({ kind: 'value', value })));
   });
 });
+
+it('tracks inputs behind arrays read by generated cells and called functions', () => {
+  const p = parse([{ id: 'r', text: 'input n = 3 in 1..10\nxs = range(1, n)\nys = for x in xs do x * 2\nfn identity(x) x' }]);
+  expect(p.diagnostics).toEqual([]);
+  const s = createSession(p);
+  for (const cell of ['sum(xs)', 'identity(sum(ys))']) {
+    const rows = s.compileRows({ from: '0', next: 'row + 1', until: 'row >= 0', cells: [cell] });
+    expect(rows.problems).toEqual([]);
+    expect(rows.deps.has('n'), cell).toBe(true);
+  }
+});

@@ -178,3 +178,11 @@ it('omits an unrepresentable generated total and its text prefix', () => {
   expect(total.textContent).toBe('');
   expect((total.previousElementSibling as HTMLElement).hidden).toBe(true);
 });
+
+it('updates generated cells when an input behind a document array changes', () => {
+  const md = '```calc\ninput n = 3 in 1..10\nxs = range(1, n)\n```\n\n:edit[N]{input=n}\n\n:::table[Totals]{from=0 next="row+1" until="row>=0" limit=1}\n::col[Row]{value=row}\n::col[Total]{value="sum(xs)"}\n:::\n';
+  const { host, set } = setup(md);
+  expect(host.querySelector('tbody td')!.textContent).toBe('6');
+  set('n', '5');
+  expect(host.querySelector('tbody td')!.textContent).toBe('15');
+});

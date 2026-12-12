@@ -805,7 +805,9 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   0.000001 for `auto` and `plain`, which show at most six decimals, and for `compact:N` a step that N significant
   digits of the largest number on the axis can show: 1,000 for 12,345 with `compact`; when rounding the ends out
   reaches a larger number, such as 10,050 from `min=9950`, the floor is taken again from those ends), so two labels
-  never read the same (#144, #383). A flat series at a fixed `min` steps up by at least 1, and a scale whose rounded
+  never read the same (#144, #383). The exception is both ends fixed closer together than the format can show
+  (`min=9950 max=10050 format=compact` reads 10K at both ends, as `min=0 max=0.5 format=int` reads 0 and 1 with
+  a 0.5 step): the author chose both numbers, so they are kept and a more precise format shows them apart. A flat series at a fixed `min` steps up by at least 1, and a scale whose rounded
   ends overflow near ±1.7e308 falls back to equal steps instead of failing. `min` and `max` fix an end: both give up to four equal steps, never narrower than
   the format shows; `max` alone (> 0) counts
   round steps down from it (or those equal steps from 0 when nothing is negative); `min` alone counts round steps up.

@@ -277,6 +277,31 @@ export function formatScale(values: readonly number[], format: Format | string, 
   return scale;
 }
 
+/**
+ * The value axis labels for a scale's ticks. Ticks a format can't tell apart happen only when both ends are fixed closer
+ * together than the format shows (`min=9950 max=10050 format=compact` reads 10K twice); the author chose both numbers,
+ * so the labels then get more precision, the least that tells every label apart, up to 15 digits: more significant
+ * digits for compact (10K and 10K become 9.95K and 10.1K), more decimals for the others (int becomes fixed:1 …,
+ * auto fixed:7 …). Labels that are already distinct keep the format as is (#391).
+ */
+export function scaleLabels(ticks: readonly number[], format: Format, locale: string | undefined): string[] {
+  const texts = (f: Format) => ticks.map(v => formatNumber(v, f, locale));
+  const distinct = (t: string[]) => new Set(t).size === t.length;
+  let labels = texts(format);
+  if (distinct(labels)) return labels;
+  const [from, more]: [number, (n: number) => Format] =
+    format.kind === 'compact' ? [format.digits + 1, digits => ({ kind: 'compact', digits })]
+    : format.kind === 'fixed' || format.kind === 'percent' || format.kind === 'pct' ? [format.digits + 1, digits => ({ kind: format.kind, digits })]
+    : format.kind === 'plain' ? [format.digits === undefined ? 7 : format.digits + 1, digits => ({ kind: 'plain', digits })]
+    : format.kind === 'int' ? [1, digits => ({ kind: 'fixed', digits })]
+    : [7, digits => ({ kind: 'fixed', digits })];
+  for (let digits = from; digits <= 15; digits++) {
+    labels = texts(more(digits));
+    if (distinct(labels)) break;
+  }
+  return labels;
+}
+
 /** A round tick step of at least `raw` (and `floor`): 1, 2, 2.5 (from 25 up) or 5 times a power of ten. */
 export function niceStep(raw: number, floor = 0): number {
   const r = Math.max(raw, floor);
@@ -544,7 +569,7 @@ export function generatedLine(t: LineTemplate, result: RowsResult, shows: readon
   const nothing = !shown.some(Boolean) ? 'Nothing to show: every series is hidden.' : result.count > 0 && !finite.length ? 'Nothing to show: no series has a value.' : '';
   return {
     shown,
-    yLabels: scale ? [...scale.ticks].reverse().map(v => ({ tag: 'span', children: [formatNumber(v, o.format, o.locale)] })) : [],
+    yLabels: scale ? scaleLabels([...scale.ticks].reverse(), o.format, o.locale).map(text => ({ tag: 'span', children: [text] })) : [],
     xLabels: scale ? slots.map((text): Piece => ({ tag: 'span', ...(text !== undefined ? { children: [{ tag: 'span', children: [text] }] } : {}) })) : [],
     rows,
     ...(result.count > 0 ? { values: lineValuesAttribute(data) } : {}),

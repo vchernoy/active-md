@@ -112,17 +112,24 @@ export function placeholders(tex: string): string[] {
   return scanPlaceholders(tex).matches.map(m => numericBinding(m.source).expression);
 }
 
-/** Escape locale-formatted numeric text before it crosses the TeX boundary. */
+/**
+ * Escape locale-formatted numeric text before it crosses the TeX boundary. ASCII digits, "." and signs stay math;
+ * every other character that isn't a TeX special or a space is text, and a run of them is one `\\text{…}`, so a
+ * compact word such as "مليون" or "हज़ार" (with its combining marks) is shaped as one word (#391).
+ */
 export function formattedTexNumber(value: number, format: Format, locale?: string): string {
   const escapes: Record<string, string> = {
     ',': '{,}', '%': '\\%', '\\': '\\backslash{}', '{': '\\{', '}': '\\}',
     '$': '\\$', '&': '\\&', '#': '\\#', '_': '\\_', '^': '\\text{\\textasciicircum}', '~': '\\text{\\textasciitilde}',
   };
-  return [...formatNumber(value, format, locale)].map(char => {
-    if (/^[0-9.+-]$/.test(char)) return char;
-    if (/\s/u.test(char)) return '\\,';
-    return escapes[char] ?? `\\text{${char}}`;
-  }).join('');
+  let out = '', run = '';
+  for (const char of formatNumber(value, format, locale)) {
+    const math = /^[0-9.+-]$/.test(char) ? char : /\s/u.test(char) ? '\\,' : escapes[char];
+    if (math === undefined) { run += char; continue; }
+    if (run) { out += `\\text{${run}}`; run = ''; }
+    out += math;
+  }
+  return run ? `${out}\\text{${run}}` : out;
 }
 
 /** A number as TeX: no grouping, "." as decimal point, at most 6 decimals. */

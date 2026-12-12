@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as calc from '@vchernoy/calc';
-import { renderActive, substitute, placeholders, mathBinding } from '../src/index.js';
+import { renderActive, substitute, placeholders, mathBinding, katexSettings } from '../src/index.js';
 import katex from 'katex';
 
 const value = (n: number) => [{ kind: 'value' as const, value: n }];
@@ -51,5 +51,32 @@ describe('formatted math placeholders', () => {
     const result = renderActive(doc('{{final | fixed:2}}'), { locale: 'en-US' });
     expect(result.messages).toEqual([]);
     expect(result.html).toContain('{43{,}178.50}');
+  });
+  // #391: a compact word is one \text{…} run, combining marks included, so Arabic and Devanagari words shape as words.
+  it('writes each run of non-numeric characters as one text group (#391)', () => {
+    expect(substitute('{{x | compact}}', value(1234567), 'ar-EG')).toBe('{\\text{١٫٢}\\,\\text{مليون}}');
+    expect(substitute('{{x | compact}}', value(1234), 'hi-IN')).toBe('{1.2\\,\\text{हज़ार}}');
+    expect(substitute('{{x | compact}}', value(1234567), 'ru-RU')).toBe('{1{,}2\\,\\text{млн}}');
+    expect(substitute('{{x | compact}}', value(1234567), 'de-DE')).toBe('{1{,}2\\,\\text{Mio}.}');
+    expect(substitute('{{x | compact}}', value(1234567), 'ja-JP')).toBe('{120\\text{万}}');
+  });
+  const LOCALES = ['ar-EG', 'hi-IN', 'ru-RU', 'ja-JP', 'de-DE', 'fr-FR'];
+  it.each(LOCALES.flatMap(locale => ['compact', 'plain'].map(spec => [locale, spec])))('renders %s %s math with no messages and one text run per word (#391)', (locale, spec) => {
+    for (const n of [1234, 1234567, 0.5, 1.2e-7, 3e20]) {
+      const result = renderActive('```calc\nx = ' + n + '\n```\n\n$ {{x | ' + spec + '}} $', { locale });
+      expect(result.messages, `${n}`).toEqual([]);
+      expect(result.html).not.toContain('mathcolor="red"');
+      const shown = calc.formatNumber(n, calc.parseFormat(spec) as calc.Format, locale);
+      // Words: runs of characters that are neither ASCII digits, ".", signs, TeX specials nor spaces.
+      const words = shown.match(/[^0-9.+\-\s,%\\{}$&#_^~]+/gu) ?? [];
+      const tex = substitute('{{x | ' + spec + '}}', value(n), locale);
+      expect(tex.match(/\\text\{/g)?.length ?? 0, tex).toBe(words.length);
+      const html = katex.renderToString(tex, katexSettings(false, 'htmlAndMathml'));
+      const mtext = [...html.matchAll(/<mtext>([^<]*)<\/mtext>/g)].map(m => m[1]).filter(t => t!.trim());
+      expect(mtext, tex).toEqual(words);
+      // The HTML side keeps each word in one span, so the browser shapes it as a word.
+      const htmlSide = html.slice(html.indexOf('class="katex-html"'));
+      for (const word of words) expect(htmlSide, word).toContain(`>${word}<`);
+    }
   });
 });

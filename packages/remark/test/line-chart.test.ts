@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderActive } from '../src/index.js';
-import { MAX_TABLE_CELLS, generatedLine, lineDrawing, lineScale, lineValuesAttribute, niceStep, formatScale, parseLineValues, scaleAt, scaleFloor, stepFloor, svgMarkup, xTicks, type LineTemplate } from '../src/generator.js';
+import { MAX_TABLE_CELLS, generatedLine, lineDrawing, lineScale, lineValuesAttribute, niceStep, formatScale, parseLineValues, scaleAt, scaleFloor, scaleLabels, stepFloor, svgMarkup, xTicks, type LineTemplate } from '../src/generator.js';
 import { formatNumber, parseFormat, type Format, type Result, type RowsResult } from '@vchernoy/calc';
 
 /** Generated line charts (#365, part 2): the shared pieces, and :::line at render. */
@@ -350,6 +350,32 @@ describe(':::line', () => {
     expect([...d.querySelectorAll('.active-line-y > span')].map(s => s.textContent)).toEqual(['1,400', '1,300', '1,200', '1,100', '1,000']);
     expect(d.querySelector<HTMLElement>('figure')!.dataset).toMatchObject({ activeMin: '1000', activeMax: '1400' });
     expect(d.querySelector('svg path')!.getAttribute('d')).toBe('M0.125 1L0.375 0.5L0.625 0L0.875 0');
+  });
+
+  it('shows fixed ends the format cannot tell apart with more precision (#391)', () => {
+    const ends = (spec: string, min: number, max: number, locale = 'en-US') => {
+      const format = parseFormat(spec) as Format;
+      return scaleLabels(formatScale([min, max], format, min, max).ticks, format, locale);
+    };
+    // compact: more significant digits, the least that tells them apart.
+    expect(ends('compact', 9950, 10050)).toEqual(['9.95K', '10.1K']);
+    expect(ends('compact', 1e12, 1e12 + 1e9)).toEqual(['1T', '1.001T']);
+    expect(ends('compact', 9950, 10050, 'ru-RU')).toEqual(['9,95\u00a0тыс.', '10,1\u00a0тыс.']);
+    // Other formats: more decimals.
+    expect(ends('int', 0, 0.4)).toEqual(['0.0', '0.4']);
+    expect(ends('fixed:1', 1, 1.04)).toEqual(['1.00', '1.04']);
+    expect(ends('auto', 1e-8, 2e-8)).toEqual(['0.00000001', '0.00000002']);
+    expect(ends('plain', 2026, 2026.0000001)).toEqual(['2026.0000000', '2026.0000001']);
+    expect(ends('pct', 5, 5.01)).toEqual(['5.00%', '5.01%']);
+    // Labels that already differ keep the format, even if rounded (0.5 with int reads 1).
+    expect(ends('int', 0, 0.5)).toEqual(['0', '1']);
+    expect(scaleLabels([1000, 1100, 1200], { kind: 'int' }, 'en-US')).toEqual(['1,000', '1,100', '1,200']);
+    // At most 15 digits: ends closer than that stay as close as 15 digits show.
+    expect(ends('compact', 1, 1 + 2 ** -50)).toEqual(['1', '1']);
+    const d = dom(render(LINE('from=y0 next="step(row)" until="row.year >= years" limit=10 min=9950 max=10050 format=compact', '::series[B]{value=row.balance}')).html);
+    expect([...d.querySelectorAll('.active-line-y > span')].map(s => s.textContent)).toEqual(['10.1K', '9.95K']);
+    // The data table keeps the chart's format.
+    expect(d.querySelector('tbody td')!.textContent).toBe('1K');
   });
 
   it.each([

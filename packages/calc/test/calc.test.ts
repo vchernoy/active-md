@@ -214,6 +214,27 @@ describe('format', () => {
     expect(formatNumber(1234567, { kind: 'compact', digits: 2 }, 'ru-RU')).toBe(formatNumber(1.2e6, { kind: 'compact', digits: 2 }, 'ru-RU'));
   });
 
+  it('keeps compact short for tiny and huge numbers with scientific notation (#391)', () => {
+    const compact = (n: number, digits = 2, locale = 'en-US') => formatNumber(n, { kind: 'compact', digits }, locale);
+    expect(compact(5e-324)).toBe('5E-324');
+    expect(compact(-5e-324)).toBe('-5E-324');
+    expect(compact(1.234e-7)).toBe('1.2E-7');
+    expect(compact(1.234e-7, 3)).toBe('1.23E-7');
+    expect(compact(0.000001)).toBe('0.000001');
+    expect(compact(0.0000123)).toBe('0.000012');
+    expect(compact(9.9e14)).toBe('990T');
+    expect(compact(1e15)).toBe('1E15');
+    expect(compact(1e308)).toBe('1E308');
+    expect(compact(-Number.MAX_VALUE, 15)).toBe('-1.79769313486232E308');
+    expect(compact(0)).toBe('0');
+    expect(compact(-0)).toBe('0');
+    expect(compact(1.2e-7, 2, 'de-DE')).toBe('1,2E-7');
+    // Bounded in every locale and at the most digits.
+    for (const locale of ['en-US', 'de-DE', 'ru-RU', 'ar-EG', 'hi-IN', 'ja-JP'])
+      for (const n of [5e-324, 1e-7, 9.99e-7, 1e14, 1e15, 1e21, 1e308, -1e308])
+        expect(compact(n, 15, locale).length, `${locale} ${n}`).toBeLessThanOrEqual(30);
+  });
+
   it('formats a number already in percent with pct (#144)', () => {
     expect(formatNumber(60, { kind: 'pct', digits: 0 }, 'en-US')).toBe('60%');
     expect(formatNumber(7.25, { kind: 'pct', digits: 1 }, 'en-US')).toBe('7.3%');

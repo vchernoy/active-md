@@ -5,7 +5,9 @@
  * "percent" and "pct" alone mean N = 0, like "fixed".
  * "plain" and "plain:N" are "auto" and "fixed:N" without digit grouping (a year: 2026, not 2,026) (#144).
  * "compact:N" writes large numbers short in the locale's words (1.2K, 3.4M) with N significant digits
- * (1 to 15); "compact" alone means N = 2 (#144).
+ * (1 to 15); "compact" alone means N = 2 (#144). Below 1e-6 or from 1e15 in magnitude, where the locale's words run
+ * out and the text would grow to hundreds of digits (5e-324, 1e308), compact uses the locale's scientific notation with
+ * the same N significant digits instead (1.2E-7, 1E308), so its text stays short (#391).
  */
 export type Format =
   | { kind: 'auto' }
@@ -29,6 +31,10 @@ export function parseFormat(spec: string | undefined): Format | string {
   if (m && Number(m[2]) <= 15 && !(m[1] === 'compact' && Number(m[2]) === 0)) return { kind: m[1] as 'fixed' | 'percent' | 'pct' | 'plain' | 'compact', digits: Number(m[2]) };
   return `unknown format "${spec}" (use ${FORMATS}, with N from 0 to 15, or 1 to 15 for compact)`;
 }
+
+/** Magnitudes from which compact switches to scientific notation: below COMPACT_TINY or from COMPACT_HUGE (#391). */
+const COMPACT_TINY = 1e-6;
+const COMPACT_HUGE = 1e15;
 
 export function formatNumber(value: number, format: Format = { kind: 'auto' }, locale?: string): string {
   // pct: the number is already in percent (8 means 8%). Dividing by 100 for the locale's percent style
@@ -55,7 +61,7 @@ export function formatNumber(value: number, format: Format = { kind: 'auto' }, l
     : format.kind === 'percent' ? { style: 'percent', minimumFractionDigits: format.digits, maximumFractionDigits: format.digits }
     : format.kind === 'int' ? { maximumFractionDigits: 0 }
     : format.kind === 'plain' ? (format.digits === undefined ? { maximumFractionDigits: 6, useGrouping: false } : { minimumFractionDigits: format.digits, maximumFractionDigits: format.digits, useGrouping: false })
-    : format.kind === 'compact' ? { notation: 'compact', maximumSignificantDigits: format.digits }
+    : format.kind === 'compact' ? { notation: value !== 0 && (Math.abs(value) < COMPACT_TINY || Math.abs(value) >= COMPACT_HUGE) ? 'scientific' : 'compact', maximumSignificantDigits: format.digits }
     : { maximumFractionDigits: 6 };
   const nf = new Intl.NumberFormat(locale, opts);
   // A negative value that rounds to zero would show as "-0" in any locale's spelling; show zero instead.

@@ -1367,6 +1367,18 @@ export function parseRowExpression(program: Program, text: string, options: { id
   const bound = bindCalls(expr, program.functions);
   if (!diagnostics.length) tooDeep(bound, calls, MAX_NESTING, diagnostics);
   const deps = freeNames(refs.keys(), calls, program.functions);
+  // Array names have no session result of their own. Subscribe to the document names their
+  // definition reads, including arrays reached through a called function, so input changes redraw rows.
+  const seenArrays = new Set<string>();
+  for (const name of deps) {
+    const array = program.arrays?.get(name);
+    if (!array || seenArrays.has(name)) continue;
+    seenArrays.add(name);
+    const arrayRefs = new Map<string, Span>();
+    const arrayCalls: Call[] = [];
+    collectRefs(array, arrayRefs, [], { calls: arrayCalls });
+    for (const dep of freeNames(arrayRefs.keys(), arrayCalls, program.functions)) deps.add(dep);
+  }
   if (diagnostics.length) return { type, deps, diagnostics };
   return { expr: bound, type, deps, diagnostics };
 }

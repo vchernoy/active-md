@@ -25,9 +25,10 @@ fn pt(x) { a: x, b: 2 }
   grammar and rules as any block: locals, newlines or `;` as separators, exactly one result, lazy
   locals and nested blocks. `{ 5 }` is a block with only a result. `{}` is rejected, as it is for
   blocks. An expression body is a block with only a result, so every rule below applies to it.
-- The body starts on the line of `fn name(…)`; a newline after `)` ends the statement, as it ends
-  any statement. A body that starts with `{` is one block or record with nothing after it, so
-  `fn f(x) { x } + 1` is an error. There is no `=`: `fn f(x) = x` is an error that says so.
+- The body may start on the next line: `fn f(x)` can't end a statement, so the newline is a space
+  (#361). The body is one expression like any other, so `fn f(x) { x } + 1` is `x + 1`. There is
+  no `=`: `fn f(x) = x` is an error that says so. A header with no body, such as `fn f(x)` at the
+  end of a block or followed by `;`, is an error.
 - A call is an ordinary call expression, `f3(2, rate)`. It is valid wherever an expression is
   valid, subject to that site's type and constancy rules (see "Where calls can appear").
 - A function definition is a top-level statement of a calc block, like `input`. It can't appear

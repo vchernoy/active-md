@@ -27,10 +27,12 @@ z = { y = 2; y^2 } + { 1 }         // 5
 ```
 
 Inside a block, newlines and `;` separate statements, as they do at the top level of a calc
-block (#218). Empty segments are ignored, so a trailing `;` is allowed. Inside parentheses,
-newlines continue an expression and `;` is an error, as at the top level. The lexer keeps a stack of
-open brackets instead of one parenthesis depth: the innermost open bracket decides what a
-newline or `;` means.
+block (#218). Empty segments are ignored, so a trailing `;` is allowed. A newline follows the one
+rule of DESIGN.md "Statements" (#361): a statement continues as long as the next token can
+continue it, so `t` followed by a line `+ 1` is `t + 1`, while a next line that starts a
+statement starts one. A mistaken continuation, such as `a = b` followed by `(a + 1) * 2` (a call
+of `b`), is an error with a hint to end the line with `;`. Inside parentheses, newlines are spaces
+and `;` is an error, as at the top level.
 
 ```calc
 input income = 85000 in 0..1000000

@@ -99,7 +99,6 @@ describe('functions: diagnostics', () => {
       ['fn f x { x }', 'expected "(" after "fn f"'],
       ['fn f(1) { 1 }', 'expected a parameter name in "fn f(…)"'],
       ['fn f(x) = x', 'write the body of f without "=": fn f(…) expression'],
-      ['fn f(x) { x } + 1', 'the body of f must be one block { … }, with nothing after it'],
       ['fn f() {}', 'an empty record has no fields'],
       ['fn = 3', '"fn" is a reserved word'],
       ['fn sqrt(x) { x }', '"sqrt" is a built-in function and can\'t be redefined'],
@@ -110,7 +109,6 @@ describe('functions: diagnostics', () => {
     ];
     for (const [text, message] of cases) expect(errors(prog(text)), text).toEqual([message]);
     expect(prog('fn f(x) = x').diagnostics[0]).toMatchObject({ span: { line: 1, column: 9 } });
-    expect(prog('fn f(x) { x } + 1').diagnostics[0]).toMatchObject({ span: { line: 1, column: 9 } });
   });
 
   it('checks calls: arity, unknown functions, functions as values and values as functions', () => {
@@ -395,23 +393,20 @@ describe('functions: a body that is any expression (#356)', () => {
 
   it('reports a missing, misplaced or malformed body with its position', () => {
     const cases: [string, string, number, number][] = [
-      ['fn f(x)', 'fn f(…) needs a body on the same line: an expression or a block { … }', 1, 7],
-      ['fn f(x)\n{ x }', 'fn f(…) needs a body on the same line: an expression or a block { … }', 1, 7],
-      ['fn f(x)\nx + 1', 'fn f(…) needs a body on the same line: an expression or a block { … }', 1, 7],
+      ['fn f(x)', 'fn f(…) needs a body: an expression or a block { … }', 1, 7],
+      ['fn f(x);', 'fn f(…) needs a body: an expression or a block { … }', 1, 7],
       ['fn f(x) = x + 1', 'write the body of f without "=": fn f(…) expression', 1, 9],
       ['fn f(x) x x', 'unexpected "x" after the body of f', 1, 11],
       ['fn f(x) x + ', 'the expression is incomplete', 1, 13],
-      ['fn f(x) { x } + 1', 'the body of f must be one block { … }, with nothing after it', 1, 9],
-      ['fn f(x) { a: x }.a', 'the body of f must be one block { … }, with nothing after it', 1, 9],
-      ['fn f(x) { x } { x }', 'the body of f must be one block { … }, with nothing after it', 1, 15],
+      ['fn f(x) { x } { x }', 'unexpected "{" after the body of f', 1, 15],
     ];
     for (const [text, message, line, column] of cases) {
       const d = prog(text).diagnostics.filter(d => d.severity === 'error');
       expect(d.map(e => e.message), text).toContain(message);
       expect(d.find(e => e.message === message)?.span, text).toMatchObject({ line, column });
     }
-    // The statement after a missing body still parses.
-    const next = prog('fn f(x)\na = 2');
+    // The statement after a missing body still parses, when `;` ends the header (#361).
+    const next = prog('fn f(x);\na = 2');
     expect(val(evaluate(next).get('a'))).toBe(2);
   });
 });

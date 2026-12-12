@@ -78,7 +78,7 @@ describe('static rules', () => {
   });
 
   it('keeps going after a bad line, and errors spread to dependents', () => {
-    const p = prog('a = 1 +\nb = 2\nc = 3 $ 4\nd = b * 2');
+    const p = prog('a = 1 + )\nb = 2\nc = 3 $ 4\nd = b * 2');
     expect(p.diagnostics.length).toBe(2);
     const r = evaluate(p);
     expect(val(r.get('b'))).toBe(2);
@@ -276,13 +276,13 @@ describe('review fixes (#3)', () => {
   });
 
   it('keeps the names of definitions that fail to parse', () => {
-    const p = prog('a = 1 +\na = 2\nb = a');
+    const p = prog('a = 1 + )\na = 2\nb = a');
     expect(p.diagnostics.map(d => d.message)).toEqual([
-      'the expression is incomplete',
+      'unexpected ")"',
       expect.stringMatching(/"a" is already defined on line 1/),
     ]);
     const r = evaluate(p);
-    expect(r.get('a')).toMatchObject({ kind: 'error', message: 'the expression is incomplete' });
+    expect(r.get('a')).toMatchObject({ kind: 'error', message: 'unexpected ")"' });
     expect(r.get('b')).toMatchObject({ kind: 'error', message: 'depends on an error in a' });
     expect(evaluate(prog('a = 1 +')).get('a')?.kind).toBe('error');
     expect(evaluate(prog('input n = x')).get('n')?.kind).toBe('error');

@@ -22,7 +22,7 @@ test('free fall: a planet radio sets gravity, and "Somewhere else" reveals a gra
   await expect(gravity).toBeVisible();
   await gravity.fill('20'); await gravity.press('Enter');
   await expect(t).toHaveText('1.41');
-  await doc.getByRole('group', { name: 'Where' }).getByRole('radio', { name: 'Sun', exact: true }).check();
+  await doc.getByRole('group', { name: 'Where' }).getByRole('radio', { name: 'Sun (274.2 m/s²)' }).check();
   await expect(t).toHaveText('0.38');
   await expect(doc.locator('output[data-active-value="v"]').first()).toHaveText('104.7');
   await expect(gravity).toBeHidden();

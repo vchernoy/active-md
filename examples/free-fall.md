@@ -38,7 +38,7 @@ Height :slider[Height in meters]{input=h output=none} :value[h] m
 ::option[Moon ({{moon}} m/s²)]{value=moonPlace}
 ::option[Mars ({{mars}} m/s²)]{value=marsPlace}
 ::option[Jupiter ({{jupiter}} m/s²)]{value=jupiterPlace}
-::option[Sun ({{sun}} m/s²)]{value=sunPlace}
+::option[Sun ({{sun | fixed:1}} m/s²)]{value=sunPlace}
 ::option[Somewhere else]{value=customPlace}
 :::
 

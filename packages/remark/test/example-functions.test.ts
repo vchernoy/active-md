@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { expect, it } from 'vitest';
 import { createSession, parse, type NameResult, type Result } from '@vchernoy/calc';
 import { renderActive } from '../src/index.js';
@@ -47,20 +48,23 @@ for (const name of ['loan-payment', 'free-fall', 'electricity-cost']) {
     const source = read(`../../../examples/${name}.md`);
     const after = extract(source);
     expect(after.calc).toMatch(/^fn /m);
-    if (name === 'free-fall') {
-      // The new Sun radio label sits between Jupiter and the legacy custom-gravity condition.
-      const sunLabel = before.bindings.indexOf('planet == customPlace');
-      expect(after.bindings[sunLabel]).toBe('sun');
-      after.bindings.splice(sunLabel, 1);
-      expect(after.bindings.length).toBeGreaterThanOrEqual(before.bindings.length);
-    } else expect(after.bindings).toHaveLength(before.bindings.length);
+    // Free fall has gained outputs since (anywhere in the document, e.g. the Sun's gravity in its
+    // option label), so its original bindings are matched in order rather than by position.
+    if (name !== 'free-fall') expect(after.bindings).toHaveLength(before.bindings.length);
     const all = cases(before.calc);
-    for (const values of all) {
-      const old = results(before.calc, before.bindings, values);
-      const now = results(after.calc, after.bindings, values);
-      for (const [key, expected] of old.names) expect(now.names.get(key), `${name}: ${key} ${JSON.stringify(values)}`).toEqual(expected);
-      old.bindings.forEach((expected, i) => expect(now.bindings[i], `${name}: ${after.bindings[i]} (was ${before.bindings[i]}) ${JSON.stringify(values)}`).toEqual(expected));
-    }
+    const olds = all.map(values => results(before.calc, before.bindings, values));
+    const nows = all.map(values => results(after.calc, after.bindings, values));
+    all.forEach((values, c) => {
+      for (const [key, expected] of olds[c]!.names) expect(nows[c]!.names.get(key), `${name}: ${key} ${JSON.stringify(values)}`).toEqual(expected);
+    });
+    let next = 0;
+    before.bindings.forEach((was, i) => {
+      const same = (j: number) => all.every((_, c) => isDeepStrictEqual(nows[c]!.bindings[j], olds[c]!.bindings[i]));
+      while (next < after.bindings.length && !(name === 'free-fall' ? same(next) : true)) next++;
+      expect(next, `${name}: no binding after #${next} gives the results of ${was}`).toBeLessThan(after.bindings.length);
+      all.forEach((values, c) => expect(nows[c]!.bindings[next], `${name}: ${after.bindings[next]} (was ${was}) ${JSON.stringify(values)}`).toEqual(olds[c]!.bindings[i]));
+      next++;
+    });
     const rendered = renderActive(source, { locale: 'en-US' });
     expect(rendered.messages).toEqual([]);
     expect(rendered.html).not.toContain('katex-error');

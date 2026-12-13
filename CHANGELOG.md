@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Math: localized scientific power notation such as fa-IR now renders its exponent as a superscript instead of a literal caret, preserving localized digits and signs on the server and live (#408).
+
 - Charts: refused live labels retain their source identity, so duplicate segments and series are still detected when a label reaches a source or expression limit (#411).
 
 - Math: refuse KaTeX's console-writing `\message`, `\errmessage` and `\show` commands before server rendering or live updates. The formula is shown as escaped source with a positioned error, preventing document text and reader values from reaching the console (#405).

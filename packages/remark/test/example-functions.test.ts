@@ -47,9 +47,13 @@ for (const name of ['loan-payment', 'free-fall', 'electricity-cost']) {
     const source = read(`../../../examples/${name}.md`);
     const after = extract(source);
     expect(after.calc).toMatch(/^fn /m);
-    // Free fall appends new outputs; still compare each original binding.
-    if (name === 'free-fall') expect(after.bindings.length).toBeGreaterThanOrEqual(before.bindings.length);
-    else expect(after.bindings).toHaveLength(before.bindings.length);
+    if (name === 'free-fall') {
+      // The new Sun radio label sits between Jupiter and the legacy custom-gravity condition.
+      const sunLabel = before.bindings.indexOf('planet == customPlace');
+      expect(after.bindings[sunLabel]).toBe('sun');
+      after.bindings.splice(sunLabel, 1);
+      expect(after.bindings.length).toBeGreaterThanOrEqual(before.bindings.length);
+    } else expect(after.bindings).toHaveLength(before.bindings.length);
     const all = cases(before.calc);
     for (const values of all) {
       const old = results(before.calc, before.bindings, values);

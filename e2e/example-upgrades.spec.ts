@@ -22,7 +22,7 @@ test('free fall: a planet radio sets gravity, and "Somewhere else" reveals a gra
   await expect(gravity).toBeVisible();
   await gravity.fill('20'); await gravity.press('Enter');
   await expect(t).toHaveText('1.41');
-  await doc.getByRole('group', { name: 'Where' }).getByRole('radio', { name: 'Sun', exact: true }).check();
+  await doc.getByRole('group', { name: 'Where' }).getByRole('radio', { name: /^Sun \(274\.2\d* m\/s²\)$/ }).check();
   await expect(t).toHaveText('0.38');
   await expect(doc.locator('output[data-active-value="v"]').first()).toHaveText('104.7');
   await expect(gravity).toBeHidden();
@@ -72,8 +72,14 @@ test('free fall: the local relativistic speed and horizon update live', async ({
 
   await finish.fill('1.001'); await finish.press('Enter');
   await expect(finalSpeed).toHaveText('99.944%');
+  await start.fill('0.5'); await start.press('Enter');
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  await expect(finalSpeed).toHaveText('99.944%'); // Keep the prior valid result.
   await start.fill('1'); await start.press('Enter');
+  await expect(start).not.toHaveAttribute('aria-invalid', 'true');
   await expect(finalSpeed).toHaveText('0.000%');
+  await expect(doc.locator('output[data-active-value="newtonBeta"]')).toHaveText('0.000%');
+  await expect(doc.locator('output[data-active-value="constantBeta"]')).toHaveText('0.000%');
   await expect(shortcut).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

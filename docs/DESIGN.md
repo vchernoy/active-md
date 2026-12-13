@@ -1125,6 +1125,10 @@ The reciprocal is :value[1/x].
 
 - **`{{expr}}`** evaluates the expression and inserts the formatted value, for example `\frac{ {{stay}} }{ {{people}} }`. In a run of opening braces the placeholder opens at the last two, so `x^{{{n}}+1}` is `x^{` around `{{n}}`; a Calc block right inside a placeholder needs a space, `{{ { y = 2; y } }}` (D1 in [CALC-BLOCKS.md](CALC-BLOCKS.md)). Inner braces count only when the text looks like a block or a record (it starts with `{`, has a `;`, or has a record literal `{ name: …`, #298), so TeX such as `\sqrt{{a^{2}}}` keeps rendering and `{{ 2 * ({ a: 10 }.a) }}` is Calc. Labels follow the same rule. This holds for a lone `{{name}}` too, including a name defined by a block: Calc never typesets a definition. Authors write the formula in LaTeX and put values in it (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)).
 
+Localized scientific notation written as multiplication and a power (for example fa-IR `۱٫۲×۱۰^−۷`)
+uses a TeX multiplication sign and superscript in formatted math, preserving localized digits and signs (#408).
+Inside text-mode commands and boxed labels it retains its escaped textual form.
+
 Negative or compound numeric math substitutions (scientific notation or formatted grouping)
 get visible `\left(…\right)` parentheses when immediately followed by `^`. Negative numbers
 and scientific notation also get them immediately after a binary `\cdot`, `\times`, `\div`,

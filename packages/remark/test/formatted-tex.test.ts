@@ -95,3 +95,36 @@ describe('compact scientific notation in math (#402 review)', () => {
   });
 });
 
+
+
+describe('localized power notation in math (#408)', () => {
+  it.each([1.2e-7, -1.2e-7, 3e20])('renders fa-IR scientific %s with a superscript and localized digits', n => {
+    const tex = substitute('{{x | compact}}', value(n), 'fa-IR');
+    expect(tex).toContain('\\times \\text{۱۰}^{');
+    const html = katex.renderToString(tex, katexSettings(false, 'htmlAndMathml'));
+    expect(html).toContain('<msup>');
+    expect(html).toContain('class="msupsub"');
+    const [mantissa, exponent] = calc.formatNumber(n, { kind: 'compact', digits: 2 }, 'fa-IR').split('×۱۰^');
+    expect(html).toContain(`<mtext>${mantissa}</mtext>`);
+    expect(html).toContain(`<mtext>${exponent}</mtext>`);
+    const result = renderActive('~~~calc\nx = ' + n + '\n~~~\n\n${{x | compact}}$', { locale: 'fa-IR' });
+    expect(result.messages).toEqual([]);
+    expect(result.html).toContain('<msup>');
+  });
+});
+
+
+it.each(['text', 'operatorname', 'fbox'])('preserves localized scientific text inside \\%s (#408)', command => {
+  const tex = substitute('\\' + command + '{Shown {{x | compact}}}', value(1.2e-7), 'fa-IR');
+  expect(tex).not.toContain('\\times');
+  expect(() => katex.renderToString(tex, { ...katexSettings(false), throwOnError: true })).not.toThrow();
+  expect(tex).toContain('textasciicircum');
+});
+
+
+it.each(['underbar', 'llap', 'rlap', 'clap'])('preserves scientific text in macro-expanded \\%s (#408)', command => {
+  const tex = substitute('\\' + command + '{Shown {{x | compact}}}', value(1.2e-7), 'fa-IR');
+  const html = katex.renderToString(tex, { ...katexSettings(false), throwOnError: true });
+  expect(html).not.toContain('<msup>');
+  expect(html).toContain(calc.formatNumber(1.2e-7, { kind: 'compact', digits: 2 }, 'fa-IR') + '</mtext>');
+});

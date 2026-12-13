@@ -118,12 +118,25 @@ export function placeholders(tex: string): string[] {
  * compact word such as "مليون" or "हज़ार" (with its combining marks) is shaped as one word (#391).
  */
 export function formattedTexNumber(value: number, format: Format, locale?: string): string {
+  const text = formatNumber(value, format, locale);
+  // Some locales write scientific notation as mantissa × localized-10 ^ exponent (#408).
+  const power = /^(.+)×(\p{Decimal_Number}+)\^([\p{Cf}+\-−]*\p{Decimal_Number}+)$/u.exec(text);
+  if (power) {
+    // Built-in macros can enter text mode only when KaTeX expands them.
+    const math = `${formattedTextToTex(power[1]!)}\\times ${formattedTextToTex(power[2]!)}^{${formattedTextToTex(power[3]!)}}`;
+    return `\\TextOrMath{${formattedTextToTex(text)}}{${math}}`;
+  }
+  return formattedTextToTex(text);
+}
+
+/** Escape each numeric/text component independently, including a localized exponent. */
+function formattedTextToTex(text: string): string {
   const escapes: Record<string, string> = {
     ',': '{,}', '%': '\\%', '\\': '\\backslash{}', '{': '\\{', '}': '\\}',
     '$': '\\$', '&': '\\&', '#': '\\#', '_': '\\_', '^': '\\text{\\textasciicircum}', '~': '\\text{\\textasciitilde}',
   };
   let out = '', run = '', afterText = false;
-  for (const char of formatNumber(value, format, locale)) {
+  for (const char of text) {
     const math = /^[0-9.+-]$/.test(char) ? char : /\s/u.test(char) ? '\\,' : escapes[char];
     if (math === undefined) { run += char; continue; }
     if (run) { out += `\\text{${run}}`; run = ''; afterText = true; }
@@ -197,7 +210,9 @@ export function substitute(tex: string, results: readonly Result[], locale?: str
     const r = results[i++];
     const binding = numericBinding(source);
     if (binding.problem || r?.kind !== 'value') return '{\\color{red}?}';
-    const number = binding.format ? formattedTexNumber(r.value, binding.format, locale) : texNumber(r.value);
+    const number = binding.format
+      ? textMode ? formattedTextToTex(formatNumber(r.value, binding.format, locale)) : formattedTexNumber(r.value, binding.format, locale)
+      : texNumber(r.value);
     const compound = r.value < 0 || !/^\d+(?:\.\d+)?$/.test(number);
     // A positive number whose only non-digits are grouping/decimal separators reads unambiguously
     // after a binary operator (1000 + 2,000); it still needs parentheses before ^ (2,000² is unclear).

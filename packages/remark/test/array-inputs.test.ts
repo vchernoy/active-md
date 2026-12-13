@@ -181,3 +181,35 @@ it('allows array-dependent number lines outside questions and numeric marks insi
   expect(result.quiz?.groups).toHaveLength(1);
   expect(result.html.match(/data-active-chart="numberline"/g)).toHaveLength(2);
 });
+
+it.each([
+  '::meter[Selected]{value="len(extras)" max=100}',
+  '::meter[Selected]{value=total max=100}',
+  ':meter[Selected]{value="len(extras)" max=100}',
+  ':meter[Selected]{value=total max=100}',
+  '::grid[Selected]{total=100 filled="len(extras)"}',
+  '::grid[Selected]{total=100 filled=total}',
+])('reports array-input reads in quiz meter/grid displays %s', display => {
+  const question = ':::question{type=number}\n' + display + '\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n';
+  for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + question, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 7, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it.each(['::meter[Selected]{value=total max=100}', '::grid[Selected]{total=100 filled=total}'])('checks hidden quiz meter/grid display %s before pruning', display => {
+  const source = calc + '::::when[0]\n:::question{type=number}\n' + display + '\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n::::\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ line: 8, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+it('allows array-dependent meter/grid displays outside questions and numeric displays inside', () => {
+  const source = calc + '::meter[Outside]{value=total max=100}\n\n::grid[Outside]{total=100 filled="len(extras)"}\n\n:::question{type=number}\n::meter[Fixed]{value=1 max=100}\n\nInline :meter[Fixed]{value=1 max=100}\n\n::grid[Fixed]{total=4 filled=1}\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html.match(/data-active-meter=/g)).toHaveLength(3);
+  expect(result.html.match(/data-active-grid=/g)).toHaveLength(2);
+});

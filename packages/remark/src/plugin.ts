@@ -175,9 +175,12 @@ export function remarkActive(options: ActiveOptions = {}) {
         const source = labelSource(node, file).trim();
         if (source.length <= MAX_FLOW_LABEL) {
           const scan = scanPlaceholders(source, { escapes: true });
-          if (scan.unclosed === undefined && scan.malformed === undefined) for (const match of scan.matches) {
-            const binding = numericBinding(match.source.trim());
-            if (!binding.problem) checkQuizDisplay(node, session.compile(binding.expression, 'quiz-display').deps);
+          if (scan.unclosed === undefined && scan.malformed === undefined && scan.matches.length <= MAX_FLOW_PLACEHOLDERS) {
+            const bindings = scan.matches.map(match => numericBinding(match.source.trim()));
+            if (bindings.every(binding => !binding.problem)) {
+              const compiled = bindings.map(binding => session.compile(binding.expression, 'quiz-display'));
+              if (compiled.every(binding => !binding.diagnostics.length)) for (const binding of compiled) checkQuizDisplay(node, binding.deps);
+            }
           }
         }
         // Flow labels render their source as plain text plus placeholders, never child math/directives.

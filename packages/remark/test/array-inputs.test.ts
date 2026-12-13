@@ -320,3 +320,14 @@ it.each(['Count {{len(extras)}} and {{', 'Count {{total | nonsense}}'])('keeps i
   expect(result.messages[0]!.message).not.toContain('quiz question:');
   expect(result.quiz).toBeUndefined();
 });
+
+it.each(['{{1 | nonsense}} {{total}}', '{{total}} {{1 | nonsense}}'])('validates every flow-label format before array dependency reporting: %s', label => {
+  const question = '::::question{type=number}\n:::flow[Choices]\n::node[' + label + ']{id=a}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const visible = renderActive(calc + question, { quizManifest: true });
+  expect(visible.messages).toHaveLength(1);
+  expect(visible.messages[0]!.message).not.toContain('quiz question:');
+  expect(visible.quiz).toBeUndefined();
+  const hidden = renderActive(calc + ':::::when[0]\n' + question + ':::::\n', { quizManifest: true });
+  expect(hidden.messages).toEqual([]);
+  expect(hidden.quiz?.groups).toHaveLength(1);
+});

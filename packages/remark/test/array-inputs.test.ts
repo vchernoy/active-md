@@ -150,3 +150,34 @@ it('allows array-dependent bars outside questions and numeric stacked bars insid
   expect(result.quiz?.groups).toHaveLength(1);
   expect(result.html.match(/data-active-chart="bars"/g)).toHaveLength(2);
 });
+
+it.each([
+  '::point[Selected]{value="len(extras)"}',
+  '::point[Selected]{value=total}',
+  '::range[Selected]{from="len(extras)" to=90}',
+  '::range[Selected]{from=total to=90}',
+  '::range[Selected]{from=0 to="len(extras)"}',
+  '::range[Selected]{from=0 to=total}',
+])('reports array-input reads in quiz number-line marks %s', mark => {
+  const question = '::::question{type=number}\n:::numberline[Choices]{min=0 max=100}\n' + mark + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + question, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 8, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('checks quiz number-line marks before hidden branches are pruned', () => {
+  const source = calc + ':::::when[0]\n::::question{type=number}\n:::numberline[Choices]{min=0 max=100}\n::range[Selected]{from=0 to=total}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n:::::\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ line: 9, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+it('allows array-dependent number lines outside questions and numeric marks inside them', () => {
+  const source = calc + ':::numberline[Outside]{min=0 max=100}\n::point[Selected]{value=total}\n::range[Chosen]{from=0 to="len(extras)"}\n:::\n\n::::question{type=number}\n:::numberline[Inside]{min=0 max=100}\n::point[Fixed]{value=1}\n::range[Span]{from=0 to=2}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html.match(/data-active-chart="numberline"/g)).toHaveLength(2);
+});

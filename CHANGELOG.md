@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: number-line point values and range endpoints in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).
+
 - Remark: explicit bar and segment `value=`/`show=` expressions in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).
 
 - Remark: pie-slice `value=` and `show=` expressions in quiz questions now report positioned errors when they read array inputs, including derived dependencies and hidden questions (#412).

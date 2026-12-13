@@ -331,6 +331,8 @@ plain = 20 not in extras               // not (20 in extras)
   for the same reason they are for `==`. A function parameter compared with `in` takes the element type.
 - **Precedence** is `==`'s, and like the other comparisons `in` is non-associative. After
   `input x = …` a top-level `in` still starts the range; after `for`, `in` still follows the name.
+  Between `if` and `then` in an input default it is membership, so
+  `input b = if 2 in [1, 2] then 1 else 0 in 0..1` needs no extra parentheses (#425).
 
 **Not yet** (open in #108): arrays of records or arrays, records holding arrays, array patterns,
 `==` on arrays, display of a whole array, `reduce`/`accumulate`, sorting, `a..b` ranges, and data

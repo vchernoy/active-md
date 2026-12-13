@@ -23,7 +23,7 @@ type Raw =
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true };
 
-class ParseError extends Error { constructor(message: string, readonly span: Span) { super(message); } }
+class ParseError extends Error { constructor(message: string, readonly span: Span, readonly recoverFrom?: number) { super(message); } }
 
 /** `in` (#423) is a comparison: it binds like `==` and, like the others, can't be chained. */
 const BIN_PREC: Record<string, number> = { or: 1, and: 2, in: 4, '==': 4, '!=': 4, '<': 4, '<=': 4, '>': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6, '^': 8 };
@@ -190,7 +190,10 @@ class ExprParser {
       // A line that starts with `not in` continues too (#423), as one starting with `in` does.
       if (this.peek().t === 'nl') {
         const k = this.past();
-        if (infix(this.tokens[k]!) || (this.isWord(this.tokens[k]!, 'not') && this.isWord(this.tokens[k + 1]!, 'in'))) this.continueLine();
+        // Attach a split operator to its left operand so it gets one targeted error, without a glue hint.
+        if (this.isWord(this.tokens[k]!, 'not') && this.tokens[k + 1]!.t === 'nl'
+          && this.isWord(this.tokens[this.past(k + 1)]!, 'in')) this.p = k;
+        else if (infix(this.tokens[k]!) || (this.isWord(this.tokens[k]!, 'not') && this.isWord(this.tokens[k + 1]!, 'in'))) this.continueLine();
       }
       const t = this.peek();
       if (t.t === 'name' && t.value === 'with') {
@@ -205,6 +208,11 @@ class ExprParser {
         continue;
       }
       // `e not in xs` (#423) is `not (e in xs)`: `not` right before `in`, on the same line.
+      if (this.isWord(t, 'not') && this.tokens[this.p + 1]!.t === 'nl') {
+        const next = this.past(this.p + 1);
+        if (this.isWord(this.tokens[next]!, 'in'))
+          throw new ParseError('write "not in" on one line', t.span, next);
+      }
       const notIn = this.isWord(t, 'not') && this.isWord(this.tokens[this.p + 1]!, 'in');
       if (t.t !== 'op' && t.t !== 'name') break;
       if (!notIn && !Object.hasOwn(BIN_PREC, t.value)) break;
@@ -570,7 +578,8 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
       // already have read the `;` or newline that ends this statement (#362 review).
       let at = begin;
       while (at < p.pos && tokens[at]!.span.start < e.span.start) at++;
-      end = resume(tokens, begin, at);
+      // A split operator reports at `not` but recovery must include the later `in` line.
+      end = resume(tokens, begin, e.recoverFrom ?? at);
       const stmt = tokens.slice(begin, end).filter(t => t.t !== 'nl');
       stmt.push({ t: 'eof', span: tokens[end]!.span });
       const error: Diagnostic = { severity: 'error', message: e.message, span: e.span };

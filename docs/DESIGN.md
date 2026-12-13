@@ -216,7 +216,9 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
     `input extras = [10] in 0..100`); inside brackets it is membership again (`input b = (2 in [1, 2]) in 0..1`).
     Between `if` and `then`, it also means membership: `input b = if 2 in [1, 2] then 1 else 0 in 0..1` (#425).
     After `for`, `in` still follows the loop's name. `not in` keeps its two words on one line; a line starting with
-    `in` or `not in` continues the expression above, like any other binary operator.
+    `in` or `not in` continues the expression above, like any other binary operator. Outside parentheses
+    (where newlines are whitespace), splitting the two words reports one positioned `write "not in" on one line`
+    error and parsing resumes after the malformed statement (#425).
 
 ### 4.5 Numeric conditionals (0.2; later typed conditions remain proposed)
 

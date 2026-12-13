@@ -202,9 +202,13 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
     (a record or an array against an array of numbers today; records of different shapes once arrays hold
     records) it is a positioned error at the `in`: `"in" compares a record { a } with an array of numbers;
     the types can never be equal`. It is never a silent 0 at run time.
-  - *Stricter than `==` in one case:* a generic `fn same(a, b) a == b` leaves both types open, so a
-    mismatch shows only when it runs. In `fn has(x, ys) x in ys`, `x` takes the element type (a number
-    today), so `has({ a: 1 }, [1])` is an error at the call.
+  - *Typing, like a generic function:* `==` and `!=` type as `fn <T> equal(a: T, b: T)` and `in` as
+    `fn <T> contains(e: T, xs: [T])`, with `T` inferred, never written. A pair whose types differ is a
+    positioned error before anything runs: `1 == { x: 1 }`, `{ x: 1 } == { y: 1 }`, `{ a: 1 } in [1]`.
+    A user function built on them is generic the same way and is checked at each call:
+    `fn same(a, b) a == b` accepts `same(1, 2)` and `same({ x: 1 }, { x: 2 })` but rejects
+    `same(1, { x: 1 })` at the call; in `fn has(x, ys) x in ys`, `x` takes the element type of `ys`
+    (a number today), so `has({ a: 1 }, [1])` is an error at the call.
   - *Parsing:* after `input x = …`, a top-level `in` still starts the range (`input x = 5 in 0..10`,
     `input extras = [10] in 0..100`); inside brackets it is membership again (`input b = (2 in [1, 2]) in 0..1`).
     After `for`, `in` still follows the loop's name. `not in` must be written on one line.

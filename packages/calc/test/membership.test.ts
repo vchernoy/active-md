@@ -173,6 +173,31 @@ describe('membership: typing follows ==', () => {
   });
 });
 
+describe('== and in type like generic functions (DESIGN §4.4)', () => {
+  // == is fn <T> equal(a: T, b: T); in is fn <T> contains(e: T, xs: [T]). T is inferred.
+  it('rejects == and != between different types before anything runs', () => {
+    for (const [text, message] of [
+      ['v = 1 == {x: 1}', "a record { x } can't be compared with a number"],
+      ['v = {x: 1} != 1', "a record { x } can't be compared with a number"],
+      ['v = {x: 1} == {y: 1}', 'records with different fields can\'t be compared: { x } and { y }; only one has "x"'],
+      ['r = {x: 1}\nv = if r == 1 then 5 else 6', '"r" { x } can\'t be compared with a number'],
+    ] as [string, string][]) {
+      expect(onlyError(text).message, text).toBe(message);
+    }
+  });
+
+  it('checks a user function built on == at each call, per call', () => {
+    const same = 'fn same(p, q) p == q';
+    expect(v('same(1, 1) + same({x: 1}, {x: 2})', same)).toEqual(num(1));
+    expect(onlyError(`${same}\nv = same(1, {x: 1})`)).toMatchObject({ message: 'argument 2 of same is a record { x }, but a number is needed', text: '{x: 1}' });
+    expect(onlyError(`${same}\nv = same({x: 1}, {y: 1})`)).toMatchObject({ message: 'argument 2 of same has no field "x"', text: '{y: 1}' });
+  });
+
+  it('checks a user function built on in against the element type at the call', () => {
+    expect(onlyError('fn has(e, xs) e in xs\nv = has({x: 1}, [1])')).toMatchObject({ message: 'argument 1 of has is a record { x }, but a number is needed', text: '{x: 1}' });
+  });
+});
+
 describe('membership: steps', () => {
   const limits = (maxSteps: number) => ({ ...DEFAULT_LIMITS, maxSteps });
   it('charges a step per element compared and stops at the first match', () => {

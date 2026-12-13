@@ -1,4 +1,4 @@
-import type { CompiledExpression, Session } from '@vchernoy/calc';
+import { arrayInputsRead, type CompiledExpression, type Session } from '@vchernoy/calc';
 import type { QuizManifest, QuizSource } from '@vchernoy/remark-active';
 import { inspectQuizManifest } from './quiz-manifest.js';
 
@@ -17,6 +17,9 @@ export type QuizCompilation = {
   source?: QuizSource;
   message?: string;
 };
+
+/** A quiz snapshot holds numeric inputs only (#86): a group reading an array input stays inert. */
+const arrayMessage = (name: string): string => `quizzes can't read the array input "${name}" yet`;
 
 /**
  * Prepare unknown metadata against a trusted calc Session, without evaluating or changing inputs.
@@ -44,6 +47,8 @@ export function compileQuizManifest(value: unknown, session: Session, onlyGroup?
       const expression = compile(condition.expression);
       const diagnostic = expression.diagnostics.find(diagnostic => diagnostic.severity === 'error');
       if (diagnostic) return { kind: 'invalid', reason: 'expression', groupId: group.id, source: condition.source, message: diagnostic.message };
+      const array = arrayInputsRead(session.program, expression.deps)[0];
+      if (array !== undefined) return { kind: 'invalid', reason: 'expression', groupId: group.id, source: condition.source, message: arrayMessage(array) };
       compiledConditions.push(expression);
     }
     conditions.set(group.id, compiledConditions);
@@ -52,6 +57,8 @@ export function compileQuizManifest(value: unknown, session: Session, onlyGroup?
       const expression = compile(question.expected);
       const diagnostic = expression.diagnostics.find(diagnostic => diagnostic.severity === 'error');
       if (diagnostic) return { kind: 'invalid', reason: 'expression', groupId: group.id, questionId: question.id, source: question.source, message: diagnostic.message };
+      const array = arrayInputsRead(session.program, expression.deps)[0];
+      if (array !== undefined) return { kind: 'invalid', reason: 'expression', groupId: group.id, questionId: question.id, source: question.source, message: arrayMessage(array) };
       answers.set(question.id, expression);
     }
   }

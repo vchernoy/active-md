@@ -6,7 +6,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, ROW, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, arrayInputsRead, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
@@ -50,7 +50,7 @@ type Directive = TextDirective | LeafDirective | ContainerDirective;
 type ChartLabel = { text: string; name: string; key: string; content: ElementContent[] };
 type ControlDirective = Directive;
 
-const isChoice = (node: { type: string; name?: string }) => node.type === 'containerDirective' && (node.name === 'select' || node.name === 'radio');
+const isChoice = (node: { type: string; name?: string }) => node.type === 'containerDirective' && (node.name === 'select' || node.name === 'radio' || node.name === 'checkbox');
 const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'label' || node.data?.hName === 'fieldset'
   || (node.data?.hName === 'p' && (node.data.hProperties?.className as string[] | undefined)?.includes('active-control') === true);
 
@@ -123,7 +123,13 @@ export function remarkActive(options: ActiveOptions = {}) {
     };
     for (const d of structural) report({ message: d.message, severity: 'error' }, at(d.node));
     const inputNames = new Set(program.inputs.map(input => input.name));
-    const inputDependent = new Set(inputNames);
+    const arrayInputNames = new Set((program.arrayInputs ?? []).map(input => input.name));
+    const inputDependent = new Set([...inputNames, ...arrayInputNames]);
+    /** Quiz snapshots copy numeric inputs only, so a quiz can't read an array input yet (#86). */
+    const quizArrayProblem = (deps: ReadonlySet<string>): string | undefined => {
+      const name = arrayInputsRead(program, deps)[0];
+      return name === undefined ? undefined : `quizzes can't read the array input "${name}" yet`;
+    };
     for (const def of (program.source ?? program).definitions) {
       if ([...def.deps].some(name => inputDependent.has(name))) inputDependent.add(def.name);
     }
@@ -159,9 +165,12 @@ export function remarkActive(options: ActiveOptions = {}) {
         report({ message: 'quiz answer relative must be a boolean flag (true or false)', severity: 'error' }, at(node));
       }
       const expression = labelSource(node, file).trim();
-      for (const diagnostic of session.compile(expression, 'quiz-answer').diagnostics) {
+      const compiled = session.compile(expression, 'quiz-answer');
+      for (const diagnostic of compiled.diagnostics) {
         report({ message: `quiz answer: ${diagnostic.message}`, severity: diagnostic.severity }, at(node));
       }
+      const arrayProblem = quizArrayProblem(compiled.deps);
+      if (arrayProblem) report({ message: `quiz answer: ${arrayProblem}`, severity: 'error' }, at(node));
     }
     const visible = new WeakMap<object, boolean>();
     let whenId = 0;
@@ -215,9 +224,12 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (!conditions.has(condition.expression)) conditions.set(condition.expression, condition.source);
         }
         for (const [expression, source] of conditions) {
-          for (const diagnostic of session.compile(expression, 'quiz-condition').diagnostics) {
+          const compiled = session.compile(expression, 'quiz-condition');
+          for (const diagnostic of compiled.diagnostics) {
             report({ message: `quiz condition: ${diagnostic.message}`, severity: diagnostic.severity }, source);
           }
+          const arrayProblem = quizArrayProblem(compiled.deps);
+          if (arrayProblem) report({ message: `quiz condition: ${arrayProblem}`, severity: 'error' }, source);
         }
         for (const group of quiz.manifest.groups) {
           if (scoreQuizGroup(group.questions.map(question => ({ correct: false, points: question.points }))).kind === 'invalid') {
@@ -292,6 +304,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter') { meter(node); return undefined; }
       if (node.type === 'leafDirective' && node.name === 'grid') { grid(node); return undefined; }
       if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) { shape(node, node.name as ShapeKind); return undefined; }
+      if (node.type === 'containerDirective' && node.name === 'checkbox') { checkbox(node); return undefined; }
       if (node.type === 'containerDirective' && isChoice(node)) { choice(node); return undefined; }
       if (node.type === 'textDirective' && node.name === 'input') {
         // Legacy :input (#144): format= formats a slider's readout, as on :slider; a number box keeps its plain field.
@@ -349,7 +362,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const fail = (message: string) => { showError(node, message); node.children = []; };
       if (Object.keys(attrs).some(key => key !== 'input')) return fail(`${node.name} accepts only input=; defaults belong in calc`);
       const def = program.inputs.find(input => input.name === name);
-      if (!def) return fail(`${node.name} input= must name a declared calc input`);
+      if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; a ${node.name} edits one number, so use :::checkbox` : `${node.name} input= must name a declared calc input`);
       const label = node.children[0];
       const hasLabel = label?.type === 'paragraph' && label.data?.directiveLabel;
       const title = hasLabel ? controlLabel(label).trim() : '';
@@ -393,6 +406,62 @@ export function remarkActive(options: ActiveOptions = {}) {
         { type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: title }] },
         { type: 'element', tagName: 'select', properties: { dataActiveInput: name, ariaLabel: title }, children },
       ] });
+    }
+
+    /**
+     * :::checkbox[Label]{input=name} with ::option[Label]{value=N} children (#86): a native fieldset of
+     * checkboxes bound to an array input. The options are unique constants within the input's range and
+     * include every member of its calc default, which is what starts checked. Groups sharing an input
+     * offer the same values.
+     */
+    function checkbox(node: ContainerDirective): void {
+      const attrs = node.attributes ?? {};
+      const name = controlName(node);
+      const fail = (message: string) => { showError(node, message); node.children = []; };
+      if (Object.keys(attrs).some(key => key !== 'input')) return fail('checkbox accepts only input=; defaults belong in calc');
+      const def = program.arrayInputs?.find(input => input.name === name);
+      if (!def && program.broken.has(name) && program.names.get(name)?.kind === 'array') {
+        // An array input whose declaration failed: its own error is already reported; don't add a second, misleading one.
+        node.children = [];
+        node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ "${name}" has an error` }] };
+        return;
+      }
+      if (!def) return fail(inputNames.has(name) ? `"${name}" is a number input; a checkbox group needs an array input, such as input ${name} = []`
+        : 'checkbox input= must name a calc array input, such as input extras = []');
+      const label = node.children[0];
+      const hasLabel = label?.type === 'paragraph' && label.data?.directiveLabel;
+      const title = hasLabel ? controlLabel(label).trim() : '';
+      if (!title) return fail('checkbox needs a nonempty bracket label');
+      const options = node.children.slice(1);
+      if (!options.length || options.length > MAX_ARRAY_INPUT_LENGTH) return fail(`checkbox needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`);
+      const domain = new Set<number>();
+      const selected = new Set(def.default);
+      const children: ElementContent[] = [];
+      for (const option of options) {
+        if (option.type !== 'leafDirective' || option.name !== 'option') return fail('checkbox children must be ::option[label]{value=number}');
+        const raw = option.attributes?.value;
+        if (!raw?.trim() || Object.keys(option.attributes ?? {}).some(key => key !== 'value') || !labelText(option, file).trim()) return fail('each option needs a nonempty label and finite numeric value only');
+        const found = constantControlValue(raw, 'option value');
+        if (typeof found === 'string') return fail(found);
+        const value = found === 0 ? 0 : found;
+        if (domain.has(value)) return fail('checkbox option values must be unique');
+        if (def.range && (value < def.range.min || value > def.range.max)) return fail('checkbox option is outside the calc input range');
+        domain.add(value);
+        children.push({ type: 'element', tagName: 'label', properties: {}, children: [
+          { type: 'element', tagName: 'input', properties: { type: 'checkbox', value: String(value), checked: selected.has(value) }, children: [] },
+          { type: 'text', value: controlLabel(option, value) },
+        ] });
+      }
+      const missing = def.default.find(value => !domain.has(value));
+      if (missing !== undefined) return fail(`checkbox options must include every member of the calc default; ${missing} is missing`);
+      const previous = choiceDomains.get(name);
+      if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail('checkbox groups sharing an input must have the same option values');
+      choiceDomains.set(name, domain);
+      node.children = [];
+      node.data = { hName: 'fieldset', hProperties: { className: ['active-input-checkbox'], dataActiveInput: name }, hChildren: [
+        { type: 'element', tagName: 'legend', properties: {}, children: [{ type: 'text', value: title }] },
+        ...children,
+      ] };
     }
 
     /**
@@ -1806,7 +1875,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const name = controlName(node);
       const def = program.inputs.find(i => i.name === name);
       const fail = (message: string) => showError(node, message);
-      if (!def) return fail(program.names.has(name) ? `"${name}" is not an input, so it can't have a control` : `unknown input "${name}"`);
+      if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; this control edits one number, so use :::checkbox` : program.names.has(name) ? `"${name}" is not an input, so it can't have a control` : `unknown input "${name}"`);
       const widget = attrs.widget ?? 'number';
       if (widget !== 'number' && widget !== 'slider') return fail(`unknown widget "${widget}" (use number or slider)`);
       const num = (key: string): number | undefined | string => {

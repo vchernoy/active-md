@@ -106,6 +106,22 @@ export type Definition =
   | { kind: 'input'; name: string; default: number; range?: Range; span: Span; deps: ReadonlySet<string> }
   | { kind: 'value'; name: string; expr: Expr; span: Span; deps: ReadonlySet<string> };
 
+/**
+ * An input whose value is an array of numbers (#86), declared `input extras = [10] in 0..100`. Its value is
+ * always canonical: distinct finite numbers in ascending order, -0 written as 0, frozen. `range`, when
+ * given, bounds every member. It is not a `Definition`: `Program.inputs` and `session.inputValues()`
+ * stay numeric; session.get returns an ArrayResult (#406).
+ */
+export type ArrayInput = { name: string; default: readonly number[]; range?: Range; span: Span };
+
+/** An input's value as typed hosts see it (#86): a number, or the canonical array of an array input. */
+export type InputValue = number | readonly number[];
+
+/** The most members an array input's value can have (#86). */
+export const MAX_ARRAY_INPUT_LENGTH = 256;
+/** The most members all array inputs of one document can hold together, defaults or current values (#86). */
+export const MAX_ARRAY_INPUT_TOTAL = 2000;
+
 export type Severity = 'error' | 'warning';
 export type Diagnostic = { severity: Severity; message: string; span: Span; name?: string };
 
@@ -132,9 +148,14 @@ export type Program = {
   functions?: ReadonlyMap<string, UserFunction>;
   /**
    * Array-valued document names (#376) and their expressions. They are not definitions: each use
-   * reads the array's expression, so an array never reaches the host as a result.
+   * reads the array's expression; session.get evaluates a frozen ArrayResult for hosts (#406).
    */
   arrays?: ReadonlyMap<string, Expr>;
+  /**
+   * Array-valued inputs (#86), in document order. Each is also in `arrays` (its expression reads the
+   * input's current value) and in `names` with kind `'array'`; it is never in `inputs` or `definitions`.
+   */
+  arrayInputs?: readonly ArrayInput[];
   names: ReadonlyMap<string, NameInfo>;
   /** Names whose definition has an error; their value is that error. */
   broken: ReadonlyMap<string, Diagnostic>;

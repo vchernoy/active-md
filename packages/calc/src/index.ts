@@ -1,11 +1,11 @@
 export { parse, parseExpression } from './parser.js';
-export { evaluate, evaluateExpr, checkInputValue } from './evaluate.js';
-export { createSession, ROW, type Session, type CompiledExpression, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
+export { evaluate, evaluateExpr, checkInputValue, canonicalArrayInputs } from './evaluate.js';
+export { arrayInputsRead, createSession, ROW, type Session, type CompiledExpression, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
 export { pickRows, type RowsResult, type RowsEnd } from './evaluate.js';
 export { formatNumber, parseFormat, parseUserNumber, type Format } from './format.js';
 export { BUILTINS } from './builtins.js';
-export { DEFAULT_LIMITS } from './types.js';
-export type { ArrayResult, Definition, Diagnostic, Expr, Limits, LocalDefinition, NameInfo, NameResult, Program, Range, RecordField, RecordResult, Result, Severity, Shape, Span } from './types.js';
+export { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL } from './types.js';
+export type { ArrayInput, ArrayResult, Definition, Diagnostic, Expr, InputValue, Limits, LocalDefinition, NameInfo, NameResult, Program, Range, RecordField, RecordResult, Result, Severity, Shape, Span } from './types.js';
 export { checkAnswer, type NumericAnswerOptions, type NumericAnswerCheck } from './answer.js';
 export { checkChoiceAnswer, type ChoiceOption, type ChoiceMode, type ChoiceAnswerCheck } from './choice-answer.js';
 export { shuffleChoiceIds, type ChoiceOrderResult } from './choice-order.js';

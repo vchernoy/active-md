@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: explicit bar and segment `value=`/`show=` expressions in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).
+
 - Remark: pie-slice `value=` and `show=` expressions in quiz questions now report positioned errors when they read array inputs, including derived dependencies and hidden questions (#412).
 
 - Calc: membership mismatch messages inside functions list known concrete record fields or open parameter field requirements, instead of only saying "a record" (#425).

@@ -1855,6 +1855,7 @@ may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a 
   `S {{n}}` and `S {{ n }}` are different labels. A server warning for labels that happen to read the same would hold
   only for the initial values (and never in a hidden branch), so there is none. Only bar 0's segment labels are
   rendered (the legend); a later bar's segment label with the same source is not evaluated, charged or reported again.
+  A refused live label retains that same identity, including after a source or expression-limit error (#411).
 - **Messages.** A diagnostic that names a chart, bar, segment, slice or series quotes a live label's source
   (`slice "A :value[x / y]": …`), not its current text, which may be `⚠ …` or empty in a hidden branch (#392).
 - **Errors.** A value that fails at evaluation shows `⚠ message` in its span (class `active-error`), live, and is

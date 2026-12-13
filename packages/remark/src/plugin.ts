@@ -1781,7 +1781,8 @@ export function remarkActive(options: ActiveOptions = {}) {
           severity: 'warning',
         }, at(directive));
       }
-      const plain = (text: string): ChartLabel => ({ text, name: text, key: text, content: text ? [{ type: 'text', value: text }] : [] });
+      const key = `\u0000${source.trim()}`;
+      const plain = (text: string): ChartLabel => ({ text, name: text, key, content: text ? [{ type: 'text', value: text }] : [] });
       const fail = (message: string): ChartLabel => {
         report({ message: `chart label: ${message}`, severity: 'error' }, at(node));
         return plain(source.trim());
@@ -1861,7 +1862,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         else content.push({ type: 'text', value: part });
       }
       const text = content.map(c => (c.type === 'text' ? c.value : c.type === 'element' ? c.children.map(t => (t.type === 'text' ? t.value : '')).join('') : '')).join('');
-      return { text, name: source.trim(), key: `\u0000${source.trim()}`, content };
+      return { text, name: source.trim(), key, content };
     }
 
     /** Whether a label's source has a {{…}} placeholder that is valid and not a constant: a live value. */

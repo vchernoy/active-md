@@ -29,7 +29,7 @@ it('free fall: the local Schwarzschild speed agrees with the static observer’s
   const program = parse(blocks);
   expect(program.diagnostics).toEqual([]);
   const session = createSession(program);
-  expect(session.set('startRatio', 0.5)).toBe('enter a number from 1 to 1000');
+  expect(session.set('startRatio', 0.5)).toBe('enter a number from 1 to 1000000');
   expect(session.get('startRatio')).toEqual({ kind: 'value', value: 10 });
   const get = (name: string) => {
     const result = session.get(name);
@@ -45,13 +45,13 @@ it('free fall: the local Schwarzschild speed agrees with the static observer’s
   ];
   for (const { body, mass, radius } of targets) {
     session.set('body', body);
-    for (const holeMass of [1, 10, 10_000_000_000]) {
-      session.set('holeMass', holeMass);
+    for (const holeMass of [1, 10, 10_000_000_000, 100_000_000_000]) {
+      expect(session.set('holeMass', holeMass)).toBeUndefined();
       expect(get('bodyMass')).toBe(mass ?? holeMass);
       expect(get('schwarzschildRadius') / (mass ?? holeMass)).toBeCloseTo(2.9532500761, 9);
       for (const horizonRatio of [1.001, 1.05, 10]) {
         session.set('horizonRatio', horizonRatio);
-        for (const startRatio of [1, 1.1, 10, 100, 1000]) {
+        for (const startRatio of [1, 1.1, 10, 100, 1000, 1_000_000]) {
           expect(session.set('startRatio', startRatio)).toBeUndefined();
           const rs = get('schwarzschildRadius');
           const r0 = get('startRadius');

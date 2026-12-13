@@ -47,6 +47,20 @@ describe('declaration', () => {
     expect(errors(text)).toEqual([{ message, line, column }]);
   });
 
+  it.each([
+    ['range(1, 3)', "an array input's default is written as a list of constants, such as [10, 20] or []", 16],
+    ['[[1]]', "each member of an array input's default is a number", 17],
+  ])('keeps the array kind for an invalid array default %s', (initial, message, column) => {
+    const p = program(`input extras = ${initial}\nn = len(extras)`);
+    expect(p.names.get('extras')).toMatchObject({ kind: 'array', index: -1 });
+    expect(p.diagnostics.filter(d => d.severity === 'error')).toEqual([
+      expect.objectContaining({ message, span: expect.objectContaining({ line: 1, column }) }),
+    ]);
+    expect(p.inputs).toEqual([]);
+    expect(p.arrayInputs).toBeUndefined();
+    expect(createSession(p).get('n')).toMatchObject({ kind: 'error', message: 'depends on an error in extras' });
+  });
+
   it('marks a broken array input as an error that its readers carry', () => {
     const p = program('input extras = [1, 1]\nn = len(extras)');
     expect(p.broken.has('extras')).toBe(true);

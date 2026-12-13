@@ -298,6 +298,9 @@ insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members
   every input, array inputs included, as one change. `get(name)` returns its frozen `{ kind: 'array', items }` result, as for
   other arrays (phase 2a, #406). Only `Array.isArray`, `length` and indexing are used on a host value, and the length is checked
   before any member is read.
+- **Broken declarations.** An input default known to be an array retains kind `array` in
+  `Program.names` even when rejected, with index `-1`. It stays absent from `Program.arrayInputs`;
+  readers retain the dependency error.
 - **Host contract.** `inputValues()` stays `ReadonlyMap<string, number>` and **never includes array inputs**, so a
   host that saves and restores it keeps working, without the array input. The typed opt-in is
   `allInputValues(): ReadonlyMap<string, InputValue>` (`InputValue = number | readonly number[]`): numeric inputs

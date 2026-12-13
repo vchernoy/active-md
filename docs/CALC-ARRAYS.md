@@ -351,3 +351,7 @@ These are from general knowledge, not checked against current versions.
   be a record. This note gives the types for `scan`'s lambda.
 - **Arrays (#108):** this note covers the type rules that #108 leaves open ("typed values"); the
   syntax, built-ins and limits are #108's.
+
+A rejected array-input declaration whose default is known to be an array retains kind
+`array` in `Program.names`, with index `-1`. It remains broken, is absent from
+`Program.arrayInputs`, and its readers report the dependency error.

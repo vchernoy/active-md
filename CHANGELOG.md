@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Math: refuse KaTeX's console-writing `\message`, `\errmessage` and `\show` commands before server rendering or live updates. The formula is shown as escaped source with a positioned error, preventing document text and reader values from reaching the console (#405).
+
 - Quizzes: array-input reads in question value `good=`/`bad=` tone conditions now produce the same positioned render error as the value expression, including derived names (#412).
 
 ## 0.26.0

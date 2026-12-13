@@ -388,6 +388,7 @@ The following v1–v3 entries are proposals unless already described above:
 | Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
 | Shapes in one drawing | 600 | `visuals.ts` |
 | Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
+| Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex.ts` (refused before KaTeX on the server and live, #405) |
 | Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
 
 Grid cells count toward the document budget in source order, including grids inside
@@ -1120,6 +1121,12 @@ For other macros that enter text mode only during expansion, generated grouping 
 KaTeX’s built-in `\TextOrMath` to select unchanged numeric text versus mathematical
 parentheses at parse time. JavaScript does not expand document macros; KaTeX’s existing
 expansion limit still applies to its built-in macros.
+
+**No console-writing commands (#405).** Math refuses `\message`, `\errmessage` and `\show` before
+calling KaTeX on the server and during live updates. The formula is shown as escaped source with a red error,
+and the author gets a positioned message naming the command. This enforces the rule that document text and
+reader values are never logged. Matching uses whole TeX command names, skipping comments and `\verb` text;
+commands that merely share a prefix are unaffected.
 
 **No macro definitions (#250).** A formula that uses `\def`, `\gdef`, `\edef`, `\xdef`, `\let`,
 `\futurelet`, `\global`, `\newcommand`, `\renewcommand` or `\providecommand` is not passed to KaTeX: it shows

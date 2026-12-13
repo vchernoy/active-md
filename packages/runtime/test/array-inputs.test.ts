@@ -123,11 +123,16 @@ it('leaves a quiz group that reads an array input inert, even with a manifest bu
 it('leaves a quiz group inert when only a value shown in its questions reads an array input', () => {
   const text = '```calc\ninput extras = [10]\n```\n\n:::question{type=number}\nYou chose :value[len(extras)] extras. Answer 1.\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n';
   const rendered = renderActive(text, { quizManifest: true });
-  expect(rendered.messages).toEqual([]);
+  expect(rendered.messages).toEqual([expect.objectContaining({ line: 6, column: 11, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(rendered.quiz).toBeUndefined();
+  // A previously compiled document can still reach the runtime: keep its guard covered.
+  const twin = renderActive(text.replace(':value[len(extras)]', ':value[1]'), { quizManifest: true });
+  expect(twin.messages).toEqual([]);
   const root = document.createElement('div');
-  root.innerHTML = rendered.html;
+  root.innerHTML = twin.html;
+  root.querySelector('[data-active-value]')!.setAttribute('data-active-value', 'len(extras)');
   document.body.append(root);
-  const live = mount(root, { quiz: rendered.quiz });
+  const live = mount(root, { quiz: twin.quiz });
   expect(root.querySelector('.active-quiz-status')?.textContent).toBe('This quiz cannot be checked here.');
   live.destroy();
 });

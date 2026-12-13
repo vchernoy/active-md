@@ -32,3 +32,31 @@ it('refuses quiz answers and conditions that read an array input', () => {
   const condition = renderActive(calc + '::::when[total > 60]\n' + quiz.replace('len(extras)', '1') + '::::\n', { quizManifest: true });
   expect(condition.messages.map(m => m.message)).toEqual(['quiz condition: quizzes can\'t read the array input "extras" yet']);
 });
+
+it.each([
+  ['Shown :value[len(extras)]', 7, 7],
+  ['Shown :value[total]', 7, 7],
+  ['Shown ${{len(extras)}}$', 7, 7],
+])('reports array-input reads in quiz question display %j', (display, line, column) => {
+  const quiz = ':::question{type=number}\n' + display + '\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(calc + quiz, { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ line, column, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+it('allows array-input displays outside questions and numeric displays inside them', () => {
+  const result = renderActive(calc + ':value[len(extras)]\n\n:::question{type=number}\nShown :value[2] and ${{2}}$\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+});
+
+
+it('reports hidden quiz displays before pruning and without manifest opt-in', () => {
+  const source = calc + '::::when[0]\n:::question{type=number}\nShown :value[len(extras)]\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n::::\n';
+  for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(source, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 8, column: 7, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+    expect(result.html).not.toContain('data-active-value');
+  }
+});

@@ -331,3 +331,48 @@ it.each(['{{1 | nonsense}} {{total}}', '{{total}} {{1 | nonsense}}'])('validates
   expect(hidden.messages).toEqual([]);
   expect(hidden.quiz?.groups).toHaveLength(1);
 });
+
+it.each([
+  [':::pie[Count {{len(extras)}}]\n::slice[A]{value=1}\n:::', 7],
+  [':::pie[Fixed]\n::slice[Total {{total | fixed:0}}]{value=1}\n:::', 8],
+  [':::bars[Total {{total}}]\n::bar[A]{value=1}\n:::', 7],
+  [':::bars[Fixed]\n::bar[Count {{len(extras)}}]{value=1}\n:::', 8],
+  [':::bars[Fixed]\n::bar[A]\n::segment[Total {{total}}]{value=1}\n:::', 9],
+  [':::pie[Fixed]\n::slice[Count ${{len(extras)}}$]{value=1}\n:::', 8],
+  [':::pie[Fixed]\n::slice[Count {{ { n = len(extras); n } }}]{value=1}\n:::', 8],
+])('reports one positioned array-input error in explicit quiz chart label %s', (chart, line) => {
+  const question = '::::question{type=number}\n' + chart + '\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + question, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it.each([
+  [':::pie[Total {{total}}]\n::slice[A]{value=1}\n:::', 8],
+  [':::bars[Fixed]\n::bar[Total {{total}}]{value=1}\n:::', 9],
+])('checks hidden explicit quiz chart label %s before pruning', (chart, line) => {
+  const source = calc + ':::::when[0]\n::::question{type=number}\n' + chart + '\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n:::::\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ line, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+it('allows outside array chart labels and numeric or escaped question chart labels', () => {
+  const source = calc + ':::pie[Outside {{total}}]\n::slice[Count {{len(extras)}}]{value=1}\n:::\n\n::::question{type=number}\n:::bars[Fixed {{2}}]\n::bar[Literal \\{{len(extras)}}]{value=1}\n:::\n\n:::pie[Fixed]\n::slice[Mixed :value[1] {{2}}]{value=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html).toContain('Literal {{len(extras)}}');
+});
+
+it.each(['{{1 | nonsense}} {{total}}', '{{total}} {{1 | nonsense}}'])('preserves the original explicit chart-label error for %s', label => {
+  const question = '::::question{type=number}\n:::pie[Fixed]\n::slice[' + label + ']{value=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const body of [question, ':::::when[0]\n' + question + ':::::\n']) {
+    const result = renderActive(calc + body, { quizManifest: true });
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]!.message).not.toContain('quiz question:');
+    expect(result.quiz).toBeUndefined();
+  }
+});

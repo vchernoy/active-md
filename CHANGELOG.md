@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: plain placeholder labels/titles in explicit pie/bar charts inside quiz questions report positioned array-input dependency errors, including derived reads and hidden charts. Escapes and child-math literals match the renderer (#412).
+
 - Remark: flow-label placeholders in quiz questions report positioned array-input dependency errors, including derived reads and hidden flows. Escaped and literal nested label syntax follows the renderer, avoiding duplicate child-math diagnostics (#412).
 
 - Remark: flow-node and flow-edge activation expressions in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).

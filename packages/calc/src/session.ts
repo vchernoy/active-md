@@ -9,8 +9,8 @@ export type Session = {
   /**
    * Current result of a document name or built-in constant, or undefined if unknown. A
    * record-valued name gives `{ kind: 'record', fields }` (#333); read its fields by their dotted
-   * names (`student.age`). An array input (#86), like any array-valued name, gives undefined; read it
-   * with `allInputValues()`.
+   * names (`student.age`). An array-valued name, including an array input (#86), gives
+   * `{ kind: 'array', items }`; `allInputValues()` snapshots every input together.
    */
   get(name: string): NameResult | undefined;
   /**

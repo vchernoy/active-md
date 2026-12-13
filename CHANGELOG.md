@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: meter values and grid fill expressions in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).
+
 - Remark: number-line point values and range endpoints in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).
 
 - Remark: explicit bar and segment `value=`/`show=` expressions in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).

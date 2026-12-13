@@ -22,7 +22,15 @@ test('free fall: a planet radio sets gravity, and "Somewhere else" reveals a gra
   await expect(gravity).toBeVisible();
   await gravity.fill('20'); await gravity.press('Enter');
   await expect(t).toHaveText('1.41');
-  await expect(doc.getByRole('list', { name: /Fall time from this height/ }).getByRole('listitem')).toHaveCount(4);
+  await doc.getByRole('group', { name: 'Where' }).getByRole('radio', { name: 'Sun', exact: true }).check();
+  await expect(t).toHaveText('0.38');
+  await expect(doc.locator('output[data-active-value="v"]').first()).toHaveText('104.7');
+  await expect(gravity).toBeHidden();
+  await expect(doc.getByText(/The Sun has no solid ground/i)).toBeVisible();
+  await doc.getByRole('slider', { name: 'Height in meters' }).fill('1000');
+  await expect(t).toHaveText('2.70');
+  await expect(doc.locator('output[data-active-value="v"]').first()).toHaveText('740.5');
+  await expect(doc.getByRole('list', { name: /Fall time from this height/ }).getByRole('listitem')).toHaveCount(5);
 });
 
 test('free fall: the local relativistic speed and horizon update live', async ({ page }) => {
@@ -38,7 +46,17 @@ test('free fall: the local relativistic speed and horizon update live', async ({
   await expect(mass).toBeHidden();
   await expect(shortcut).toBeVisible();
 
-  await doc.getByRole('radio', { name: 'Sun', exact: true }).check();
+  const object = doc.getByRole('group', { name: 'Object' });
+  await object.getByRole('radio', { name: 'White dwarf', exact: true }).check();
+  await expect(finalSpeed).toHaveText('1.370%');
+  await expect(doc.locator('output[data-active-value="endRadius"]')).toHaveText('8,500.00');
+  await expect(shortcut).toBeHidden();
+  await object.getByRole('radio', { name: 'Brown dwarf', exact: true }).check();
+  await expect(finalSpeed).toHaveText('0.138%');
+  await expect(doc.locator('output[data-active-value="endRadius"]')).toHaveText('70,000.00');
+  await expect(mass).toBeHidden();
+
+  await object.getByRole('radio', { name: 'Sun', exact: true }).check();
   await expect(finalSpeed).toHaveText('0.195%');
   await expect(finish).toBeHidden();
   await expect(shortcut).toBeHidden();

@@ -9,13 +9,17 @@ earthPlace = 1
 moonPlace = 2
 marsPlace = 3
 jupiterPlace = 4
-input planet = earthPlace in customPlace..jupiterPlace
+sunPlace = 5
+input planet = earthPlace in customPlace..sunPlace
 input custom = 9.81 in 1..30 // m/s²
 earth = 9.81
 moon = 1.62
 mars = 3.71
 jupiter = 24.79
-g = if(planet == earthPlace, earth, planet == moonPlace, moon, planet == marsPlace, mars, planet == jupiterPlace, jupiter, custom)
+solarGM = 132712440000       // km³/s², IAU nominal solar mass parameter
+sunRadius = 695700           // km, nominal photospheric radius
+sun = 1000 * solarGM / sunRadius^2  // m/s²
+g = if(planet == earthPlace, earth, planet == moonPlace, moon, planet == marsPlace, mars, planet == jupiterPlace, jupiter, planet == sunPlace, sun, custom)
 fn fallTime(gravity) { sqrt(2 * h / gravity) }   // s, from height h
 t = fallTime(g)
 v = g * t                    // m/s
@@ -29,6 +33,7 @@ Height :slider[Height in meters]{input=h output=none} :value[h] m
 ::option[Moon ({{moon}} m/s²)]{value=moonPlace}
 ::option[Mars ({{mars}} m/s²)]{value=marsPlace}
 ::option[Jupiter ({{jupiter}} m/s²)]{value=jupiterPlace}
+::option[Sun]{value=sunPlace}
 ::option[Somewhere else]{value=customPlace}
 :::
 
@@ -36,7 +41,7 @@ Height :slider[Height in meters]{input=h output=none} :value[h] m
 Gravity :edit[Gravity in m/s²]{input=custom step=0.01} m/s².
 :::
 
-The stone falls for **:value[t]{format=fixed:2} s** and hits the ground at :value[v]{format=fixed:1} m/s (:value[kmh]{format=int} km/h).
+The stone falls for **:value[t]{format=fixed:2} s** and reaches the finish at :value[v]{format=fixed:1} m/s (:value[kmh]{format=int} km/h).
 
 $$ h = \frac{g \cdot t^2}{2} \;\Rightarrow\; t = \sqrt{\frac{2h}{g}} = \sqrt{\frac{2 \cdot {{h}} \,\text{m}}{ {{g}} \,\text{m/s²}}} \approx {{t | fixed:2}}\,\text{s} $$
 
@@ -47,6 +52,13 @@ $$ v = g \cdot t \approx {{v | fixed:1}}\,\text{m/s} $$
 ::bar[Moon]{value="fallTime(moon)" color=4}
 ::bar[Mars]{value="fallTime(mars)" color=2}
 ::bar[Jupiter]{value="fallTime(jupiter)" color=6}
+::bar[Sun]{value="fallTime(sun)" color=3}
+:::
+
+:::when[planet == sunPlace]
+Solar gravity is about :value[sun]{format=fixed:1} m/s² at the photosphere (the Sun's visible surface).
+Over a 1 km drop it changes by less than 0.0003%, so constant gravity works well here.
+This is a vacuum calculation: the Sun has no solid ground, and we ignore gas and heat.
 :::
 
 :::tip[Why the Moon is so slow]
@@ -58,26 +70,39 @@ $\sqrt{6} \approx 2.5$ times longer.
 
 The short-drop model above treats gravity as constant. For a long fall it changes with distance.
 Here the stone starts **from rest** and falls straight inward. It reaches the surface of the Sun
-or of a model neutron star, or passes a chosen point **outside** a nonrotating black hole.
+or of an illustrative brown dwarf, white dwarf, or neutron star. For a nonrotating black hole,
+it passes a chosen point **outside** the horizon.
 We ignore air, stellar gas, spin, and tidal disruption.
 
 ```calc
 sunBody = 0
 neutronBody = 1
 holeBody = 2
-input body = neutronBody in sunBody..holeBody
+whiteBody = 3
+brownBody = 4
+input body = neutronBody in sunBody..brownBody
 input startRatio = 10 in 1..100
 input holeMass = 10 in 1..10000000000      // solar masses
 input horizonRatio = 1.05 in 1.001..10    // final radius / Schwarzschild radius
 
 c = 299792.458                            // km/s
-solarGM = 132712440000                    // km³/s², IAU nominal solar mass parameter
-sunRadius = 695700                        // km, nominal photospheric radius
 neutronMass = 1.4                         // solar masses
 neutronRadius = 12                        // km, illustrative
-bodyMass = if body == sunBody then 1 else if body == neutronBody then neutronMass else holeMass
+whiteMass = 0.6
+whiteRadius = 8500
+brownMass = 0.05                          // about 52 Jupiter masses
+brownRadius = 70000                       // approximately Jupiter-sized
+bodyMass = if body == sunBody then 1
+  else if body == neutronBody then neutronMass
+  else if body == whiteBody then whiteMass
+  else if body == brownBody then brownMass
+  else holeMass
 schwarzschildRadius = 2 * solarGM * bodyMass / c^2
-endRadius = if body == sunBody then sunRadius else if body == neutronBody then neutronRadius else horizonRatio * schwarzschildRadius
+endRadius = if body == sunBody then sunRadius
+  else if body == neutronBody then neutronRadius
+  else if body == whiteBody then whiteRadius
+  else if body == brownBody then brownRadius
+  else horizonRatio * schwarzschildRadius
 startRadius = startRatio * endRadius
 compactness = schwarzschildRadius / endRadius
 
@@ -90,6 +115,8 @@ constantBeta = sqrt(compactness * (startRatio - 1))
 
 :::radio[Object]{input=body}
 ::option[Sun]{value=sunBody}
+::option[Brown dwarf]{value=brownBody}
+::option[White dwarf]{value=whiteBody}
 ::option[Neutron star]{value=neutronBody}
 ::option[Black hole]{value=holeBody}
 :::
@@ -134,4 +161,6 @@ measurement of a massive stone moving at light speed. This is not a speed inferr
 Sources: [Schwarzschild radial motion](https://sites.science.oregonstate.edu/physics/coursewikis/GGR/book/dfggr/oradial.html)
 and [local observers](https://sites.science.oregonstate.edu/physics/coursewikis/GGR/book/ggr/schwobs.html),
 [IAU solar constants](https://www.iau.org/static/resolutions/IAU2015_English.pdf#page=7),
-and [NASA's neutron-star overview](https://science.nasa.gov/universe/stories/quick-reads/whats-inside-a-dead-star/).
+and NASA's overviews of [white dwarfs](https://imagine.gsfc.nasa.gov/educators/lifecycles/LC_main3.html),
+[brown dwarfs](https://www.nasa.gov/universe/trio-of-fast-spinning-brown-dwarfs-may-reveal-a-rotational-speed-limit/),
+and [neutron stars](https://science.nasa.gov/universe/stories/quick-reads/whats-inside-a-dead-star/).

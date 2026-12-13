@@ -35,3 +35,22 @@ for (const locale of ['en-US', 'ru-RU']) {
     });
   });
 }
+
+
+it('keeps fa-IR scientific exponents as superscripts on live updates (#408)', async () => {
+  const source = '~~~calc\ninput x = 1.2e-7\n~~~\n\n${{x | compact}}$';
+  const root = document.createElement('div');
+  root.innerHTML = renderActive(source, { locale: 'fa-IR' }).html;
+  const live = mount(root, { locale: 'fa-IR', loadKatex: async () => katex });
+  try {
+    expect(root.querySelector('msup')).not.toBeNull();
+    for (const next of [3e20, -1.2e-7, 1234]) {
+      live.session.set('x', next); await live.settled();
+      expect(root.querySelector('msup') !== null).toBe(next !== 1234);
+      const server = document.createElement('div');
+      server.innerHTML = renderActive(source.replace('1.2e-7', String(next)), { locale: 'fa-IR' }).html;
+      expect(root.querySelector('math')!.outerHTML).toBe(server.querySelector('math')!.outerHTML);
+      expect(root.querySelector('annotation')!.textContent).not.toContain('textasciicircum');
+    }
+  } finally { live.destroy(); }
+});

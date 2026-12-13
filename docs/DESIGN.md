@@ -204,7 +204,8 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
     left side is typed as one side of `==` against an element. Where the two types can never be equal
     (a record or an array against an array of numbers today; records of different shapes once arrays hold
     records) it is a positioned error at the `in`: `"in" compares a record { a } with an array of numbers;
-    the types can never be equal`. It is never a silent 0 at run time.
+    the types can never be equal`. Inside functions the message also lists known concrete record fields,
+    or the fields an open parameter is already required to have (#425). It is never a silent 0 at run time.
   - *Typing, like a generic function:* `==` and `!=` type as `fn <T> equal(a: T, b: T)` and `in` as
     `fn <T> contains(e: T, xs: [T])`, with `T` inferred, never written. A pair whose types differ is a
     positioned error before anything runs: `1 == { x: 1 }`, `{ x: 1 } == { y: 1 }`, `{ a: 1 } in [1]`.

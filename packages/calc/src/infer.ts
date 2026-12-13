@@ -373,7 +373,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           const source = array(right, e.right, 'in needs an array on the right, such as [1, 2, 3]');
           const out: Extract<Expr, { kind: 'bin' }> = { ...e, left: left.e, right: source };
           const l = store.prune(left.t);
-          const kind = l.k === 'arr' ? 'an array' : l.k === 'rec' || (l.k === 'var' && store.needs.get(l.id)?.size) ? 'a record' : undefined;
+          const kind = l.k === 'arr' || l.k === 'rec' || (l.k === 'var' && store.needs.get(l.id)?.size) ? show(store, l) : undefined;
           if (kind) fail(e.span, `"in" compares ${kind} with an array of numbers; the types can never be equal`);
           else {
             const why = unify(store, ELEMENT, left.t);

@@ -47,7 +47,7 @@ for (const name of ['loan-payment', 'free-fall', 'electricity-cost']) {
     const source = read(`../../../examples/${name}.md`);
     const after = extract(source);
     expect(after.calc).toMatch(/^fn /m);
-    // Free fall appends a separate strong-gravity calculator; still compare each original binding.
+    // Free fall appends new outputs; still compare each original binding.
     if (name === 'free-fall') expect(after.bindings.length).toBeGreaterThanOrEqual(before.bindings.length);
     else expect(after.bindings).toHaveLength(before.bindings.length);
     const all = cases(before.calc);

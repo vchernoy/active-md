@@ -99,6 +99,10 @@ describe('membership: precedence and parsing', () => {
   it('continues onto the next line, as other operators do', () => {
     expect(v('2\n  in [2]')).toEqual(num(1));
     expect(v('(2\n  not in [2])')).toEqual(num(0));
+    // A line starting with `not in` continues the statement above, as one starting with `in` does.
+    expect(v('2\n  not in [2]')).toEqual(num(0));
+    expect(v('3\n  not in [2]')).toEqual(num(1));
+    expect(v('2\n  in [2]')).toEqual(num(1));
   });
 });
 
@@ -208,5 +212,13 @@ describe('membership: steps', () => {
     const tight = createSession(program(text), limits(4_500));
     expect(tight.get('first')).toEqual(num(1));
     expect(tight.get('last')).toMatchObject({ kind: 'error', message: expect.stringContaining('too many steps') });
+  });
+});
+
+describe('membership: errors in the array', () => {
+  it('builds the whole array first, so an error after a match is still the result', () => {
+    const p = program('v = 1 in [1, [1, 2][5]]');
+    expect(p.diagnostics).toEqual([]);
+    expect(get(p, 'v')).toMatchObject({ kind: 'error' });
   });
 });

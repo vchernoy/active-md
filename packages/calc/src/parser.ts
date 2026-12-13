@@ -187,7 +187,11 @@ class ExprParser {
     let left = this.unary(depth);
     let compared = false;
     for (;;) {
-      this.continueIf(infix);
+      // A line that starts with `not in` continues too (#423), as one starting with `in` does.
+      if (this.peek().t === 'nl') {
+        const k = this.past();
+        if (infix(this.tokens[k]!) || (this.isWord(this.tokens[k]!, 'not') && this.isWord(this.tokens[k + 1]!, 'in'))) this.continueLine();
+      }
       const t = this.peek();
       if (t.t === 'name' && t.value === 'with') {
         if (WITH_PREC < minPrec) break;

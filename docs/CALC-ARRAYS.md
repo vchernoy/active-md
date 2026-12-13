@@ -320,8 +320,9 @@ plain = 20 not in extras               // not (20 in extras)
 - **Defined by `==`.** `e in xs` is 1 when some element `x` has `x == e`, otherwise 0, and `e in []`
   is 0. Evaluation shares `==`'s comparison: numbers as `==` compares them (`-0 in [0]` is 1), records
   structurally. The left side is evaluated first, then the array; each element compared costs a step,
-  and the first match ends it. An error in the left side, the array or an element compared before a
-  match is the result, as for `==`.
+  and the first match ends the comparisons. The whole array is built first, so an error in the left
+  side or anywhere in the array is the result even when an earlier element matches
+  (`1 in [1, [1, 2][5]]` is the index error).
 - **Typing shares `==`'s check** (decision 7, CALC-RECORDS R7), with the element type as the other
   side. The right side must be an array; anything else is an error at it. A left side whose type can
   never equal the element type is an error at the `in`, never a silent 0: today a record or an array

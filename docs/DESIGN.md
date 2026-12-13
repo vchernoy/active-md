@@ -195,8 +195,9 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
   `e not in xs` is `not (e in xs)`. `e in []` is 0. It is defined entirely by `==`:
   - *Run time:* the same comparison as `==`, element by element (`-0 in [0]` is 1; records, and later
     arrays, compare structurally). The left side is evaluated first, then the array; each element compared
-    costs a step (plus the field comparisons for records), and the first match ends it. An error in the
-    left side, the array or an element compared before a match is the result.
+    costs a step (plus the field comparisons for records), and the first match ends the comparisons. The
+    whole array is built before any comparison, so an error in the left side or anywhere in the array
+    is the result even when an earlier element matches (`1 in [1, [1, 2][5]]` is the index error).
   - *Typing:* the right side must be an array ("in needs an array on the right", at the right side). The
     left side is typed as one side of `==` against an element. Where the two types can never be equal
     (a record or an array against an array of numbers today; records of different shapes once arrays hold
@@ -211,7 +212,8 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
     (a number today), so `has({ a: 1 }, [1])` is an error at the call.
   - *Parsing:* after `input x = …`, a top-level `in` still starts the range (`input x = 5 in 0..10`,
     `input extras = [10] in 0..100`); inside brackets it is membership again (`input b = (2 in [1, 2]) in 0..1`).
-    After `for`, `in` still follows the loop's name. `not in` must be written on one line.
+    After `for`, `in` still follows the loop's name. `not in` keeps its two words on one line; a line starting with
+    `in` or `not in` continues the expression above, like any other binary operator.
 
 ### 4.5 Numeric conditionals (0.2; later typed conditions remain proposed)
 

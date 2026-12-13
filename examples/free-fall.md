@@ -3,24 +3,29 @@
 How long does a stone take to fall, and how fast does it land? (No air resistance.)
 
 ```calc
-input h = 20 in 1..1000      // m
 customPlace = 0
 earthPlace = 1
 moonPlace = 2
 marsPlace = 3
 jupiterPlace = 4
 sunPlace = 5
-input planet = earthPlace in customPlace..sunPlace
-input custom = 9.81 in 1..30 // m/s²
+
 earth = 9.81
 moon = 1.62
 mars = 3.71
 jupiter = 24.79
+
 solarGM = 132712440000       // km³/s², IAU nominal solar mass parameter
 sunRadius = 695700           // km, nominal photospheric radius
 sun = 1000 * solarGM / sunRadius^2  // m/s²
-g = if(planet == earthPlace, earth, planet == moonPlace, moon, planet == marsPlace, mars, planet == jupiterPlace, jupiter, planet == sunPlace, sun, custom)
+
+input h = 20 in 1..10000      // m
+input planet = earthPlace in customPlace..sunPlace
+input custom = 9.81 in 1..1000 // m/s²
+
+g = if (planet == earthPlace, earth, planet == moonPlace, moon, planet == marsPlace, mars, planet == jupiterPlace, jupiter, planet == sunPlace, sun, custom)
 fn fallTime(gravity) { sqrt(2 * h / gravity) }   // s, from height h
+
 t = fallTime(g)
 v = g * t                    // m/s
 kmh = v * 3.6
@@ -33,7 +38,7 @@ Height :slider[Height in meters]{input=h output=none} :value[h] m
 ::option[Moon ({{moon}} m/s²)]{value=moonPlace}
 ::option[Mars ({{mars}} m/s²)]{value=marsPlace}
 ::option[Jupiter ({{jupiter}} m/s²)]{value=jupiterPlace}
-::option[Sun]{value=sunPlace}
+::option[Sun ({{sun}} m/s²)]{value=sunPlace}
 ::option[Somewhere else]{value=customPlace}
 :::
 
@@ -80,8 +85,9 @@ neutronBody = 1
 holeBody = 2
 whiteBody = 3
 brownBody = 4
+
 input body = neutronBody in sunBody..brownBody
-input startRatio = 10 in 1..100
+input startRatio = 10 in 0.00001..1000
 input holeMass = 10 in 1..10000000000      // solar masses
 input horizonRatio = 1.05 in 1.001..10    // final radius / Schwarzschild radius
 
@@ -92,17 +98,21 @@ whiteMass = 0.6
 whiteRadius = 8500
 brownMass = 0.05                          // about 52 Jupiter masses
 brownRadius = 70000                       // approximately Jupiter-sized
+
 bodyMass = if body == sunBody then 1
   else if body == neutronBody then neutronMass
   else if body == whiteBody then whiteMass
   else if body == brownBody then brownMass
   else holeMass
+
 schwarzschildRadius = 2 * solarGM * bodyMass / c^2
+
 endRadius = if body == sunBody then sunRadius
   else if body == neutronBody then neutronRadius
   else if body == whiteBody then whiteRadius
   else if body == brownBody then brownRadius
   else horizonRatio * schwarzschildRadius
+
 startRadius = startRatio * endRadius
 compactness = schwarzschildRadius / endRadius
 
@@ -128,7 +138,7 @@ Measure the speed at :edit[Final radius in Schwarzschild radii]{input=horizonRat
 The event horizon is at **:value[schwarzschildRadius]{format=fixed:2} km** from the center.
 :::
 
-Start at :edit[Start radius divided by final radius]{input=startRatio step=0.1 format=fixed:1} × the final radius.
+Start at :edit[Start radius divided by final radius]{input=startRatio step=0.01 format=fixed:3} × the final radius.
 
 Mass: :value[bodyMass] solar masses. Start: :value[startRadius]{format=fixed:2} km. Finish: :value[endRadius]{format=fixed:2} km.
 Both distances are radii from the center.

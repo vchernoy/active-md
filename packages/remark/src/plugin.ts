@@ -138,7 +138,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (problem) report({ message: `quiz question: ${problem}`, severity: 'error' }, at(node));
     };
     // Check original question content before source restoration or hidden-branch pruning.
-    walk(tree, (node, parent) => {
+    walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
       if (node.type === 'textDirective' && node.name === 'value') {
         checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);
@@ -172,6 +172,19 @@ export function remarkActive(options: ActiveOptions = {}) {
         && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'flow') {
         const expression = node.attributes?.active;
         if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+        const source = labelSource(node, file).trim();
+        if (source.length <= MAX_FLOW_LABEL) {
+          const scan = scanPlaceholders(source, { escapes: true });
+          if (scan.unclosed === undefined && scan.malformed === undefined && scan.matches.length <= MAX_FLOW_PLACEHOLDERS) {
+            const bindings = scan.matches.map(match => numericBinding(match.source.trim()));
+            if (bindings.every(binding => !binding.problem)) {
+              const compiled = bindings.map(binding => session.compile(binding.expression, 'quiz-display'));
+              if (compiled.every(binding => !binding.diagnostics.length)) for (const binding of compiled) checkQuizDisplay(node, binding.deps);
+            }
+          }
+        }
+        // Flow labels render their source as plain text plus placeholders, never child math/directives.
+        return index + 1;
       } else if (node.type === 'math' || node.type === 'inlineMath') {
         for (const match of scanPlaceholders((node as Math | InlineMath).value).matches) {
           checkQuizDisplay(node, session.compile(numericBinding(match.source.trim()).expression, 'quiz-display').deps);

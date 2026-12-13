@@ -277,3 +277,57 @@ it('allows array-dependent flows outside questions and numeric activation inside
   expect(result.quiz?.groups).toHaveLength(1);
   expect(result.html.match(/data-active-chart="flow"/g)).toHaveLength(2);
 });
+
+it.each([
+  ['::node[Count {{len(extras)}}]{id=a}\n::node[B]{id=b}\n::edge[Go]{from=a to=b}', 8],
+  ['::node[Total {{total | fixed:0}}]{id=a}\n::node[B]{id=b}\n::edge[Go]{from=a to=b}', 8],
+  ['::node[A]{id=a}\n::node[B]{id=b}\n::edge[Count {{len(extras)}}]{from=a to=b}', 10],
+  ['::node[A]{id=a}\n::node[B]{id=b}\n::edge[Total {{total}}]{from=a to=b}', 10],
+  ['::node[Count {{ { n = len(extras); n } }}]{id=a}', 8],
+  ['::node[Count ${{len(extras)}}$]{id=a}', 8],
+])('reports one positioned array-input error in quiz flow label %s', (rows, line) => {
+  const question = '::::question{type=number}\n:::flow[Choices]\n' + rows + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + question, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it.each([
+  ['::node[Total {{total}}]{id=a}\n::node[B]{id=b}\n::edge[Go]{from=a to=b}', 9],
+  ['::node[A]{id=a}\n::node[B]{id=b}\n::edge[Total {{total}}]{from=a to=b}', 11],
+])('checks hidden quiz flow label %s before pruning', (rows, line) => {
+  const source = calc + ':::::when[0]\n::::question{type=number}\n:::flow[Choices]\n' + rows + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n:::::\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ line, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+it('allows outside array flow labels and numeric, escaped or literal question labels', () => {
+  const source = calc + ':::flow[Outside]\n::node[Total {{total}}]{id=a}\n:::\n\n::::question{type=number}\n:::flow[Inside]\n::node[Fixed {{2}}]{id=a}\n::node[Literal \\{{len(extras)}}]{id=b}\n::node[:value[len(extras)]]{id=c}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html).toContain(':value[len(extras)]');
+  expect(result.html).toContain('Literal {{len(extras)}}');
+});
+
+it.each(['Count {{len(extras)}} and {{', 'Count {{total | nonsense}}'])('keeps invalid flow label %s as its original label error', label => {
+  const source = calc + '::::question{type=number}\n:::flow[Choices]\n::node[' + label + ']{id=a}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toHaveLength(1);
+  expect(result.messages[0]!.message).not.toContain('quiz question:');
+  expect(result.quiz).toBeUndefined();
+});
+
+it.each(['{{1 | nonsense}} {{total}}', '{{total}} {{1 | nonsense}}'])('validates every flow-label format before array dependency reporting: %s', label => {
+  const question = '::::question{type=number}\n:::flow[Choices]\n::node[' + label + ']{id=a}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const visible = renderActive(calc + question, { quizManifest: true });
+  expect(visible.messages).toHaveLength(1);
+  expect(visible.messages[0]!.message).not.toContain('quiz question:');
+  expect(visible.quiz).toBeUndefined();
+  const hidden = renderActive(calc + ':::::when[0]\n' + question + ':::::\n', { quizManifest: true });
+  expect(hidden.messages).toEqual([]);
+  expect(hidden.quiz?.groups).toHaveLength(1);
+});

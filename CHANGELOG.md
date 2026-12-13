@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: flow-label placeholders in quiz questions report positioned array-input dependency errors, including derived reads and hidden flows. Escaped and literal nested label syntax follows the renderer, avoiding duplicate child-math diagnostics (#412).
+
 - Remark: flow-node and flow-edge activation expressions in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).
 
 - Remark: live triangle, rectangle and circle arguments in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).

@@ -96,6 +96,26 @@ describe('membership: precedence and parsing', () => {
     expect(v('(1 in [1]) == 1')).toEqual(num(1));
   });
 
+  it.each([
+    ['v = 1 not\n  in [1]\nafter = 2', 1, 7],
+    ['v = 1\n  not\n  in [1]\nafter = 2', 2, 3],
+    ['v = { 1 not\n  in [1] }\nafter = 2', 1, 9],
+    ['fn f(x) x not\n  in [1]\nafter = 2', 1, 11],
+    ['v = 1 not // comment\n  in [1]\nafter = 2', 1, 7],
+  ])('reports one positioned split-operator error and preserves later statements: %s', (source, line, column) => {
+    const p = program(source);
+    expect(errors(p).map(d => ({ message: d.message, line: d.span.line, column: d.span.column }))).toEqual([
+      { message: 'write "not in" on one line', line, column },
+    ]);
+    expect(get(p, 'after')).toEqual(num(2));
+  });
+
+  it('keeps a multiline prefix not and a newline before the complete not-in operator valid', () => {
+    const p = program('v = not\n  0\na = 1\n  not in [2]\nb = (1 not\n  in [2])');
+    expect(p.diagnostics).toEqual([]);
+    expect([get(p, 'v'), get(p, 'a'), get(p, 'b')]).toEqual([num(1), num(1), num(1)]);
+  });
+
   it('continues onto the next line, as other operators do', () => {
     expect(v('2\n  in [2]')).toEqual(num(1));
     expect(v('(2\n  not in [2])')).toEqual(num(0));

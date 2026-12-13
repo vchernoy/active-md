@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc: a newline splitting `not in` outside parentheses reports one clear positioned error and preserves following statements (#425).
+
 - Calc: an invalid right operand of `in`/`not in` now keeps its original positioned diagnostic without an extra membership type error. Independent operand errors and ordinary type mismatches are preserved (#425).
 
 - Calc: membership now works inside an input default’s `if`/`else if` condition without extra parentheses, while the final `in a..b` still declares its range (#425).

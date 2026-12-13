@@ -340,6 +340,9 @@ plain = 20 not in extras               // not (20 in extras)
 `==` on arrays, display of a whole array, `reduce`/`accumulate`, sorting, `a..b` ranges, and data
 sources.
 
+Outside parentheses, keep `not in` on one line. Splitting its words reports one positioned error
+and preserves following statements (#425).
+
 ## A first slice
 
 Proposed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131), as a smaller start than the union model:

@@ -50,7 +50,7 @@ it('keeps fa-IR scientific exponents as superscripts on live updates (#408)', as
       const server = document.createElement('div');
       server.innerHTML = renderActive(source.replace('1.2e-7', String(next)), { locale: 'fa-IR' }).html;
       expect(root.querySelector('math')!.outerHTML).toBe(server.querySelector('math')!.outerHTML);
-      expect(root.querySelector('annotation')!.textContent).not.toContain('textasciicircum');
+      expect([...root.querySelectorAll('math mtext')].map(node => node.textContent).join('')).not.toContain('^');
     }
   } finally { live.destroy(); }
 });

@@ -186,6 +186,33 @@ describe('membership: typing follows ==', () => {
     expect(onlyError('fn has(x, ys) x in ys\nv = has({ a: 1 }, [1])')).toMatchObject({ message: 'argument 1 of has is a record { a }, but a number is needed' });
   });
 
+  it.each([
+    ['1 in [1] + 1', 10, '[1]', 'this is an array'],
+    ['1 in -[1]', 11, '[1]', 'this is an array'],
+    ['1 not in [1] + 1', 14, '[1]', 'this is an array'],
+    ['1 in len(1)', 14, '1', 'len needs an array'],
+  ])('keeps only the original right-operand error for %s', (expression, column, text, message) => {
+    expect(onlyError('v = ' + expression)).toMatchObject({ message: expect.stringContaining(message), line: 1, column, text });
+  });
+
+  it('preserves independent operand errors while avoiding a cascading membership error', () => {
+    const found = errors(program('v = ([1] + 1) in -[2]'));
+    expect(found).toHaveLength(2);
+    expect(found.every(d => d.message.includes('this is an array'))).toBe(true);
+    expect(new Set(found.map(d => d.span.column)).size).toBe(2);
+    const independent = errors(program('v = ([1] + 1) in 2'));
+    expect(independent).toHaveLength(2);
+    expect(independent.some(d => d.message.includes('in needs an array on the right'))).toBe(true);
+  });
+
+  it('keeps an invalid compiled membership binding invalid after reporting its operand error', () => {
+    const s = createSession(program('input n = 1'));
+    const binding = s.compile('1 in ([n] + 1)');
+    expect(binding.diagnostics).toHaveLength(1);
+    expect(binding.diagnostics[0]!.message).toContain('this is an array');
+    expect(binding.evaluate()).toMatchObject({ kind: 'error' });
+  });
+
   it('carries errors as == does', () => {
     expect(onlyError('v = nope in [1]').message).toBe('unknown name "nope"');
     const p = program('bad = 1 / 0\nv = bad in [1]\nw = 1 in [bad]');

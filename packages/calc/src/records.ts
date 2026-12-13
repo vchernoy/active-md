@@ -328,13 +328,19 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'neg':
     case 'not': return { t: 'number', expr: { ...e, arg: num(e.arg) } };
     case 'bin': {
-      const left = resolve(e.left, cx), right = resolve(e.right, cx);
+      const left = resolve(e.left, cx);
+      const beforeRight = cx.problems.length;
+      const right = resolve(e.right, cx);
       const fail = (message: string, span = e.span): Resolved => {
         cx.problems.push({ severity: 'error', span, message });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       };
       const operand = (r: Resolved): Expr => (r.t === 'record' ? toExpr(r) : r.expr);
-      if (e.op === 'in') return membership(e, left, right, fail, operand);
+      if (e.op === 'in') {
+        // The right operand already explains why it is invalid; don't diagnose its recovery type (#425).
+        if (cx.problems.length > beforeRight) return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        return membership(e, left, right, fail, operand);
+      }
       if (e.op === '==' || e.op === '!=') {
         const check = equality(left, right);
         // Arrays (#376) can't be compared yet; say so once.

@@ -322,13 +322,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         return { t: 'number', expr: { ...e, args: [numeric(only, cx)] } };
       }
       if (builtin(e.fn)) return { t: 'number', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx)) } };
-      // A user function (#316): records pass as run-time values, checked against its signature.
+      // A user function (#316): records and arrays (#406) pass as run-time values, checked against its signature.
       const args = e.args.map(a => resolve(a, cx));
-      const array = args.findIndex(a => a.t === 'array');
-      if (array >= 0) {
-        cx.problems.push({ severity: 'error', span: e.args[array]!.span, message: `an array can't be passed to a function yet; use sum(…), len(…), mean(…), min(…) or max(…) to pass a number` });
-        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
-      }
       const expr: Expr = { ...e, args: args.map(a => (a.t === 'record' ? toExpr(a) : a.expr)) };
       const sig = cx.sigs(e.fn);
       // A function with an error, or a wrong number of arguments: other checks report it.
@@ -455,6 +450,18 @@ function resolve(e: Expr, cx: Context): Resolved {
         return { t: 'unknown', expr: of.expr };
       }
       return access(of, e.name, e.nameSpan, e.span, cx);
+    }
+    case 'index': {
+      // `xs[i]` (#406): an element of an array of numbers; the index is a number.
+      const of = resolve(e.of, cx);
+      const index = numeric(resolve(e.index, cx), cx);
+      if (of.t === 'array' || of.t === 'unknown') return { t: of.t === 'array' ? 'number' : 'unknown', expr: { ...e, of: of.expr, index } };
+      const what = describe(e.of);
+      const message = of.t === 'record'
+        ? `${of.label ? `"${of.label}"` : 'this'} is a record, not an array; read it by field, such as .${[...of.shape.keys()][0]}`
+        : `${what ? `"${what}"` : 'this value'} is a number, not an array, so it can't be indexed`;
+      cx.problems.push({ severity: 'error', span: e.of.span, message });
+      return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
     }
   }
 }

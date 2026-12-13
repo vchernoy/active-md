@@ -1,5 +1,5 @@
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayInput, type Expr, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayInput, type ArrayResult, type Expr, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
@@ -195,6 +195,15 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       return { cell: name => fields.get(name), names: () => [...fields.keys()] };
     }
     case 'skip': return SKIPPED;
+    case 'index': {
+      // Indexes run from 0 (#406); anything else is an error value at the index.
+      const list = items(value(expr.of), expr.of);
+      const i = ev(expr.index);
+      if (!Number.isInteger(i)) throw new EvalError({ kind: 'error', message: `an index must be a whole number, got ${i}`, span: expr.index.span });
+      if (i < 0 || i >= list.length)
+        throw new EvalError({ kind: 'error', message: list.length ? `index ${i} is outside the array: it has ${list.length} element${list.length === 1 ? '' : 's'}, indexes 0 to ${list.length - 1}` : `index ${i} is outside the array: it is empty`, span: expr.index.span });
+      return list[i]!;
+    }
     case 'arrayRef': {
       // A document array is evaluated in document scope, never in the frame of the code reading it.
       if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
@@ -366,6 +375,18 @@ export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEF
     // The parser resolves every statement and binding to a number; only a hand-built tree gets here.
     if (typeof value !== 'number') return { kind: 'error', message: 'the result is a record; use one of its fields', span: expr.span };
     return { kind: 'value', value };
+  } catch (e) {
+    if (e instanceof EvalError) return e.result;
+    throw e;
+  }
+}
+
+/** Evaluate an array-valued expression for a host (#406): its elements, frozen, or an error result. */
+export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps)): ArrayResult | Extract<Result, { kind: 'error' }> {
+  try {
+    const value = evalExpr(expr, lookup, budget);
+    if (typeof value === 'number' || !isArray(value)) return { kind: 'error', message: 'this is not an array', span: expr.span };
+    return Object.freeze({ kind: 'array' as const, items: Object.freeze([...value.items]) });
   } catch (e) {
     if (e instanceof EvalError) return e.result;
     throw e;

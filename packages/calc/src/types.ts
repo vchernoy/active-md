@@ -44,6 +44,8 @@ export type Expr = Preparation & (
    * The parser only builds it there, and only where the body's value is the result (a tail position).
    */
   | { kind: 'skip'; span: Span }
+  /** `of[index]` (#406): the element at a whole-number index from 0 of an array of numbers. */
+  | { kind: 'index'; of: Expr; index: Expr; span: Span }
   /**
    * A read of the document array `name` (#376). Its expression is in `cell`, filled once the array
    * is checked, and is evaluated in document scope, so a consumer's locals never capture its names
@@ -77,6 +79,8 @@ export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: 
  */
 export type SigType =
   | { k: 'num' }
+  /** An array of numbers (#406). */
+  | { k: 'arr' }
   | { k: 'rec'; fields: ReadonlyMap<string, SigType> }
   | { k: 'var'; id: number; needs: ReadonlyMap<string, SigType> };
 
@@ -105,8 +109,8 @@ export type Definition =
 /**
  * An input whose value is an array of numbers (#86), declared `input extras = [10] in 0..100`. Its value is
  * always canonical: distinct finite numbers in ascending order, -0 written as 0, frozen. `range`, when
- * given, bounds every member. It is not a `Definition`: `Program.inputs`, `session.inputValues()` and
- * `session.get` stay numeric, so hosts that only know numbers never see it.
+ * given, bounds every member. It is not a `Definition`: `Program.inputs` and `session.inputValues()`
+ * stay numeric; session.get returns an ArrayResult (#406).
  */
 export type ArrayInput = { name: string; default: readonly number[]; range?: Range; span: Span };
 
@@ -144,7 +148,7 @@ export type Program = {
   functions?: ReadonlyMap<string, UserFunction>;
   /**
    * Array-valued document names (#376) and their expressions. They are not definitions: each use
-   * reads the array's expression, so an array never reaches the host as a result.
+   * reads the array's expression; session.get evaluates a frozen ArrayResult for hosts (#406).
    */
   arrays?: ReadonlyMap<string, Expr>;
   /**
@@ -169,8 +173,13 @@ export type Result =
  * `session.get` shares one frozen entry per name (#337).
  */
 export type RecordResult = { readonly kind: 'record'; readonly fields: readonly string[] };
-/** What `session.get` returns for a name: a value, an error, or a record. */
-export type NameResult = Result | RecordResult;
+/**
+ * An array-valued document name, as a host sees it (#406): its elements, evaluated when asked for,
+ * frozen. A name whose array can't be computed gets an error result instead.
+ */
+export type ArrayResult = { readonly kind: 'array'; readonly items: readonly number[] };
+/** What `session.get` returns for a name: a value, an error, a record or an array. */
+export type NameResult = Result | RecordResult | ArrayResult;
 
 export type Limits = {
   maxSourceLength: number;

@@ -64,6 +64,7 @@ function checkSkips(e: Expr, tail: boolean): void {
     case 'call': for (const a of e.args) checkSkips(a, false); return;
     case 'record': for (const f of e.fields) checkSkips(f.expr, false); return;
     case 'field': checkSkips(e.of, false); return;
+    case 'index': checkSkips(e.of, false); checkSkips(e.index, false); return;
     case 'with': checkSkips(e.base, false); checkSkips(e.rec, false); return;
     case 'array': for (const item of e.items) checkSkips(item, false); return;
   }
@@ -213,16 +214,27 @@ class ExprParser {
     if (t.t === 'op' && t.value === '+') { this.next(); return this.expr(7, depth + 1); }
     return this.primary(depth);
   }
-  /** An atom followed by any field accesses, `e.a.b` (#298). */
+  /**
+   * An atom followed by any field accesses `e.a.b` (#298) and indexes `e[i]` (#406). Like ".", a
+   * "[" reads an element only on the same line: on the next line it starts an array literal.
+   */
   private primary(depth: number): Expr {
     let e = this.atom(depth);
-    while (this.isOp(this.peek(), '.')) {
-      this.next();
-      const name = this.next();
-      if (name.t !== 'name') throw new ParseError('expected a field name after "."', name.span);
-      e = this.node({ kind: 'field', of: e, name: name.value, nameSpan: name.span, span: join(e.span, name.span) }, e);
+    for (;;) {
+      if (this.isOp(this.peek(), '.')) {
+        this.next();
+        const name = this.next();
+        if (name.t !== 'name') throw new ParseError('expected a field name after "."', name.span);
+        e = this.node({ kind: 'field', of: e, name: name.value, nameSpan: name.span, span: join(e.span, name.span) }, e);
+      } else if (this.isOp(this.peek(), '[')) {
+        const open = this.next();
+        if (this.isOp(this.peek(), ']')) throw new ParseError('expected an index between "[" and "]", such as xs[0]', join(open.span, this.peek().span));
+        const index = this.expr(0, depth + 1);
+        const close = this.next();
+        if (!this.isOp(close, ']')) throw new ParseError(close.t === 'eof' ? `missing "]" for the index opened on line ${open.span.line}` : 'expected "]" after the index', close.span);
+        e = this.node({ kind: 'index', of: e, index, span: join(e.span, close.span) }, e, index);
+      } else return e;
     }
-    return e;
   }
   private atom(depth: number): Expr {
     const t = this.next();
@@ -767,6 +779,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     case 'record': for (const f of expr.fields) visit(f.expr); return;
     case 'with': visit(expr.base); visit(expr.rec); return;
     case 'field': visit(expr.of); return;
+    case 'index': visit(expr.of); visit(expr.index); return;
     case 'array': for (const item of expr.items) visit(item); return;
     // A document array is read by name; its own names were checked at its definition (#376).
     case 'arrayRef': if (!refs.has(expr.name)) refs.set(expr.name, expr.span); return;
@@ -987,6 +1000,7 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
     case 'record': return { ...e, fields: e.fields.map(f => ({ ...f, expr: bind(f.expr) })) };
     case 'with': return { ...e, base: bind(e.base), rec: bind(e.rec) };
     case 'field': return { ...e, of: bind(e.of) };
+    case 'index': return { ...e, of: bind(e.of), index: bind(e.index) };
     case 'array': return { ...e, items: e.items.map(bind) };
     case 'for': return { ...e, source: bind(e.source), ...(e.filter ? { filter: bind(e.filter) } : {}), body: bind(e.body) };
     case 'call': {
@@ -1058,7 +1072,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
     }
     if (r.kind === 'function') {
       // Records in a function stay record values; its signature is checked at each call (#316).
-      const { signature, body, problems: found } = inferFunction(r.name, r.nameSpan, r.params, r.body, doc, sigs);
+      const { signature, body, problems: found } = inferFunction(r.name, r.nameSpan, r.params, r.body, doc, sigs, arrays);
       problems.push(...found);
       tooLarge(r, [body], problems);
       if (problems.length || !signature) { failed(r, problems); continue; }
@@ -1371,6 +1385,7 @@ function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bo
     case 'record': return { ...e, fields: e.fields.map(f => ({ ...f, expr: sub(f.expr) })) };
     case 'with': return { ...e, base: sub(e.base), rec: sub(e.rec) };
     case 'field': return { ...e, of: sub(e.of) };
+    case 'index': return { ...e, of: sub(e.of), index: sub(e.index) };
     case 'array': return { ...e, items: e.items.map(sub) };
     case 'for': {
       const inner = new Set(bound).add(e.name);

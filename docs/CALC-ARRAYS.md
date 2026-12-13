@@ -269,15 +269,46 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   calls use the functions defined above it, and it is evaluated once per reader. An error in it is
   an error in every reader ("depends on an error in xs").
 - **Hosts:** `names` lists an array name with kind `'array'` and `Program.arrays` holds its
-  expression. `session.get` returns `undefined` for it; there is no host result kind yet.
+  expression. Since phase 2a, `session.get` returns its elements (below).
 - **Array inputs (#86, after 0.25.0):** `input extras = [10] in 0..100` declares an input whose value is
   a canonical array of distinct numbers (sorted, `-0` as `0`). It is read like any document array;
   hosts set it with `session.set` and read it with `session.allInputValues()`. See DESIGN §4.8,
   "Array inputs".
 
-**Not in phase 1** (open in #108): indexing and its base, array patterns, arrays of records or
-arrays, arrays in functions (parameters, results, bodies), `==` on arrays, display of a whole
-array, a host result kind, `reduce`/`accumulate`, sorting, `a..b` ranges, and data sources.
+## Phase 2a: indexing, arrays in functions, a host result
+
+Implemented, unreleased (#406). Elements are still numbers.
+
+```calc
+fn big(xs, limit) for x in xs if x > limit then x
+prices = [12, 30, 7.5]
+input k = 1 in 0..2
+pick = prices[k]                       // 30
+last = prices[len(prices) - 1]         // 7.5
+top = big(prices, 10)                  // a document array: [12, 30]
+total = sum(top)                       // 42
+```
+
+- **Indexing from 0** (decided on #108): `xs[i]` is an element of any array: a name, a literal,
+  `range(…)`, `(for …)` or a call. The index is any numeric expression. One that is not a whole
+  number from 0 to `len(xs) - 1` is an error value at the index ("index 3 is outside the array:
+  it has 3 elements, indexes 0 to 2"; "an index must be a whole number, got 1.5"). Indexing a
+  number or a record is an author-time error. Like `.field`, `[` reads an element only on the
+  same line; on the next line it starts an array literal, so a block's result can still be one.
+- **Arrays in functions:** parameters, results and bodies can be arrays: literals, `for`,
+  `range`, the aggregates, indexing, `[]`, and document arrays, which a body reads in document
+  scope. Inference adds an array type to the record and number types: a parameter used as an
+  array (`sum(xs)`, `for x in xs`, `xs[i]`) needs an array argument, and a call whose result is
+  an array is an array where it is called, so it can name a document array. A record still can't
+  hold an array, also through a generic function (`fn rec(x) { a: x }` called with an array is an
+  error at the call). `==` on arrays is an error where the types are known; a generic comparison
+  (`fn same(a, b) a == b` called with arrays) is an error value when it runs.
+- **Host result:** `session.get('xs')` returns `{ kind: 'array', items }`, frozen, evaluated
+  when asked for with the session's limits, or an error result (a broken array, one too long).
+
+**Not yet** (open in #108): arrays of records or arrays, records holding arrays, array patterns,
+`==` on arrays, display of a whole array, `reduce`/`accumulate`, sorting, `a..b` ranges, and data
+sources.
 
 ## A first slice
 

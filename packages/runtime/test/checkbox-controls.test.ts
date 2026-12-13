@@ -25,6 +25,26 @@ const box = (root: HTMLElement, groupIndex: number, value: number) => groups(roo
 const outputs = (root: HTMLElement) => [...root.querySelectorAll('output')].map(o => o.textContent);
 afterEach(() => { document.body.innerHTML = ''; });
 
+it('updates array functions and indexing when a checkbox selection changes', () => {
+  const text = '```calc\ninput extras = [10] in 0..100\nfn choose(xs) for x in xs if x > 10 then x\nchosen = choose(extras)\nhead = if len(chosen) > 0 then chosen[0] else 0\n```\n\n' + group + '\n\n:value[head] :value[sum(chosen)]';
+  const root = fixture(text);
+  const live = mount(root);
+  expect(outputs(root)).toEqual(['0', '0']);
+  const tracking = box(root, 0, 20);
+  tracking.checked = true;
+  tracking.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(outputs(root)).toEqual(['20', '20']);
+  expect(live.session.get('extras')).toEqual({ kind: 'array', items: [10, 20] });
+  expect(live.session.get('chosen')).toEqual({ kind: 'array', items: [20] });
+  live.session.set('extras', [5]);
+  expect(outputs(root)).toEqual(['0', '0']);
+  expect(checked(root)).toEqual([[5]]);
+  live.resetInputs();
+  expect(checked(root)).toEqual([[10]]);
+  expect(outputs(root)).toEqual(['0', '0']);
+  live.destroy();
+});
+
 it('updates the canonical array, dependent views and the peer group when a box is toggled', () => {
   const root = fixture();
   let events = 0;

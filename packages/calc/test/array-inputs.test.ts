@@ -64,10 +64,15 @@ describe('declaration', () => {
     expect(errors(inputs(9))).toEqual([{ message: `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} members in one document`, line: 9, column: 12 }]);
   });
 
-  it('is an array wherever a number is needed, and stays out of functions', () => {
+  it('is an array wherever a number is needed, and functions can read it', () => {
     expect(errors('input extras = [1]\nx = extras + 1')).toEqual([{ message: '"extras" is an array; use sum(extras), len(extras), mean(extras), min(extras) or max(extras) to get a number from it', line: 2, column: 5 }]);
     expect(errors('input extras = [1]\nx = extras == extras')[0]?.message).toContain("arrays can't be compared");
-    expect(errors('input extras = [1]\nfn f(n) { n + len(extras) }')[0]?.message).toContain("arrays can't be used in a function yet");
+    const p = program('input extras = [1]\nfn f(n) { n + len(extras) }\nv = f(2)');
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    expect(value(s, 'v')).toBe(3);
+    s.set('extras', [3, 4]);
+    expect(value(s, 'v')).toBe(4);
     expect(errors('input extras = [1]\ninput extras = [2]')[0]?.message).toBe('"extras" is already defined on line 1; each name is defined once');
   });
 });
@@ -203,11 +208,11 @@ describe('formulas and sessions', () => {
     expect(changes).toHaveLength(1);
   });
 
-  it('keeps legacy numeric APIs numeric: inputValues, get, checkInputValue and evaluate', () => {
+  it('keeps numeric snapshots numeric while get returns the current input array', () => {
     const p = program(ORDER);
     const s = createSession(p);
     expect([...s.inputValues()]).toEqual([['qty', 2]]);
-    expect(s.get('extras')).toBeUndefined();
+    expect(s.get('extras')).toEqual({ kind: 'array', items: [10, 20] });
     expect([...s.allInputValues()]).toEqual([['qty', 2], ['extras', [10, 20]]]);
     // A numeric snapshot saved before the input became an array can't change it.
     expect(checkInputValue(p, 'extras', 20)).toBe('"extras" takes an array of numbers');
@@ -217,6 +222,25 @@ describe('formulas and sessions', () => {
     // Invalid overrides are ignored, as for numbers.
     expect(evaluate(p, new Map([['extras', 5]])).get('extrasTotal')).toEqual({ kind: 'value', value: 30 });
     expect(evaluate(p, new Map([['extras', [5, 5]]])).get('extrasTotal')).toEqual({ kind: 'value', value: 30 });
+  });
+
+  it('passes current array inputs through array-returning functions, indexing and host reads', () => {
+    const p = program('input picked = [30, 10] in 0..100\nfn above(xs, cutoff) for x in xs if x > cutoff then x\nchosen = above(picked, 15)\nfirst = chosen[0]');
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    const before = s.get('picked');
+    expect(before).toEqual({ kind: 'array', items: [10, 30] });
+    expect(Object.isFrozen(before)).toBe(true);
+    expect(before?.kind === 'array' && Object.isFrozen(before.items)).toBe(true);
+    expect(s.get('chosen')).toEqual({ kind: 'array', items: [30] });
+    expect(value(s, 'first')).toBe(30);
+    s.set('picked', [40, 20]);
+    expect(s.get('picked')).toEqual({ kind: 'array', items: [20, 40] });
+    expect(s.get('chosen')).toEqual({ kind: 'array', items: [20, 40] });
+    expect(value(s, 'first')).toBe(20);
+    expect(before).toEqual({ kind: 'array', items: [10, 30] });
+    s.reset();
+    expect(value(s, 'first')).toBe(30);
   });
 
   it('compiles bindings that read the array: live, never folded to a constant, with the input as a dependency', () => {

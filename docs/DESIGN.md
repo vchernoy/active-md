@@ -228,7 +228,7 @@ A function may call itself only within its own clauses. Calls would be limited b
 
 ### 4.8 Lists (v2)
 
-**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (and `[]`, the empty array, since #388), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C then E` (a body that ends in an `if` without `else` leaves the element out, and `do` may be omitted before `{`, `if` or `for`; #396, 0.25.0), and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Not yet: indexing, arrays of records or arrays, arrays in user functions, `==` on arrays, displaying an array and a host result kind. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1".
+**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (and `[]`, the empty array, since #388), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C then E` (a body that ends in an `if` without `else` leaves the element out, and `do` may be omitted before `{`, `if` or `for`; #396, 0.25.0), and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Since #406 (unreleased): `xs[i]` from 0, arrays as function parameters, results and bodies, and `session.get` returning `{ kind: 'array', items }`. Not yet: arrays of records or arrays, records holding arrays, `==` on arrays and displaying an array. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1" and "Phase 2a".
 
 ```calc
 prices = [12, 30, 7.5]
@@ -295,8 +295,8 @@ insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members
   recomputes only them, and the change set includes the input's name.
 - **Sessions.** `set(name, value)` takes a number or, for an array input, an array; a value of the other type is
   rejected. Setting the same members in another order changes nothing and notifies no one. `reset()` restores
-  every input, array inputs included, as one change. `get(name)` returns `undefined` for an array input, as for
-  other arrays. Only `Array.isArray`, `length` and indexing are used on a host value, and the length is checked
+  every input, array inputs included, as one change. `get(name)` returns its frozen `{ kind: 'array', items }` result, as for
+  other arrays (phase 2a, #406). Only `Array.isArray`, `length` and indexing are used on a host value, and the length is checked
   before any member is read.
 - **Host contract.** `inputValues()` stays `ReadonlyMap<string, number>` and **never includes array inputs**, so a
   host that saves and restores it keeps working, without the array input. The typed opt-in is
@@ -469,7 +469,7 @@ evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string
 // Result: { kind: 'value', value: number } | { kind: 'error', message, span? }
 
 createSession(program: Program, limits?: Limits): Session
-session.get(name): NameResult | undefined   // Result, or { kind: 'record', fields } for a record-valued name (#333)
+session.get(name): NameResult | undefined   // Result, RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)
 session.inputValues(): ReadonlyMap<string, number>      // numeric inputs only; never array inputs (#86)
 session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = number | readonly number[] (#86)
 session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined

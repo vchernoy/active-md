@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: flow-node and flow-edge activation expressions in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).
+
 - Remark: live triangle, rectangle and circle arguments in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).
 
 - Remark: meter values and grid fill expressions in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).

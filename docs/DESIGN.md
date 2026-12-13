@@ -365,7 +365,7 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   placeholders, plus explicit pie-slice/bar/segment `value=` and `show=` expressions, that read an array input
   are also positioned render errors, including through derived names and inside hidden branches. Number-line
   point `value=` and range `from=`/`to=` expressions, meter `value=`, grid `filled=`, and live
-  triangle/rectangle/circle arguments use the same check. The runtime leaves any group whose questions read
+  triangle/rectangle/circle arguments and flow-node/edge `active=` expressions use the same check. The runtime leaves any group whose questions read
   array inputs inert.
 - **Controls.** Numeric controls (`:edit`, `:slider`, `:input`, radio, select) bound to an array input are
   positioned errors; its control is the checkbox group (§6, "Checkbox groups").

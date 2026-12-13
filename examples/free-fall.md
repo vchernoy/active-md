@@ -87,8 +87,8 @@ whiteBody = 3
 brownBody = 4
 
 input body = neutronBody in sunBody..brownBody
-input startRatio = 10 in 1..1000
-input holeMass = 10 in 1..10000000000      // solar masses
+input startRatio = 10 in 1..1000000
+input holeMass = 10 in 0..100*1000^3      // solar masses
 input horizonRatio = 1.05 in 1.001..10    // final radius / Schwarzschild radius
 
 c = 299792.458                            // km/s
@@ -135,12 +135,16 @@ constantBeta = sqrt(compactness * (startRatio - 1))
 Black hole mass: :edit[Black hole mass in solar masses]{input=holeMass step=1 format=int} solar masses.
 
 Measure the speed at :edit[Final radius in Schwarzschild radii]{input=horizonRatio step=0.001 format=fixed:3} × the Schwarzschild radius.
+
 The event horizon is at **:value[schwarzschildRadius]{format=fixed:2} km** from the center.
 :::
 
 Start at :edit[Start radius divided by final radius]{input=startRatio step=0.01 format=fixed:3} × the final radius.
 
-Mass: :value[bodyMass] solar masses. Start: :value[startRadius]{format=fixed:2} km. Finish: :value[endRadius]{format=fixed:2} km.
+- Mass: :value[bodyMass] solar masses
+- Start: :value[startRadius]{format=fixed:2} km 
+- Finish: :value[endRadius]{format=fixed:2} km
+
 Both distances are radii from the center. A ratio of 1 means no drop; use a value above 1 to start farther out.
 
 **Final speed (general relativity): :value[c * relBeta]{format=fixed:1} km/s, or :value[relBeta]{format=percent:3} of light speed.**

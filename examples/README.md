@@ -31,7 +31,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 
 | Example | What the reader changes | Needs |
 |---|---|---|
-| [Dropping a stone](free-fall.md) | Height and a planet (or custom gravity): fall time, landing speed and fall times on four worlds in a bar chart | 0.20.0 (`fn`) |
+| [Dropping a stone](free-fall.md) | Short drops, plus a relativistic fall toward the Sun, a neutron star, or a black hole | 0.23.0 (`if … then … else`) |
 | [Right triangle](right-triangle.md) | The two short sides: a to-scale drawing, hypotenuse, area, perimeter and both angles (`atan2`, `deg`) | 0.18.0 (triangle) |
 | [Powers and roots](powers-and-roots.md) | Zero and negative bases, radio opt-in, lazy formulas and retained hidden inputs | 0.6.0 |
 | [Percentages: practice](percent-quiz.md) | A discount calculator, then four seeded questions (number, single and multiple choice) that change with each new variant | 0.16.0 (`pct`; seeded quiz 0.8.0) |

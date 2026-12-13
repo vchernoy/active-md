@@ -25,6 +25,41 @@ test('free fall: a planet radio sets gravity, and "Somewhere else" reveals a gra
   await expect(doc.getByRole('list', { name: /Fall time from this height/ }).getByRole('listitem')).toHaveCount(4);
 });
 
+test('free fall: the local relativistic speed and horizon update live', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
+  const doc = await open(page, 'free-fall');
+  const finalSpeed = doc.locator('output[data-active-value="relBeta"]');
+  const horizon = doc.locator('output[data-active-value="schwarzschildRadius"]');
+  const mass = doc.getByRole('spinbutton', { name: 'Black hole mass in solar masses' });
+  const finish = doc.getByRole('spinbutton', { name: 'Final radius in Schwarzschild radii' });
+  const start = doc.getByRole('spinbutton', { name: 'Start radius divided by final radius' });
+  const shortcut = doc.getByText('The shortcut predicts faster than light.', { exact: true });
+  await expect(finalSpeed).toHaveText('56.671%');
+  await expect(mass).toBeHidden();
+  await expect(shortcut).toBeVisible();
+
+  await doc.getByRole('radio', { name: 'Sun', exact: true }).check();
+  await expect(finalSpeed).toHaveText('0.195%');
+  await expect(finish).toBeHidden();
+  await expect(shortcut).toBeHidden();
+
+  await doc.getByRole('radio', { name: 'Black hole', exact: true }).check();
+  await expect(mass).toBeVisible();
+  await expect(horizon).toHaveText('29.53');
+  await expect(finalSpeed).toHaveText('97.333%');
+  await expect(shortcut).toBeVisible();
+  await mass.fill('20'); await mass.press('Enter');
+  await expect(horizon).toHaveText('59.07');
+  await expect(finalSpeed).toHaveText('97.333%'); // The two radii scale together with mass.
+
+  await finish.fill('1.001'); await finish.press('Enter');
+  await expect(finalSpeed).toHaveText('99.944%');
+  await start.fill('1'); await start.press('Enter');
+  await expect(finalSpeed).toHaveText('0.000%');
+  await expect(shortcut).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test('appliance cost: the select sets the power, "Something else" reveals a power box', async ({ page }) => {
   const doc = await open(page, 'electricity-cost');
   const year = doc.locator('output[data-active-value="perYear"]');

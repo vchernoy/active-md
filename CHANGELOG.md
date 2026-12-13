@@ -2,7 +2,9 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.26.0
+
+- **Array indexing, array functions and checkbox groups.** `xs[i]` reads an array element counted from 0, functions take and return arrays, array inputs hold a set of numbers, and `:::checkbox` groups edit them. **Behaviour change for documents:** math can no longer define macros (`\def`, `\let` and the like are errors, #250). **Type change for hosts:** `session.get` returns an `ArrayResult` for an array name. The entries below give the details.
 
 - Quizzes: question `:value` expressions and math placeholders that read an array input now report a positioned render error before the quiz becomes inert, including derived names and hidden branches (#412).
 

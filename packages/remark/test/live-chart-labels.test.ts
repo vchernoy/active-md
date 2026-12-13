@@ -1,3 +1,4 @@
+import { DEFAULT_LIMITS } from '@vchernoy/calc';
 import { renderActive } from '@vchernoy/remark-active';
 import { JSDOM } from 'jsdom';
 import { expect, it } from 'vitest';
@@ -165,4 +166,15 @@ it('accepts a live label and a constant one that currently read the same: labels
   const { doc, messages } = render(':::line[L]{from=y0 next="row with { year: row.year + 1 }" until="row.year >= 1" limit=5}\n::series[S {{years}}]{value=row.balance}\n::series[S 25]{value=row.balance}\n:::\n');
   expect(messages).toEqual([]);
   expect([...doc.querySelectorAll('thead th')].map(el => el.textContent)).toEqual(['Row', 'S 25', 'S 25']);
+});
+
+
+it.each(['segments', 'series'])('keeps a failed live %s label in the same source identity as a successful label', kind => {
+  const padded = ' '.repeat(100) + 'S {{years}}';
+  const chart = kind === 'segments'
+    ? ':::bars[Money]\n::bar[A]\n::segment[S {{years}}]{value=1}\n::segment[' + padded + ']{value=2}\n:::\n'
+    : ':::line[L]{from=y0 next="row with { year: row.year + 1 }" until="row.year >= 1" limit=5}\n::series[S {{years}}]{value=row.balance}\n::series[' + padded + ']{value=row.balance}\n:::\n';
+  const result = renderActive(calc + chart, { limits: { ...DEFAULT_LIMITS, maxSourceLength: 96 }, locale: 'en-US' });
+  expect(result.messages).toContainEqual(expect.objectContaining({ message: 'chart label: label exceeds the source limit', line: kind === 'segments' ? 10 : 9, column: 1 }));
+  expect(result.messages.some(m => m.message.includes('S {{years}}') && m.message.includes('appears twice'))).toBe(true);
 });

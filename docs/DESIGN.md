@@ -362,7 +362,7 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   [package compatibility note](../packages/calc/README.md#session-compatibility-for-hosts-and-mocks).
 - **Quizzes.** A quiz snapshot holds numeric inputs only. A quiz answer or condition that reads an array input is a
   positioned render error. A question’s `:value` expressions (including `good=`/`bad=` tone conditions) and math
-  placeholders, plus pie-slice `value=` and `show=` expressions, that read an array input are also positioned
+  placeholders, plus explicit pie-slice/bar/segment `value=` and `show=` expressions, that read an array input are also positioned
   render errors, including through derived names and
   inside hidden branches. The runtime leaves any group whose questions read array inputs inert.
 - **Controls.** Numeric controls (`:edit`, `:slider`, `:input`, radio, select) bound to an array input are

@@ -118,3 +118,35 @@ it('allows array-dependent pies outside questions and numeric pies inside them',
   expect(result.quiz?.groups).toHaveLength(1);
   expect(result.html.match(/data-active-chart="pie"/g)).toHaveLength(2);
 });
+
+it.each([
+  ['::bar[Selected]{value="len(extras)"}', 8],
+  ['::bar[Selected]{value=total}', 8],
+  ['::bar[Selected]{value=1 show="len(extras) > 0"}', 8],
+  ['::bar[Selected]{value=1 show="total > 60"}', 8],
+  ['::bar[Selected]\n::segment[A]{value=total}', 9],
+  ['::bar[Selected]\n::segment[A]{value=1 show="len(extras) > 0"}', 9],
+  ['::bar[Selected]{show="total > 60"}\n::segment[A]{value=1}', 8],
+])('reports array-input reads in quiz bar rows %s', (rows, line) => {
+  const question = '::::question{type=number}\n:::bars[Choices]\n' + rows + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + question, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('checks quiz bar dependencies before hidden branches are pruned', () => {
+  const source = calc + ':::::when[0]\n::::question{type=number}\n:::bars[Choices]\n::bar[Selected]{value=total}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n:::::\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ line: 9, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+it('allows array-dependent bars outside questions and numeric stacked bars inside them', () => {
+  const source = calc + ':::bars[Outside]\n::bar[Selected]{value=total show="len(extras) > 0"}\n:::\n\n::::question{type=number}\n:::bars[Inside]\n::bar[Fixed]{show=1}\n::segment[A]{value=1 show=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html.match(/data-active-chart="bars"/g)).toHaveLength(2);
+});

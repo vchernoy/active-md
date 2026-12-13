@@ -146,8 +146,9 @@ export function remarkActive(options: ActiveOptions = {}) {
           const expression = node.attributes?.[key];
           if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
         }
-      } else if (node.type === 'leafDirective' && node.name === 'slice'
-        && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'pie') {
+      } else if (node.type === 'leafDirective' && parent.type === 'containerDirective'
+        && ((node.name === 'slice' && (parent as ContainerDirective).name === 'pie')
+          || ((node.name === 'bar' || node.name === 'segment') && (parent as ContainerDirective).name === 'bars'))) {
         for (const key of ['value', 'show'] as const) {
           const expression = node.attributes?.[key];
           if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);

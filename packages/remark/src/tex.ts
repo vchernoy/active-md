@@ -121,7 +121,11 @@ export function formattedTexNumber(value: number, format: Format, locale?: strin
   const text = formatNumber(value, format, locale);
   // Some locales write scientific notation as mantissa × localized-10 ^ exponent (#408).
   const power = /^(.+)×(\p{Decimal_Number}+)\^([\p{Cf}+\-−]*\p{Decimal_Number}+)$/u.exec(text);
-  if (power) return `${formattedTextToTex(power[1]!)}\\times ${formattedTextToTex(power[2]!)}^{${formattedTextToTex(power[3]!)}}`;
+  if (power) {
+    // Built-in macros can enter text mode only when KaTeX expands them.
+    const math = `${formattedTextToTex(power[1]!)}\\times ${formattedTextToTex(power[2]!)}^{${formattedTextToTex(power[3]!)}}`;
+    return `\\TextOrMath{${formattedTextToTex(text)}}{${math}}`;
+  }
   return formattedTextToTex(text);
 }
 

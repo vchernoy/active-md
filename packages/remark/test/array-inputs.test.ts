@@ -89,3 +89,32 @@ it('renders membership tests over an array input and positions their type errors
     [8, expect.stringContaining('in needs an array on the right')],
   ]);
 });
+
+it.each([
+  'value="len(extras)"',
+  'value=total',
+  'value=1 show="len(extras) > 0"',
+  'value=1 show="total > 60"',
+])('reports array-input reads in quiz pie slice %s', attributes => {
+  const question = '::::question{type=number}\n:::pie[Choices]\n::slice[Selected]{' + attributes + '}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + question, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 8, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('checks quiz pie dependencies before hidden branches are pruned', () => {
+  const source = calc + ':::::when[0]\n::::question{type=number}\n:::pie[Choices]\n::slice[Selected]{value=total}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n:::::\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ line: 9, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+it('allows array-dependent pies outside questions and numeric pies inside them', () => {
+  const source = calc + ':::pie[Outside]\n::slice[Selected]{value=total show="len(extras) > 0"}\n:::\n\n::::question{type=number}\n:::pie[Inside]\n::slice[Fixed]{value=1 show=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html.match(/data-active-chart="pie"/g)).toHaveLength(2);
+});

@@ -138,11 +138,17 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (problem) report({ message: `quiz question: ${problem}`, severity: 'error' }, at(node));
     };
     // Check original question content before source restoration or hidden-branch pruning.
-    walk(tree, node => {
+    walk(tree, (node, parent) => {
       if (!questionContent.has(node)) return undefined;
       if (node.type === 'textDirective' && node.name === 'value') {
         checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);
         for (const key of ['good', 'bad'] as const) {
+          const expression = node.attributes?.[key];
+          if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+        }
+      } else if (node.type === 'leafDirective' && node.name === 'slice'
+        && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'pie') {
+        for (const key of ['value', 'show'] as const) {
           const expression = node.attributes?.[key];
           if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
         }

@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: pie-slice `value=` and `show=` expressions in quiz questions now report positioned errors when they read array inputs, including derived dependencies and hidden questions (#412).
+
 - Calc: membership mismatch messages inside functions list known concrete record fields or open parameter field requirements, instead of only saying "a record" (#425).
 
 - Docs: explain the required `Session.allInputValues()` member for host implementations and mocks, its numeric-only adapter limits, and the distinction from typed persistence (#412).

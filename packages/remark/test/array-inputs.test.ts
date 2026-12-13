@@ -245,3 +245,35 @@ it('allows array-dependent shapes outside questions and numeric shapes inside', 
   expect(result.quiz?.groups).toHaveLength(1);
   expect(result.html.match(/data-active-chart="shape"/g)).toHaveLength(6);
 });
+
+it.each([
+  ['::node[A]{id=a active="len(extras) > 0"}\n::node[B]{id=b}\n::edge[Go]{from=a to=b}', 8],
+  ['::node[A]{id=a active="total > 60"}\n::node[B]{id=b}\n::edge[Go]{from=a to=b}', 8],
+  ['::node[A]{id=a}\n::node[B]{id=b}\n::edge[Go]{from=a to=b active="len(extras) > 0"}', 10],
+  ['::node[A]{id=a}\n::node[B]{id=b}\n::edge[Go]{from=a to=b active="total > 60"}', 10],
+])('reports array-input reads in quiz flow activation %s', (rows, line) => {
+  const question = '::::question{type=number}\n:::flow[Choices]\n' + rows + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + question, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it.each([
+  ['::node[A]{id=a active="total > 60"}\n::node[B]{id=b}\n::edge[Go]{from=a to=b}', 9],
+  ['::node[A]{id=a}\n::node[B]{id=b}\n::edge[Go]{from=a to=b active="total > 60"}', 11],
+])('checks hidden quiz flow activation %s before pruning', (rows, line) => {
+  const source = calc + ':::::when[0]\n::::question{type=number}\n:::flow[Choices]\n' + rows + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n:::::\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ line, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+it('allows array-dependent flows outside questions and numeric activation inside', () => {
+  const source = calc + ':::flow[Outside]\n::node[A]{id=a active="len(extras) > 0"}\n::node[B]{id=b}\n::edge[Go]{from=a to=b active="total > 60"}\n:::\n\n::::question{type=number}\n:::flow[Inside]\n::node[A]{id=a active=1}\n::node[B]{id=b}\n::edge[Go]{from=a to=b active=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html.match(/data-active-chart="flow"/g)).toHaveLength(2);
+});

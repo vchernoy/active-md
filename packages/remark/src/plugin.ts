@@ -168,6 +168,10 @@ export function remarkActive(options: ActiveOptions = {}) {
           const expression = node.attributes?.[key];
           if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
         }
+      } else if (node.type === 'leafDirective' && (node.name === 'node' || node.name === 'edge')
+        && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'flow') {
+        const expression = node.attributes?.active;
+        if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
       } else if (node.type === 'math' || node.type === 'inlineMath') {
         for (const match of scanPlaceholders((node as Math | InlineMath).value).matches) {
           checkQuizDisplay(node, session.compile(numericBinding(match.source.trim()).expression, 'quiz-display').deps);

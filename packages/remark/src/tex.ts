@@ -316,6 +316,19 @@ export const texMacroMessage = (name: string): string => name.includes('@')
  * `\verb` body are literal text, as in {@link texDepth}. Linear time.
  */
 export function texMacro(tex: string): string | undefined {
+  return texCommand(tex, word => macroCommands.has(word) || word.includes('@'));
+}
+
+/** Console-writing commands are never handed to KaTeX (#405). */
+export function texLogging(tex: string): string | undefined {
+  return texCommand(tex, word => word === 'message' || word === 'errmessage' || word === 'show');
+}
+
+export const texLoggingMessage = (name: string): string =>
+  `formula uses console-writing command \\${name}; logging commands aren't supported in ActiveMD math, so it is shown as source`;
+
+/** Shared whole-control-word scanner; comments and verbatim text never execute commands. */
+function texCommand(tex: string, matches: (word: string) => boolean): string | undefined {
   for (let i = 0; i < tex.length; i++) {
     const ch = tex[i];
     if (ch === '%') {
@@ -338,7 +351,7 @@ export function texMacro(tex: string): string | undefined {
     // Outside \verb, KaTeX reads `@` as a letter in a command name.
     while (end < tex.length && (isLetter(tex.charCodeAt(end)) || tex[end] === '@')) end++;
     const word = tex.slice(i + 1, end);
-    if (macroCommands.has(word) || word.includes('@')) return word;
+    if (matches(word)) return word;
     i = word ? end - 1 : i + 1;
   }
   return undefined;
@@ -346,15 +359,16 @@ export function texMacro(tex: string): string | undefined {
 
 /**
  * Render TeX with KaTeX and never throw. KaTeX reports parse errors in place itself, but its
- * recursive parser can overflow the stack on very deep nesting (#244). A formula deeper than
- * {@link MAX_TEX_DEPTH} (#243), or one that defines a macro ({@link texMacro}, #250), is not
- * handed to KaTeX at all; it and anything KaTeX still throws become the same red error KaTeX
+ * recursive parser can overflow the stack on very deep nesting (#244). A formula that exceeds
+ * {@link MAX_TEX_DEPTH} (#243), defines a macro ({@link texMacro}, #250), or writes to the console
+ * ({@link texLogging}, #405) is not handed to KaTeX at all; it and anything KaTeX still throws become the same red error KaTeX
  * shows for a parse error, with the source as text.
  */
 export function renderKatex(k: { renderToString(tex: string, options?: KatexSettings): string }, tex: string, displayMode: boolean, output?: MathOutput): string {
   const escape = (text: string): string => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const error = (reason: string): string => `<span class="katex-error" title="${escape(reason)}" style="color:#cc0000">${escape(tex)}</span>`;
   if (texMacro(tex) !== undefined) return error("macro definitions aren't supported in ActiveMD math");
+  if (texLogging(tex) !== undefined) return error("logging commands aren't supported in ActiveMD math");
   if (texDepth(tex) > MAX_TEX_DEPTH) return error('the formula is nested too deeply');
   try { return k.renderToString(tex, katexSettings(displayMode, output)); }
   catch (e) { return error(e instanceof RangeError ? 'the formula is nested too deeply' : 'the formula could not be rendered'); }

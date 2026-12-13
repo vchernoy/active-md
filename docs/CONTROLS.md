@@ -87,7 +87,7 @@ $$ … {{expr | fmt?}} … $$
 :::
 ```
 
-- `input=` names an **array input**, declared with a list of constants as its default: `input extras = [10] in 0..100`, or `input extras = []` for nothing checked. The input's value is the chosen option values, sorted, with no repeats; formulas read it with `len(extras)`, `sum(extras)`, `for x in extras …`, and test membership with `sum(for x in extras do x == 10)`.
+- `input=` names an **array input**, declared with a list of constants as its default: `input extras = [10] in 0..100`, or `input extras = []` for nothing checked. The input's value is the chosen option values, sorted, with no repeats; formulas read it with `len(extras)`, `sum(extras)`, `for x in extras …`, and test membership with `10 in extras` (or `10 not in extras`), as in `:::when[10 in extras]`. The older `sum(for x in extras do x == 10)` still works and gives the same 1 or 0.
 - Renders a native `fieldset` with the bracket label as its `legend` and one checkbox per option, inside its label. Tab moves between boxes, Space toggles one, and clicking the label text toggles its box.
 - 1–256 options. Values are unique constants within the input's range, and include every member of its calc default; those start checked. Defaults belong in calc, not on the group or an option.
 - Option values are identities, not just prices: if two options can cost the same, give them distinct values (such as 1, 2, 3) and look the prices up in calc, for example `sum(for x in extras do if x == 1 then 6 else if x == 2 then 3 else 0)`.

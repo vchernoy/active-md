@@ -175,3 +175,18 @@ it('keeps independent mounts of the same document independent, and stops listeni
   expect(first.session.allInputValues().get('extras')).toEqual([10, 20]);
   second.destroy();
 });
+
+it('shows and hides a :::when that tests membership as boxes toggle (#423)', () => {
+  const text = '```calc\ninput extras = [10] in 0..100\n```\n\n' + group + '\n\n:::when[10 in extras]\nInsured\n:::\n\n:::when[20 not in extras]\nNo tracking\n:::\n\nBoth :value[10 in extras and 20 in extras]';
+  const root = fixture(text);
+  const live = mount(root);
+  const shown = () => [...root.querySelectorAll<HTMLElement>('[data-active-when]')].map(w => !w.hidden);
+  expect([shown(), outputs(root)]).toEqual([[true, true], ['0']]);
+  box(root, 0, 20).click();
+  expect([shown(), outputs(root)]).toEqual([[true, false], ['1']]);
+  box(root, 0, 10).click();
+  expect([shown(), outputs(root)]).toEqual([[false, false], ['0']]);
+  live.session.set('extras', []);
+  expect([shown(), outputs(root)]).toEqual([[false, true], ['0']]);
+  live.destroy();
+});

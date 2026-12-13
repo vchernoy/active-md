@@ -306,6 +306,31 @@ total = sum(top)                       // 42
 - **Host result:** `session.get('xs')` returns `{ kind: 'array', items }`, frozen, evaluated
   when asked for with the session's limits, or an error result (a broken array, one too long).
 
+## Membership: `e in xs`
+
+Implemented for the next release (#423).
+
+```calc
+input extras = [10] in 0..100
+insured = 10 in extras                 // 1 when 10 is checked
+both = 10 in extras and 20 in extras   // no parentheses needed
+plain = 20 not in extras               // not (20 in extras)
+```
+
+- **Defined by `==`.** `e in xs` is 1 when some element `x` has `x == e`, otherwise 0, and `e in []`
+  is 0. Evaluation shares `==`'s comparison: numbers as `==` compares them (`-0 in [0]` is 1), records
+  structurally. The left side is evaluated first, then the array; each element compared costs a step,
+  and the first match ends it. An error in the left side, the array or an element compared before a
+  match is the result, as for `==`.
+- **Typing shares `==`'s check** (decision 7, CALC-RECORDS R7), with the element type as the other
+  side. The right side must be an array; anything else is an error at it. A left side whose type can
+  never equal the element type is an error at the `in`, never a silent 0: today a record or an array
+  against an array of numbers. When arrays of records or of arrays land, `in` follows the element type
+  with no new rule: a number against an array of records, or records of different shapes, are errors
+  for the same reason they are for `==`. A function parameter compared with `in` takes the element type.
+- **Precedence** is `==`'s, and like the other comparisons `in` is non-associative. After
+  `input x = …` a top-level `in` still starts the range; after `for`, `in` still follows the name.
+
 **Not yet** (open in #108): arrays of records or arrays, records holding arrays, array patterns,
 `==` on arrays, display of a whole array, `reduce`/`accumulate`, sorting, `a..b` ranges, and data
 sources.

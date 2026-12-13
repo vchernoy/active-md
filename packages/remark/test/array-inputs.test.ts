@@ -77,3 +77,15 @@ it('allows array-dependent value tone outside questions and numeric tone inside 
   expect(result.quiz?.groups).toHaveLength(1);
   expect(result.html).toContain('active-tone-good');
 });
+
+it('renders membership tests over an array input and positions their type errors (#423)', () => {
+  const result = renderActive(calc + 'Insured :value[10 in extras], tracked :value[30 in extras]\n\n:::when[20 in extras and 10 in extras]\nBoth\n:::\n\n:::when[10 not in extras]\nNever\n:::\n');
+  expect(result.messages).toEqual([]);
+  expect([...result.html.matchAll(/<output[^>]*>([^<]*)<\/output>/g)].map(m => m[1])).toEqual(['1', '0']);
+  expect(result.html).toContain('Both');
+  const wrong = renderActive(calc + ':value[{ a: 1 } in extras]\n\n:value[1 in total]\n');
+  expect(wrong.messages.map(m => [m.line, m.message])).toEqual([
+    [6, expect.stringContaining('"in" compares a record { a } with an array of numbers; the types can never be equal')],
+    [8, expect.stringContaining('in needs an array on the right')],
+  ]);
+});

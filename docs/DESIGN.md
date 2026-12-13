@@ -181,7 +181,7 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
 | 1 | `or` |
 | 2 | `and` |
 | 3 | `not` |
-| 4 | `==` `!=` `<` `<=` `>` `>=` |
+| 4 | `==` `!=` `<` `<=` `>` `>=` `in` `not in` |
 | 5 | `+` `-` |
 | 6 | `*` `/` `%` |
 | 7 | unary `-` |
@@ -189,7 +189,25 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
 | 9 | call `f(x)`, index `a[i]` (v2) |
 
 - `×` and `÷` are accepted as `*` and `/`.
-- Comparisons can't be chained.
+- Comparisons can't be chained. `in` and `not in` are comparisons too, so they are non-associative:
+  `a in xs in ys` and `a == b in xs` are errors; write parentheses or `and`.
+- **Membership (#423):** `e in xs` is 1 when some element `x` of the array `xs` has `x == e`, otherwise 0;
+  `e not in xs` is `not (e in xs)`. `e in []` is 0. It is defined entirely by `==`:
+  - *Run time:* the same comparison as `==`, element by element (`-0 in [0]` is 1; records, and later
+    arrays, compare structurally). The left side is evaluated first, then the array; each element compared
+    costs a step (plus the field comparisons for records), and the first match ends it. An error in the
+    left side, the array or an element compared before a match is the result.
+  - *Typing:* the right side must be an array ("in needs an array on the right", at the right side). The
+    left side is typed as one side of `==` against an element. Where the two types can never be equal
+    (a record or an array against an array of numbers today; records of different shapes once arrays hold
+    records) it is a positioned error at the `in`: `"in" compares a record { a } with an array of numbers;
+    the types can never be equal`. It is never a silent 0 at run time.
+  - *Stricter than `==` in one case:* a generic `fn same(a, b) a == b` leaves both types open, so a
+    mismatch shows only when it runs. In `fn has(x, ys) x in ys`, `x` takes the element type (a number
+    today), so `has({ a: 1 }, [1])` is an error at the call.
+  - *Parsing:* after `input x = …`, a top-level `in` still starts the range (`input x = 5 in 0..10`,
+    `input extras = [10] in 0..100`); inside brackets it is membership again (`input b = (2 in [1, 2]) in 0..1`).
+    After `for`, `in` still follows the loop's name. `not in` must be written on one line.
 
 ### 4.5 Numeric conditionals (0.2; later typed conditions remain proposed)
 
@@ -264,7 +282,7 @@ input extras = [10] in 0..100   // default: insurance selected; every member wit
 input picked = []               // the empty set is a real empty array, not "missing"
 count = len(extras)
 cost = sum(extras)
-insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members are distinct
+insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
 ```
 
 - **Syntax.** `input name = [c1, c2, …]`, optionally followed by `in a..b`. This is the smallest change to
@@ -286,8 +304,9 @@ insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members
   state, so one selection may grow while another shrinks. If the final state is over the cap, growing entries
   are left out from the last declared until it fits. The runtime then applies shrinking selections first.
 - **Formulas.** An array input is read like any document array: `len`, `sum`, `mean`, `min`, `max`, a `for` source
-  or an `if` branch, and a whole array where a number is needed is a positioned error. Membership needs no new
-  built-in: with distinct members, `sum(for x in extras do x == v)` is exactly 1 or 0. Equality of two selections
+  or an `if` branch, and a whole array where a number is needed is a positioned error. Membership is `v in extras`
+  (§4.4, #423); the older idiom `sum(for x in extras do x == v)` also works and is exactly 1 or 0, since members
+  are distinct. Equality of two selections
   (`==` on arrays) is not in phase 1; compare `len`, `sum` or memberships.
 - **Program.** `Program.arrayInputs` lists them (name, canonical default, optional range, span). Each is in `names`
   with kind `'array'` and index -1, and in `arrays`, as a read of the input. It is never in `inputs` or

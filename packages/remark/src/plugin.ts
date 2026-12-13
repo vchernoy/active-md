@@ -138,7 +138,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (problem) report({ message: `quiz question: ${problem}`, severity: 'error' }, at(node));
     };
     // Check original question content before source restoration or hidden-branch pruning.
-    walk(tree, (node, parent) => {
+    walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
       if (node.type === 'textDirective' && node.name === 'value') {
         checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);
@@ -172,6 +172,16 @@ export function remarkActive(options: ActiveOptions = {}) {
         && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'flow') {
         const expression = node.attributes?.active;
         if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+        const source = labelSource(node, file).trim();
+        if (source.length <= MAX_FLOW_LABEL) {
+          const scan = scanPlaceholders(source, { escapes: true });
+          if (scan.unclosed === undefined && scan.malformed === undefined) for (const match of scan.matches) {
+            const binding = numericBinding(match.source.trim());
+            if (!binding.problem) checkQuizDisplay(node, session.compile(binding.expression, 'quiz-display').deps);
+          }
+        }
+        // Flow labels render their source as plain text plus placeholders, never child math/directives.
+        return index + 1;
       } else if (node.type === 'math' || node.type === 'inlineMath') {
         for (const match of scanPlaceholders((node as Math | InlineMath).value).matches) {
           checkQuizDisplay(node, session.compile(numericBinding(match.source.trim()).expression, 'quiz-display').deps);

@@ -325,9 +325,9 @@ insured = sum(for x in extras do x == 10)   // membership: 1 or 0, since members
   3. Restore with `initialInputs` from either map. A numeric map from before an input became an array is safe:
      that entry is skipped.
 - **Quizzes.** A quiz snapshot holds numeric inputs only. A quiz answer or condition that reads an array input is a
-  positioned render error. A question’s `:value` expressions and math placeholders that read an array input
-  are also positioned render errors, including through derived names and inside hidden branches. The runtime
-  leaves any group whose questions read array inputs inert.
+  positioned render error. A question’s `:value` expressions (including `good=`/`bad=` tone conditions) and math
+  placeholders that read an array input are also positioned render errors, including through derived names and
+  inside hidden branches. The runtime leaves any group whose questions read array inputs inert.
 - **Controls.** Numeric controls (`:edit`, `:slider`, `:input`, radio, select) bound to an array input are
   positioned errors; its control is the checkbox group (§6, "Checkbox groups").
 

@@ -142,6 +142,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (!questionContent.has(node)) return undefined;
       if (node.type === 'textDirective' && node.name === 'value') {
         checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);
+        for (const key of ['good', 'bad'] as const) {
+          const expression = node.attributes?.[key];
+          if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+        }
       } else if (node.type === 'math' || node.type === 'inlineMath') {
         for (const match of scanPlaceholders((node as Math | InlineMath).value).matches) {
           checkQuizDisplay(node, session.compile(numericBinding(match.source.trim()).expression, 'quiz-display').deps);

@@ -354,6 +354,11 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
      looks like no change, and the Reset button stays hidden.
   3. Restore with `initialInputs` from either map. A numeric map from before an input became an array is safe:
      that entry is skipped.
+- **Session implementers.** `allInputValues()` is required on the exported `Session` type (#412).
+  `createSession()` and the session returned by runtime `mount()` already provide it. Custom implementations
+  and structural test doubles must add it; numeric-only mocks may return a fresh map of their current numeric
+  inputs, but an array-capable implementation must include its array inputs too. See the
+  [package compatibility note](../packages/calc/README.md#session-compatibility-for-hosts-and-mocks).
 - **Quizzes.** A quiz snapshot holds numeric inputs only. A quiz answer or condition that reads an array input is a
   positioned render error. A question’s `:value` expressions (including `good=`/`bad=` tone conditions) and math
   placeholders that read an array input are also positioned render errors, including through derived names and

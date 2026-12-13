@@ -32,6 +32,29 @@ Records (0.22.0): `student = { age: 25, income: 100000 }` defines a record and `
 
 Arrays (0.23.0): `prices = [12, 30, 7.5]` and `months = range(1, 12)` are arrays of numbers; `[]` (0.24.0) is the empty array, for example as an `if` branch. `for m in months do E` maps and `for p in prices if p > 10 then p * 2` also filters: a body that ends in an `if` without `else` leaves the element out, and `do` can be left out before a body starting with `{`, `if` or `for` (both 0.25.0; the 0.23.0 `if … do` filter still works, with a warning); `sum`, `len`, `mean`, and `min`/`max` with one array argument turn an array into a number. `xs[i]` reads an element, from 0, and functions take, build and return arrays (both 0.26.0). An array has at most 10,000 elements, and each element costs evaluation steps. Arrays can be document names, block locals, `if` results and function parameters and results, but not record fields or elements of other arrays yet. Where a number is needed, an array is a positioned error. `names` lists an array name with kind `'array'`, `Program.arrays` holds its expression, and `session.get` returns `ArrayResult`, `{ kind: 'array', items }` (0.26.0; it used to return `undefined`), so `NameResult` is `Result | RecordResult | ArrayResult`. See [docs/CALC-ARRAYS.md](../../docs/CALC-ARRAYS.md).
 
+## Session compatibility for hosts and mocks
+
+Array inputs add a **required** member to the exported `Session` type:
+`allInputValues(): ReadonlyMap<string, InputValue>`, where `InputValue` is
+`number | readonly number[]` (#412). `createSession()` already implements it, as does the
+session returned by the runtime's `mount()`; ordinary callers need no adapter.
+
+Hosts that implement `Session` themselves, or construct structural test doubles, must add
+this method. Prefer delegating to a real `createSession()` in tests. For a mock that only
+supports numeric inputs, the member can return a fresh map of its current numeric inputs:
+
+```ts
+allInputValues: () => new Map<string, InputValue>(numericInputs)
+```
+
+Here `numericInputs` is the mock's current `ReadonlyMap<string, number>`. This is valid only
+for numeric-only fixtures. An implementation supporting array inputs must include their
+current frozen canonical arrays too; returning `inputValues()` alone would omit them.
+`inputValues()` remains numeric-only. Use `allInputValues()` to inspect all input state;
+`get(name)` returns `{ kind: 'array', items }` for an array input. Typed persistence and
+sharing require a host format that supports arrays; adding this member alone does not
+upgrade a numeric-only save format. See [DESIGN §4.8](../../docs/DESIGN.md#48-lists-v2).
+
 ## Choice self-check API (0.6.0)
 
 `checkChoiceAnswer(choices, givenIds, 'single' | 'multiple')` checks stable string

@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Docs: explain the required `Session.allInputValues()` member for host implementations and mocks, its numeric-only adapter limits, and the distinction from typed persistence (#412).
+
 - Calc: a newline splitting `not in` outside parentheses reports one clear positioned error and preserves following statements (#425).
 
 - Calc: an invalid right operand of `in`/`not in` now keeps its original positioned diagnostic without an extra membership type error. Independent operand errors and ordinary type mismatches are preserved (#425).

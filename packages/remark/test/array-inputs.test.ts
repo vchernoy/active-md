@@ -213,3 +213,35 @@ it('allows array-dependent meter/grid displays outside questions and numeric dis
   expect(result.html.match(/data-active-meter=/g)).toHaveLength(3);
   expect(result.html.match(/data-active-grid=/g)).toHaveLength(2);
 });
+
+it.each([
+  '::triangle[Selected]{a="EXPR" b=1}',
+  '::triangle[Selected]{a=1 b="EXPR"}',
+  '::triangle[Selected]{a=1 b=1 angle="EXPR"}',
+  '::rect[Selected]{width="EXPR" height=1}',
+  '::rect[Selected]{width=1 height="EXPR"}',
+  '::circle[Selected]{r="EXPR"}',
+])('reports array-input reads in quiz shape argument %s', template => {
+  for (const expression of ['len(extras)', 'total']) for (const options of [{}, { quizManifest: true }]) {
+    const display = template.replace('EXPR', expression);
+    const question = ':::question{type=number}\n' + display + '\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n';
+    const result = renderActive(calc + question, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 7, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it.each(['::triangle[Selected]{a=total b=1}', '::rect[Selected]{width=total height=1}', '::circle[Selected]{r=total}'])('checks hidden quiz shape %s before pruning', display => {
+  const source = calc + '::::when[0]\n:::question{type=number}\n' + display + '\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n::::\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ line: 8, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+it('allows array-dependent shapes outside questions and numeric shapes inside', () => {
+  const source = calc + '::triangle[Outside]{a=total b=1}\n\n::rect[Outside]{width="len(extras)" height=1}\n\n::circle[Outside]{r=total}\n\n:::question{type=number}\n::triangle[Fixed]{a=1 b=1}\n\n::rect[Fixed]{width=1 height=2}\n\n::circle[Fixed]{r=1}\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html.match(/data-active-chart="shape"/g)).toHaveLength(6);
+});

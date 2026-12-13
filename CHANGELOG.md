@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Quizzes: question `:value` expressions and math placeholders that read an array input now report a positioned render error before the quiz becomes inert, including derived names and hidden branches (#412).
+
 - Calc: rejected array-input defaults retain kind `array` in `Program.names`, including computed defaults and nested arrays; their errors and invalid input state are unchanged (#412).
 
 - Checkbox groups: unsupported `:checkbox` and `::checkbox` forms now warn at their source position and suggest the `:::checkbox` container; their literal rendering is unchanged (#412).

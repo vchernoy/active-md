@@ -72,14 +72,16 @@ export function remarkActive(options: ActiveOptions = {}) {
     const blockIndent = new Map<string, number[]>();
     const sourceLines = String(file.value).split(/\r?\n/);
     const ancestors = new WeakMap<object, ContainerDirective[]>();
+    const questionContent = new WeakSet<object>();
     const whenNodes: ContainerDirective[] = [];
     const controlNodes: ControlDirective[] = [];
     const answerNodes: TextDirective[] = [];
     const submitNodes: LeafDirective[] = [];
     const structural: { message: string; node: { position?: Root['position'] } }[] = validateQuizGroups(tree);
-    const mark = (parent: Parent, enclosing: ContainerDirective[]): void => {
+    const mark = (parent: Parent, enclosing: ContainerDirective[], inQuestion = false): void => {
       for (const node of parent.children) {
         ancestors.set(node, enclosing);
+        if (inQuestion) questionContent.add(node);
         if (isChoice(node) || (node.type === 'textDirective' && node.name === 'input') ||
           ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider'))) controlNodes.push(node as ControlDirective);
         if (node.type === 'textDirective' && node.name === 'answer') answerNodes.push(node);
@@ -87,7 +89,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         const isWhen = node.type === 'containerDirective' && node.name === 'when';
         if (isWhen) whenNodes.push(node as ContainerDirective);
         if (isWhen && enclosing.length >= 8) structural.push({ message: 'when nesting exceeds the depth limit (8)', node });
-        if ('children' in node) mark(node as Parent, isWhen ? [...enclosing, node as ContainerDirective] : enclosing);
+        if ('children' in node) mark(node as Parent, isWhen ? [...enclosing, node as ContainerDirective] : enclosing, inQuestion || (node.type === 'containerDirective' && node.name === 'question'));
       }
     };
     mark(tree, []);
@@ -130,6 +132,23 @@ export function remarkActive(options: ActiveOptions = {}) {
       const name = arrayInputsRead(program, deps)[0];
       return name === undefined ? undefined : `quizzes can't read the array input "${name}" yet`;
     };
+    const checkQuizDisplay = (node: { position?: Root['position'] }, deps: ReadonlySet<string>): void => {
+      if (!questionContent.has(node)) return;
+      const problem = quizArrayProblem(deps);
+      if (problem) report({ message: `quiz question: ${problem}`, severity: 'error' }, at(node));
+    };
+    // Check original question content before source restoration or hidden-branch pruning.
+    walk(tree, node => {
+      if (!questionContent.has(node)) return undefined;
+      if (node.type === 'textDirective' && node.name === 'value') {
+        checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);
+      } else if (node.type === 'math' || node.type === 'inlineMath') {
+        for (const match of scanPlaceholders((node as Math | InlineMath).value).matches) {
+          checkQuizDisplay(node, session.compile(numericBinding(match.source.trim()).expression, 'quiz-display').deps);
+        }
+      }
+      return undefined;
+    });
     for (const def of (program.source ?? program).definitions) {
       if ([...def.deps].some(name => inputDependent.has(name))) inputDependent.add(def.name);
     }

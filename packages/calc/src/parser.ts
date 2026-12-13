@@ -21,7 +21,7 @@ type Raw =
   /** An array-valued name (#376): not a definition; every use reads `expr` in place. */
   | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
-  | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true };
+  | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true };
 
 class ParseError extends Error { constructor(message: string, readonly span: Span) { super(message); } }
 
@@ -1025,10 +1025,10 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
   const signatures = new Map<string, Signature>();
   const sigs = (fn: string): Signature | undefined => signatures.get(fn);
   const out: Raw[] = [];
-  const failed = (r: Raw, problems: Diagnostic[]): void => {
+  const failed = (r: Raw, problems: Diagnostic[], array = false): void => {
     types.set(r.name, 'unknown');
     for (const d of problems.slice(1)) diagnostics.push({ ...d, name: r.name });
-    out.push({ kind: 'broken', name: r.name, nameSpan: r.nameSpan, error: problems[0]!, ...(r.kind === 'function' ? { function: true as const } : {}) });
+    out.push({ kind: 'broken', name: r.name, nameSpan: r.nameSpan, error: problems[0]!, ...(r.kind === 'function' ? { function: true as const } : {}), ...(array ? { array: true as const } : {}) });
   };
   const tooLarge = (r: Raw, exprs: readonly Expr[], problems: Diagnostic[]): void => {
     if (countNodes(exprs) > MAX_RESOLVED_NODES)
@@ -1057,7 +1057,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       const def = list ? { ...list, items: list.items.map(member) } : computed ? r.default : number(r.default);
       const range = r.range ? { min: number(r.range.min), max: number(r.range.max) } : undefined;
       tooLarge(r, [def, ...(range ? [range.min, range.max] : [])], problems);
-      if (problems.length) { failed(r, problems); continue; }
+      if (problems.length) { failed(r, problems, !!list || computed); continue; }
       if (list) {
         // Its uses read the input's current value through this cell, filled once the default checks.
         const cell: ArrayCell = {};
@@ -1212,7 +1212,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     }
     if (r.kind === 'broken') {
       diagnostics.push({ ...r.error, name: r.name });
-      names.set(r.name, { kind: r.function ? 'function' : 'value', span: r.nameSpan, index: -1 });
+      names.set(r.name, { kind: r.function ? 'function' : r.array ? 'array' : 'value', span: r.nameSpan, index: -1 });
       broken.set(r.name, { ...r.error, name: r.name });
       continue;
     }

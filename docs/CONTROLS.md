@@ -79,6 +79,21 @@ $$ … {{expr | fmt?}} … $$
 - Inside an option label, `{{value}}` is that option's own number.
 - Radios and selects that share an input must offer the same values.
 
+## Checkbox groups
+
+```markdown
+:::checkbox[Visible label {{constexpr}}]{input=arrayinput}
+::option[Label {{value}} {{constexpr}}]{value=constexpr}
+:::
+```
+
+- `input=` names an **array input**, declared with a list of constants as its default: `input extras = [10] in 0..100`, or `input extras = []` for nothing checked. The input's value is the chosen option values, sorted, with no repeats; formulas read it with `len(extras)`, `sum(extras)`, `for x in extras …`, and test membership with `sum(for x in extras do x == 10)`.
+- Renders a native `fieldset` with the bracket label as its `legend` and one checkbox per option, inside its label. Tab moves between boxes, Space toggles one, and clicking the label text toggles its box.
+- 1–256 options. Values are unique constants within the input's range, and include every member of its calc default; those start checked. Defaults belong in calc, not on the group or an option.
+- Option values are identities, not just prices: if two options can cost the same, give them distinct values (such as 1, 2, 3) and look the prices up in calc, for example `sum(for x in extras do if x == 1 then 6 else if x == 2 then 3 else 0)`.
+- Several groups may share an input, in any order; they must offer the same values and stay in sync. While the document is mounted, only offered values are accepted, including from `session.set` and restored state.
+- Numeric controls (`:edit`, `:slider`, `:input`, radio, select) can't edit an array input, and a checkbox group can't edit a number input.
+
 ## Conditions
 
 ```markdown

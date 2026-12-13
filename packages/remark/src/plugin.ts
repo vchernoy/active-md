@@ -163,6 +163,11 @@ export function remarkActive(options: ActiveOptions = {}) {
         || (node.type === 'leafDirective' && node.name === 'grid')) {
         const expression = node.attributes?.[node.name === 'meter' ? 'value' : 'filled'];
         if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+      } else if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) {
+        for (const key of SHAPE_ARGS[node.name as ShapeKind]) {
+          const expression = node.attributes?.[key];
+          if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+        }
       } else if (node.type === 'math' || node.type === 'inlineMath') {
         for (const match of scanPlaceholders((node as Math | InlineMath).value).matches) {
           checkQuizDisplay(node, session.compile(numericBinding(match.source.trim()).expression, 'quiz-display').deps);

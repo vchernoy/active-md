@@ -590,7 +590,8 @@ implemented as array inputs (§4.8, "Array inputs"); the checkbox control follow
 **Implemented (unreleased).** `:::checkbox[Group label]{input=extras}` with `::option[Label]{value=N}` children
 edits an array input (§4.8, "Array inputs"). Syntax follows radio and select: visible group and option labels
 in brackets (#85/#87, not the accessible-only bracket names of `:edit`/`:slider` from #89), the binding in
-`input=`, option values as constants, and `{{value}}` in an option label.
+`input=`, option values as constants, and `{{value}}` in an option label. Unsupported `:checkbox` and
+`::checkbox` forms stay literal text and receive a positioned warning pointing to the container form (#412).
 
 - **Markup.** `fieldset.active-input-checkbox[data-active-input]` with a `legend` and, per option, a `label` that
   wraps `input type=checkbox value=N` and the label text. The default's members are rendered `checked`. No

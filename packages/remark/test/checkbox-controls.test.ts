@@ -7,6 +7,17 @@ const calc = '```calc\ninsurance = 10\ninput extras = [20, insurance] in 0..100\
 const group = ':::checkbox[Extras]{input=extras}\n::option[Insurance (+{{value}})]{value=insurance}\n::option[**Gift** wrap & <img src=x onerror=bad>]{value=5}\n::option[Tracking]{value=20}\n:::\n';
 const boxes = (html: string) => [...new JSDOM(html).window.document.querySelectorAll<HTMLInputElement>('fieldset input')].map(box => [box.type, box.value, box.checked]);
 
+it.each([':checkbox[Extras]{input=extras}', '::checkbox[Extras]{input=extras}'])('warns at an unsupported checkbox form without changing its literal text (%s)', markdown => {
+  const result = renderActive(calc + markdown);
+  expect(result.messages).toEqual([expect.objectContaining({
+    severity: 'warning', line: 8, column: 1,
+    message: 'checkbox controls need the :::checkbox container form with ::option children',
+  })]);
+  const doc = new JSDOM(result.html).window.document;
+  expect(doc.querySelector('fieldset')).toBeNull();
+  expect(doc.body.textContent).toContain(markdown);
+});
+
 it('renders a native fieldset with a legend, safe visible labels and the calc default checked', () => {
   const result = renderActive(calc + group + '\nTotal :value[total]\n');
   expect(result.messages).toEqual([]);

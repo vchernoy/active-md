@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc: membership operator `e in xs` and `e not in xs` (#423). It is 1 when some element of the array `xs` is `== e`, otherwise 0, so a checkbox group's option is tested with `10 in extras`, as in `:::when[10 in extras]`, instead of `sum(for x in extras do x == 10)` (which still works). It shares `==`'s comparison and typing: a non-array on the right, or a left side whose type can never equal the elements' (a record or an array against an array of numbers), is a positioned error, never a silent 0. It binds like `==` and can't be chained; the first match ends the scan, and each element compared costs a step. `input x = 5 in 0..10`, `input extras = [10] in 0..100` and `for x in xs …` read as before.
+
 - Math: localized scientific power notation such as fa-IR now renders its exponent as a superscript instead of a literal caret, preserving localized digits and signs on the server and live (#408).
 
 - Charts: refused live labels retain their source identity, so duplicate segments and series are still detected when a label reaches a source or expression limit (#411).

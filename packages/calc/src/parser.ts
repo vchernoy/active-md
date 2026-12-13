@@ -25,8 +25,9 @@ type Raw =
 
 class ParseError extends Error { constructor(message: string, readonly span: Span) { super(message); } }
 
-const BIN_PREC: Record<string, number> = { or: 1, and: 2, '==': 4, '!=': 4, '<': 4, '<=': 4, '>': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6, '^': 8 };
-const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=']);
+/** `in` (#423) is a comparison: it binds like `==` and, like the others, can't be chained. */
+const BIN_PREC: Record<string, number> = { or: 1, and: 2, in: 4, '==': 4, '!=': 4, '<': 4, '<=': 4, '>': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6, '^': 8 };
+const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=', 'in']);
 /** `with` binds below arithmetic and above comparisons (#323): `y with z == w` is `(y with z) == w`. */
 const WITH_PREC = 4.5;
 
@@ -76,6 +77,11 @@ class ExprParser {
   private forBodies = 0;
   /** Height of every node built so far. Left-associative chains grow the tree without recursing, so recursion depth alone doesn't bound it. */
   private heights = new WeakMap<Expr, number>();
+  /**
+   * True while an input's default is read (#423): there `in` starts the range, as in
+   * `input x = 5 in 0..10`, so it ends the expression. Brackets clear it, so `(e in xs)` still works.
+   */
+  private noIn = false;
   /** `firstLine`: the document line of the block's first line; calls then record their document line (#286). */
   constructor(private tokens: Token[], private maxDepth: number, private firstLine?: number) {}
   peek(): Token { return this.tokens[this.p]!; }
@@ -165,12 +171,27 @@ class ExprParser {
     if (t.t !== 'op' || t.value !== value) throw new ParseError(`expected "${value}"`, t.span);
     return t;
   }
+  /** An input's default (#423): an expression that stops before a top-level `in`, which starts its range. */
+  beforeIn(): Expr {
+    this.noIn = true;
+    try { return this.expr(); } finally { this.noIn = false; }
+  }
+  /** Read inside brackets, where `in` is always the membership operator again (#423). */
+  private bracketed<R>(read: () => R): R {
+    const saved = this.noIn;
+    this.noIn = false;
+    try { return read(); } finally { this.noIn = saved; }
+  }
   expr(minPrec = 0, depth = 0): Expr {
     if (depth > this.maxDepth) throw new ParseError('expression is nested too deeply', this.peek().span);
     let left = this.unary(depth);
     let compared = false;
     for (;;) {
-      this.continueIf(infix);
+      // A line that starts with `not in` continues too (#423), as one starting with `in` does.
+      if (this.peek().t === 'nl') {
+        const k = this.past();
+        if (infix(this.tokens[k]!) || (this.isWord(this.tokens[k]!, 'not') && this.isWord(this.tokens[k + 1]!, 'in'))) this.continueLine();
+      }
       const t = this.peek();
       if (t.t === 'name' && t.value === 'with') {
         if (WITH_PREC < minPrec) break;
@@ -183,12 +204,24 @@ class ExprParser {
         left = this.node({ kind: 'with', base: left, rec, add: !!add, opSpan: add ? join(t.span, add.span) : t.span, span: join(left.span, rec.span) }, left, rec);
         continue;
       }
-      if ((t.t !== 'op' && t.t !== 'name') || !Object.hasOwn(BIN_PREC, t.value)) break;
-      const prec = BIN_PREC[t.value]!;
+      // `e not in xs` (#423) is `not (e in xs)`: `not` right before `in`, on the same line.
+      const notIn = this.isWord(t, 'not') && this.isWord(this.tokens[this.p + 1]!, 'in');
+      if (t.t !== 'op' && t.t !== 'name') break;
+      if (!notIn && !Object.hasOwn(BIN_PREC, t.value)) break;
+      const prec = notIn ? BIN_PREC.in! : BIN_PREC[t.value]!;
       if (prec < minPrec) break;
-      if (comparisons.has(t.value) && compared)
+      if (this.noIn && (notIn || this.isWord(t, 'in'))) break;
+      if ((notIn || comparisons.has(t.value)) && compared)
         throw new ParseError('comparisons cannot be chained; use and', t.span);
       this.next();
+      if (notIn) {
+        this.next();
+        const right = this.expr(WITH_PREC, depth + 1);
+        const test = this.node({ kind: 'bin', op: 'in', left, right, span: join(left.span, right.span) }, left, right);
+        left = this.node({ kind: 'not', arg: test, span: test.span }, test);
+        compared = true;
+        continue;
+      }
       if (comparisons.has(t.value)) compared = true;
       // ^ is right-associative; the others are left-associative.
       // A comparison's right side includes `with` (#323), which binds tighter.
@@ -229,7 +262,7 @@ class ExprParser {
       } else if (this.isOp(this.peek(), '[')) {
         const open = this.next();
         if (this.isOp(this.peek(), ']')) throw new ParseError('expected an index between "[" and "]", such as xs[0]', join(open.span, this.peek().span));
-        const index = this.expr(0, depth + 1);
+        const index = this.bracketed(() => this.expr(0, depth + 1));
         const close = this.next();
         if (!this.isOp(close, ']')) throw new ParseError(close.t === 'eof' ? `missing "]" for the index opened on line ${open.span.line}` : 'expected "]" after the index', close.span);
         e = this.node({ kind: 'index', of: e, index, span: join(e.span, close.span) }, e, index);
@@ -241,12 +274,12 @@ class ExprParser {
     if (t.t === 'num') return { kind: 'num', value: t.value, span: t.span };
     if (t.t === 'bad') throw new ParseError(t.message, t.span);
     if (t.t === 'op' && t.value === '(') {
-      const inner = this.expr(0, depth + 1);
+      const inner = this.bracketed(() => this.expr(0, depth + 1));
       this.expectOp(')');
       return inner;
     }
-    if (t.t === 'op' && t.value === '{') return this.block(t, depth);
-    if (t.t === 'op' && t.value === '[') return this.array(t, depth);
+    if (t.t === 'op' && t.value === '{') return this.bracketed(() => this.block(t, depth));
+    if (t.t === 'op' && t.value === '[') return this.bracketed(() => this.array(t, depth));
     if (t.t === 'name' && t.value === 'for') return this.comprehension(t, depth);
     // `if E then E else E` (#222). `if(…)` with a comma at its top level stays the call form.
     if (t.t === 'name' && t.value === 'if' && !this.ifCall()) return this.ifThenElse(t, depth);
@@ -258,7 +291,7 @@ class ExprParser {
         const args: Expr[] = [];
         if (!(this.peek().t === 'op' && (this.peek() as { value: string }).value === ')')) {
           for (;;) {
-            args.push(this.expr(0, depth + 1));
+            args.push(this.bracketed(() => this.expr(0, depth + 1)));
             const sep = this.peek();
             if (sep.t === 'op' && sep.value === ',') { this.next(); continue; }
             break;
@@ -622,7 +655,7 @@ function parseStatement(p: ExprParser): Raw | Raw[] {
     checkName(name.value, name.span);
     p.continueLine();
     p.expectOp('=');
-    const def = p.expr();
+    const def = p.beforeIn();
     let range: { min: Expr; max: Expr } | undefined;
     p.continueIf(t => t.t === 'name' && t.value === 'in');
     const t = p.peek();

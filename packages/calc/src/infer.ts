@@ -33,6 +33,8 @@ const LIMIT_MESSAGE = `records nested more than ${MAX_TYPE_DEPTH} levels deep or
 type T = { k: 'num' } | { k: 'arr' } | { k: 'rec'; fields: Map<string, T> } | { k: 'var'; id: number };
 const NUM: T = { k: 'num' };
 const ARR: T = { k: 'arr' };
+/** The type of an array's elements: numbers in this version (#376), so what `in` compares with (#423). */
+const ELEMENT: T = NUM;
 
 class Store {
   private next = 0;
@@ -363,6 +365,21 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           if (why) fail(e.right.span, `the two sides of ${e.op} must have the same type: the right side ${why}`);
           const out: Extract<Expr, { kind: 'bin' }> = { ...e, left: left.e, right: right.e };
           comparisons.push({ e: out, t: left.t });
+          return { t: NUM, e: out };
+        }
+        // `e in xs` (#423) is `e == x` for each element x: the left side takes the element type,
+        // as one side of == takes the other's. A type that can never be it is an error at the `in`.
+        if (e.op === 'in') {
+          const source = array(right, e.right, 'in needs an array on the right, such as [1, 2, 3]');
+          const out: Extract<Expr, { kind: 'bin' }> = { ...e, left: left.e, right: source };
+          const l = store.prune(left.t);
+          const kind = l.k === 'arr' ? 'an array' : l.k === 'rec' || (l.k === 'var' && store.needs.get(l.id)?.size) ? 'a record' : undefined;
+          if (kind) fail(e.span, `"in" compares ${kind} with an array of numbers; the types can never be equal`);
+          else {
+            const why = unify(store, ELEMENT, left.t);
+            if (why) fail(e.left.span, `the left side of in must have the type of the array's elements: it ${why}`);
+            comparisons.push({ e: out, t: left.t });
+          }
           return { t: NUM, e: out };
         }
         return { t: NUM, e: { ...e, left: number(left, e.left), right: number(right, e.right) } };

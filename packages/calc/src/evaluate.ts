@@ -132,6 +132,17 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
         const same = equal(l, r, expr, lookup, budget);
         return Number(expr.op === '==' ? same : !same);
       }
+      // Membership (#423) is `==` against each element in turn, through the same comparison: the
+      // left side first, then the array; each element compared costs a step, and the first match
+      // ends it. An error in the left side, the array, or an element compared before a match is the result.
+      if (expr.op === 'in') {
+        const l = value(expr.left);
+        for (const x of items(value(expr.right), expr.right)) {
+          budget.step();
+          if (typeof l === 'number' && typeof x === 'number' ? l === x : equal(l, x, expr, lookup, budget)) return 1;
+        }
+        return 0;
+      }
       const left = ev(expr.left);
       if (expr.op === 'and') return left === 0 ? 0 : Number(ev(expr.right) !== 0);
       if (expr.op === 'or') return left !== 0 ? 1 : Number(ev(expr.right) !== 0);
@@ -363,6 +374,8 @@ function binary(expr: Extract<Expr, { kind: 'bin' }>, a: number, b: number): num
       if (Number.isNaN(r)) throw new EvalError({ kind: 'error', message: 'a negative number to a fractional power', span: expr.span });
       return finite(r, expr);
     }
+    // Membership is evaluated over the array before this (#423); a number on the right is a bug in a hand-built tree.
+    case 'in': throw new EvalError({ kind: 'error', message: 'in needs an array on the right', span: expr.right.span });
   }
 }
 

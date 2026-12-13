@@ -13,7 +13,7 @@ base = 15
 perParcel = base + sum(extras)
 total = parcels * perParcel
 count = len(extras)
-insured = sum(for x in extras do x == insurance)
+insured = insurance in extras
 priciest = if count > 0 then max(extras) else 0
 ```
 

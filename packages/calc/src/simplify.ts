@@ -98,7 +98,7 @@ const cost = (e: Expr): number => {
     return (e.steps ?? 1) + cost(e.source) + arrayLength(e.source) * each;
   }
   return (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
-    + (e.kind === 'bin' ? e.compareSteps ?? 0 : 0)
+    + (e.kind === 'bin' && e.op !== 'in' ? e.compareSteps ?? 0 : 0)
     + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0)
     + arrayCost(e);
 };
@@ -110,6 +110,8 @@ const cost = (e: Expr): number => {
 function arrayCost(e: Expr): number {
   // A for is charged in cost() itself.
   if (e.kind === 'array') return e.items.length;
+  // Membership (#423): a step per element compared, and the field comparisons of each.
+  if (e.kind === 'bin' && e.op === 'in') { const n = arrayLength(e.right); return n && n * (1 + (e.compareSteps ?? 0)); }
   if (e.kind === 'arrayRef') return e.cell.expr ? cost(e.cell.expr) : 0;
   if (e.kind === 'call' && !e.target && (arrayFunction(e.fn) || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))
     return e.fn === 'range' ? MAX_ARRAY_LENGTH : arrayLength(e.args[0]!);

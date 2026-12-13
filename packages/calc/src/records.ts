@@ -247,6 +247,62 @@ export function sameShape(a: Shape, b: Shape, seen = new Map<Shape, Set<Shape>>(
   return undefined;
 }
 
+type RecordResolved = Extract<Resolved, { t: 'record' }>;
+/**
+ * What `==` decides about two operands before run time (R7, #327), shared by `!=` and `in` (#423).
+ * `numbers`: compared as numbers. `records`: compared field by field, costing `steps`. `unknown`: a
+ * side reads a name with an error, so nothing more is said. The rest can never be compared: `array`
+ * (arrays can't be compared yet), `kind` (a record and a number), `shape` (records with different fields).
+ */
+type Equality =
+  | { k: 'numbers' }
+  | { k: 'records'; steps: number }
+  | { k: 'unknown' }
+  | { k: 'array' }
+  | { k: 'kind'; record: RecordResolved }
+  | { k: 'shape'; left: Shape; right: Shape; why: string };
+
+function equality(left: Resolved, right: Resolved): Equality {
+  if (left.t === 'array' || right.t === 'array') return { k: 'array' };
+  if (left.t === 'record' || right.t === 'record') {
+    if (left.t === 'unknown' || right.t === 'unknown') return { k: 'unknown' };
+    if (left.t !== 'record' || right.t !== 'record') return { k: 'kind', record: (left.t === 'record' ? left : right) as RecordResolved };
+    const why = sameShape(left.shape, right.shape);
+    return why ? { k: 'shape', left: left.shape, right: right.shape, why } : { k: 'records', steps: comparisons(left.shape) };
+  }
+  return { k: 'numbers' };
+}
+
+/**
+ * An element of an array, for typing (#423). Arrays hold numbers in this version (#376), so it is a
+ * number; when arrays of records or of arrays arrive, it is their element type, and `in` follows.
+ */
+function elementOf(array: Extract<Resolved, { t: 'array' }>): Resolved { return { t: 'number', expr: array.expr }; }
+
+/** A type in a message: "a number", "a record { a, b }", "an array"; `plural` for an array's elements. */
+function typeName(r: Resolved, plural = false): string {
+  if (r.t === 'record') return `${plural ? 'records' : 'a record'} { ${fieldList(r.shape)} }`;
+  if (r.t === 'array') return plural ? 'arrays' : 'an array';
+  return plural ? 'numbers' : 'a number';
+}
+
+/**
+ * `e in xs` (#423): 1 when some element `x` of `xs` has `x == e`. It is typed as `e == x` would be,
+ * for an element `x`, except that every pair `==` refuses is an error here too, worded for `in`: the
+ * left side's type must be the element type, or the result could never be 1.
+ */
+function membership(e: Extract<Expr, { kind: 'bin' }>, left: Resolved, right: Resolved, fail: (message: string, span?: Span) => Resolved, operand: (r: Resolved) => Expr): Resolved {
+  if (right.t === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: right.expr } };
+  if (right.t !== 'array') return fail(`in needs an array on the right, such as [1, 2, 3] or a checkbox group's input; this is ${typeName(right)}`, right.t === 'record' ? right.span : right.expr.span);
+  const element = elementOf(right);
+  const check = equality(left, element);
+  if (check.k === 'unknown' || left.t === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: right.expr } };
+  if (check.k === 'numbers') return { t: 'number', expr: { ...e, left: operand(left), right: right.expr } };
+  if (check.k === 'records') return { t: 'number', expr: { ...e, left: operand(left), right: right.expr, compareSteps: check.steps } };
+  const detail = check.k === 'shape' ? `; ${check.why}` : check.k === 'array' && left.t === 'array' && element.t === 'array' ? '; arrays can\'t be compared with == yet' : '';
+  return fail(`"in" compares ${typeName(left)} with an array of ${typeName(element, true)}; the types can never be equal${detail}`);
+}
+
 function resolve(e: Expr, cx: Context): Resolved {
   const num = (x: Expr): Expr => numeric(resolve(x, cx), cx);
   switch (e.kind) {
@@ -273,26 +329,21 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'not': return { t: 'number', expr: { ...e, arg: num(e.arg) } };
     case 'bin': {
       const left = resolve(e.left, cx), right = resolve(e.right, cx);
-      // Arrays (#376) can't be compared yet; say so once.
-      if ((e.op === '==' || e.op === '!=') && (left.t === 'array' || right.t === 'array')) {
-        cx.problems.push({ severity: 'error', span: e.span, message: `arrays can't be compared with ${e.op} yet; compare numbers such as len(…) or sum(…)` });
+      const fail = (message: string, span = e.span): Resolved => {
+        cx.problems.push({ severity: 'error', span, message });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
-      }
-      // Records compare structurally at run time (#327); their shapes must match.
-      if ((e.op === '==' || e.op === '!=') && (left.t === 'record' || right.t === 'record')) {
-        const fail = (message: string): Resolved => {
-          cx.problems.push({ severity: 'error', span: e.span, message });
-          return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
-        };
-        if (left.t === 'unknown' || right.t === 'unknown')
-          return { t: 'unknown', expr: { ...e, left: left.t === 'record' ? toExpr(left) : left.expr, right: right.t === 'record' ? toExpr(right) : right.expr } };
-        if (left.t !== 'record' || right.t !== 'record') {
-          const r = (left.t === 'record' ? left : right) as Extract<Resolved, { t: 'record' }>;
-          return fail(`${r.label ? `"${r.label}"` : 'a record'} { ${fieldList(r.shape)} } can't be compared with a number`);
-        }
-        const why = sameShape(left.shape, right.shape);
-        if (why) return fail(`records with different fields can't be compared: { ${fieldList(left.shape)} } and { ${fieldList(right.shape)} }; ${why}`);
-        return { t: 'number', expr: { ...e, left: toExpr(left), right: toExpr(right), compareSteps: comparisons(left.shape) } };
+      };
+      const operand = (r: Resolved): Expr => (r.t === 'record' ? toExpr(r) : r.expr);
+      if (e.op === 'in') return membership(e, left, right, fail, operand);
+      if (e.op === '==' || e.op === '!=') {
+        const check = equality(left, right);
+        // Arrays (#376) can't be compared yet; say so once.
+        if (check.k === 'array') return fail(`arrays can't be compared with ${e.op} yet; compare numbers such as len(…) or sum(…)`);
+        if (check.k === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: operand(right) } };
+        // Records compare structurally at run time (#327); their shapes must match.
+        if (check.k === 'kind') return fail(`${check.record.label ? `"${check.record.label}"` : 'a record'} { ${fieldList(check.record.shape)} } can't be compared with a number`);
+        if (check.k === 'shape') return fail(`records with different fields can't be compared: { ${fieldList(check.left)} } and { ${fieldList(check.right)} }; ${check.why}`);
+        if (check.k === 'records') return { t: 'number', expr: { ...e, left: operand(left), right: operand(right), compareSteps: check.steps } };
       }
       return { t: 'number', expr: { ...e, left: numeric(left, cx), right: numeric(right, cx) } };
     }

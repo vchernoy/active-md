@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc: membership mismatch messages inside functions list known concrete record fields or open parameter field requirements, instead of only saying "a record" (#425).
+
 - Docs: explain the required `Session.allInputValues()` member for host implementations and mocks, its numeric-only adapter limits, and the distinction from typed persistence (#412).
 
 - Calc: a newline splitting `not in` outside parentheses reports one clear positioned error and preserves following statements (#425).

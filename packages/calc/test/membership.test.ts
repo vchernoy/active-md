@@ -199,11 +199,21 @@ describe('membership: typing follows ==', () => {
   });
 
   it('refuses the same pairs inside functions, where the types are inferred', () => {
-    expect(onlyError('fn f(r) r.a + ({ b: r } in [1])')).toMatchObject({ message: '"in" compares a record with an array of numbers; the types can never be equal', text: '{ b: r } in [1]' });
-    expect(onlyError('fn f(r) r.a + (r in [1])')).toMatchObject({ message: '"in" compares a record with an array of numbers; the types can never be equal', text: 'r in [1]' });
+    expect(onlyError('fn f(r) r.a + ({ b: r } in [1])')).toMatchObject({ message: '"in" compares a record { b } with an array of numbers; the types can never be equal', text: '{ b: r } in [1]' });
+    expect(onlyError('fn f(r) r.a + (r in [1])')).toMatchObject({ message: '"in" compares a record with "a" with an array of numbers; the types can never be equal', text: 'r in [1]' });
     expect(onlyError('fn f(xs) len(xs) + (xs in [1])')).toMatchObject({ message: '"in" compares an array with an array of numbers; the types can never be equal', text: 'xs in [1]' });
     // A parameter whose type is open takes the element type, as one side of == takes the other's.
     expect(onlyError('fn has(x, ys) x in ys\nv = has({ a: 1 }, [1])')).toMatchObject({ message: 'argument 1 of has is a record { a }, but a number is needed' });
+  });
+
+  it.each([
+    ['fn f(x) { z: x, a: 2 } not in [1]', 'a record { z, a }', 9, '{ z: x, a: 2 } not in [1]'],
+    ['fn f(r) r.z + r.a + (r not in [1])', 'a record with "z", "a"', 22, 'r not in [1]'],
+  ])('describes known record fields in function membership errors: %s', (source, record, column, text) => {
+    expect(onlyError(source)).toEqual({
+      message: `"in" compares ${record} with an array of numbers; the types can never be equal`,
+      line: 1, column, text,
+    });
   });
 
   it.each([

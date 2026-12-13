@@ -198,7 +198,9 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
     costs a step (plus the field comparisons for records), and the first match ends the comparisons. The
     whole array is built before any comparison, so an error in the left side or anywhere in the array
     is the result even when an earlier element matches (`1 in [1, [1, 2][5]]` is the index error).
-  - *Typing:* the right side must be an array ("in needs an array on the right", at the right side). The
+  - *Typing:* the right side must be an array ("in needs an array on the right", at the right side). If its own
+    expression already has a diagnostic, that original positioned error is kept without a cascading membership
+    type error (#425). The
     left side is typed as one side of `==` against an element. Where the two types can never be equal
     (a record or an array against an array of numbers today; records of different shapes once arrays hold
     records) it is a positioned error at the `in`: `"in" compares a record { a } with an array of numbers;

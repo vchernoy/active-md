@@ -5,12 +5,12 @@ import { createSession, parse } from '@vchernoy/calc';
 const source = readFileSync(new URL('../../../examples/free-fall.md', import.meta.url), 'utf8');
 const blocks = [...source.matchAll(/```calc\n([\s\S]*?)\n```/g)].map((m, i) => ({ id: `calc-${i}`, text: m[1]! }));
 
-it('free fall: a 1–1,000 m solar drop agrees with inverse-square gravity', () => {
+it('free fall: a 1–10,000 m solar drop agrees closely with inverse-square gravity', () => {
   const session = createSession(parse(blocks));
   session.set('planet', 5);
   const gm = 1.3271244e20; // m³/s²
   const radius = 695_700_000; // m
-  for (const height of [1, 20, 1000]) {
+  for (const height of [1, 20, 1000, 10_000]) {
     session.set('h', height);
     const v = session.get('v');
     const t = session.get('t');
@@ -19,8 +19,9 @@ it('free fall: a 1–1,000 m solar drop agrees with inverse-square gravity', () 
     const exactSpeed = Math.sqrt(2 * gm * height / (radius * start));
     const angle = Math.atan(Math.sqrt(height / radius));
     const exactTime = start ** 1.5 / Math.sqrt(2 * gm) * (angle + Math.sqrt(radius * height) / start);
-    expect(Math.abs(v.value / exactSpeed - 1)).toBeLessThan(1e-6);
-    expect(Math.abs(t.value / exactTime - 1)).toBeLessThan(2e-6);
+    const toleranceScale = Math.max(1, height / 1000);
+    expect(Math.abs(v.value / exactSpeed - 1)).toBeLessThan(toleranceScale * 1e-6);
+    expect(Math.abs(t.value / exactTime - 1)).toBeLessThan(toleranceScale * 2e-6);
   }
 });
 
@@ -28,6 +29,8 @@ it('free fall: the local Schwarzschild speed agrees with the static observer’s
   const program = parse(blocks);
   expect(program.diagnostics).toEqual([]);
   const session = createSession(program);
+  expect(session.set('startRatio', 0.5)).toBe('enter a number from 1 to 1000');
+  expect(session.get('startRatio')).toEqual({ kind: 'value', value: 10 });
   const get = (name: string) => {
     const result = session.get(name);
     if (result?.kind !== 'value') throw Error(`${name}: ${JSON.stringify(result)}`);
@@ -48,8 +51,8 @@ it('free fall: the local Schwarzschild speed agrees with the static observer’s
       expect(get('schwarzschildRadius') / (mass ?? holeMass)).toBeCloseTo(2.9532500761, 9);
       for (const horizonRatio of [1.001, 1.05, 10]) {
         session.set('horizonRatio', horizonRatio);
-        for (const startRatio of [1, 1.1, 10, 100]) {
-          session.set('startRatio', startRatio);
+        for (const startRatio of [1, 1.1, 10, 100, 1000]) {
+          expect(session.set('startRatio', startRatio)).toBeUndefined();
           const rs = get('schwarzschildRadius');
           const r0 = get('startRadius');
           const r = get('endRadius');
@@ -62,7 +65,10 @@ it('free fall: the local Schwarzschild speed agrees with the static observer’s
           expect(speed).toBeCloseTo(Math.sqrt(1 - 1 / gamma ** 2), 9);
           expect(speed).toBeLessThan(1);
           expect(get('newtonBeta')).toBeLessThanOrEqual(speed);
-          if (startRatio === 1) expect(speed).toBe(0);
+          if (startRatio === 1) {
+            expect([speed, get('newtonBeta'), get('constantBeta')]).toEqual([0, 0, 0]);
+            expect(r0).toBe(r);
+          }
         }
       }
     }

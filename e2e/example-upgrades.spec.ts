@@ -72,8 +72,14 @@ test('free fall: the local relativistic speed and horizon update live', async ({
 
   await finish.fill('1.001'); await finish.press('Enter');
   await expect(finalSpeed).toHaveText('99.944%');
+  await start.fill('0.5'); await start.press('Enter');
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  await expect(finalSpeed).toHaveText('99.944%'); // Keep the prior valid result.
   await start.fill('1'); await start.press('Enter');
+  await expect(start).not.toHaveAttribute('aria-invalid', 'true');
   await expect(finalSpeed).toHaveText('0.000%');
+  await expect(doc.locator('output[data-active-value="newtonBeta"]')).toHaveText('0.000%');
+  await expect(doc.locator('output[data-active-value="constantBeta"]')).toHaveText('0.000%');
   await expect(shortcut).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

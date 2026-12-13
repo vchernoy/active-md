@@ -62,7 +62,7 @@ $$ v = g \cdot t \approx {{v | fixed:1}}\,\text{m/s} $$
 
 :::when[planet == sunPlace]
 Solar gravity is about :value[sun]{format=fixed:1} m/s² at the photosphere (the Sun's visible surface).
-Over a 1 km drop it changes by less than 0.0003%, so constant gravity works well here.
+Over a 10 km drop it changes by less than 0.003%, so constant gravity works well here.
 This is a vacuum calculation: the Sun has no solid ground, and we ignore gas and heat.
 :::
 
@@ -87,7 +87,7 @@ whiteBody = 3
 brownBody = 4
 
 input body = neutronBody in sunBody..brownBody
-input startRatio = 10 in 0.00001..1000
+input startRatio = 10 in 1..1000
 input holeMass = 10 in 1..10000000000      // solar masses
 input horizonRatio = 1.05 in 1.001..10    // final radius / Schwarzschild radius
 
@@ -141,7 +141,7 @@ The event horizon is at **:value[schwarzschildRadius]{format=fixed:2} km** from 
 Start at :edit[Start radius divided by final radius]{input=startRatio step=0.01 format=fixed:3} × the final radius.
 
 Mass: :value[bodyMass] solar masses. Start: :value[startRadius]{format=fixed:2} km. Finish: :value[endRadius]{format=fixed:2} km.
-Both distances are radii from the center.
+Both distances are radii from the center. A ratio of 1 means no drop; use a value above 1 to start farther out.
 
 **Final speed (general relativity): :value[c * relBeta]{format=fixed:1} km/s, or :value[relBeta]{format=percent:3} of light speed.**
 This is what an observer hovering at the finish would measure as the stone passes.

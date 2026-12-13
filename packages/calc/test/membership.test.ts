@@ -120,6 +120,24 @@ describe('membership: existing uses of "in" are unchanged', () => {
     expect(p.inputs.map(i => [i.default, i.range])).toEqual([[1, { min: 0, max: 1 }], [1, { min: 0, max: 1 }]]);
   });
 
+  it.each([
+    ['1 in [1]', 1], ['2 not in [1]', 1], ['1 in []', 0], ['1\n  in [1]', 1],
+  ])('reads membership in an input if condition: %s', (condition, expected) => {
+    const p = program(`input x = if ${condition} then 1 else 0 in 0..1\ninput outside = 2 in 0..3`);
+    expect(p.diagnostics).toEqual([]);
+    expect(p.inputs.map(i => [i.default, i.range])).toEqual([[expected, { min: 0, max: 1 }], [2, { min: 0, max: 3 }]]);
+  });
+
+  it('reads membership in an else-if input condition and preserves its final range', () => {
+    const p = program('input x = if 0 then 0 else if 2 in [2] then 1 else 0 in 0..1');
+    expect(p.diagnostics).toEqual([]);
+    expect(p.inputs[0]).toMatchObject({ default: 1, range: { min: 0, max: 1 } });
+  });
+
+  it('keeps a positioned type error for membership in an input if condition', () => {
+    expect(onlyError('input x = if 1 in 2 then 1 else 0 in 0..1')).toMatchObject({ message: expect.stringContaining('in needs an array on the right'), line: 1, column: 19, text: '2' });
+  });
+
   it('still reports an input range that is not one', () => {
     expect(onlyError('input x = 5 in [1, 2]').message).toBe('expected ".."');
   });

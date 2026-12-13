@@ -212,6 +212,7 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
     (a number today), so `has({ a: 1 }, [1])` is an error at the call.
   - *Parsing:* after `input x = …`, a top-level `in` still starts the range (`input x = 5 in 0..10`,
     `input extras = [10] in 0..100`); inside brackets it is membership again (`input b = (2 in [1, 2]) in 0..1`).
+    Between `if` and `then`, it also means membership: `input b = if 2 in [1, 2] then 1 else 0 in 0..1` (#425).
     After `for`, `in` still follows the loop's name. `not in` keeps its two words on one line; a line starting with
     `in` or `not in` continues the expression above, like any other binary operator.
 

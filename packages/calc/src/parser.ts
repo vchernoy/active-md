@@ -176,7 +176,7 @@ class ExprParser {
     this.noIn = true;
     try { return this.expr(); } finally { this.noIn = false; }
   }
-  /** Read inside brackets, where `in` is always the membership operator again (#423). */
+  /** A delimited subexpression (brackets or an if condition): `in` means membership, not an input range. */
   private bracketed<R>(read: () => R): R {
     const saved = this.noIn;
     this.noIn = false;
@@ -349,7 +349,7 @@ class ExprParser {
     const args: Expr[] = [];
     for (;;) {
       const open = this.peek();
-      const cond = first ?? this.expr(0, depth + 1);
+      const cond = first ?? this.bracketed(() => this.expr(0, depth + 1));
       first = undefined;
       this.continueIf(n => this.isWord(n, 'then'));
       const then = this.next();

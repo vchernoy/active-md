@@ -344,6 +344,9 @@ export function remarkActive(options: ActiveOptions = {}) {
         container(node);
         return undefined;
       }
+      if (node.name === 'checkbox' && node.type !== 'containerDirective') {
+        report({ message: 'checkbox controls need the :::checkbox container form with ::option children', severity: 'warning' }, at(node));
+      }
       // Anything else (":30" in "10:30" is not a directive, but "Note:this" is) goes back to its source text.
       return restoreSource(node, parent, index);
     }

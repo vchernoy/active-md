@@ -60,3 +60,20 @@ it('reports hidden quiz displays before pruning and without manifest opt-in', ()
     expect(result.html).not.toContain('data-active-value');
   }
 });
+
+
+it.each(['good', 'bad'])('reports array-input reads in quiz value %s conditions', key => {
+  const question = ':::question{type=number}\nShown :value[1]{' + key + '="total > 60"}\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n';
+  for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + question, options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 7, column: 7, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('allows array-dependent value tone outside questions and numeric tone inside them', () => {
+  const result = renderActive(calc + ':value[1]{good="len(extras) > 0"}\n\n:::question{type=number}\nShown :value[1]{good="1" bad="0"}\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html).toContain('active-tone-good');
+});

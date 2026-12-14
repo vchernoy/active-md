@@ -669,6 +669,10 @@ in brackets (#85/#87, not the accessible-only bracket names of `:edit`/`:slider`
   restored by the browser's form-state restoration (as when a page comes back from history) is adopted unless the
   host restored one. `destroy()` removes the
   listeners and messages.
+- **Quiz questions.** Quiz snapshots remain numeric-only. A checkbox bound to an array input inside a
+  question receives a positioned quiz-question error before hidden-content pruning or source restoration
+  (#412). Its constant labels are not independent live display reads. Checkbox groups outside questions
+  can still coexist with numeric quizzes.
 - **Not in this part.** A `bool` toggle for one independent flag, string option values, binding-local reset and
   typed host persistence.
 

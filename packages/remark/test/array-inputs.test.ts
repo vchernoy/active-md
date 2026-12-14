@@ -739,3 +739,27 @@ it.each(numericControlLabels)('preserves constant numeric %s label diagnostics',
     if ('quizManifest' in options && !outside.messages.some(message => message.severity === 'error')) expect(result.quiz?.groups).toHaveLength(1);
   }
 });
+
+
+it.each([
+  [false, false], [false, true], [true, false], [true, true],
+])('reports checkbox bindings before pruning (hidden=%s, optionLabel=%s)', (hidden, optionLabel) => {
+  for (const options of [{}, { quizManifest: true }]) for (const title of ['Extras', ':value[total]']) {
+    const control = ':::checkbox[' + (optionLabel ? 'Extras' : title) + ']{input=extras}\n::option[' + (optionLabel ? title : 'Ten') + ']{value=10}\n::option[Twenty]{value=20}\n:::\n';
+    const question = '::::question{type=number}\n' + control + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' + question + ':::::\n' : question), options);
+    const errors = result.messages.filter(message => message.severity === 'error');
+    expect(errors).toEqual([expect.objectContaining({ line: hidden ? 8 : 7, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+    const native = renderActive(calc + (hidden ? ':::::when[0]\n' + control + ':::::\n' : control));
+    const warnings = (messages: typeof result.messages) => messages.filter(message => message.severity !== 'error').map(message => message.message);
+    expect(warnings(result.messages)).toEqual('quizManifest' in options ? warnings(native.messages) : []);
+  }
+});
+
+it('keeps checkbox controls outside questions usable alongside a numeric quiz', () => {
+  const result = renderActive(calc + ':::checkbox[Extras]{input=extras}\n::option[Ten]{value=10}\n::option[Twenty]{value=20}\n:::\n\n::::question{type=number}\nWhat is two?\n\n:answer[2]\n::::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.html).toContain('active-input-checkbox');
+  expect(result.quiz?.groups).toHaveLength(1);
+});

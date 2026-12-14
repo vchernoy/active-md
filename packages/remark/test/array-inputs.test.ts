@@ -714,3 +714,28 @@ it.each(constantVisualLabels)('preserves constant %s diagnostics rather than wal
     if ('quizManifest' in options && !outside.messages.some(message => message.severity === 'error')) expect(result.quiz?.groups).toHaveLength(1);
   }
 });
+
+const numericControlLabels = [
+  ['leaf edit', (label: string) => '::edit[' + label + ']{input=n}\n'],
+  ['inline edit', (label: string) => ':edit[' + label + ']{input=n}\n'],
+  ['leaf slider', (label: string) => '::slider[' + label + ']{input=n}\n'],
+  ['inline slider', (label: string) => ':slider[' + label + ']{input=n}\n'],
+  ['radio title', (label: string) => ':::radio[' + label + ']{input=n}\n::option[A]{value=1}\n::option[B]{value=2}\n:::\n'],
+  ['select title', (label: string) => ':::select[' + label + ']{input=n}\n::option[A]{value=1}\n::option[B]{value=2}\n:::\n'],
+  ['radio option', (label: string) => ':::radio[Choice]{input=n}\n::option[' + label + ']{value=1}\n::option[B]{value=2}\n:::\n'],
+  ['select option', (label: string) => ':::select[Choice]{input=n}\n::option[' + label + ']{value=1}\n::option[B]{value=2}\n:::\n'],
+] as const;
+
+it.each(numericControlLabels)('preserves constant numeric %s label diagnostics', (_name, control) => {
+  const base = calc.replace('total = 50 + sum(extras)', 'total = 50 + sum(extras)\ninput n = 1 in 0..2');
+  for (const label of [':value[total]', ':other[:value[total]]', '$\\{{len(extras)}}$', '${{len(extras)}}$']) for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const content = control(label);
+    const wrap = (body: string) => hidden ? ':::::when[0]\n' + body + ':::::\n' : body;
+    const outside = renderActive(base + wrap(content));
+    const result = renderActive(base + wrap('::::question{type=number}\n' + content + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n'), options);
+    const diagnostics = (messages: typeof result.messages) => messages.map(({ severity, message }) => ({ severity, message }));
+    expect(diagnostics(result.messages), label).toEqual('quizManifest' in options ? diagnostics(outside.messages) : []);
+    expect(result.messages.every(message => !message.message.includes('quiz question:')), label).toBe(true);
+    if ('quizManifest' in options && !outside.messages.some(message => message.severity === 'error')) expect(result.quiz?.groups).toHaveLength(1);
+  }
+});

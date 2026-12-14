@@ -209,12 +209,17 @@ export function remarkActive(options: ActiveOptions = {}) {
         && ['pie', 'line', 'bars'].includes((parent as ContainerDirective).name)) {
         if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;
       } else if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
-        && ['table', 'numberline', 'flow'].includes((parent as ContainerDirective).name)) {
+        && ['table', 'numberline', 'flow', 'radio', 'select'].includes((parent as ContainerDirective).name)) {
         // These titles use constant-label rendering, not child math/directives.
         return index + 1;
       } else if (node.type === 'leafDirective' && node.name === 'col'
         && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'table') {
         // Table headers are constant labels; their cells were checked at the container.
+        return index + 1;
+      } else if (node.type === 'leafDirective' && node.name === 'option' && parent.type === 'containerDirective'
+        && ['radio', 'select'].includes((parent as ContainerDirective).name)) {
+        return index + 1;
+      } else if ((node.type === 'leafDirective' || node.type === 'textDirective') && (node.name === 'edit' || node.name === 'slider')) {
         return index + 1;
       } else if (node.type === 'textDirective' && node.name === 'value') {
         checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);

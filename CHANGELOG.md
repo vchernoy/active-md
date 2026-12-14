@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: mixed inline-`:value`/placeholder labels in explicit quiz pie/bar charts now report array-input reads before hidden pruning, while preserving literal child markup and invalid-label behavior (#412).
+
 - Calc: `fold s = init for x in xs do E` gives the final state of a loop over an array, and `scan …` the array of states after each element, as syntax rather than functions that take a lambda. The state is a number in this version; `fold` and `scan` stay usable as names (#451).
 
 - Remark: plain placeholder labels/titles in explicit pie/bar charts inside quiz questions report positioned array-input dependency errors, including derived reads and hidden charts. Escapes and child-math literals match the renderer (#412).

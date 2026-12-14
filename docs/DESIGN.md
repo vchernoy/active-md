@@ -376,7 +376,8 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   placeholders are checked with local `row` scope; nested math/directive syntax stays literal. Generated
   table headers, segment labels and constant table/number-line/flow titles retain their constant-label diagnostics;
   inactive child bindings are not quiz display reads. Constant point/range, meter/grid and shape labels follow
-  the same rule after their live attributes are checked. Generated table/bar/line `from`, `next` and `until`
+  the same rule after their live attributes are checked. Numeric edit/slider labels and radio/select titles/options
+  also keep constant-label semantics, including inactive nested bindings. Generated table/bar/line `from`, `next` and `until`
   expressions, table-column values, bar/segment `value=`/`show=` and line-series values/`x=` use the same dependency check with their local `row` scope.
   A chain dependency is reported once at the container; otherwise array-dependent cells are reported at their column/bar/segment/series (`x=` at its line container). The runtime leaves any group whose questions read
   array inputs inert.

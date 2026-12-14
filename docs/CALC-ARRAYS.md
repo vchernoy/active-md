@@ -120,6 +120,11 @@ Comparison follows question 7:
 
 ## Lambdas stay second-class
 
+> **Update (#451):** accumulation is now proposed as syntax, without functions as values:
+> `fold acc = 0 for x in xs do acc + x` and `scan acc = 0 for x in xs do acc + x`, alongside `for`,
+> which already covers map and filter. See [CALC-LOOPS.md](CALC-LOOPS.md). The lambda-based
+> built-ins below stay a research direction only if higher-order functions are wanted later.
+
 Applying a function to each element is only checkable if the analysis knows which function is
 applied. So:
 

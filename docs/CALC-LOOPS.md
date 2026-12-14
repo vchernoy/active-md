@@ -1,0 +1,168 @@
+# Calc loops: `fold` and `scan` as syntax
+
+Status: **proposal** (#451). This note records a decision on how calc gets accumulation (reduce /
+fold, and Python's `itertools.accumulate`) **without functions as values**, and specifies the first
+slice to implement.
+
+## The problem
+
+Calc has arrays of numbers (0.23.0, [CALC-ARRAYS.md](CALC-ARRAYS.md)): `range`, `for x in xs do e`
+(map), `for x in xs if c then e` (filter), and the fixed reductions `sum`, `len`, `mean`, `min`,
+`max`. It has no way to carry a value from one element to the next. So these can't be written:
+
+- a running balance, as an array: deposits, interest and withdrawals, year by year;
+- a final value that depends on every step in a non-linear way: a balance with withdrawals that
+  can't go below 0, so "did the money last 30 years?";
+- a running maximum or a drawdown without an O(n²) nested loop.
+
+Generated rows (`from`, `next`, `until` on `:::table`, `:::bars` and `:::line`, #365) already carry
+a state from row to row, but only inside a control: calc can't use the result, so a page can show a
+balance per year but can't count "in how many historical periods did the balance stay above 0".
+
+## Decision: no functions as values
+
+`map`, `filter`, `reduce`, `scan` and `accumulate` are usually library functions that take a
+function argument. Supporting that properly means a function type, lambdas, and rules for storing,
+returning and choosing functions, with type checking of every function passed (CALC-ARRAYS,
+"Lambdas stay second-class"). Calc doesn't need that today:
+
+- `for` already covers **map** and **filter** as syntax: its body is an ordinary expression that
+  sees the element's name and the names around it. Nothing is passed anywhere.
+- **Fold** and **scan** can be syntax the same way: a loop with a named state, whose step is an
+  ordinary expression that sees the state and the element.
+
+So calc keeps its current function rules: functions are defined at the top level, called by name,
+and never passed, stored or returned. There is no function type, no lambda, and type inference
+still sees only numbers, records and arrays of numbers. This supersedes the lambda-based
+`map`/`filter`/`reduce`/`scan` built-ins proposed in DESIGN §4.8 and CALC-ARRAYS; those notes now
+point here.
+
+If higher-order functions are wanted later, they can be defined on top of these forms
+(`map(xs, f)` is `for x in xs do f(x)`, `reduce(xs, f, z)` is `fold a = z for x in xs do f(a, x)`),
+and the only new decision is how `f` is passed. Nothing built here would need to be undone.
+
+## The first slice
+
+```calc
+xs = [1, 2, 3]
+total   = fold acc = 0 for x in xs do acc + x         // 6
+running = scan acc = 0 for x in xs do acc + x         // [1, 3, 6]
+
+// Did a 4% real withdrawal last 30 years from a given start year?
+fn lasted(start) {
+  left = fold bal = 1 for y in range(start, start + 29) do max(0, bal * growth(y) - 0.04)
+  if left > 0 then 1 else 0
+}
+ok = sum(for s in starts do lasted(s))
+```
+
+### Syntax
+
+```
+LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
+```
+
+- `fold` and `scan` start a loop only when they are followed, on the same line, by a name and then
+  `=` (not `==`). Everywhere else they are ordinary names, like `sum` and `range`, so existing
+  documents that use `fold` or `scan` as a name keep working and the words are not reserved.
+- The first name is the **state** and the expression after `=` its **initial value**. The second
+  name is the **element**, and the expression after `in` the **source** array.
+- `do` is required before the step. The step (the **body**) is any expression, including a
+  `{ … }` block and `if … then … else …`, and extends to the end of the expression, like a `for`
+  body or an else-branch.
+- A statement continues across a newline before `for`, `in` and `do`, as it does for `for` (#361),
+  so a long loop can be split over lines:
+
+  ```calc
+  balance = fold bal = start
+            for y in range(1, years)
+            do bal * (1 + rate / 100) + deposit
+  ```
+
+### Meaning
+
+- The initial value and the source are evaluated once, outside the loop, in the enclosing scope.
+- The state starts at the initial value. For each element of the source, in order, the body is
+  evaluated with the state and the element bound, and its value becomes the new state.
+- **`fold`** is the final state: a number. With an empty source it is the initial value.
+- **`scan`** is the array of the states after each step: element `i` is the state after element
+  `i` of the source, so `len(scan …) == len(source)` and the two line up for indexing. The initial
+  value is not included (it is known: it is the initial value). With an empty source it is `[]`.
+- The state and the element are visible only in the body. The state's name and the element's name
+  must differ. Neither may be a reserved word or a built-in function, as for every local.
+- Evaluation is strict and in order. An error in any step is the loop's error, as an error in any
+  element is a `for`'s error.
+
+### Types (this slice)
+
+- The initial value, the state, the element and the body are **numbers**. A record or array
+  initial value or body is a positioned error that says so ("fold's state is a number in this
+  version").
+- The source is an array of numbers, as for `for`.
+- `fold` is a number, `scan` an array of numbers. Both work wherever a number or an array works
+  today: document definitions, block locals, function bodies, `if` branches, `:value`, charts.
+
+### Limits
+
+- Each element costs one evaluation step plus the body's steps, as for `for`. The static cost
+  estimate counts `len(source) × (1 + cost(body))`, with the source's length known for a literal
+  and taken as the array limit (10,000) otherwise, exactly as for `for`.
+- A `scan` result is an array, so it has at most 10,000 elements; it can't be longer than its
+  source.
+- Nesting counts toward the expression depth limit like any other node.
+
+### Not in this slice
+
+- **A record state.** A loop that carries several values (`{ bal, broke, year }`) needs records to
+  exist at run time at the top level: today records are resolved statically there (records.ts),
+  which a loop-carried value can't be. Many cases fit one number (a balance floored at 0 already
+  says whether the money lasted). A record state, and `scan … yield expr` to pick the number kept
+  per step, are the next slice.
+- **`while`.** A loop driven only by a condition has no array to bound it, so the static cost
+  estimate can't bound it and a mistake could run to the step budget on every input change.
+  `for i in range(0, n)` covers bounded iteration, and an early stop can be written by keeping the
+  state once it is done (`if bal <= 0 then bal else …`). An expression form such as
+  `fold s = init while cond do step` (never a statement that reassigns names, which would break
+  "a name has one value") stays possible later, with an explicit bound.
+- **A filter** (`for x in xs if c`) and the missing else-branch that skips an element. In a fold
+  every element must give a state; write the condition in the body
+  (`if c then acc + x else acc`).
+- **Including the initial value in `scan`**, as Python's `accumulate(…, initial=…)` does. Not
+  needed for alignment with the source; can be an option later.
+- **`rows=` on tables and charts.** Generated rows keep `from`/`next`/`until`; a `scan` result can
+  be read in a row with `running[row.i]`.
+
+## Implementation notes
+
+One new expression kind, handled everywhere `for` is:
+
+```ts
+| { kind: 'loop'; mode: 'fold' | 'scan'; state: string; stateSpan: Span; init: Expr;
+    name: string; nameSpan: Span; source: Expr; body: Expr; span: Span }
+```
+
+- **parser.ts:** the atom `fold`/`scan` followed by `name =`; the reference check (both names in
+  one scope around the body only; a clear error when they are equal; the unknown-name hint names
+  the loop); `bind`; constant substitution with both names bound; `checkSkips` (the body is read
+  with `for`-body skipping turned off, so an `if` without `else` in it is the ordinary error).
+- **records.ts / infer.ts:** initial value and body numbers, source an array, both names numbers
+  in the body; the result a number or an array.
+- **simplify.ts:** nesting, cost, array length (`scan` = its source's), children, free references
+  (both names bound in the body), and the simplifier visiting the body with both names local.
+- **evaluate.ts:** as above, charging one step per element.
+
+No other package switches on expression kinds, so remark and runtime need no change.
+
+## Tests
+
+- Values: sums, products, running balances, an empty source (`fold` → initial, `scan` → `[]`),
+  a loop over `range` whose length comes from an input, nested loops, a loop in a function body
+  and in a block, `scan` indexed and passed to `sum`/`len`.
+- Scope: the state and element aren't visible outside the body, the initial value and source can't
+  see them, equal names are an error, a local of the same name outside is shadowed in the body.
+- Types: a record or array initial value or body is an error; a non-array source is an error.
+- Names: `fold` and `scan` still work as ordinary names and as user function names.
+- Limits: the cost estimate and the step budget stop a loop over 10,000 elements with a costly body;
+  a `scan` result counts toward the array limit.
+- Newlines: a loop split before `for`, `in` and `do`.
+- An error in one step is the loop's error, and `session.get` reports it at the step's position.

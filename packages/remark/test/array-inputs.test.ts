@@ -763,3 +763,16 @@ it('keeps checkbox controls outside questions usable alongside a numeric quiz', 
   expect(result.html).toContain('active-input-checkbox');
   expect(result.quiz?.groups).toHaveLength(1);
 });
+
+
+it.each([':radio', '::radio'])('preserves unsupported %s literal labels inside quiz questions', form => {
+  for (const label of [':value[total]', '${{len(extras)}}$']) for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const content = form + '[' + label + ']{input=n}\n';
+    const wrap = (body: string) => hidden ? ':::::when[0]\n' + body + ':::::\n' : body;
+    const outside = renderActive(calc + wrap(content));
+    const result = renderActive(calc + wrap('::::question{type=number}\n' + content + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n'), options);
+    const diagnostics = (messages: typeof result.messages) => messages.map(({ severity, message }) => ({ severity, message }));
+    expect(diagnostics(result.messages)).toEqual('quizManifest' in options ? diagnostics(outside.messages) : []);
+    if ('quizManifest' in options && !hidden) expect(result.quiz?.groups).toHaveLength(1);
+  }
+});

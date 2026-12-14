@@ -171,6 +171,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     // Check original question content before source restoration or hidden-branch pruning.
     walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
+      if ((node.type === 'textDirective' || node.type === 'leafDirective') && node.name === 'radio') return index + 1;
       if (node.type === 'containerDirective' && node.name === 'checkbox') {
         const name = controlName(node);
         if (arrayInputNames.has(name)) checkQuizDisplay(node, new Set([name]));
@@ -509,8 +510,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         container(node);
         return undefined;
       }
-      if (node.name === 'checkbox' && node.type !== 'containerDirective') {
-        report({ message: 'checkbox controls need the :::checkbox container form with ::option children', severity: 'warning' }, at(node));
+      if ((node.name === 'checkbox' || node.name === 'radio') && node.type !== 'containerDirective') {
+        report({ message: `${node.name} controls need the :::${node.name} container form with ::option children`, severity: 'warning' }, at(node));
       }
       // Anything else (":30" in "10:30" is not a directive, but "Note:this" is) goes back to its source text.
       return restoreSource(node, parent, index);

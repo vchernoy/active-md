@@ -171,6 +171,14 @@ export function remarkActive(options: ActiveOptions = {}) {
     // Check original question content before source restoration or hidden-branch pruning.
     walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
+      if (node.type === 'containerDirective' && ['table', 'bars', 'line'].includes(node.name)) {
+        const { from, next, until } = node.attributes ?? {};
+        if (typeof from === 'string' && from.trim() && typeof next === 'string' && next.trim()
+          && (until === undefined || (typeof until === 'string' && until.trim()))) {
+          const rows = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: [] });
+          if (!rows.problems.length) checkQuizDisplay(node, rows.deps);
+        }
+      }
       if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
         && ['pie', 'line', 'bars'].includes((parent as ContainerDirective).name)) {
         if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;

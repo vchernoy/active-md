@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: quiz questions diagnose array-input dependencies in generated table/bar/line `from`, `next` and `until` chains before hidden pruning, preserving local `row` scope (#412).
+
 - Remark: generated bar-chart titles in quiz questions report array-input dependency errors before hidden pruning, with the same label parsing as explicit charts (#412).
 
 - Remark: line titles and series labels in quiz questions report positioned array-input dependency errors, including mixed inline values and hidden charts (#412).

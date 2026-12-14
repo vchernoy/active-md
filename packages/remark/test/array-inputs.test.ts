@@ -496,3 +496,45 @@ it.each([':value[total] {{1 | nonsense}}', '{{1 | nonsense}} :value[total]'])('p
     expect(result.messages[0]!.message).toContain('chart label: unknown format');
   }
 });
+
+const generatorViews = [
+  ['table', '::col[Row]{value=row}'],
+  ['bars', '::bar[Row {{row}}]{value=row}'],
+  ['line', '::series[Row]{value=row}'],
+] as const;
+
+it.each(generatorViews)('checks quiz %s generator-chain dependencies before pruning', (name, child) => {
+  const chains = [
+    'from="len(extras)" next="row + 1" limit=2',
+    'from="total - 80" next="row + 1" limit=2',
+    'from=0 next="row + len(extras)" limit=2',
+    'from=0 next="row + total - 79" limit=2',
+    'from=0 next="row + 1" until="row >= len(extras)" limit=3',
+    'from=0 next="row + 1" until="row >= total - 78" limit=3',
+  ];
+  for (const chain of chains) for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const question = '::::question{type=number}\n:::' + name + '[Rows]{' + chain + '}\n' + child + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), options);
+    expect(result.messages, chain).toEqual([expect.objectContaining({ line: 7 + Number(hidden), column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it.each(generatorViews)('allows %s array-dependent chains outside quizzes and scoped numeric chains inside', (name, child) => {
+  const view = (from: string) => ':::' + name + '[Rows]{from="' + from + '" next="row + 1" limit=2}\n' + child + '\n:::\n';
+  const result = renderActive(calc + view('len(extras)') + '\n::::question{type=number}\n' + view('0') + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+});
+
+it.each(generatorViews)('keeps %s row scope separate from a global array input and preserves invalid chains', (name, child) => {
+  const question = (next: string) => '::::question{type=number}\n:::' + name + '[Rows]{from=0 next="' + next + '" limit=2}\n' + child + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const shadowed = renderActive('```calc\ninput row = [1, 2]\n```\n\n' + question('row + 1'), { quizManifest: true });
+  expect(shadowed.messages).toEqual([expect.objectContaining({ severity: 'warning', message: expect.stringContaining('the document defines "row"') })]);
+  expect(shadowed.quiz?.groups).toHaveLength(1);
+  for (const hidden of [false, true]) {
+    const invalid = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question('row.nope + len(extras)') + (hidden ? ':::::\n' : ''), { quizManifest: true });
+    expect(invalid.messages).toHaveLength(hidden ? 0 : 1);
+    for (const message of invalid.messages) expect(message.message).not.toContain('quiz question:');
+  }
+});

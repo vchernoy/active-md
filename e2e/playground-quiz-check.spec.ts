@@ -21,6 +21,8 @@ test('a reader starts and checks a quiz, sees the score and per-question feedbac
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(quiz);
+  // The debounced quiz check reveals a header control and can move View.
+  await expect(page.locator('#share-quiz-label')).toBeVisible();
   await expect(page.locator('#problems-title')).toHaveText('No problems');
   await page.locator('#mode-view').click();
   const doc = page.locator('#doc');
@@ -60,6 +62,8 @@ test('a seeded quiz draws its variant at Start and a new one on Retake (#48, #30
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(seeded);
+  // The debounced quiz check reveals a header control and can move View.
+  await expect(page.locator('#share-quiz-label')).toBeVisible();
   await expect(page.locator('#problems-title')).toHaveText('No problems');
   await page.locator('#mode-view').click();
   const doc = page.locator('#doc');
@@ -91,6 +95,8 @@ test('a share link can carry the same questions and answers, checked or not, onl
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(seeded);
+  // The debounced quiz check reveals a header control and can move View.
+  await expect(page.locator('#share-quiz-label')).toBeVisible();
   await page.locator('#mode-view').click();
   const doc = page.locator('#doc');
   const outputs = doc.getByRole('group', { name: 'Question 1' }).locator('output');
@@ -143,6 +149,8 @@ test('quiz-sharing consent survives a view switch but resets for new source (#33
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(quiz);
+  // The debounced quiz check reveals a header control and can move View.
+  await expect(page.locator('#share-quiz-label')).toBeVisible();
   await page.locator('#mode-view').click();
   await page.locator('#doc').getByRole('button', { name: 'Start' }).click();
   await page.locator('#doc').getByRole('textbox', { name: 'Your answer' }).fill('12');

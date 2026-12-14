@@ -373,9 +373,9 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   it, with escaped placeholders and literal nested syntax treated as in the flow renderer. `{{…}}` labels
   in explicit pie/bar charts, all pie/bar/line titles and line-series labels are checked too, including text around inline `:value` spans. Only
   valid inline values participate; other child markup remains literal, matching the renderer. Row-scoped generated
-  labels and bar values remain separate follow-ups. Generated table/bar/line `from`, `next` and `until`
-  expressions, table-column values and line-series values/`x=` use the same dependency check with their local `row` scope.
-  A chain dependency is reported once at the container; otherwise array-dependent table cells and line series are reported at their columns/series (`x=` at its line container). The runtime leaves any group whose questions read
+  labels remain separate follow-ups. Generated table/bar/line `from`, `next` and `until`
+  expressions, table-column values, bar/segment `value=`/`show=` and line-series values/`x=` use the same dependency check with their local `row` scope.
+  A chain dependency is reported once at the container; otherwise array-dependent cells are reported at their column/bar/segment/series (`x=` at its line container). The runtime leaves any group whose questions read
   array inputs inert.
 - **Controls.** Numeric controls (`:edit`, `:slider`, `:input`, radio, select) bound to an array input are
   positioned errors; its control is the checkbox group (§6, "Checkbox groups").

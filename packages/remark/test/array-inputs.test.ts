@@ -608,3 +608,43 @@ it.each(['x', 'value'])('preserves invalid line %s behavior', part => {
     for (const message of result.messages) expect(message.message).not.toContain('quiz question:');
   }
 });
+
+it.each([
+  ['from=0 next="row + 1"', '::bar[A]{value="row + len(extras)"}', 8],
+  ['from=0 next="row + 1"', '::bar[A]{value=1 show="row < len(extras)"}', 8],
+  ['from=0 next="row + 1"', '::bar[A]\n::segment[S]{value="row + total"}', 9],
+  ['from=0 next="row + 1"', '::bar[A]\n::segment[S]{value=1 show="row < total"}', 9],
+  ['from="{ v: 0 }" next="row with { v: row.v + 1 }"', '::bar[A]{value="row.v + total"}', 8],
+])('checks scoped quiz bar cells: %s / %s', (chain, children, line) => {
+  const question = '::::question{type=number}\n:::bars[Rows]{' + chain + ' limit=2}\n' + children + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: line + Number(hidden), column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it.each([
+  '::bar[A]{value=row}',
+  '::bar[A]{value=1 show="row >= 0"}',
+  '::bar[A]\n::segment[S]{value=row}',
+  '::bar[A]\n::segment[S]{value=1 show="row >= 0"}',
+])('keeps generated bar row scope separate from a global array: %s', children => {
+  const result = renderActive('```calc\ninput row = [1, 2]\n```\n\n::::question{type=number}\n:::bars[Rows]{from=0 next="row + 1" limit=2}\n' + children + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ severity: 'warning', message: expect.stringContaining('the document defines "row"') })]);
+  expect(result.quiz?.groups).toHaveLength(1);
+});
+
+it('keeps one generated bar chain diagnostic for dependent value/show cells', () => {
+  const result = renderActive(calc + '::::question{type=number}\n:::bars[Rows]{from="len(extras)" next="row + 1" limit=2}\n::bar[A]{value="row + total" show="len(extras) > 0"}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n');
+  expect(result.messages).toEqual([expect.objectContaining({ line: 7, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+});
+
+it.each(['::bar[A]{value="row.nope + len(extras)"}', '::bar[A]\n::segment[S]{value=1 show="row.nope + len(extras)"}'])('preserves invalid generated bar cells: %s', children => {
+  const question = '::::question{type=number}\n:::bars[Rows]{from=0 next="row + 1" limit=2}\n' + children + '\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), { quizManifest: true });
+    expect(result.messages).toHaveLength(hidden ? 0 : 1);
+    for (const message of result.messages) expect(message.message).not.toContain('quiz question:');
+  }
+});

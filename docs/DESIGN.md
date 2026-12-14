@@ -650,6 +650,7 @@ edits an array input (§4.8, "Array inputs"). Syntax follows radio and select: v
 in brackets (#85/#87, not the accessible-only bracket names of `:edit`/`:slider` from #89), the binding in
 `input=`, option values as constants, and `{{value}}` in an option label. Unsupported `:checkbox` and
 `::checkbox` forms stay literal text and receive a positioned warning pointing to the container form (#412).
+Their literal labels do not run nested value directives or math bindings, including inside quiz questions.
 
 - **Markup.** `fieldset.active-input-checkbox[data-active-input]` with a `legend` and, per option, a `label` that
   wraps `input type=checkbox value=N` and the label text. The default's members are rendered `checked`. No

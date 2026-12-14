@@ -171,7 +171,8 @@ export function remarkActive(options: ActiveOptions = {}) {
     // Check original question content before source restoration or hidden-branch pruning.
     walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
-      if ((node.type === 'textDirective' || node.type === 'leafDirective') && node.name === 'radio') return index + 1;
+      if ((node.type === 'textDirective' || node.type === 'leafDirective')
+        && (node.name === 'radio' || node.name === 'checkbox')) return index + 1;
       if (node.type === 'containerDirective' && node.name === 'checkbox') {
         const name = controlName(node);
         if (arrayInputNames.has(name)) checkQuizDisplay(node, new Set([name]));

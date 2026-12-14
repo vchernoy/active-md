@@ -765,8 +765,8 @@ it('keeps checkbox controls outside questions usable alongside a numeric quiz', 
 });
 
 
-it.each([':radio', '::radio'])('preserves unsupported %s literal labels inside quiz questions', form => {
-  for (const label of [':value[total]', '${{len(extras)}}$']) for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+it.each([':radio', '::radio', ':checkbox', '::checkbox'])('preserves unsupported %s literal labels inside quiz questions', form => {
+  for (const label of [':value[total]', ':other[:value[total]]', '${{len(extras)}}$']) for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
     const content = form + '[' + label + ']{input=n}\n';
     const wrap = (body: string) => hidden ? ':::::when[0]\n' + body + ':::::\n' : body;
     const outside = renderActive(calc + wrap(content));

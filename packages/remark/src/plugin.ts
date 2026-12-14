@@ -171,6 +171,12 @@ export function remarkActive(options: ActiveOptions = {}) {
     // Check original question content before source restoration or hidden-branch pruning.
     walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
+      if (node.type === 'containerDirective' && node.name === 'checkbox') {
+        const name = controlName(node);
+        if (arrayInputNames.has(name)) checkQuizDisplay(node, new Set([name]));
+        // The control reads its selection; its labels use constant rendering.
+        return index + 1;
+      }
       if (node.type === 'containerDirective' && ['table', 'bars', 'line'].includes(node.name)) {
         const { from, next, until } = node.attributes ?? {};
         if (typeof from === 'string' && from.trim() && typeof next === 'string' && next.trim()

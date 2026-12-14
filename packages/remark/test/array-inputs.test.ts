@@ -648,3 +648,38 @@ it.each(['::bar[A]{value="row.nope + len(extras)"}', '::bar[A]\n::segment[S]{val
     for (const message of result.messages) expect(message.message).not.toContain('quiz question:');
   }
 });
+
+it.each([
+  ['from=0 next="row + 1"', 'Count {{len(extras)}}'],
+  ['from=0 next="row + 1"', 'Total {{row + total | fixed:0}} :value[total]'],
+  ['from="{ v: 0 }" next="row with { v: row.v + 1 }"', 'Count ${{row.v + len(extras)}}$'],
+])('checks scoped quiz generated labels: %s / %s', (chain, label) => {
+  const question = '::::question{type=number}\n:::bars[Rows]{' + chain + ' limit=2}\n::bar[' + label + ']{value=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 8 + Number(hidden), column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('allows outside array templates and literal/escaped templates in questions', () => {
+  const bars = (label: string) => ':::bars[Rows]{from=0 next="row + 1" limit=2}\n::bar[' + label + ']{value=1}\n:::\n';
+  const result = renderActive(calc + bars('Outside {{total}}') + '\n::::question{type=number}\n' + bars('Row {{row}} :value[total] $\\{{len(extras)}}$') + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html).toContain(':value[total]');
+});
+
+it('keeps one generated chain diagnostic when a math-shaped label also reads an array', () => {
+  const result = renderActive(calc + '::::question{type=number}\n:::bars[Rows]{from="len(extras)" next="row + 1" limit=2}\n::bar[Count ${{len(extras)}}$]{value=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n');
+  expect(result.messages).toEqual([expect.objectContaining({ line: 7, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+});
+
+it.each(['{{total}} {{1 | nonsense}} :value[total]', '{{1 | nonsense}} {{total}} :value[total]'])('preserves invalid generated label behavior: %s', label => {
+  const question = '::::question{type=number}\n:::bars[Rows]{from=0 next="row + 1" limit=2}\n::bar[' + label + ']{value=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), { quizManifest: true });
+    expect(result.messages).toHaveLength(hidden ? 0 : 1);
+    for (const message of result.messages) expect(message.message).not.toContain('quiz question:');
+  }
+});

@@ -39,3 +39,13 @@ it('includes radio groups in conditional control reachability', () => {
   const outsideRadio = calc + choices + '\n:::when[delivery]\n:edit{input=delivery}\n:::';
   expect(renderActive(outsideRadio).messages).toEqual([]);
 });
+
+
+it.each([':radio[Choice]{input=n}', '::radio[Choice]{input=n}'])('warns at an unsupported radio form while preserving literal text (%s)', markdown => {
+  const result = renderActive(markdown);
+  expect(result.messages).toEqual([expect.objectContaining({ severity: 'warning', line: 1, column: 1,
+    message: 'radio controls need the :::radio container form with ::option children' })]);
+  const doc = new JSDOM(result.html).window.document;
+  expect(doc.querySelector('fieldset, input')).toBeNull();
+  expect(doc.body.textContent).toContain(markdown);
+});

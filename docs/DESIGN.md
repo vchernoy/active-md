@@ -1797,6 +1797,10 @@ A saved value that is no longer offered falls back to the calc default. On mount
 each group gets a distinct native name for keyboard navigation and independent
 mounts. Accepted changes synchronize other controls through the session.
 
+Unsupported `:radio` and `::radio` forms stay literal text and receive a positioned warning
+pointing to `:::radio` with `::option` children (#412). Their literal labels do not run nested
+value directives or math bindings, including inside quiz questions.
+
 ### Compile-time numeric control attributes (#123)
 
 Radio and select option `value`, and the `min`, `max` and `step` attributes

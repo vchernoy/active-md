@@ -765,7 +765,7 @@ it('keeps checkbox controls outside questions usable alongside a numeric quiz', 
 });
 
 
-it.each([':radio', '::radio', ':checkbox', '::checkbox', ':select', '::select', ':unknown'])('preserves unsupported %s literal labels inside quiz questions', form => {
+it.each([':radio', '::radio', ':checkbox', '::checkbox', ':select', '::select', ':unknown', '::unknown', '::value', '::input', '::option'])('preserves unsupported %s literal labels inside quiz questions', form => {
   for (const label of [':value[total]', ':other[:value[total]]', '${{len(extras)}}$']) for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
     const content = form + '[' + label + ']{input=n}\n';
     const wrap = (body: string) => hidden ? ':::::when[0]\n' + body + ':::::\n' : body;
@@ -784,5 +784,12 @@ it.each([':radio', '::radio', ':checkbox', '::checkbox', ':select', '::select', 
 it('still checks active display children of a supported inline mark', () => {
   const result = renderActive(calc + ':::question{type=number}\n:mark[:value[total]]{color=blue}\n\n:answer[1]\n:::\n\n::quiz-submit[Check]\n', { quizManifest: true });
   expect(result.messages).toEqual([expect.objectContaining({ severity: 'error', line: 7, column: 7, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  expect(result.quiz).toBeUndefined();
+});
+
+
+it('still checks active display children of a quiz choice', () => {
+  const result = renderActive(calc + ':::question{type=single}\nChoose\n\n::choice[:value[total]]{correct}\n::choice[Other]\n:::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([expect.objectContaining({ severity: 'error', line: 9, column: 10, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
   expect(result.quiz).toBeUndefined();
 });

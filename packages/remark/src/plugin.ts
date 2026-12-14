@@ -292,6 +292,9 @@ export function remarkActive(options: ActiveOptions = {}) {
         }
         // Flow labels render their source as plain text plus placeholders, never child math/directives.
         return index + 1;
+      } else if (node.type === 'leafDirective' && node.name !== 'choice' && node.name !== 'quiz-submit') {
+        // Remaining leaf forms restore literal source; quiz choices keep active label children.
+        return index + 1;
       } else if (node.type === 'math' || node.type === 'inlineMath') {
         for (const match of scanPlaceholders((node as Math | InlineMath).value).matches) {
           checkQuizDisplay(node, session.compile(numericBinding(match.source.trim()).expression, 'quiz-display').deps);

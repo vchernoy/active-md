@@ -685,6 +685,14 @@ it.each(['{{total}} {{1 | nonsense}} :value[total]', '{{1 | nonsense}} {{total}}
 });
 
 const constantVisualLabels = [
+  ['number-line point label', (label: string) => ':::numberline[Axis]{min=0 max=10}\n::point[' + label + ']{value=1}\n:::\n'],
+  ['number-line range label', (label: string) => ':::numberline[Axis]{min=0 max=10}\n::range[' + label + ']{from=1 to=2}\n:::\n'],
+  ['leaf meter label', (label: string) => '::meter[' + label + ']{value=1 max=2}\n'],
+  ['inline meter label', (label: string) => ':meter[' + label + ']{value=1 max=2}\n'],
+  ['grid label', (label: string) => '::grid[' + label + ']{total=4 filled=1 columns=2}\n'],
+  ['triangle title', (label: string) => '::triangle[' + label + ']{a=3 b=4 angle=90}\n'],
+  ['rectangle title', (label: string) => '::rect[' + label + ']{width=2 height=3}\n'],
+  ['circle title', (label: string) => '::circle[' + label + ']{r=1}\n'],
   ['table title', (label: string) => ':::table[' + label + ']{from=0 next="row + 1" limit=2}\n::col[Row]{value=row}\n:::\n'],
   ['number-line title', (label: string) => ':::numberline[' + label + ']{min=0 max=10}\n::point[A]{value=1}\n:::\n'],
   ['flow title', (label: string) => ':::flow[' + label + ']\n::node[A]{id=a}\n::node[B]{id=b}\n::edge[Go]{from=a to=b}\n:::\n'],

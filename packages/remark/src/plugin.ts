@@ -248,15 +248,18 @@ export function remarkActive(options: ActiveOptions = {}) {
           const expression = node.attributes?.[key];
           if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
         }
+        return index + 1;
       } else if (((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter')
         || (node.type === 'leafDirective' && node.name === 'grid')) {
         const expression = node.attributes?.[node.name === 'meter' ? 'value' : 'filled'];
         if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+        return index + 1;
       } else if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) {
         for (const key of SHAPE_ARGS[node.name as ShapeKind]) {
           const expression = node.attributes?.[key];
           if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
         }
+        return index + 1;
       } else if (node.type === 'leafDirective' && (node.name === 'node' || node.name === 'edge')
         && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'flow') {
         const expression = node.attributes?.active;

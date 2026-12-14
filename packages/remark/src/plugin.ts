@@ -171,6 +171,8 @@ export function remarkActive(options: ActiveOptions = {}) {
     // Check original question content before source restoration or hidden-branch pruning.
     walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
+      // Unknown inline directives restore their entire source rather than rendering children.
+      if (node.type === 'textDirective' && !['input', 'edit', 'slider', 'value', 'mark', 'meter', 'answer'].includes(node.name)) return index + 1;
       if ((node.type === 'textDirective' || node.type === 'leafDirective')
         && ['radio', 'checkbox', 'select'].includes(node.name)) return index + 1;
       if (node.type === 'containerDirective' && node.name === 'checkbox') {

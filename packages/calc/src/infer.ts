@@ -335,6 +335,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   };
   /** Comparisons in the body; once types are known, a comparison that may be of records gets an unknown cost (#327). */
   const comparisons: { e: Extract<Expr, { kind: 'bin' }>; t: T }[] = [];
+  // Membership must see record requirements from the whole body before constraining a parameter.
+  const memberships: { e: Extract<Expr, { kind: 'bin' }>; t: T }[] = [];
   /** Derived records; once types are known, one whose base's fields are known lists all its fields (#328). */
   const derives: { e: Extract<Expr, { kind: 'with' }>; base: T }[] = [];
   const walk = (e: Expr): Walked => {
@@ -372,14 +374,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         if (e.op === 'in') {
           const source = array(right, e.right, 'in needs an array on the right, such as [1, 2, 3]');
           const out: Extract<Expr, { kind: 'bin' }> = { ...e, left: left.e, right: source };
-          const l = store.prune(left.t);
-          const kind = l.k === 'arr' || l.k === 'rec' || (l.k === 'var' && store.needs.get(l.id)?.size) ? show(store, l) : undefined;
-          if (kind) fail(e.span, `"in" compares ${kind} with an array of numbers; the types can never be equal`);
-          else {
-            const why = unify(store, ELEMENT, left.t);
-            if (why) fail(e.left.span, `the left side of in must have the type of the array's elements: it ${why}`);
-            comparisons.push({ e: out, t: left.t });
-          }
+          memberships.push({ e: out, t: left.t });
           return { t: NUM, e: out };
         }
         return { t: NUM, e: { ...e, left: number(left, e.left), right: number(right, e.right) } };
@@ -567,6 +562,16 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   try {
     const w = walk(body);
     // Once types are known: no record field holds an array, and arrays aren't compared (#406).
+    for (const m of memberships) {
+      const l = store.prune(m.t);
+      const kind = l.k === 'arr' || l.k === 'rec' || (l.k === 'var' && store.needs.get(l.id)?.size) ? show(store, l) : undefined;
+      if (kind) fail(m.e.span, `"in" compares ${kind} with an array of numbers; the types can never be equal`);
+      else {
+        const why = unify(store, ELEMENT, m.t);
+        if (why) fail(m.e.left.span, `the left side of in must have the type of the array's elements: it ${why}`);
+        comparisons.push(m);
+      }
+    }
     for (const f of fieldTypes) if (store.prune(f.t).k === 'arr') fail(f.span, fieldHoldsArray(f.name));
     for (const c of comparisons) if (store.prune(c.t).k === 'arr') fail(c.e.span, `arrays can't be compared with ${c.e.op} yet; compare numbers such as len(…) or sum(…)`);
     if (problems.length) return { body: w.e, problems };

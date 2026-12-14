@@ -793,3 +793,25 @@ it('still checks active display children of a quiz choice', () => {
   expect(result.messages).toEqual([expect.objectContaining({ severity: 'error', line: 9, column: 10, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
   expect(result.quiz).toBeUndefined();
 });
+
+
+it.each(['unknown', 'value'])('preserves literal %s containers inside quiz questions', name => {
+  for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const content = ':::' + name + '[:value[total]]\nShown :value[total] and ${{len(extras)}}$\n:::\n';
+    const wrap = (body: string) => hidden ? ':::::when[0]\n' + body + ':::::\n' : body;
+    const outside = renderActive(calc + wrap(content));
+    const result = renderActive(calc + wrap('::::question{type=number}\n' + content + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n'), options);
+    const diagnostics = (messages: typeof result.messages) => messages.map(({severity, message}) => ({severity, message}));
+    expect(diagnostics(result.messages)).toEqual('quizManifest' in options ? diagnostics(outside.messages) : []);
+    if ('quizManifest' in options && !hidden) {
+      expect(result.quiz?.groups).toHaveLength(1);
+      expect(result.html).toContain(content.trim());
+    }
+  }
+});
+
+it.each(['note', 'details'])('still checks active content of a supported %s container', name => {
+  const result = renderActive(calc + '::::question{type=number}\n:::' + name + '[Title]\n:value[total]\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n', {quizManifest: true});
+  expect(result.messages).toEqual([expect.objectContaining({severity: 'error', line: 8, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet'})]);
+  expect(result.quiz).toBeUndefined();
+});

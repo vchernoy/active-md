@@ -192,6 +192,14 @@ export function remarkActive(options: ActiveOptions = {}) {
                 if (!names.includes(child.name)) continue;
                 checkCell(child.attributes?.value, child);
                 if (node.name === 'bars') checkCell(child.attributes?.show, child);
+                if (node.name === 'bars' && child.name === 'bar') {
+                  const scan = scanPlaceholders(labelSource(child, file).trim(), { escapes: true });
+                  if (scan.unclosed !== undefined || scan.malformed !== undefined || scan.matches.length > MAX_FLOW_PLACEHOLDERS) continue;
+                  const bindings = scan.matches.map(match => numericBinding(match.source.trim()));
+                  if (bindings.some(binding => binding.problem)) continue;
+                  const label = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: bindings.map(binding => binding.expression) });
+                  if (!label.problems.length) checkQuizDisplay(child, label.deps);
+                }
               }
             }
           }
@@ -217,6 +225,8 @@ export function remarkActive(options: ActiveOptions = {}) {
             if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
           }
         }
+        // Generated bar labels render source placeholders, not child math/directives.
+        if (generated && node.name === 'bar') return index + 1;
         if (!Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key))
           && checkQuizChartLabel(node, node)) return index + 1;
       } else if (node.type === 'leafDirective' && node.name === 'series'

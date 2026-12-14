@@ -369,9 +369,10 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   are also positioned render errors, including through derived names and inside hidden branches. Number-line
   point `value=` and range `from=`/`to=` expressions, meter `value=`, grid `filled=`, and live
   triangle/rectangle/circle arguments and flow-node/edge `active=` expressions use the same check. Flow-label `{{…}}` placeholders also use
-  it, with escaped placeholders and literal nested syntax treated as in the flow renderer. Plain `{{…}}` labels
-  and titles in explicit pie/bar charts are checked too; mixed inline-`:value` labels and generated charts remain
-  separate follow-ups. The runtime leaves any group whose questions read
+  it, with escaped placeholders and literal nested syntax treated as in the flow renderer. `{{…}}` labels
+  and titles in explicit pie/bar charts are checked too, including text around inline `:value` spans. Only
+  valid inline values participate; other child markup remains literal, matching the renderer. Generated charts remain
+  a separate follow-up. The runtime leaves any group whose questions read
   array inputs inert.
 - **Controls.** Numeric controls (`:edit`, `:slider`, `:input`, radio, select) bound to an array input are
   positioned errors; its control is the checkbox group (§6, "Checkbox groups").

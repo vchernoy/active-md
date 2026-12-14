@@ -368,7 +368,8 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   placeholders, plus explicit pie-slice/bar/segment `value=` and `show=` expressions, that read an array input
   are also positioned render errors, including through derived names and inside hidden branches. Number-line
   point `value=` and range `from=`/`to=` expressions, meter `value=`, grid `filled=`, and live
-  triangle/rectangle/circle arguments and flow-node/edge `active=` expressions use the same check. Flow-label `{{…}}` placeholders also use
+  triangle/rectangle/circle arguments, flow-node/edge `active=` expressions and line-series `show=`
+  expressions use the same check. Flow-label `{{…}}` placeholders also use
   it, with escaped placeholders and literal nested syntax treated as in the flow renderer. `{{…}}` labels
   and titles in explicit pie/bar charts are checked too, including text around inline `:value` spans. Only
   valid inline values participate; other child markup remains literal, matching the renderer. Generated charts remain

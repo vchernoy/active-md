@@ -421,3 +421,20 @@ it('allows mixed chart labels outside questions and numeric, escaped or literal 
   expect(result.messages).toEqual([]);
   expect(result.quiz?.groups).toHaveLength(1);
 });
+
+it.each(['len(extras) > 0', 'total > 0'])('checks quiz line-series visibility before pruning: %s', show => {
+  const question = '::::question{type=number}\n:::line[Trend]{from=0 next="row + 1" limit=2}\n::series[A]{value=row show="' + show + '"}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 8 + Number(hidden), column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('allows array-dependent line visibility outside questions and numeric visibility inside', () => {
+  const line = (show: string) => ':::line[Trend]{from=0 next="row + 1" limit=2}\n::series[A]{value=row show="' + show + '"}\n:::\n';
+  const result = renderActive(calc + line('total > 0') + '\n::::question{type=number}\n' + line('1') + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html.match(/data-active-chart="line"/g)).toHaveLength(2);
+});

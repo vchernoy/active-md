@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: line-series `show=` expressions in quiz questions report positioned array-input dependency errors, including derived reads and hidden questions (#412).
+
 - Calc: invalid membership on a function parameter also used as a record points to membership regardless of expression order (#425).
 
 ## 0.27.0

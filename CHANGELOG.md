@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: constant number-line mark, meter/grid and shape labels keep native diagnostics in quizzes without treating inactive child bindings as live array-input reads; live attributes remain checked (#412).
+
 - Remark: constant table/number-line/flow titles preserve native label diagnostics in quizzes without treating inactive child math/directives as live array-input reads (#412).
 
 - Remark: generated table headers and segment labels preserve constant-label diagnostics in quizzes without treating inactive child math/directives as live array-input reads (#412).

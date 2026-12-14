@@ -470,3 +470,29 @@ it.each([':value[total] {{1 | nonsense}}', '{{1 | nonsense}} :value[total]'])('k
     expect(result.messages[0]!.message).toContain('chart label: unknown format');
   }
 });
+
+it.each(['Count {{len(extras)}}', 'Total {{total | fixed:0}}', ':value[1] ${{total}}$'])('checks generated-bar quiz titles before pruning: %s', title => {
+  const question = '::::question{type=number}\n:::bars[' + title + ']{from=0 next="row + 1" limit=2}\n::bar[Row {{row}}]{value=row}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 7 + Number(hidden), column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('allows generated titles outside quizzes, literal titles inside, and row-scoped bar labels', () => {
+  const bars = (title: string) => ':::bars[' + title + ']{from=0 next="row + 1" limit=2}\n::bar[Row {{row}}]{value=row}\n:::\n';
+  const result = renderActive(calc + bars('Outside {{total}}') + '\n::::question{type=number}\n' + bars('\\{{len(extras)}} :value[1] :other[:value[total]]') + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html.match(/data-active-chart="bars"/g)).toHaveLength(2);
+});
+
+it.each([':value[total] {{1 | nonsense}}', '{{1 | nonsense}} :value[total]'])('preserves invalid mixed generated titles: %s', title => {
+  const question = '::::question{type=number}\n:::bars[' + title + ']{from=0 next="row + 1" limit=2}\n::bar[Row {{row}}]{value=row}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), { quizManifest: true });
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]!.message).toContain('chart label: unknown format');
+  }
+});

@@ -172,8 +172,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
       if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
-        && ((parent as ContainerDirective).name === 'pie' || (parent as ContainerDirective).name === 'line' || ((parent as ContainerDirective).name === 'bars'
-          && !Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key))))) {
+        && ['pie', 'line', 'bars'].includes((parent as ContainerDirective).name)) {
         if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;
       } else if (node.type === 'textDirective' && node.name === 'value') {
         checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);

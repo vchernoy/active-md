@@ -1802,6 +1802,10 @@ Unsupported `:radio` and `::radio` forms stay literal text and receive a positio
 pointing to `:::radio` with `::option` children (#412). Their literal labels do not run nested
 value directives or math bindings, including inside quiz questions.
 
+Unknown container directives inside quiz questions restore literal titles and bodies; their nested
+value directives or math do not count as live display dependencies. Supported callout/details content
+remains active (#412).
+
 Unhandled leaf directive forms also restore literal source, so their label children do not run or
 count as quiz display dependencies. Supported quiz-choice labels keep their active children (#412).
 

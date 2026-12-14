@@ -2,7 +2,9 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.27.0
+
+- **Loops, membership and fresher sessions.** `fold s = init for x in xs do E` and `scan …` accumulate over an array as syntax (#451); `e in xs` tests membership (#423); a value that reads a computed array no longer goes stale after an input change in large documents (#455); quiz questions report array-input reads in charts, flows, shapes and meters (#412). The entries below give the details.
 
 - Calc: a value that reads a computed array is recomputed when an input the array reads changes, also in documents that run unsimplified because their cost bound is over the step budget; it no longer keeps a stale value (#455).
 

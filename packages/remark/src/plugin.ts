@@ -190,6 +190,10 @@ export function remarkActive(options: ActiveOptions = {}) {
         }
         if (!Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key))
           && checkQuizChartLabel(node, node)) return index + 1;
+      } else if (node.type === 'leafDirective' && node.name === 'series'
+        && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'line') {
+        const expression = node.attributes?.show;
+        if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
       } else if (node.type === 'leafDirective' && (node.name === 'point' || node.name === 'range')
         && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'numberline') {
         for (const key of node.name === 'point' ? ['value'] : ['from', 'to']) {

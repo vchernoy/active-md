@@ -1802,6 +1802,9 @@ Unsupported `:radio` and `::radio` forms stay literal text and receive a positio
 pointing to `:::radio` with `::option` children (#412). Their literal labels do not run nested
 value directives or math bindings, including inside quiz questions.
 
+Unsupported `:select` and `::select` forms also stay literal source; nested value directives and
+math in their labels do not run, including inside quiz questions (#412).
+
 ### Compile-time numeric control attributes (#123)
 
 Radio and select option `value`, and the `min`, `max` and `step` attributes

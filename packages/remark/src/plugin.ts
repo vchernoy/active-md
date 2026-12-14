@@ -172,7 +172,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
       if ((node.type === 'textDirective' || node.type === 'leafDirective')
-        && (node.name === 'radio' || node.name === 'checkbox')) return index + 1;
+        && ['radio', 'checkbox', 'select'].includes(node.name)) return index + 1;
       if (node.type === 'containerDirective' && node.name === 'checkbox') {
         const name = controlName(node);
         if (arrayInputNames.has(name)) checkQuizDisplay(node, new Set([name]));

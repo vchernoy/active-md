@@ -1258,6 +1258,19 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const functions = new Map<string, UserFunction>();
   const records = new Map<string, Shape>();
   const arrays = new Map<string, Expr>();
+  // The document names each computed array reads, its arrays already expanded. An array name has no
+  // session result, so a definition that reads it depends on these instead: otherwise a session
+  // running the unsimplified program would never recompute the reader when an input changes.
+  const arrayDeps = new Map<string, ReadonlySet<string>>();
+  const expandArrays = (deps: Set<string>): Set<string> => {
+    for (const name of [...deps]) {
+      const through = arrayDeps.get(name);
+      if (!through) continue;
+      deps.delete(name);
+      for (const d of through) deps.add(d);
+    }
+    return deps;
+  };
   const arrayInputs: ArrayInput[] = [];
   let arrayInputMembers = 0;
   /** Positions in `definitions` of each record's numeric fields. */
@@ -1295,6 +1308,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         // Calls bind to the functions visible here, and every use shares this one expression.
         const bound = bindCalls(r.expr, functions);
         arrays.set(r.name, bound);
+        arrayDeps.set(r.name, expandArrays(freeNames(refs.keys(), calls, functions)));
         r.cell.expr = bound;
       }
       continue;
@@ -1437,7 +1451,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     }
     names.set(r.name, { kind, span: r.nameSpan, index: definitions.length });
     if (r.kind === 'value' && r.record) recordFields.set(r.record, [...(recordFields.get(r.record) ?? []), definitions.length]);
-    definitions.push({ kind: 'value', name: r.name, expr: bound, span: r.span, deps: freeNames(refs.keys(), calls, functions) });
+    definitions.push({ kind: 'value', name: r.name, expr: bound, span: r.span, deps: expandArrays(freeNames(refs.keys(), calls, functions)) });
   }
   // A record's fields share their source dependencies (#298): what reads one field reads the
   // record as written, so a control label (#128) can't take a constant field of a record that

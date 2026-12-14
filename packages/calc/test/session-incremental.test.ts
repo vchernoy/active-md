@@ -76,3 +76,23 @@ describe('session.set recomputes only what a change reaches, with the same resul
     expect(calls).toBe(0);
   });
 });
+
+describe('session.set follows reads through array names in the unsimplified program', () => {
+  // A program whose static cost is over the host budget runs unsimplified (evaluationProgram).
+  // There an array name has no result of its own, so a definition that reads one must depend on
+  // what the array reads; otherwise its value stays stale when an input changes.
+  const text = 'input n = 3 in 1..10\nlast = 5 - n\nstarts = range(0, last)\nwindows = len(starts)\nfn f(k) len(starts) + k\nviaFn = f(1)\nheavy = sum(for i in range(1, n * 100) do i)';
+  it('recomputes a reader of an array when the input it reaches changes', () => {
+    const p = parse([{ id: 'b', text }]);
+    expect(p.diagnostics).toEqual([]);
+    const limits = { maxSourceLength: 100_000, maxDefinitions: 1000, maxSteps: 5000, maxDepth: 200 };
+    // The cost bound (10,000 elements for range) is over this budget, so the session runs p.source.
+    expect(p.source).toBeDefined();
+    const s = createSession(p, limits);
+    expect(s.get('windows')).toEqual({ kind: 'value', value: 3 });
+    s.set('n', 1);
+    expect([s.get('windows'), s.get('viaFn')]).toEqual([{ kind: 'value', value: 5 }, { kind: 'value', value: 6 }]);
+    // The same as evaluating from scratch with the new input.
+    expect(evaluate(p, new Map([['n', 1]]), limits).get('windows')).toEqual({ kind: 'value', value: 5 });
+  });
+});

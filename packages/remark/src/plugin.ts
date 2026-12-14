@@ -208,6 +208,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
         && ['pie', 'line', 'bars'].includes((parent as ContainerDirective).name)) {
         if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;
+      } else if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
+        && ['table', 'numberline', 'flow'].includes((parent as ContainerDirective).name)) {
+        // These titles use constant-label rendering, not child math/directives.
+        return index + 1;
       } else if (node.type === 'leafDirective' && node.name === 'col'
         && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'table') {
         // Table headers are constant labels; their cells were checked at the container.

@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: constant table/number-line/flow titles preserve native label diagnostics in quizzes without treating inactive child math/directives as live array-input reads (#412).
+
 - Remark: generated table headers and segment labels preserve constant-label diagnostics in quizzes without treating inactive child math/directives as live array-input reads (#412).
 
 - Remark: quiz questions diagnose array-input reads in generated bar-template placeholders with local `row` scope, preserving literal child syntax, escapes and invalid-label behavior (#412).

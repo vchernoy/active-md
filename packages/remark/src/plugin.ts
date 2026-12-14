@@ -137,21 +137,34 @@ export function remarkActive(options: ActiveOptions = {}) {
       const problem = quizArrayProblem(deps);
       if (problem) report({ message: `quiz question: ${problem}`, severity: 'error' }, at(node));
     };
-    /** Plain explicit chart labels use source placeholders; mixed :value labels keep their own walk. */
-    const checkQuizPlainChartLabel = (label: LeafDirective | Paragraph, where: RootContent): boolean => {
+    /** Explicit chart labels render source placeholders around inline :value spans, not child math. */
+    const checkQuizChartLabel = (label: LeafDirective | Paragraph, where: RootContent): boolean => {
       const values: TextDirective[] = [];
       labelValues(label, values);
-      if (values.length) return false;
       const source = labelSource(label, file);
-      if (source.length <= Math.min(4096, (options.limits ?? DEFAULT_LIMITS).maxSourceLength)) {
-        const scan = scanPlaceholders(source, { escapes: true });
-        if (scan.unclosed === undefined && scan.malformed === undefined && scan.matches.length <= 256) {
-          const bindings = scan.matches.map(match => numericBinding(match.source.trim()));
-          if (bindings.every(binding => !binding.problem)) {
-            const compiled = bindings.map(binding => session.compile(binding.expression, 'quiz-display'));
-            if (compiled.every(binding => !binding.diagnostics.length)) for (const binding of compiled) checkQuizDisplay(where, binding.deps);
-          }
-        }
+      if (source.length > Math.min(4096, (options.limits ?? DEFAULT_LIMITS).maxSourceLength)) return true;
+      const base = label.children[0]?.position?.start.offset ?? 0;
+      const texts: string[] = [];
+      let cursor = 0;
+      for (const value of values) {
+        texts.push(source.slice(cursor, (value.position?.start.offset ?? base) - base));
+        cursor = (value.position?.end.offset ?? base) - base;
+      }
+      texts.push(source.slice(cursor));
+      const scans = texts.map(text => scanPlaceholders(text, { escapes: true }));
+      if (scans.some(scan => scan.unclosed !== undefined || scan.malformed !== undefined)
+        || scans.reduce((count, scan) => count + scan.matches.length, values.length) > 256) return true;
+      const bindings = scans.flatMap(scan => scan.matches.map(match => numericBinding(match.source.trim())));
+      if (bindings.some(binding => binding.problem)) return true;
+      const compiled = bindings.map(binding => session.compile(binding.expression, 'quiz-display'));
+      // A bad placeholder makes the whole label literal, including earlier inline values.
+      if (compiled.some(binding => binding.diagnostics.length)) return true;
+      for (const binding of compiled) checkQuizDisplay(where, binding.deps);
+      for (const value of values) {
+        const attrs = value.attributes ?? {};
+        if (Object.keys(attrs).some(key => key !== 'format') || typeof parseFormat(attrs.format ?? undefined) === 'string') continue;
+        const binding = session.compile(labelSource(value, file).trim(), 'quiz-display');
+        if (!binding.diagnostics.length) checkQuizDisplay(value, binding.deps);
       }
       return true;
     };
@@ -161,7 +174,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
         && ((parent as ContainerDirective).name === 'pie' || ((parent as ContainerDirective).name === 'bars'
           && !Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key))))) {
-        if (checkQuizPlainChartLabel(node, parent as ContainerDirective)) return index + 1;
+        if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;
       } else if (node.type === 'textDirective' && node.name === 'value') {
         checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);
         for (const key of ['good', 'bad'] as const) {
@@ -176,7 +189,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
         }
         if (!Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key))
-          && checkQuizPlainChartLabel(node, node)) return index + 1;
+          && checkQuizChartLabel(node, node)) return index + 1;
       } else if (node.type === 'leafDirective' && (node.name === 'point' || node.name === 'range')
         && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'numberline') {
         for (const key of node.name === 'point' ? ['value'] : ['from', 'to']) {

@@ -6,6 +6,8 @@ All three packages share one version.
 
 - Calc: a value that reads a computed array is recomputed when an input the array reads changes, also in documents that run unsimplified because their cost bound is over the step budget; it no longer keeps a stale value (#455).
 
+- Remark: mixed inline-`:value`/placeholder labels in explicit quiz pie/bar charts now report array-input reads before hidden pruning, while preserving literal child markup and invalid-label behavior (#412).
+
 - Calc: `fold s = init for x in xs do E` gives the final state of a loop over an array, and `scan …` the array of states after each element, as syntax rather than functions that take a lambda. The state is a number in this version; `fold` and `scan` stay usable as names (#451).
 
 - Remark: plain placeholder labels/titles in explicit pie/bar charts inside quiz questions report positioned array-input dependency errors, including derived reads and hidden charts. Escapes and child-math literals match the renderer (#412).

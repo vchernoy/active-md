@@ -376,3 +376,48 @@ it.each(['{{1 | nonsense}} {{total}}', '{{total}} {{1 | nonsense}}'])('preserves
     expect(result.quiz).toBeUndefined();
   }
 });
+
+
+it.each([
+  [':::pie[Count :value[1] {{len(extras)}}]\n::slice[A]{value=1}\n:::', 7],
+  [':::pie[Fixed]\n::slice[:value[1] {{total | fixed:0}}]{value=1}\n:::', 8],
+  [':::bars[Total {{total}} :value[1]]\n::bar[A]{value=1}\n:::', 7],
+  [':::bars[Fixed]\n::bar[{{len(extras)}} :value[1]]{value=1}\n:::', 8],
+  [':::bars[Fixed]\n::bar[A]\n::segment[:value[1] ${{total}}$]{value=1}\n:::', 9],
+])('checks mixed quiz chart labels before pruning: %s', (chart, line) => {
+  const question = '::::question{type=number}\n' + chart + '\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: line + Number(hidden), column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('preserves mixed chart label inline-value checks but treats other child markup literally', () => {
+  const question = '::::question{type=number}\n:::pie[Fixed]\n::slice[{{1}} :value[total]]{value=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(calc + question);
+  expect(result.messages).toEqual([expect.objectContaining({ line: 8, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  const allowed = renderActive(calc + question.replace('{{1}} :value[total]', '\\{{len(extras)}} :value[1]{good="total > 0"}'), { quizManifest: true });
+  // good= is rejected inside a chart label; it is not a rendered tone dependency.
+  expect(allowed.messages).toHaveLength(1);
+  expect(allowed.messages[0]!.message).toBe('chart label: a :value in a chart label accepts only format');
+});
+
+it.each([':value[total] {{1 | nonsense}}', '{{1 | nonsense}} :value[total]', ':value[1] {{total}} {{1 | nonsense}}'])('preserves invalid mixed chart label rendering: %s', label => {
+  const question = '::::question{type=number}\n:::pie[Fixed]\n::slice[' + label + ']{value=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const visible = renderActive(calc + question, { quizManifest: true });
+  expect(visible.messages).toHaveLength(1);
+  expect(visible.messages[0]!.message).not.toContain('quiz question:');
+  const hidden = renderActive(calc + ':::::when[0]\n' + question + ':::::\n', { quizManifest: true });
+  expect(hidden.messages).toHaveLength(1);
+  expect(hidden.messages[0]!.message).toContain('chart label: unknown format');
+  expect(hidden.quiz).toBeUndefined();
+});
+
+
+it('allows mixed chart labels outside questions and numeric, escaped or literal child content inside', () => {
+  const source = calc + ':::pie[Outside :value[total] {{len(extras)}}]\n::slice[A]{value=1}\n:::\n\n::::question{type=number}\n:::bars[Fixed {{2}} :value[1]]\n::bar[Literal \\{{len(extras)}} :value[1] :other[:value[total]]]{value=1}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(source, { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+});

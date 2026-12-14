@@ -684,12 +684,15 @@ it.each(['{{total}} {{1 | nonsense}} :value[total]', '{{1 | nonsense}} {{total}}
   }
 });
 
-const constantGeneratedLabels = [
+const constantVisualLabels = [
+  ['table title', (label: string) => ':::table[' + label + ']{from=0 next="row + 1" limit=2}\n::col[Row]{value=row}\n:::\n'],
+  ['number-line title', (label: string) => ':::numberline[' + label + ']{min=0 max=10}\n::point[A]{value=1}\n:::\n'],
+  ['flow title', (label: string) => ':::flow[' + label + ']\n::node[A]{id=a}\n::node[B]{id=b}\n::edge[Go]{from=a to=b}\n:::\n'],
   ['table header', (label: string) => ':::table[Rows]{from=0 next="row + 1" limit=2}\n::col[' + label + ']{value=row}\n:::\n'],
   ['bar segment', (label: string) => ':::bars[Rows]{from=0 next="row + 1" limit=2}\n::bar[A]\n::segment[' + label + ']{value=row}\n:::\n'],
 ] as const;
 
-it.each(constantGeneratedLabels)('preserves constant %s diagnostics rather than walking inactive child bindings', (_name, chart) => {
+it.each(constantVisualLabels)('preserves constant %s diagnostics rather than walking inactive child bindings', (_name, chart) => {
   const labels = [':value[total]', ':other[:value[total]]', '$\\{{len(extras)}}$', '${{len(extras)}}$'];
   for (const label of labels) for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
     const content = chart(label);

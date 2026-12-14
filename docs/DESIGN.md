@@ -374,7 +374,8 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   in explicit pie/bar charts, all pie/bar/line titles and line-series labels are checked too, including text around inline `:value` spans. Only
   valid inline values participate; other child markup remains literal, matching the renderer. Generated bar-template
   placeholders are checked with local `row` scope; nested math/directive syntax stays literal. Generated
-  table headers and segment labels retain their constant-label diagnostics; inactive child bindings are not quiz display reads. Generated table/bar/line `from`, `next` and `until`
+  table headers, segment labels and constant table/number-line/flow titles retain their constant-label diagnostics;
+  inactive child bindings are not quiz display reads. Generated table/bar/line `from`, `next` and `until`
   expressions, table-column values, bar/segment `value=`/`show=` and line-series values/`x=` use the same dependency check with their local `row` scope.
   A chain dependency is reported once at the container; otherwise array-dependent cells are reported at their column/bar/segment/series (`x=` at its line container). The runtime leaves any group whose questions read
   array inputs inert.

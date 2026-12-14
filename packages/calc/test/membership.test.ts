@@ -297,3 +297,15 @@ describe('membership: errors in the array', () => {
     expect(get(p, 'v')).toMatchObject({ kind: 'error' });
   });
 });
+
+it.each([
+  ['(r in [1]) + r.a', 10],
+  ['r.a + (r in [1])', 16],
+  ['(r not in [1]) + r.a', 10],
+  ['r.a + (r not in [1])', 16],
+])('reports record membership at its own expression regardless of inference order: %s', (body, column) => {
+  const p = program('fn g(r) ' + body);
+  expect(errors(p).map(d => ({ message: d.message, line: d.span.line, column: d.span.column }))).toEqual([
+    { message: '"in" compares a record with "a" with an array of numbers; the types can never be equal', line: 1, column },
+  ]);
+});

@@ -331,6 +331,8 @@ plain = 20 not in extras               // not (20 in extras)
 - **Typing shares `==`'s check** (decision 7, CALC-RECORDS R7), with the element type as the other
   side. The right side must be an array; anything else is an error at it. An already-diagnosed invalid
   right operand keeps its original positioned error without an additional membership type error (#425).
+  In function bodies, membership checks the inferred type after the whole body, so a parameter used
+  as a record is diagnosed at membership even when its field access appears later (#425).
   A left side whose type can
   never equal the element type is an error at the `in`, never a silent 0: today a record or an array
   against an array of numbers. When arrays of records or of arrays land, `in` follows the element type

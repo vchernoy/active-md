@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: generated bar/segment value and visibility checks in quizzes use local numeric/record `row` scope, preserving invalid-expression behavior and avoiding false array-input reports (#412).
+
 - Remark: quiz questions diagnose array-input dependencies in generated line-series values and `x=` labels with numeric/record `row` scope, including hidden charts (#412).
 
 - Remark: quiz questions diagnose array-input dependencies in generated table columns with local numeric/record `row` scope, including hidden tables (#412).

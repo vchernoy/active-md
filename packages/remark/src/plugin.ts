@@ -179,7 +179,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (!rows.problems.length) {
             checkQuizDisplay(node, rows.deps);
             // An array-dependent chain is already reported at the container; don't repeat it for cells.
-            if ((node.name === 'table' || node.name === 'line') && !quizArrayProblem(rows.deps)) {
+            if (!quizArrayProblem(rows.deps)) {
               const checkCell = (value: unknown, where: ContainerDirective | LeafDirective): void => {
                 if (typeof value !== 'string' || !value.trim()) return;
                 const cell = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: [value] });
@@ -187,7 +187,11 @@ export function remarkActive(options: ActiveOptions = {}) {
               };
               if (node.name === 'line') checkCell(node.attributes?.x, node);
               for (const child of node.children) {
-                if (child.type === 'leafDirective' && child.name === (node.name === 'table' ? 'col' : 'series')) checkCell(child.attributes?.value, child);
+                if (child.type !== 'leafDirective') continue;
+                const names = node.name === 'table' ? ['col'] : node.name === 'line' ? ['series'] : ['bar', 'segment'];
+                if (!names.includes(child.name)) continue;
+                checkCell(child.attributes?.value, child);
+                if (node.name === 'bars') checkCell(child.attributes?.show, child);
               }
             }
           }
@@ -205,9 +209,13 @@ export function remarkActive(options: ActiveOptions = {}) {
       } else if (node.type === 'leafDirective' && parent.type === 'containerDirective'
         && ((node.name === 'slice' && (parent as ContainerDirective).name === 'pie')
           || ((node.name === 'bar' || node.name === 'segment') && (parent as ContainerDirective).name === 'bars'))) {
-        for (const key of ['value', 'show'] as const) {
-          const expression = node.attributes?.[key];
-          if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+        const generated = (parent as ContainerDirective).name === 'bars'
+          && Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key));
+        if (!generated) {
+          for (const key of ['value', 'show'] as const) {
+            const expression = node.attributes?.[key];
+            if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+          }
         }
         if (!Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key))
           && checkQuizChartLabel(node, node)) return index + 1;

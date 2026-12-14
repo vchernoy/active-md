@@ -176,7 +176,17 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (typeof from === 'string' && from.trim() && typeof next === 'string' && next.trim()
           && (until === undefined || (typeof until === 'string' && until.trim()))) {
           const rows = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: [] });
-          if (!rows.problems.length) checkQuizDisplay(node, rows.deps);
+          if (!rows.problems.length) {
+            checkQuizDisplay(node, rows.deps);
+            // An array-dependent chain is already reported at the table; don't repeat it for each cell.
+            if (node.name === 'table' && !quizArrayProblem(rows.deps)) for (const child of node.children) {
+              if (child.type !== 'leafDirective' || child.name !== 'col') continue;
+              const value = child.attributes?.value;
+              if (typeof value !== 'string' || !value.trim()) continue;
+              const cell = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: [value] });
+              if (!cell.problems.length) checkQuizDisplay(child, cell.deps);
+            }
+          }
         }
       }
       if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'

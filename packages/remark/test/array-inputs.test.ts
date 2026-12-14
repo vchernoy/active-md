@@ -538,3 +538,37 @@ it.each(generatorViews)('keeps %s row scope separate from a global array input a
     for (const message of invalid.messages) expect(message.message).not.toContain('quiz question:');
   }
 });
+
+it.each([
+  ['from=0 next="row + 1"', 'row + len(extras)'],
+  ['from=0 next="row + 1"', 'row + total'],
+  ['from="{ v: 0 }" next="row with { v: row.v + 1 }"', 'row.v + len(extras)'],
+])('checks quiz table cell dependencies before pruning: %s / %s', (chain, cell) => {
+  const question = '::::question{type=number}\n:::table[Rows]{' + chain + ' limit=2}\n::col[Plain]{value="0"}\n::col[Value]{value="' + cell + '"}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 9 + Number(hidden), column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('allows array table cells outside quizzes and scoped record cells inside', () => {
+  const view = (value: string) => ':::table[Rows]{from="{ v: 0 }" next="row with { v: row.v + 1 }" limit=2}\n::col[Value]{value="' + value + '"}\n:::\n';
+  const result = renderActive(calc + view('row.v + total') + '\n::::question{type=number}\n' + view('row.v') + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+});
+
+it('keeps one chain diagnostic instead of repeating it at dependent table cells', () => {
+  const result = renderActive(calc + '::::question{type=number}\n:::table[Rows]{from="len(extras)" next="row + 1" limit=2}\n::col[A]{value="row + total"}\n::col[B]{value="len(extras)"}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n');
+  expect(result.messages).toEqual([expect.objectContaining({ line: 7, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+});
+
+it('preserves visible and hidden invalid table-cell behavior', () => {
+  const question = '::::question{type=number}\n:::table[Rows]{from=0 next="row + 1" limit=2}\n::col[Bad]{value="row.nope + len(extras)"}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), { quizManifest: true });
+    expect(result.messages).toHaveLength(hidden ? 0 : 1);
+    for (const message of result.messages) expect(message.message).not.toContain('quiz question:');
+  }
+});

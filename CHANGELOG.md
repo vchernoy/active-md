@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Remark: generated table headers and segment labels preserve constant-label diagnostics in quizzes without treating inactive child math/directives as live array-input reads (#412).
+
 - Remark: quiz questions diagnose array-input reads in generated bar-template placeholders with local `row` scope, preserving literal child syntax, escapes and invalid-label behavior (#412).
 
 - Remark: generated bar/segment value and visibility checks in quizzes use local numeric/record `row` scope, preserving invalid-expression behavior and avoiding false array-input reports (#412).

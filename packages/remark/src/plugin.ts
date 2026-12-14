@@ -208,6 +208,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
         && ['pie', 'line', 'bars'].includes((parent as ContainerDirective).name)) {
         if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;
+      } else if (node.type === 'leafDirective' && node.name === 'col'
+        && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'table') {
+        // Table headers are constant labels; their cells were checked at the container.
+        return index + 1;
       } else if (node.type === 'textDirective' && node.name === 'value') {
         checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);
         for (const key of ['good', 'bad'] as const) {
@@ -225,8 +229,8 @@ export function remarkActive(options: ActiveOptions = {}) {
             if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
           }
         }
-        // Generated bar labels render source placeholders, not child math/directives.
-        if (generated && node.name === 'bar') return index + 1;
+        // Generated labels are source/constant text, not child math/directives.
+        if (generated) return index + 1;
         if (!Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key))
           && checkQuizChartLabel(node, node)) return index + 1;
       } else if (node.type === 'leafDirective' && node.name === 'series'

@@ -683,3 +683,23 @@ it.each(['{{total}} {{1 | nonsense}} :value[total]', '{{1 | nonsense}} {{total}}
     for (const message of result.messages) expect(message.message).not.toContain('quiz question:');
   }
 });
+
+const constantGeneratedLabels = [
+  ['table header', (label: string) => ':::table[Rows]{from=0 next="row + 1" limit=2}\n::col[' + label + ']{value=row}\n:::\n'],
+  ['bar segment', (label: string) => ':::bars[Rows]{from=0 next="row + 1" limit=2}\n::bar[A]\n::segment[' + label + ']{value=row}\n:::\n'],
+] as const;
+
+it.each(constantGeneratedLabels)('preserves constant %s diagnostics rather than walking inactive child bindings', (_name, chart) => {
+  const labels = [':value[total]', ':other[:value[total]]', '$\\{{len(extras)}}$', '${{len(extras)}}$'];
+  for (const label of labels) for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const content = chart(label);
+    const wrap = (body: string) => (hidden ? ':::::when[0]\n' + body + ':::::\n' : body);
+    const outside = renderActive(calc + wrap(content));
+    const result = renderActive(calc + wrap('::::question{type=number}\n' + content + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n'), options);
+    const diagnostics = (messages: typeof result.messages) => messages.map(({ severity, message }) => ({ severity, message }));
+    // Without quiz opt-in, the whole question is restored as literal source.
+    expect(diagnostics(result.messages), label).toEqual('quizManifest' in options ? diagnostics(outside.messages) : []);
+    expect(result.messages.every(message => !message.message.includes('quiz question:')), label).toBe(true);
+    if ('quizManifest' in options && !outside.messages.some(message => message.severity === 'error')) expect(result.quiz?.groups).toHaveLength(1);
+  }
+});

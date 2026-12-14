@@ -493,6 +493,23 @@ function resolve(e: Expr, cx: Context): Resolved {
       } else value = body.expr;
       return { t: 'array', expr: { ...e, source: from, ...(filter ? { filter } : {}), body: value } };
     }
+    case 'loop': {
+      // fold/scan (#451): a number state over an array of numbers.
+      const state = (r: Resolved): string | undefined => r.t === 'array' || r.t === 'record' ? `the state of ${e.mode} is a number in this version; this is ${r.t === 'array' ? 'an array' : 'a record'}` : undefined;
+      const first = resolve(e.init, cx);
+      const init = numeric(first, cx, state(first));
+      const source = resolve(e.over, cx);
+      let from: Expr = source.t === 'record' ? { kind: 'num', value: 0, span: e.over.span } : source.expr;
+      if (source.t !== 'array' && source.t !== 'unknown') {
+        cx.problems.push({ severity: 'error', span: e.over.span, message: `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10); this is ${source.t === 'record' ? 'a record' : 'a number'}` });
+        from = { kind: 'num', value: 0, span: e.over.span };
+      }
+      cx.layers.push({ vars: new Map([[e.state, 'number'], [e.name, 'number']]) });
+      const step = resolve(e.body, cx);
+      const body = numeric(step, cx, state(step));
+      cx.layers.pop();
+      return { t: e.mode === 'scan' ? 'array' : 'number', expr: { ...e, init, over: from, body } };
+    }
     case 'field': {
       const of = resolve(e.of, cx);
       if (of.t === 'array') {

@@ -37,6 +37,7 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
       const inner = new Map(local).set(e.name, 0);
       return 1 + Math.max(n(e.source), ...(e.filter ? [nesting(e.filter, inner)] : []), nesting(e.body, inner));
     }
+    case 'loop': return 1 + Math.max(n(e.init), n(e.over), nesting(e.body, new Map(local).set(e.state, 0).set(e.name, 0)));
     case 'block': {
       // An unused local is never evaluated, but static passes (cost, preparation) still walk it.
       const scope = new Map(local);
@@ -97,6 +98,8 @@ const cost = (e: Expr): number => {
     const each = 1 + (e.filter ? cost(e.filter) : 0) + cost(e.body);
     return (e.steps ?? 1) + cost(e.source) + arrayLength(e.source) * each;
   }
+  // fold/scan (#451): the initial value once, then a step and the body per element.
+  if (e.kind === 'loop') return (e.steps ?? 1) + cost(e.init) + cost(e.over) + arrayLength(e.over) * (1 + cost(e.body));
   return (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
     + (e.kind === 'bin' && e.op !== 'in' ? e.compareSteps ?? 0 : 0)
     + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0)
@@ -120,6 +123,7 @@ function arrayCost(e: Expr): number {
 /** The most elements `e` can have, if it is an array. */
 function arrayLength(e: Expr): number {
   return e.kind === 'array' ? e.items.length : e.kind === 'for' ? arrayLength(e.source)
+    : e.kind === 'loop' && e.mode === 'scan' ? arrayLength(e.over)
     : e.kind === 'arrayRef' && e.cell.expr ? arrayLength(e.cell.expr) : MAX_ARRAY_LENGTH;
 }
 function bodyCost(fn: UserFunction): number {
@@ -132,7 +136,8 @@ const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
   : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result]
   : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of] : e.kind === 'index' ? [e.of, e.index]
   : e.kind === 'with' ? [e.base, e.rec]
-  : e.kind === 'array' ? e.items : e.kind === 'for' ? [e.source, ...(e.filter ? [e.filter] : []), e.body] : [];
+  : e.kind === 'array' ? e.items : e.kind === 'for' ? [e.source, ...(e.filter ? [e.filter] : []), e.body]
+  : e.kind === 'loop' ? [e.init, e.over, e.body] : [];
 
 /**
  * Free references remaining after simplification; block locals are bound (source validation happens
@@ -157,6 +162,11 @@ function references(e: Expr, out = new Set<string>(), bound: ReadonlySet<string>
     const inner = new Set(bound).add(e.name);
     if (e.filter) references(e.filter, out, inner);
     return references(e.body, out, inner);
+  }
+  if (e.kind === 'loop') {
+    references(e.init, out, bound);
+    references(e.over, out, bound);
+    return references(e.body, out, new Set(bound).add(e.state).add(e.name));
   }
   for (const c of children(e)) references(c, out, bound);
   return out;
@@ -381,6 +391,11 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     else if (e.kind === 'for') {
       const inner = new Map(scope).set(e.name, null);
       return { ...e, source: visit(e.source, scope), ...(e.filter ? { filter: visit(e.filter, inner) } : {}), body: visit(e.body, inner) } as Expr;
+    }
+    else if (e.kind === 'loop') {
+      // Neither the state nor the element is known while simplifying (#451).
+      const inner = new Map(scope).set(e.state, null).set(e.name, null);
+      return { ...e, init: visit(e.init, scope), over: visit(e.over, scope), body: visit(e.body, inner) };
     }
     else {
       const of = visit(e.of, scope);

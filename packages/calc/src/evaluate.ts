@@ -240,6 +240,21 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       }
       return array(out, expr);
     }
+    case 'loop': {
+      // fold/scan (#451): the state starts at the initial value; each element's body gives the next
+      // state. Each element binds the state and the element in a frame of their own.
+      let state = num(ev(expr.init), expr.init);
+      const source = items(value(expr.over), expr.over);
+      const out: number[] = [];
+      const defs = new Map<string, Expr>([[expr.state, expr.init], [expr.name, expr.over]]);
+      for (const item of source) {
+        budget.step();
+        const each: Frame = { defs, values: new Map([[expr.state, state], [expr.name, item]]), ...(frame ? { parent: frame } : {}) };
+        state = num(evalExpr(expr.body, lookup, budget, each), expr.body);
+        if (expr.mode === 'scan') out.push(state);
+      }
+      return expr.mode === 'scan' ? array(out, expr) : state;
+    }
     case 'with': {
       // Each side is evaluated only when a field it supplies is read, like every other part of a
       // record (#323). The derived record shares the base's cells, so an unchanged field is

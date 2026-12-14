@@ -1,6 +1,6 @@
 # Calc loops: `fold` and `scan` as syntax
 
-Status: **proposal** (#451). This note records a decision on how calc gets accumulation (reduce /
+Status: **implemented** (#451): the first slice below, number state only. This note records a decision on how calc gets accumulation (reduce /
 fold, and Python's `itertools.accumulate`) **without functions as values**, and specifies the first
 slice to implement.
 

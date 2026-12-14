@@ -178,13 +178,17 @@ export function remarkActive(options: ActiveOptions = {}) {
           const rows = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: [] });
           if (!rows.problems.length) {
             checkQuizDisplay(node, rows.deps);
-            // An array-dependent chain is already reported at the table; don't repeat it for each cell.
-            if (node.name === 'table' && !quizArrayProblem(rows.deps)) for (const child of node.children) {
-              if (child.type !== 'leafDirective' || child.name !== 'col') continue;
-              const value = child.attributes?.value;
-              if (typeof value !== 'string' || !value.trim()) continue;
-              const cell = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: [value] });
-              if (!cell.problems.length) checkQuizDisplay(child, cell.deps);
+            // An array-dependent chain is already reported at the container; don't repeat it for cells.
+            if ((node.name === 'table' || node.name === 'line') && !quizArrayProblem(rows.deps)) {
+              const checkCell = (value: unknown, where: ContainerDirective | LeafDirective): void => {
+                if (typeof value !== 'string' || !value.trim()) return;
+                const cell = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: [value] });
+                if (!cell.problems.length) checkQuizDisplay(where, cell.deps);
+              };
+              if (node.name === 'line') checkCell(node.attributes?.x, node);
+              for (const child of node.children) {
+                if (child.type === 'leafDirective' && child.name === (node.name === 'table' ? 'col' : 'series')) checkCell(child.attributes?.value, child);
+              }
             }
           }
         }

@@ -438,3 +438,35 @@ it('allows array-dependent line visibility outside questions and numeric visibil
   expect(result.quiz?.groups).toHaveLength(1);
   expect(result.html.match(/data-active-chart="line"/g)).toHaveLength(2);
 });
+
+it.each([
+  ['Count {{len(extras)}}', 'A', 7],
+  ['Trend', 'Total {{total | fixed:0}}', 8],
+  ['Total {{total}} :value[1]', 'A', 7],
+  ['Trend', ':value[1] ${{len(extras)}}$', 8],
+  ['Trend', ':value[total]', 8],
+])('checks quiz line labels before pruning: %s / %s', (title, label, line) => {
+  const question = '::::question{type=number}\n:::line[' + title + ']{from=0 next="row + 1" limit=2}\n::series[' + label + ']{value=row}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: line + Number(hidden), message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('allows array line labels outside questions and numeric, escaped and literal child labels inside', () => {
+  const line = (title: string, label: string) => ':::line[' + title + ']{from=0 next="row + 1" limit=2}\n::series[' + label + ']{value=row}\n:::\n';
+  const result = renderActive(calc + line('Outside {{total}}', ':value[len(extras)]') + '\n::::question{type=number}\n' + line('Fixed {{2}} :value[1]', '\\{{len(extras)}} :value[1] :other[:value[total]]') + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n', { quizManifest: true });
+  expect(result.messages).toEqual([]);
+  expect(result.quiz?.groups).toHaveLength(1);
+  expect(result.html.match(/data-active-chart="line"/g)).toHaveLength(2);
+});
+
+it.each([':value[total] {{1 | nonsense}}', '{{1 | nonsense}} :value[total]'])('keeps invalid mixed line labels literal: %s', label => {
+  const question = '::::question{type=number}\n:::line[Trend]{from=0 next="row + 1" limit=2}\n::series[' + label + ']{value=row}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), { quizManifest: true });
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]!.message).toContain('chart label: unknown format');
+  }
+});

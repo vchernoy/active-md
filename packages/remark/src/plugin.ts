@@ -137,7 +137,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const problem = quizArrayProblem(deps);
       if (problem) report({ message: `quiz question: ${problem}`, severity: 'error' }, at(node));
     };
-    /** Explicit chart labels render source placeholders around inline :value spans, not child math. */
+    /** Chart labels render source placeholders around inline :value spans, not child math. */
     const checkQuizChartLabel = (label: LeafDirective | Paragraph, where: RootContent): boolean => {
       const values: TextDirective[] = [];
       labelValues(label, values);
@@ -172,7 +172,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     walk(tree, (node, parent, index) => {
       if (!questionContent.has(node)) return undefined;
       if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
-        && ((parent as ContainerDirective).name === 'pie' || ((parent as ContainerDirective).name === 'bars'
+        && ((parent as ContainerDirective).name === 'pie' || (parent as ContainerDirective).name === 'line' || ((parent as ContainerDirective).name === 'bars'
           && !Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key))))) {
         if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;
       } else if (node.type === 'textDirective' && node.name === 'value') {
@@ -194,6 +194,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'line') {
         const expression = node.attributes?.show;
         if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
+        if (checkQuizChartLabel(node, node)) return index + 1;
       } else if (node.type === 'leafDirective' && (node.name === 'point' || node.name === 'range')
         && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'numberline') {
         for (const key of node.name === 'point' ? ['value'] : ['from', 'to']) {

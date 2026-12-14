@@ -395,7 +395,10 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     else if (e.kind === 'loop') {
       // Neither the state nor the element is known while simplifying (#451).
       const inner = new Map(scope).set(e.state, null).set(e.name, null);
-      return { ...e, init: visit(e.init, scope), over: visit(e.over, scope), body: visit(e.body, inner) };
+      const loop: Expr = { ...e, init: visit(e.init, scope), over: visit(e.over, scope), body: visit(e.body, inner) };
+      // A scan is an array, never folded (#376); a closed fold is a number, folded below like any other.
+      if (e.mode === 'scan') return loop;
+      next = loop;
     }
     else {
       const of = visit(e.of, scope);

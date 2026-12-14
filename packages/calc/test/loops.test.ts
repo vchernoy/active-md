@@ -80,6 +80,15 @@ describe('loops: in bindings', () => {
   });
 });
 
+describe('loops: constants', () => {
+  it('folds a closed fold to a constant, usable in input metadata', () => {
+    const p = program('total = fold s = 0 for x in [1, 2, 3] do s + x\ninput n = 1 in 0..total');
+    expect(p.diagnostics).toEqual([]);
+    expect(p.inputs[0]?.range).toEqual({ min: 0, max: 6 });
+    expect(program('top = len(scan s = 0 for x in [1, 2] do s + x)\ninput n = 1 in 0..top').inputs[0]?.range).toEqual({ min: 0, max: 2 });
+  });
+});
+
 describe('loops: scope', () => {
   it('shows the state and the element only in the step', () => {
     expect(onlyError('v = fold s = 0 for x in [1] do s + x\nw = s')).toEqual({ message: 'unknown name "s"; "s" is local to the fold on line 1', line: 2, column: 5 });

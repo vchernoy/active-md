@@ -43,6 +43,12 @@ export type Expr = Preparation & (
    */
   | { kind: 'for'; name: string; nameSpan: Span; source: Expr; filter?: Expr; body: Expr; span: Span; doFilter?: Span }
   /**
+   * `fold state = init for name in source do body` and `scan …` (#451): the state starts at `init`,
+   * and for each element of `source` becomes `body`, which sees `state` and `name`. `fold` is the
+   * final state; `scan` the array of the states after each element. Numbers in this version.
+   */
+  | { kind: 'loop'; mode: 'fold' | 'scan'; state: string; stateSpan: Span; init: Expr; name: string; nameSpan: Span; over: Expr; body: Expr; span: Span }
+  /**
    * The missing else-branch of an `if` at the end of a `for` body (#396): this element is left out.
    * The parser only builds it there, and only where the body's value is the result (a tail position).
    */

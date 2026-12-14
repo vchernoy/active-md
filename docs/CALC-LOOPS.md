@@ -1,6 +1,6 @@
 # Calc loops: `fold` and `scan` as syntax
 
-Status: **proposal** (#451). This note records a decision on how calc gets accumulation (reduce /
+Status: **implemented** (#451): the first slice below, number state only. This note records a decision on how calc gets accumulation (reduce /
 fold, and Python's `itertools.accumulate`) **without functions as values**, and specifies the first
 slice to implement.
 
@@ -104,9 +104,12 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
 
 ### Limits
 
-- Each element costs one evaluation step plus the body's steps, as for `for`. The static cost
-  estimate counts `len(source) × (1 + cost(body))`, with the source's length known for a literal
-  and taken as the array limit (10,000) otherwise, exactly as for `for`.
+- Each element costs one evaluation step plus the body's steps, as for `for`. Evaluate and charge
+  the initial value and source once, even for an empty source. The static cost estimate is
+  `1 + cost(init) + cost(source) + len(source) × (1 + cost(body))`: one loop-node step, the initial
+  value and source costs, then the per-element work. Use the same source-length bound as `for`
+  (up to the array limit, 10,000), and compute each subexpression's estimate once, rather than
+  traversing the body again per element.
 - A `scan` result is an array, so it has at most 10,000 elements; it can't be longer than its
   source.
 - Nesting counts toward the expression depth limit like any other node.

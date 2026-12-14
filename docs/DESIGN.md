@@ -277,7 +277,7 @@ m = [[1, 2], [3, 4]]       // a matrix is a list of lists
 
 Lambdas `(a, b) => expr` exist only as arguments to built-in functions. They can't be stored in a name in v2.
 
-**Superseded for accumulation (#451):** fold and scan are proposed as syntax instead of built-ins that take a lambda:
+**Superseded for accumulation (#451):** fold and scan are syntax instead of built-ins that take a lambda:
 `balance = scan b = 0 for m in months do b * (1 + rate / 100) + monthly`. See [CALC-LOOPS.md](CALC-LOOPS.md).
 
 Before lists, a schedule (every year of a recurrence, in a table or a chart) is a **generated control** (#365, see

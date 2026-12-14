@@ -309,10 +309,10 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   const paramTypes = params.map(p => scopes[0]!.get(p)!);
   const fail = (span: Span, message: string): void => { problems.push({ severity: 'error', span, message }); };
   const what = (e: Expr): string => { const d = describe(e); return d ? `"${d}"` : 'this value'; };
-  const number = (w: Walked, at: Expr): Expr => {
+  const number = (w: Walked, at: Expr, arrayMessage?: string): Expr => {
     if (store.prune(w.t).k === 'arr') {
       const d = describe(at);
-      fail(at.span, d ? `"${d}" is an array; use sum(${d}), len(${d}), mean(${d}), min(${d}) or max(${d}) to get a number from it` : 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it');
+      fail(at.span, arrayMessage ?? (d ? `"${d}" is an array; use sum(${d}), len(${d}), mean(${d}), min(${d}) or max(${d}) to get a number from it` : 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it'));
       return w.e;
     }
     const why = unify(store, NUM, w.t);
@@ -421,6 +421,16 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         const body = k === 'arr' || k === 'rec' ? bodyW.e : number(bodyW, e.body);
         scopes.pop();
         return { t: ARR, e: { ...e, source, ...(filter ? { filter } : {}), body } };
+      }
+      case 'loop': {
+        // fold/scan (#451): the state is a number in this version, so the initial value and the step are numbers.
+        const state = `the state of ${e.mode} is a number in this version; this is an array`;
+        const init = number(walk(e.init), e.init, state);
+        const source = array(walk(e.over), e.over, `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10)`);
+        scopes.push(new Map([[e.state, NUM], [e.name, NUM]]));
+        const body = number(walk(e.body), e.body, state);
+        scopes.pop();
+        return { t: e.mode === 'scan' ? ARR : NUM, e: { ...e, init, over: source, body } };
       }
       case 'index': {
         const of = array(walk(e.of), e.of, 'only an array can be indexed, such as xs[0]');

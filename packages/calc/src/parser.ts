@@ -59,6 +59,8 @@ function checkSkips(e: Expr, tail: boolean): void {
     case 'block': for (const d of e.defs) checkSkips(d.expr, false); checkSkips(e.result, tail); return;
     // A nested for checked its own body; only its source and filter belong to this one.
     case 'for': checkSkips(e.source, false); if (e.filter) checkSkips(e.filter, false); return;
+    // A loop's body is read with skipping off (#451); its initial value and source belong to this one.
+    case 'loop': checkSkips(e.init, false); checkSkips(e.over, false); return;
     case 'num': case 'ref': case 'arrayRef': return;
     case 'neg': case 'not': checkSkips(e.arg, false); return;
     case 'bin': checkSkips(e.left, false); checkSkips(e.right, false); return;
@@ -289,6 +291,9 @@ class ExprParser {
     if (t.t === 'op' && t.value === '{') return this.bracketed(() => this.block(t, depth));
     if (t.t === 'op' && t.value === '[') return this.bracketed(() => this.array(t, depth));
     if (t.t === 'name' && t.value === 'for') return this.comprehension(t, depth);
+    // `fold s = init for x in xs do e` and `scan …` (#451): only before `name =`, so both stay ordinary names elsewhere.
+    if (t.t === 'name' && (t.value === 'fold' || t.value === 'scan') && this.peek().t === 'name' && this.isOp(this.tokens[this.p + 1]!, '='))
+      return this.loop(t, t.value, depth);
     // `if E then E else E` (#222). `if(…)` with a comma at its top level stays the call form.
     if (t.t === 'name' && t.value === 'if' && !this.ifCall()) return this.ifThenElse(t, depth);
     if (t.t === 'name') {
@@ -459,6 +464,43 @@ class ExprParser {
     if (filter) checkSkips(filter, false);
     checkSkips(source, false);
     return this.node({ kind: 'for', name: name.value, nameSpan: name.span, source, ...(filter ? { filter } : {}), body, span: join(start.span, body.span), ...(doFilter ? { doFilter } : {}) }, source, ...(filter ? [filter] : []), body);
+  }
+  /**
+   * `fold state = init for name in source do body` and `scan …` (#451); the keyword has been read
+   * and is followed by `name =`. The body extends to the end of the expression, like a `for` body.
+   */
+  private loop(start: Token, mode: 'fold' | 'scan', depth: number): Expr {
+    const state = this.next() as Token & { t: 'name' };
+    checkName(state.value, state.span);
+    this.next(); // "="
+    const init = this.expr(0, depth + 1);
+    this.continueIf(n => this.isWord(n, 'for'));
+    const forWord = this.next();
+    if (!this.isWord(forWord, 'for'))
+      throw new ParseError(`expected "for" after the initial value: ${mode} ${state.value} = initial for x in array do step`, forWord.span);
+    this.continueLine();
+    const name = this.next();
+    if (name.t !== 'name') throw new ParseError(`expected a name after "for": ${mode} ${state.value} = initial for x in array do step`, name.span);
+    checkName(name.value, name.span);
+    if (name.value === state.value)
+      throw new ParseError(`the state and the element need different names: ${mode} ${state.value} = initial for x in array do step`, name.span);
+    this.continueIf(n => this.isWord(n, 'in'));
+    const inWord = this.next();
+    if (!this.isWord(inWord, 'in')) throw new ParseError(`expected "in" after "for ${name.value}": ${mode} ${state.value} = initial for ${name.value} in array do step`, inWord.span);
+    const over = this.expr(0, depth + 1);
+    this.continueIf(n => this.isWord(n, 'do'));
+    const doWord = this.next();
+    if (!this.isWord(doWord, 'do'))
+      throw new ParseError(`expected "do" before the step: ${mode} ${state.value} = initial for ${name.value} in array do step`, doWord.span);
+    // Every element gives a state, so an if in the body needs its else, even inside a for body (#451).
+    const outer = this.forBodies;
+    this.forBodies = 0;
+    let body: Expr;
+    try { body = this.expr(0, depth + 1); }
+    finally { this.forBodies = outer; }
+    checkSkips(init, false);
+    checkSkips(over, false);
+    return this.node({ kind: 'loop', mode, state: state.value, stateSpan: state.span, init, name: name.value, nameSpan: name.span, over, body, span: join(start.span, body.span) }, init, over, body);
   }
   /** `{ defs; result }` (#217). `{` has been read. */
   private block(open: Token, depth: number): Expr {
@@ -831,10 +873,20 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       // The source is read outside the loop; the name is visible in the filter and the body (#376).
       visit(expr.source);
       const scope: Scope = { names: new Map([[expr.name, expr.nameSpan]]), visible: new Set([expr.name]), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
-      if (context.locals && !context.locals.has(expr.name)) { context.locals.set(expr.name, expr.nameSpan); loopNames.add(expr.nameSpan); }
+      if (context.locals && !context.locals.has(expr.name)) { context.locals.set(expr.name, expr.nameSpan); loopNames.set(expr.nameSpan, 'for'); }
       const inner: RefContext = { ...context, scope };
       if (expr.filter) collectRefs(expr.filter, refs, problems, inner);
       collectRefs(expr.body, refs, problems, inner);
+      return;
+    }
+    case 'loop': {
+      // The initial value and the source are read outside the loop; the state and the element only in the body (#451).
+      visit(expr.init);
+      visit(expr.over);
+      const scope: Scope = { names: new Map([[expr.state, expr.stateSpan], [expr.name, expr.nameSpan]]), visible: new Set([expr.state, expr.name]), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
+      for (const [n, span] of [[expr.state, expr.stateSpan], [expr.name, expr.nameSpan]] as const)
+        if (context.locals && !context.locals.has(n)) { context.locals.set(n, span); loopNames.set(span, expr.mode); }
+      collectRefs(expr.body, refs, problems, { ...context, scope });
       return;
     }
     case 'block': {
@@ -943,14 +995,14 @@ function throughLocal(expr: Expr, name: string): string | undefined {
   return find(expr);
 }
 
-/** The name spans of `for` loops, so the unknown-name hint can say which construct a name belongs to (#376). */
-const loopNames = new WeakSet<Span>();
+/** The name spans of `for` loops and of `fold`/`scan` (#451), so the unknown-name hint can say which construct a name belongs to (#376). */
+const loopNames = new WeakMap<Span, string>();
 
 /** The unknown-name message, with a hint when the name exists only inside a block or a `for`. */
 function unknownName(ref: string, locals: ReadonlyMap<string, Span>): string {
   const local = locals.get(ref);
   if (!local) return `unknown name "${ref}"`;
-  return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.has(local) ? 'for' : 'block'} on line ${local.line}`;
+  return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.get(local) ?? 'block'} on line ${local.line}`;
 }
 
 /**
@@ -1045,6 +1097,7 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
     case 'index': return { ...e, of: bind(e.of), index: bind(e.index) };
     case 'array': return { ...e, items: e.items.map(bind) };
     case 'for': return { ...e, source: bind(e.source), ...(e.filter ? { filter: bind(e.filter) } : {}), body: bind(e.body) };
+    case 'loop': return { ...e, init: bind(e.init), over: bind(e.over), body: bind(e.body) };
     case 'call': {
       const target = builtin(e.fn) ? undefined : functions.get(e.fn);
       return { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
@@ -1432,6 +1485,10 @@ function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bo
     case 'for': {
       const inner = new Set(bound).add(e.name);
       return { ...e, source: sub(e.source), ...(e.filter ? { filter: substituteConstants(e.filter, constants, inner) } : {}), body: substituteConstants(e.body, constants, inner) };
+    }
+    case 'loop': {
+      const inner = new Set(bound).add(e.state).add(e.name);
+      return { ...e, init: sub(e.init), over: sub(e.over), body: substituteConstants(e.body, constants, inner) };
     }
     case 'block': {
       const inner = new Set(bound);

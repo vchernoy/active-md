@@ -52,7 +52,8 @@ it('waits for visibility and uses current dimensions when revealed again', async
 });
 
 it('rejects invalid dimensions before requesting the viewer and recovers with valid values', async () => {
-  const { session, root } = setup(source.replace('input length = 80 in 40..160', 'input length = 200 in 40..200'));
+  const { session, root } = setup(source.replace('40..160', '40..200'));
+  expect(session.set('length', 200)).toBeUndefined();
   session.set('showModel', 1);
   expect(root.querySelector('[role=status]')?.textContent).toContain('out of range');
   expect(createViewer).not.toHaveBeenCalled();

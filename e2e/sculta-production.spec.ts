@@ -69,3 +69,22 @@ test('production Sculta assets load lazily under the Pages base and render with 
   expect(response.status()).toBe(200);
   expect(await response.text()).toContain('GNU GENERAL PUBLIC LICENSE');
 });
+
+test('a transient production WASM load failure can retry when the unchanged model is revealed', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'The enabled model uses Chromium software WebGL.');
+  let attempts = 0;
+  await page.route(/\/assets\/.*\.wasm(?:\?|$)/, async route => {
+    attempts++;
+    if (attempts === 1) await route.fulfill({ status: 503, body: 'Temporarily unavailable' });
+    else await route.continue();
+  });
+  await page.goto(`${url}?example=sculta-plate`);
+  await page.getByRole('radio', { name: 'Show', exact: true }).check();
+  const model = page.locator('.sculta-model');
+  await expect(model.getByRole('status')).toHaveText('Sculta could not load.', { timeout: 20_000 });
+  expect(attempts).toBe(1);
+  await page.getByRole('radio', { name: 'Hide', exact: true }).check();
+  await page.getByRole('radio', { name: 'Show', exact: true }).check();
+  await expect(model).toHaveAttribute('data-sculta-rendered', '1', { timeout: 20_000 });
+  expect(attempts).toBe(2);
+});

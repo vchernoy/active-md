@@ -1987,6 +1987,9 @@ assets and returns a bounded binary glTF scene. The viewer refuses external mode
 assets. Execution is bounded by the source size, a WASM memory ceiling, the mesh
 size and a worker deadline. Closing the document terminates the worker, and
 hiding the block pauses new builds until it is shown again.
+Engine initialization failures, worker start failures and worker timeouts can retry on a later
+reader refresh, such as hiding and showing the model. Failures do not trigger an immediate
+retry loop. Script-evaluation errors wait until the substituted script changes (#499).
 
 The CSP permits WebAssembly compilation. The deployed site assets include the worker glue and
 WebAssembly from the [Sculta engine](https://github.com/wrong-nebula/sculta/tree/v0.4.7), which is

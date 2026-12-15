@@ -46,6 +46,28 @@ function compactScientific(value: number, digits: number): boolean {
   return rounded < COMPACT_TINY || rounded >= COMPACT_HUGE;
 }
 
+/**
+ * Intl.NumberFormat objects, reused by locale and options (#485). Making one costs far more than
+ * formatting with it, and a page formats the same few formats thousands of times (every table cell
+ * and chart label). A formatter never changes once made, so sharing it can't change any text. The
+ * keys come from a short list of formats, but the map is still bounded: past MAX_FORMATTERS it starts
+ * again empty.
+ */
+const formatters = new Map<string, Intl.NumberFormat>();
+const MAX_FORMATTERS = 256;
+function numberFormat(locale: string | undefined, options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
+  // JSON keeps an omitted locale (undefined → null) apart from any string, even '' (which throws).
+  const key = JSON.stringify([locale ?? null, options]);
+  let nf = formatters.get(key);
+  if (!nf) {
+    // An invalid locale throws here, as before, and nothing is stored.
+    nf = new Intl.NumberFormat(locale, options);
+    if (formatters.size >= MAX_FORMATTERS) formatters.clear();
+    formatters.set(key, nf);
+  }
+  return nf;
+}
+
 export function formatNumber(value: number, format: Format = { kind: 'auto' }, locale?: string): string {
   // pct: the number is already in percent (8 means 8%). Dividing by 100 for the locale's percent style
   // would round a float that is slightly off (8.35 / 100 shows as 8.3%), so the number is rounded as is,
@@ -57,7 +79,7 @@ export function formatNumber(value: number, format: Format = { kind: 'auto' }, l
     const unsigned = formatNumber(Math.abs(value), fixed, locale);
     const negative = value < 0 && unsigned !== formatNumber(0, fixed, locale);
     let placed = false;
-    return new Intl.NumberFormat(locale, { style: 'percent' }).formatToParts(negative ? -1 : 1).map(part => {
+    return numberFormat(locale, { style: 'percent' }).formatToParts(negative ? -1 : 1).map(part => {
       if (part.type === 'integer' || part.type === 'group' || part.type === 'decimal' || part.type === 'fraction') {
         if (placed) return '';
         placed = true;
@@ -73,7 +95,7 @@ export function formatNumber(value: number, format: Format = { kind: 'auto' }, l
     : format.kind === 'plain' ? (format.digits === undefined ? { maximumFractionDigits: 6, useGrouping: false } : { minimumFractionDigits: format.digits, maximumFractionDigits: format.digits, useGrouping: false })
     : format.kind === 'compact' ? { notation: compactScientific(value, format.digits) ? 'scientific' : 'compact', maximumSignificantDigits: format.digits }
     : { maximumFractionDigits: 6 };
-  const nf = new Intl.NumberFormat(locale, opts);
+  const nf = numberFormat(locale, opts);
   // A negative value that rounds to zero would show as "-0" in any locale's spelling; show zero instead.
   if ((value < 0 || Object.is(value, -0)) && nf.format(-value) === nf.format(0)) return nf.format(0);
   return nf.format(value);
@@ -85,7 +107,7 @@ export function formatNumber(value: number, format: Format = { kind: 'auto' }, l
  * Returns undefined if the text is not a number.
  */
 export function parseUserNumber(text: string, locale?: string): number | undefined {
-  const parts = new Intl.NumberFormat(locale).formatToParts(12345.6);
+  const parts = numberFormat(locale).formatToParts(12345.6);
   const group = parts.find(p => p.type === 'group')?.value ?? ',';
   const decimal = parts.find(p => p.type === 'decimal')?.value ?? '.';
   let s = text.trim().replace(/\u2212/g, '-').replace(/[\s\u00a0\u202f_]/g, '');

@@ -1977,8 +1977,10 @@ assets. Execution is bounded by the source size, a WASM memory ceiling, the mesh
 size and a worker deadline. Closing the document terminates the worker, and
 hiding the block pauses new builds until it is shown again.
 
-The CSP permits WebAssembly compilation. The separately shipped
-[Sculta engine](https://github.com/wrong-nebula/sculta/tree/v0.4.7) is GPL-3.0-or-later.
+The CSP permits WebAssembly compilation. The deployed site assets include the worker glue and
+WebAssembly from the [Sculta engine](https://github.com/wrong-nebula/sculta/tree/v0.4.7), which is
+GPL-3.0-or-later. Each enabled model links the pinned engine source and its license text,
+distributed at `licenses/sculta-3d-0.4.7.txt` (#498).
 
 ### Playground demo entry (#181)
 

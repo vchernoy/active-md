@@ -37,7 +37,15 @@ export function mountSculta(root: HTMLElement, session: Session): (() => void) |
   panel.className = 'sculta-model';
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
-  panel.append(status);
+  const notice = document.createElement('p');
+  const license = document.createElement('a');
+  license.href = `${import.meta.env.BASE_URL}licenses/sculta-3d-0.4.7.txt`;
+  license.textContent = 'GPL-3.0-or-later license';
+  const sourceLink = document.createElement('a');
+  sourceLink.href = 'https://github.com/wrong-nebula/sculta/tree/v0.4.7';
+  sourceLink.textContent = 'engine source';
+  notice.append('Sculta 0.4.7 · ', license, ' · ', sourceLink);
+  panel.append(status, notice);
   marker.parentElement!.replaceWith(panel);
 
   let viewer: Viewer | undefined;

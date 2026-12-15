@@ -94,3 +94,13 @@ it('leaves quiz-owned scripts as code instead of binding document Calc values', 
   expect(stop).toBeUndefined();
   expect(createViewer).not.toHaveBeenCalled();
 });
+
+it('links the distributed engine license and pinned source without loading the viewer', () => {
+  const { root } = setup();
+  const links = root.querySelectorAll('.sculta-model a');
+  expect(links).toHaveLength(2);
+  expect(links[0]?.textContent).toBe('GPL-3.0-or-later license');
+  expect(links[0]?.getAttribute('href')).toBe(`${import.meta.env.BASE_URL}licenses/sculta-3d-0.4.7.txt`);
+  expect(links[1]?.getAttribute('href')).toBe('https://github.com/wrong-nebula/sculta/tree/v0.4.7');
+  expect(createViewer).not.toHaveBeenCalled();
+});

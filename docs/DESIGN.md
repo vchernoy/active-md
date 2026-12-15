@@ -286,6 +286,8 @@ function, with no list value in calc. When lists land, these controls also take 
 
 How arrays of mixed types, and lambdas applied to each element, can be type-checked without annotations is researched in [CALC-ARRAYS.md](CALC-ARRAYS.md) (#108).
 
+Arrays of records, arrays of arrays and records holding arrays, with one element type per array, are designed in [CALC-NESTED.md](CALC-NESTED.md) (#492, for review).
+
 #### Array inputs (#86, phase 1)
 
 **Implemented (0.26.0).** An input whose default is an array literal is an **array input**: its value is a

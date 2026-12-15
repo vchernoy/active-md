@@ -1953,15 +1953,26 @@ may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a 
 The playground page carries a Content Security Policy in a `<meta>` tag:
 `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'`, with inline styles allowed (KaTeX
 and the runtime set style attributes), `data:` images and fonts (the favicon), and no plugins,
-`<base>` changes or form submissions. Only the playground's own bundled scripts run and the page
-can contact only its own origin, so the document and the reader's values stay in the browser even
-when the host adds a script. vchernoy.xyz is served through Cloudflare, whose Web Analytics injects
+`<base>` changes or form submissions. In the main page, only bundled same-origin scripts run,
+and this policy restricts connections to the same origin. It blocks cross-origin host-injected
+scripts. vchernoy.xyz is served through Cloudflare, whose Web Analytics injects
 a beacon from static.cloudflareinsights.com into every page; the browser refuses it on the
 playground before any request is made, while the rest of the site keeps its analytics. A meta
 policy cannot set `frame-ancestors` or reporting, and GitHub Pages cannot send headers, so those
 stay unset.
 
+The URL-loaded Sculta dedicated worker does not inherit this meta policy, and GitHub Pages
+serves its JavaScript without a CSP response header. Its JavaScript glue receives the substituted
+script, including referenced reader values. The current pinned glue loads the same-origin WASM;
+worker network confinement is not enforced by the page's CSP. The WASM import check described
+below does not remove the JavaScript worker's networking APIs. Further worker-policy hardening
+is tracked in #499.
+
 ### Playground Sculta integration (#496)
+
+This is the scoped Playground exception recorded in AGENTS.md: Sculta-Pipe is interpreted by
+bounded WASM, with no JavaScript evaluation of document content. It adds no Calc dependency or
+permission for other hosts to execute document scripts or make remote requests.
 
 A host enables the integration at build time with `VITE_SCULTA=on`. The public
 Playground build opts in. The first fenced `sculta` block outside quiz questions contains an inline

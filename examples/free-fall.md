@@ -88,7 +88,7 @@ brownBody = 4
 
 input body = neutronBody in sunBody..brownBody
 input startRatio = 10 in 1..1000000
-input holeMass = 10 in 0..100*1000^3      // solar masses
+input holeMass = 10 in 1..100*1000^3      // solar masses; zero has no horizon (#445)
 input horizonRatio = 1.05 in 1.001..10    // final radius / Schwarzschild radius
 
 c = 299792.458                            // km/s

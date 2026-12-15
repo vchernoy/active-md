@@ -69,6 +69,12 @@ test('free fall: the local relativistic speed and horizon update live', async ({
   await mass.fill('20'); await mass.press('Enter');
   await expect(horizon).toHaveText('59.07');
   await expect(finalSpeed).toHaveText('97.333%'); // The two radii scale together with mass.
+  await mass.fill('0'); await mass.press('Enter');
+  await expect(mass).toHaveAttribute('aria-invalid', 'true'); // Zero mass has no horizon (#445).
+  await expect(horizon).toHaveText('59.07'); // Keep the prior valid result, not three errors.
+  await expect(finalSpeed).toHaveText('97.333%');
+  await mass.fill('20'); await mass.press('Enter');
+  await expect(mass).not.toHaveAttribute('aria-invalid', 'true');
 
   await finish.fill('1.001'); await finish.press('Enter');
   await expect(finalSpeed).toHaveText('99.944%');

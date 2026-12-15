@@ -36,6 +36,9 @@ it('free fall: the local Schwarzschild speed agrees with the static observer’s
     if (result?.kind !== 'value') throw Error(`${name}: ${JSON.stringify(result)}`);
     return result.value;
   };
+  // A black hole needs a positive mass: zero would have no horizon, so 0/0 in every speed (#445).
+  expect(session.set('holeMass', 0)).toBe('enter a number from 1 to 100000000000');
+  expect(session.set('holeMass', 0.5)).toBeTypeOf('string');
   const targets = [
     { body: 0, mass: 1, radius: 695700 },
     { body: 1, mass: 1.4, radius: 12 },

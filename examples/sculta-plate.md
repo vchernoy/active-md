@@ -9,6 +9,9 @@ input thickness = 6 in 2..20
 input holeDiameter = 8 in 4..16
 input showModel = 0 in 0..1
 holeOffset = length / 4
+leftHole = -holeOffset
+holeRadius = holeDiameter / 2
+cutDepth = thickness * 2
 edge = length / 2 - holeOffset - holeDiameter / 2
 ```
 
@@ -31,6 +34,8 @@ Material from each hole to the end: **:value[edge]{format=fixed:1} mm**.
 Drag to rotate the plate or scroll to zoom.
 
 ```sculta
-mounting-plate
+plate = box({{length}}, {{width}}, {{thickness}})
+  | cut(cyl({{holeRadius}}, {{cutDepth}}), at=[({{leftHole}},0,0),({{holeOffset}},0,0)])
+  | color(0.2, 0.47, 0.6)
 ```
 :::

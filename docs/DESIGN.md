@@ -1964,16 +1964,19 @@ stay unset.
 ### Playground Sculta integration (#496)
 
 A host enables the integration at build time with `VITE_SCULTA=on`. The public
-Playground build opts in. When enabled, the Playground mounts one model per document
-at the first `sculta` fence containing a supported template name. The bundled examples
-use `mounting-plate`, `battery-enclosure`, and `cable-spool`. Edited and shared documents
-can use the same templates. Unknown templates,
-additional fences and disabled builds display ordinary code fences.
+Playground build opts in. The first fenced `sculta` block contains an inline
+Sculta-Pipe script. Authors reference finite numeric Calc values with `{{name}}`
+or `{{record.field}}`. The Playground substitutes parenthesized numeric
+literals. Malformed bindings and missing or non-numeric values show an inline
+diagnostic. Additional fences and disabled builds display ordinary code.
 
-The Playground owns the geometry scripts. Each template specifies which Calc names it reads and their numeric
-bounds. The same-origin
-viewer and WebAssembly load when the model first becomes active, after every enclosing
-`when` is true. Hidden models pause rebuilding, and the engine is reused on reveal.
+The viewer and same-origin geometry worker load only after all enclosing `when`
+blocks are true. The worker runs the pinned WASM with no imports or attached
+assets and returns a bounded binary glTF scene. The viewer refuses external model
+assets. Execution is bounded by the source size, a WASM memory ceiling, the mesh
+size and a worker deadline. Closing the document terminates the worker, and
+hiding the block pauses new builds until it is shown again.
+
 The CSP permits WebAssembly compilation. The separately shipped
 [Sculta engine](https://github.com/wrong-nebula/sculta/tree/v0.4.7) is GPL-3.0-or-later.
 

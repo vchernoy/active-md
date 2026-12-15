@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import source from '../../../examples/sculta-plate.md?raw';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { mount } from '@vchernoy/active-runtime';
 import { renderActive } from '@vchernoy/remark-active';
@@ -12,6 +11,10 @@ const { createViewer, update, dispose } = vi.hoisted(() => ({
 }));
 vi.mock('../src/sculta-viewer', () => ({ createScultaViewer: createViewer }));
 
+const source = [
+  '```calc', 'input size = 5 in 1..20', 'input show = 0 in 0..1', '```', '',
+  ':::when[show]', '```sculta', 'model = box({{size}}, 4, 3)', '```', ':::',
+].join('\n');
 const cleanups: (() => void)[] = [];
 
 function setup(markdown = source) {
@@ -24,63 +27,57 @@ function setup(markdown = source) {
 }
 
 beforeEach(() => {
-  createViewer.mockReset().mockResolvedValue({ update, dispose });
-  update.mockReset();
+  createViewer.mockReset().mockReturnValue({ update, dispose });
+  update.mockReset().mockResolvedValue(undefined);
   dispose.mockReset();
 });
 afterEach(() => { cleanups.splice(0).forEach(cleanup => cleanup()); });
 
-it('leaves unknown template names as code', () => {
-  const { root, stop } = setup(source.replace('\nmounting-plate\n', '\nunknown-model\n'));
-  expect(stop).toBeUndefined();
-  expect(root.querySelector('code.language-sculta')?.textContent?.trim()).toBe('unknown-model');
-  expect(createViewer).not.toHaveBeenCalled();
-});
-
-it('waits for visibility and uses current dimensions when revealed again', async () => {
+it('keeps the viewer unloaded until the branch shows and updates only with changed script values', async () => {
   const { session, root } = setup();
   expect(createViewer).not.toHaveBeenCalled();
-  session.set('showModel', 1);
-  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-  session.set('showModel', 0);
-  session.set('thickness', 12);
+  session.set('show', 1);
+  await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).toBe(''));
+  expect(update).toHaveBeenCalledExactlyOnceWith('model = box((5), 4, 3)');
+  session.set('show', 0);
+  session.set('size', 12);
   expect(update).toHaveBeenCalledTimes(1);
-  session.set('showModel', 1);
-  expect(update).toHaveBeenCalledTimes(2);
-  expect(root.querySelector('.sculta-model')?.getAttribute('data-sculta-dimensions')).toBe('80,40,12,8,20');
+  session.set('show', 1);
+  await vi.waitFor(() => expect(update).toHaveBeenLastCalledWith('model = box((12), 4, 3)'));
   expect(createViewer).toHaveBeenCalledTimes(1);
 });
 
-it('rejects invalid dimensions before requesting the viewer and recovers with valid values', async () => {
-  const { session, root } = setup(source.replace('40..160', '40..200'));
-  expect(session.set('length', 200)).toBeUndefined();
-  session.set('showModel', 1);
-  expect(root.querySelector('[role=status]')?.textContent).toContain('out of range');
+it.each([
+  ['{{missingName}}', 'finite Calc number for missingName'],
+  ['{{size + 1}}', 'Calc variable name'],
+  ['{{size', 'Calc variable name'],
+])('reports invalid substitution %s before loading', (placeholder, error) => {
+  const { session, root } = setup(source.replace('{{size}}', placeholder));
+  session.set('show', 1);
+  expect(root.querySelector('[role=status]')?.textContent).toContain(error);
   expect(createViewer).not.toHaveBeenCalled();
-  session.set('length', 80);
-  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-  expect(root.querySelector('[role=status]')?.textContent).toBe('');
 });
 
-it('reports viewer load failure and can retry on a later change', async () => {
-  createViewer.mockRejectedValueOnce(new Error('WebGL unavailable'));
+it('reports engine failure and retries on a changed script', async () => {
+  update.mockRejectedValueOnce(new Error('Sculta exceeded its time limit.'));
   const { session, root } = setup();
-  session.set('showModel', 1);
-  await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).toContain('could not start'));
-  expect(update).not.toHaveBeenCalled();
-  session.set('thickness', 12);
-  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-  expect(createViewer).toHaveBeenCalledTimes(2);
+  session.set('show', 1);
+  await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).toContain('time limit'));
+  session.set('size', 12);
+  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).toBe(''));
 });
 
-it('disposes a viewer that finishes loading after its document closes', async () => {
-  let finish: ((viewer: { update: typeof update; dispose: typeof dispose }) => void) | undefined;
-  createViewer.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+it('disposes and unsubscribes before a pending build returns', async () => {
+  let finish: (() => void) | undefined;
+  update.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
   const { session, stop } = setup();
-  session.set('showModel', 1);
-  await vi.waitFor(() => expect(createViewer).toHaveBeenCalledTimes(1));
+  session.set('show', 1);
+  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
   stop?.();
-  finish?.({ update, dispose });
-  await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(1));
-  expect(update).not.toHaveBeenCalled();
+  expect(dispose).toHaveBeenCalledTimes(1);
+  finish?.();
+  session.set('size', 12);
+  await Promise.resolve();
+  expect(update).toHaveBeenCalledTimes(1);
 });

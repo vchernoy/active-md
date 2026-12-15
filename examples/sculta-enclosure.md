@@ -15,6 +15,9 @@ insideWidth = caseWidth - 2 * wall
 lengthGap = insideLength - batteryLength
 widthGap = insideWidth - batteryWidth
 fits = lengthGap >= 0 and widthGap >= 0
+batteryZ = if(fits, wall + lift, max(18, wall + lift))
+batteryRed = if(fits, 0.21, 0.79)
+batteryGreen = if(fits, 0.57, 0.40)
 ```
 
 :slider[Case length (mm)]{input=caseLength step=1}
@@ -48,6 +51,10 @@ The battery is too large for the opening. The model holds it above the rim.
 Drag to rotate the model or scroll to zoom.
 
 ```sculta
-battery-enclosure
+shell = box({{caseLength}}, {{caseWidth}}, 16, z0=0)
+  | cut(box({{insideLength}}, {{insideWidth}}, 18, z0={{wall}}))
+  | color(0.2, 0.42, 0.60)
+battery = box({{batteryLength}}, {{batteryWidth}}, 9, z0={{batteryZ}})
+  | color({{batteryRed}}, {{batteryGreen}}, 0.35)
 ```
 :::

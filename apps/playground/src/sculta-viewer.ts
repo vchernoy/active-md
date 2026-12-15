@@ -1,23 +1,17 @@
-import { loadSculta } from 'sculta-3d/edge';
-import wasmUrl from 'sculta-3d/sculta.wasm?url&no-inline';
 import {
-  AmbientLight, Box3, Color, DirectionalLight, Group, Mesh, MeshStandardMaterial,
-  PerspectiveCamera, Scene, WebGLRenderer,
+  AmbientLight, Box3, Color, DirectionalLight, Group, LoadingManager, Mesh,
+  PerspectiveCamera, Scene, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-import type { Geometry } from './sculta-models';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { ScultaReply } from './sculta-worker';
 
-let engine: ReturnType<typeof loadSculta> | undefined;
+const BUILD_TIMEOUT = 12_000;
 
-export async function createScultaViewer(panel: HTMLElement, label: string) {
-  const sculta = await (engine ??= loadSculta(fetch(wasmUrl)).catch(error => {
-    engine = undefined;
-    throw error;
-  }));
+export function createScultaViewer(panel: HTMLElement) {
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.domElement.setAttribute('aria-label', `${label} in 3D`);
+  renderer.domElement.setAttribute('aria-label', 'Sculta model in 3D');
   renderer.domElement.setAttribute('role', 'img');
   panel.append(renderer.domElement);
 
@@ -31,7 +25,7 @@ export async function createScultaViewer(panel: HTMLElement, label: string) {
   camera.position.set(120, 110, 150);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
-  controls.minDistance = 65;
+  controls.minDistance = 25;
   controls.maxDistance = 650;
   const draw = () => renderer.render(scene, camera);
   controls.addEventListener('change', draw);
@@ -46,8 +40,15 @@ export async function createScultaViewer(panel: HTMLElement, label: string) {
   const observer = new ResizeObserver(resize);
   observer.observe(renderer.domElement);
 
-  const loader = new OBJLoader();
+  const manager = new LoadingManager();
+  manager.setURLModifier(() => { throw new Error('Sculta models cannot request external assets.'); });
+  const loader = new GLTFLoader(manager);
   let model: Group | undefined;
+  let scale: number | undefined;
+  let worker: Worker | undefined;
+  let cancel: (() => void) | undefined;
+  let disposed = false;
+  let revision = 0;
   const disposeMesh = (root: Group) => {
     root.traverse(object => {
       if (!(object instanceof Mesh)) return;
@@ -58,36 +59,53 @@ export async function createScultaViewer(panel: HTMLElement, label: string) {
     root.removeFromParent();
   };
 
+  const renderScript = (script: string): Promise<ArrayBuffer> => new Promise((resolve, reject) => {
+    const instance = worker ??= new Worker(new URL('./sculta-worker.ts', import.meta.url), { type: 'module' });
+    const settled = () => {
+      clearTimeout(timer);
+      instance.onmessage = null;
+      instance.onerror = null;
+      cancel = undefined;
+    };
+    const fail = (message: string) => {
+      settled();
+      instance.terminate();
+      worker = undefined;
+      reject(new Error(message));
+    };
+    const timer = setTimeout(() => fail('Sculta exceeded its time limit.'), BUILD_TIMEOUT);
+    cancel = () => fail('Sculta viewer was closed.');
+    instance.onerror = () => fail('Sculta could not start the geometry engine.');
+    instance.onmessage = ({ data }: MessageEvent<ScultaReply>) => {
+      settled();
+      if (data.ok) resolve(data.mesh);
+      else reject(new Error(data.message));
+    };
+    instance.postMessage(script);
+  });
+
   return {
-    update(geometry: Geometry) {
-      const session = sculta.createSession();
-      const next = new Group();
-      try {
-        session.eval(geometry.script, { strict: true });
-        for (const { name, color } of geometry.parts) {
-          const part = loader.parse(new TextDecoder().decode(session.exportBytes('obj', { part: name })));
-          next.add(part);
-          part.traverse(object => {
-            if (!(object instanceof Mesh)) return;
-            const materials = Array.isArray(object.material) ? object.material : [object.material];
-            for (const material of materials) material.dispose();
-            object.material = new MeshStandardMaterial({ color, roughness: 0.45, flatShading: true });
-          });
-        }
-        next.rotation.x = -Math.PI / 2;
-        if (new Box3().setFromObject(next).isEmpty()) throw new Error('The model has no mesh');
-      } catch (error) {
-        disposeMesh(next);
-        throw error;
-      } finally {
-        session.free();
-      }
+    async update(script: string) {
+      const mesh = await renderScript(script);
+      if (disposed) return;
+      const { scene: next } = await loader.parseAsync(mesh, '');
+      if (disposed) { disposeMesh(next); return; }
+      const bounds = new Box3().setFromObject(next);
+      const span = bounds.getSize(new Vector3()).length();
+      if (!Number.isFinite(span) || span <= 0) { disposeMesh(next); throw new Error('The Sculta script produced no viewable geometry.'); }
+      scale ??= 110 / span;
+      next.scale.multiplyScalar(scale);
+      next.position.sub(bounds.getCenter(new Vector3()).multiplyScalar(scale));
       if (model) disposeMesh(model);
       model = next;
       scene.add(model);
       resize();
+      panel.dataset.scultaRendered = String(++revision);
     },
     dispose() {
+      disposed = true;
+      cancel?.();
+      worker?.terminate();
       observer.disconnect();
       controls.dispose();
       if (model) disposeMesh(model);

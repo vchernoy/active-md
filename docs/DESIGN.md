@@ -1951,7 +1951,7 @@ may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a 
 ### Playground Content Security Policy (#321)
 
 The playground page carries a Content Security Policy in a `<meta>` tag:
-`default-src 'self'; script-src 'self'; connect-src 'self'`, with inline styles allowed (KaTeX
+`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'`, with inline styles allowed (KaTeX
 and the runtime set style attributes), `data:` images and fonts (the favicon), and no plugins,
 `<base>` changes or form submissions. Only the playground's own bundled scripts run and the page
 can contact only its own origin, so the document and the reader's values stay in the browser even
@@ -1960,6 +1960,17 @@ a beacon from static.cloudflareinsights.com into every page; the browser refuses
 playground before any request is made, while the rest of the site keeps its analytics. A meta
 policy cannot set `frame-ancestors` or reporting, and GitHub Pages cannot send headers, so those
 stay unset.
+
+### Playground Sculta prototype (#496)
+
+The named mounting-plate demo replaces its `sculta` fence containing `mounting-plate`
+with a viewer. Other documents render the fence as ordinary code. The Playground owns the
+geometry script, accepts only bounded numbers from Calc, and serves the viewer and WebAssembly
+from the same origin. The CSP permits WebAssembly compilation. The module is loaded on
+the first active render, after every enclosing `when` becomes true. A hidden model pauses
+rebuilding. Setting `VITE_SCULTA=off` disables the integration.
+
+The separately shipped [Sculta engine](https://github.com/wrong-nebula/sculta) is GPL-3.0-or-later.
 
 ### Playground demo entry (#181)
 

@@ -11,9 +11,12 @@
   "dependencies": {
     "@vchernoy/active-runtime": "0.27.0",
     "@vchernoy/remark-active": "0.27.0",
-    "katex": "0.19.1"
+    "katex": "0.19.1",
+    "sculta-3d": "0.4.7",
+    "three": "0.183.2"
   },
   "devDependencies": {
+    "@types/three": "0.183.1",
     "vite": "8.3.5"
   }
 }

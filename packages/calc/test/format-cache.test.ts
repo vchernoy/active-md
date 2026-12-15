@@ -53,11 +53,23 @@ it('keeps the default locale apart from an empty locale string, which still thro
   expect(() => parseUserNumber('1', '')).toThrow(RangeError);
 });
 
-it('stays bounded when many distinct formatters are asked for', () => {
+it('evicts a formatter when the bounded cache fills, then reuses its replacement', () => {
+  const made = vi.spyOn(Intl, 'NumberFormat');
+  const sentinel = fmt('auto');
+  const first = formatNumber(1234.5, sentinel, 'en-US');
+  const afterFirst = made.mock.calls.length;
+  expect(formatNumber(1234.5, sentinel, 'en-US')).toBe(first);
+  expect(made.mock.calls.length).toBe(afterFirst);
   // 16 digit counts × 2 kinds × many locales: well past the bound; every result must still be right.
   const locales = ['en-US', 'de-DE', 'fr-FR', 'ru-RU', 'ja-JP', 'es-ES', 'it-IT', 'pt-BR', 'nl-NL', 'sv-SE'];
   for (const locale of locales) for (let d = 0; d <= 15; d++) for (const kind of ['fixed', 'plain']) {
     const spec = `${kind}:${d}`;
     expect(formatNumber(1.25, fmt(spec), locale)).toBe(new Intl.NumberFormat(locale, { minimumFractionDigits: d, maximumFractionDigits: d, ...(kind === 'plain' ? { useGrouping: false } : {}) }).format(1.25));
   }
+  // The matrix never requests auto/en-US, so it cannot repopulate the sentinel after eviction.
+  const afterFill = made.mock.calls.length;
+  expect(formatNumber(1234.5, sentinel, 'en-US')).toBe(first);
+  expect(made.mock.calls.length).toBe(afterFill + 1);
+  expect(formatNumber(1234.5, sentinel, 'en-US')).toBe(first);
+  expect(made.mock.calls.length).toBe(afterFill + 1);
 });

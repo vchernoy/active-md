@@ -1592,12 +1592,12 @@ This needs a maintainer decision under TypeBridge's AGENTS.md, recorded in the T
 
 ## 12. Version plan
 
-Status: the original plan. Releases took another order (0.1–0.20, see [CHANGELOG.md](../CHANGELOG.md) and the status at the top): numbers only so far, with select and radio controls, scored quizzes with single and multiple choice, charts drawn from scalar values, Calc blocks (0.19.0) and user functions without clauses (0.20.0). Booleans, text, missing values, checkbox inputs, lists, tables, function clauses, recursion, the React wrapper, matrix/finance built-ins and units remain planned.
+Status: the original plan, kept as history where later decisions replaced it (lambdas inside built-ins became loop syntax, #451). Releases took another order (0.1–0.20, see [CHANGELOG.md](../CHANGELOG.md) and the status at the top): numbers only so far, with select and radio controls, scored quizzes with single and multiple choice, charts drawn from scalar values, Calc blocks (0.19.0) and user functions without clauses (0.20.0). Booleans, text, missing values, checkbox inputs, lists, tables, function clauses, recursion, the React wrapper, matrix/finance built-ins and units remain planned.
 
 | Version | Contents |
 |---|---|
 | **v1** | Numbers, booleans and text; operators; `if`/`cond`; v1 built-ins; inputs with types, defaults, ranges and missing; single assignment; define-before-use; the three value states; `:input` (number, slider, select, checkbox); `:value`; `{{}}` in math, and formulas typeset automatically; server render and browser runtime; diagnostics; limits; deterministic random |
-| **v2** | Lists, lambdas inside built-ins, `map`/`scan`/`fold`, generated tables, functions with clauses and patterns, `:answer` with scoring hooks, the React wrapper |
+| **v2** | Lists, map/filter/fold/scan as loop syntax (`for`, `for … if`, `fold … for`, `scan … for`; no lambdas, CALC-LOOPS #451), generated tables, functions with clauses and patterns, `:answer` with scoring hooks, the React wrapper |
 | **v3** | Charts from lists (our own SVG), matrix and finance built-ins, units, records, multiple-choice and multi-answer quizzes, opt-in recursion |
 | **Not planned** | JavaScript, `eval`, network, mutation, symbolic algebra, computing from LaTeX |
 

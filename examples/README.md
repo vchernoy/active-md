@@ -13,7 +13,9 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [How long will it take to fetch 1 million records?](api-throughput.md) | Concurrency, latency, page size and the rate limit; when more concurrency stops helping, with a meter of the rate limit in use and the concurrency that reaches it | 0.19.2 (box `step`) |
 | [Will our queue recover after an outage?](queue-recovery.md) | Incoming traffic, worker capacity and outage duration; recovery time with live equations | 0.6.0 |
 | [Which monitor, which cable?](monitor.md) | Resolution, size, refresh rate and color depth; pixel density, a screen-shape rectangle, and data rate against DisplayPort links in a bar chart | 0.21.0 (records) |
-| [Design a mounting plate](sculta-plate.md) | Plate dimensions and hole diameter; an optional interactive 3D view in the Playground | Playground prototype |
+| [Design a mounting plate](sculta-plate.md) | Plate dimensions and hole diameter; an optional interactive 3D view in the Playground | Playground Sculta integration |
+| [Will the battery fit?](sculta-enclosure.md) | Case and battery dimensions, clearance, and lifting the battery to inspect the cavity | Playground Sculta integration |
+| [How much cable fits on a spool?](sculta-spool.md) | Spool and cable dimensions, cable capacity, and the 3D winding envelope | Playground Sculta integration |
 
 ## Finance
 

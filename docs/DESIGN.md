@@ -1965,12 +1965,13 @@ stay unset.
 
 A host enables the integration at build time with `VITE_SCULTA=on`. The public
 Playground build opts in. When enabled, the Playground mounts one model per document
-at the first `sculta` fence containing `mounting-plate`. This works in the bundled
-example and in an edited or shared document using that template. Unknown templates,
+at the first `sculta` fence containing a supported template name. The bundled examples
+use `mounting-plate`, `battery-enclosure`, and `cable-spool`. Edited and shared documents
+can use the same templates. Unknown templates,
 additional fences and disabled builds display ordinary code fences.
 
-The Playground owns the geometry script and accepts only bounded numbers from Calc
-(`length`, `width`, `thickness`, `holeDiameter` and `holeOffset`). The same-origin
+The Playground owns the geometry scripts. Each template specifies which Calc names it reads and their numeric
+bounds. The same-origin
 viewer and WebAssembly load when the model first becomes active, after every enclosing
 `when` is true. Hidden models pause rebuilding, and the engine is reused on reveal.
 The CSP permits WebAssembly compilation. The separately shipped

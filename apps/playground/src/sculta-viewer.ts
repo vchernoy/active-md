@@ -6,17 +6,18 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import type { Geometry } from './sculta-models';
 
 let engine: ReturnType<typeof loadSculta> | undefined;
 
-export async function createPlateViewer(panel: HTMLElement) {
+export async function createScultaViewer(panel: HTMLElement, label: string) {
   const sculta = await (engine ??= loadSculta(fetch(wasmUrl)).catch(error => {
     engine = undefined;
     throw error;
   }));
   const renderer = new WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.domElement.setAttribute('aria-label', 'Mounting plate in 3D');
+  renderer.domElement.setAttribute('aria-label', `${label} in 3D`);
   renderer.domElement.setAttribute('role', 'img');
   panel.append(renderer.domElement);
 
@@ -27,7 +28,7 @@ export async function createPlateViewer(panel: HTMLElement) {
   key.position.set(1, 2, 3);
   scene.add(key);
   const camera = new PerspectiveCamera(42, 1, 0.1, 2000);
-  camera.position.set(170, 150, 220);
+  camera.position.set(120, 110, 150);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
   controls.minDistance = 65;
@@ -46,44 +47,50 @@ export async function createPlateViewer(panel: HTMLElement) {
   observer.observe(renderer.domElement);
 
   const loader = new OBJLoader();
-  const material = new MeshStandardMaterial({ color: '#327899', roughness: 0.45, flatShading: true });
-  let plate: Group | undefined;
-  const removePlate = () => {
-    if (!plate) return;
-    scene.remove(plate);
-    plate.traverse(object => { if (object instanceof Mesh) object.geometry.dispose(); });
+  let model: Group | undefined;
+  const disposeMesh = (root: Group) => {
+    root.traverse(object => {
+      if (!(object instanceof Mesh)) return;
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) material.dispose();
+    });
+    root.removeFromParent();
   };
 
   return {
-    update(length: number, width: number, thickness: number, diameter: number, offset: number) {
+    update(geometry: Geometry) {
       const session = sculta.createSession();
-      let next: Group;
+      const next = new Group();
       try {
-        session.eval(`part = box(${length}, ${width}, ${thickness}) | cut(cyl(${diameter / 2}, ${thickness * 2}), at=[(-${offset},0,0),(${offset},0,0)])`, { strict: true });
-        next = loader.parse(new TextDecoder().decode(session.exportBytes('obj')));
+        session.eval(geometry.script, { strict: true });
+        for (const { name, color } of geometry.parts) {
+          const part = loader.parse(new TextDecoder().decode(session.exportBytes('obj', { part: name })));
+          next.add(part);
+          part.traverse(object => {
+            if (!(object instanceof Mesh)) return;
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            for (const material of materials) material.dispose();
+            object.material = new MeshStandardMaterial({ color, roughness: 0.45, flatShading: true });
+          });
+        }
+        next.rotation.x = -Math.PI / 2;
+        if (new Box3().setFromObject(next).isEmpty()) throw new Error('The model has no mesh');
+      } catch (error) {
+        disposeMesh(next);
+        throw error;
       } finally {
         session.free();
       }
-      next.rotation.x = -Math.PI / 2;
-      next.updateMatrixWorld(true);
-      const bounds = new Box3().setFromObject(next);
-      if (bounds.isEmpty()) throw new Error('The mounting plate has no mesh');
-      next.traverse(object => {
-        if (object instanceof Mesh) {
-          if (!Array.isArray(object.material)) object.material.dispose();
-          object.material = material;
-        }
-      });
-      removePlate();
-      plate = next;
-      scene.add(plate);
+      if (model) disposeMesh(model);
+      model = next;
+      scene.add(model);
       resize();
     },
     dispose() {
       observer.disconnect();
       controls.dispose();
-      removePlate();
-      material.dispose();
+      if (model) disposeMesh(model);
       renderer.dispose();
       renderer.domElement.remove();
     },

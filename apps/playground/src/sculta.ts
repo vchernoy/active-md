@@ -1,18 +1,18 @@
 import type { Mounted } from '@vchernoy/active-runtime';
 
-const fields = ['length', 'width', 'thickness', 'holeDiameter', 'holeOffset'] as const;
-type Dimensions = [number, number, number, number, number];
+import { scultaModels } from './sculta-models';
 
-type Viewer = Awaited<ReturnType<typeof import('./sculta-viewer')['createPlateViewer']>>;
+type Viewer = Awaited<ReturnType<typeof import('./sculta-viewer')['createScultaViewer']>>;
 
 /** An enabled host mounts at most one known model per document. */
-export function mountScultaPlate(root: HTMLElement, session: Mounted['session']): (() => void) | undefined {
+export function mountSculta(root: HTMLElement, session: Mounted['session']): (() => void) | undefined {
   const marker = Array.from(root.querySelectorAll('pre > code.language-sculta'))
-    .find(code => code.textContent?.trim() === 'mounting-plate');
+    .find(code => scultaModels.has(code.textContent?.trim() ?? ''));
   if (!marker) return;
+  const model = scultaModels.get(marker.textContent!.trim())!;
 
   const panel = document.createElement('div');
-  panel.className = 'sculta-plate';
+  panel.className = 'sculta-model';
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   panel.append(status);
@@ -26,16 +26,14 @@ export function mountScultaPlate(root: HTMLElement, session: Mounted['session'])
 
   const refresh = () => {
     if (destroyed || hidden()) return;
-    const values = fields.map(name => {
+    const values = model.fields.map(([name, min, max]) => {
       const result = session.get(name);
-      return result?.kind === 'value' ? result.value : NaN;
+      return result?.kind === 'value' && result.value >= min && result.value <= max ? result.value : NaN;
     });
-    const [length, width, thickness, diameter, offset] = values as Dimensions;
-    if (!values.every(Number.isFinite) || length < 40 || length > 160 ||
-        width < 24 || width > 100 || thickness < 2 || thickness > 20 ||
-        diameter < 4 || diameter > 16 || offset < diameter / 2 || offset + diameter / 2 >= length / 2) {
-      status.textContent = 'The plate dimensions are out of range.';
-      panel.removeAttribute('data-plate-dimensions');
+    const geometry = values.every(Number.isFinite) ? model.build(values) : undefined;
+    if (!geometry) {
+      status.textContent = 'The model dimensions are out of range.';
+      panel.removeAttribute('data-sculta-dimensions');
       viewer?.dispose();
       viewer = undefined;
       signature = '';
@@ -46,7 +44,7 @@ export function mountScultaPlate(root: HTMLElement, session: Mounted['session'])
       if (pending) return;
       pending = true;
       status.textContent = 'Loading the 3D model…';
-      void import('./sculta-viewer').then(module => module.createPlateViewer(panel)).then(created => {
+      void import('./sculta-viewer').then(module => module.createScultaViewer(panel, model.label)).then(created => {
         if (destroyed) { created.dispose(); return; }
         viewer = created;
         refresh();
@@ -59,9 +57,9 @@ export function mountScultaPlate(root: HTMLElement, session: Mounted['session'])
     const next = values.join(',');
     if (next === signature) return;
     try {
-      viewer.update(length, width, thickness, diameter, offset);
+      viewer.update(geometry);
       signature = next;
-      panel.dataset.plateDimensions = next;
+      panel.dataset.scultaDimensions = next;
       status.textContent = '';
     } catch {
       status.textContent = 'The 3D model could not be built for these dimensions.';

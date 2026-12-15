@@ -2,7 +2,7 @@ import { ACTIVE_STYLES, activeStyle, mount, type ActiveStyle, type Mounted } fro
 import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
-import { mountScultaPlate } from './sculta-plate';
+import { mountSculta } from './sculta';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
 import { decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, QuizTooLarge, shareLink, ValuesTooLarge } from './share';
@@ -43,7 +43,7 @@ const editButton = $<HTMLButtonElement>('mode-edit');
 const viewButton = $<HTMLButtonElement>('mode-view');
 
 let live: Mounted | undefined;
-let stopScultaPlate: (() => void) | undefined;
+let stopSculta: (() => void) | undefined;
 let stopMathScroll: (() => void) | undefined;
 let readerInputs: ReadonlyMap<string, number> | undefined;
 /** Quiz progress (#318) kept across Edit/View like reader values: the runtime's QuizState, or a shared link's (untrusted). */
@@ -138,8 +138,8 @@ function check(): void {
 }
 
 function stopView(preserve = true): void {
-  stopScultaPlate?.();
-  stopScultaPlate = undefined;
+  stopSculta?.();
+  stopSculta = undefined;
   stopMathScroll?.();
   stopMathScroll = undefined;
   if (live && preserve) { readerInputs = live.session.inputValues(); readerQuiz = live.quizState(); }
@@ -164,7 +164,7 @@ function showView(): void {
   // Remember accepted reader values only; the source keeps authored defaults.
   mounted.session.subscribe(() => saveInputs(text, mounted.session.inputValues()));
   if (import.meta.env.VITE_SCULTA === 'on') {
-    stopScultaPlate = mountScultaPlate(doc, mounted.session);
+    stopSculta = mountSculta(doc, mounted.session);
   }
   stopMathScroll = watchMathScroll(doc, $('math-scroll-hint'));
 }

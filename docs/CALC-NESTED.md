@@ -176,7 +176,12 @@ lengths only to know their result early (see "Operations").
     difference, as record equality (#327) reads every field. The first error in that order is the
     result, so `[1, 1 / d] == [2, 3]` with `d = 0` is the division error, not `0`.
   - **A result the analysis knows is used,** like any constant: it folds, so it can bound an
-    input or pick an `if` branch before anything runs.
+    input or pick an `if` branch before anything runs. Folding never hides an operand's error:
+    arrays are strict, so an operand that can fail while it is made (`[1 / d]` with an input `d`)
+    is still evaluated, and its error is the result; only when it can't fail does the comparison
+    fold to `0`. So `[1 / d] == [1, 2]` is `0` for `d ≠ 0` and the division error for `d = 0`.
+    Lazy record fields are different: an unread field is not part of making the array, so
+    `[{ bal: 1 / d }] == [{ bal: 1 }, { bal: 2 }]` is `0` either way.
   - **A result known from lengths alone is also a warning,** since it is almost always a
     mistake: `arr2 == arr5` with lengths 2 and 5 warns "always 0: arr2 has 2 elements, arr5 has 5",
     and `[1, 2] in [[1], [2], [3]]` warns "always 0: [1, 2] has 2 elements, every element of the
@@ -189,7 +194,9 @@ lengths only to know their result early (see "Operations").
     structures stops at the step limit.
   - Tests pin: unequal lengths (known and unknown, with a field error inside: `0`, no error),
     equal lengths with an early difference and a later error (the error), equal values, the
-    length-only warning for `==` and `in`, and no warning for a partly ragged `in`.
+    length-only warning for `==` and `in`, no warning for a partly ragged `in`, and a length-only
+    comparison whose operand can fail while it is made (`[1 / d] == [1, 2]`: the warning, `0`
+    for `d ≠ 0`, the division error for `d = 0`).
 - **No element-wise arithmetic.** `[1, 2] * 3` stays an error (CALC-ARRAYS question 1 is about
   mixed arrays and is not needed here). Write `for x in xs do x * 3`.
 - **Not in this design:** sorting, `first`/`last`, slicing, `zip`, `concat`, patterns over

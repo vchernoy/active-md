@@ -26,9 +26,9 @@ spell each one out by hand:
    elements can be any of the three, nested. Every element of one array has the **same type**:
    numbers, records of one exact shape, or arrays whose elements share a type. Length is not part
    of the type, so arrays of arrays may be ragged (`[[1, 2], [3]]`).
-   **But a length known before inputs is known to the analysis** (see "Lengths"): checks that
-   depend on it are errors before evaluation and render. Only lengths that depend on inputs or
-   filters move those checks to evaluation, when the inputs are known.
+   **But the analysis knows every length an array can have** (see "Lengths"): a use that fails
+   for every possible length is an error before evaluation and render, and one that fails for
+   only some (inputs decide) is a warning to the author, then an error value at evaluation.
 2. **No functions as values** (CALC-LOOPS). Iteration is `for`, `fold … for` and `scan … for`.
    There is no `map`, `filter`, `reduce` or lambda.
 3. **Access chains.** `xs[i]`, `r.f`, and any chain of them: `rows[i].bal`, `m[i][j]`,
@@ -97,32 +97,59 @@ best_year = best.start
 
 ## Lengths
 
-A length is not part of the type, but the analysis knows it whenever it does not depend on
-inputs, and uses it before anything runs.
+A length is not part of the type, but the analysis knows **every length an array can have**,
+whenever that set can be bounded, and checks its uses before anything runs. Only what it cannot
+bound is left to evaluation.
 
-- **Known lengths.** The analysis carries a length beside the type wherever it is a constant:
-  - a literal `[a, b, c]` has length 3, and each literal element that is an array has its own
-    known length (`[[1, 2], [3]]`: 2 outside, 2 and 1 inside);
-  - `range(a, b)` with constant ends;
-  - `for x in xs do e` without a filter, and `scan … for x in xs`, have `xs`'s length;
-  - `if c then A else B`, when `c` folds, has the chosen branch's length; otherwise both lengths
-    must be known and equal;
-  - a record field, an array element and a function result keep the length of the value they
-    resolve to, where the simplifier can follow it (as for constant folding today).
-- **Unknown lengths:** anything that depends on an input (`range(1, n)`, an array input), a
-  `for` with a filter, and an `if` whose branches differ in length and whose condition depends
-  on an input.
-- **Checks on known lengths are analysis errors,** positioned, before evaluation and render:
-  - `xs[i]` with a constant `i` outside `0 … len - 1`, or not whole;
-  - `==`, `!=`, `in` and `not in` on arrays of different lengths, at any depth
-    (`[[1, 2], [3]] == [[1, 2], [3, 4]]` is an error at the inner pair);
-  - two `if` branches whose arrays must have equal lengths and don't.
+### Possible lengths
+
+The analysis carries, beside each array's type, the set of lengths it can have:
+
+- **One length** (known): a literal `[a, b, c]` (3); each literal element that is an array has
+  its own (`[[1, 2], [3]]`: 2 outside, 2 and 1 inside); `range(a, b)` with constant ends;
+  `for x in xs do e` without a filter, and `scan … for x in xs`, have `xs`'s lengths.
+- **A condition that folds** (it reads no input, even through other names: `flag = 1`,
+  `flag = price > limit` with constant `price` and `limit`) chooses one branch before anything
+  runs, so the `if` has that branch's lengths. The other branch is still type-checked; its length
+  plays no part.
+- **A condition that depends on an input** gives the union of its branches' lengths:
+  `input flag = 0 in 0..1`, `xs = if flag then [1] else [1, 2]` has length 1 or 2. Such an `if`
+  is accepted; branches of different lengths are never an error by themselves.
+- **From input ranges:** `range(1, n)` with `input n = 5 in 1..200` has a length from 1 to 200.
+  An array input has a length from its declared bounds (0 to `MAX_ARRAY_INPUT_LENGTH`).
+- **A filter** (`for x in xs if c then e`) gives a length from 0 to `xs`'s largest length.
+- **Through names, record fields, array elements and function results,** lengths follow the
+  value they resolve to, where the simplifier can follow it, as constant folding does today.
+- **Unbounded** only where none of this applies; such a use is checked at evaluation.
+
+Sets are kept as a short list of values or as an interval; past 16 values a list becomes its
+interval, so the analysis stays cheap.
+
+### Checks
+
+A use that depends on the length is checked against every possible length:
+
+- **Fails for every possible length: an analysis error,** positioned, before evaluation and
+  render. `flag = 1; xs = if flag then [1] else [1, 2]; y = xs[1]` is an error at `xs[1]`
+  ("xs has 1 element here: flag is 1"). So is `xs[5]` when `xs` has 1 or 2 elements.
+- **Fails for some possible lengths: an analysis warning** for the author, before publishing,
+  naming when it fails: with `input flag`, `xs[1]` warns "outside xs when flag is 1 (xs has 1
+  element)". At evaluation, with those inputs, the same place is an error value, as an index out
+  of range is now. The page still renders, and the author has been told.
+- **Fails for no possible length: nothing,** and evaluation skips the run-time check.
+- **Guards narrow the lengths.** Inside `if len(xs) > 1 then xs[1] else 0`, the analysis knows
+  `xs` has more than one element, so the guarded `xs[1]` needs no warning. Narrowing covers
+  `len(xs)` compared with a constant (`>`, `>=`, `<`, `<=`, `==`, `!=`), `and` of such tests, and
+  the `else` branch of each; nothing more general.
+
+The checks are: `xs[i]` with a constant `i` (or an `i` whose range is known, such as a `for`
+variable over `range(0, len(xs) - 1)`), outside `0 … len - 1` or not whole. Comparisons use
+lengths only to know their result early (see "Operations").
+
 - **`len(xs)` of a known length folds to a constant,** so it can bound an input or size a chart.
-- **Checks on unknown lengths run at evaluation,** with the current inputs: the same conditions
-  give the same messages as error values at the same place, as an index out of range does now.
 - **Evaluation uses known lengths too:** an index proven in range needs no run-time check, an
-  array of known length is made at its final size, and the static cost estimate counts a known
-  length instead of `MAX_ARRAY_LENGTH`.
+  array of known length is made at its final size, and the static cost estimate counts the
+  largest possible length instead of `MAX_ARRAY_LENGTH`.
 
 ## Operations
 
@@ -133,24 +160,36 @@ inputs, and uses it before anything runs.
 | `len(xs)` | any array | a number |
 | `sum`, `mean`, `min`, `max` of one array | arrays of numbers only | a number. On other arrays: an error that suggests a column, such as `sum(for r in rows do r.bal)` |
 | `for`, `fold … for`, `scan … for` | any array | see "Types" and phase 3 |
-| `x in xs`, `x not in xs` | `x` of the element type | a number (0 or 1), using `==`, so array elements of another length are an error, as for `==` |
-| `a == b`, `a != b` | two values of the same type | structural: records field by field (as now); arrays only of the same length, then element by element |
+| `x in xs`, `x not in xs` | `x` of the element type | a number (0 or 1), using `==`; an element of another length is simply not equal |
+| `a == b`, `a != b` | two values of the same type | structural: records field by field (as now); arrays by length, then element by element |
 | `range(a, b)` | numbers | an array of numbers, unchanged |
 
 - **Array equality** is new. It is needed for `in` on arrays of arrays, and for `==` on records
   that hold arrays.
-  - **Arrays of different lengths are not comparable:** that is an error, never `0`, as records
-    of different shapes are. Lengths are compared first. With known lengths the error comes from
-    the analysis; otherwise it is an error value at evaluation. **No element is read** in that
-    case, so `[{ bal: 1 / d }] == [{ bal: 1 }, { bal: 2 }]` reports the length error (1 and 2),
-    not a division by zero, whatever `d` is.
+  - **Only types must match.** Two arrays of the same type are comparable whatever their
+    lengths; `[1] == [1, 2]` is `0`, not an error. Different types are not comparable and are an
+    analysis error, as for records: a number against an array, an array of numbers against an
+    array of arrays, arrays of records of different shapes.
+  - **Lengths are compared first.** When they differ the result is `0` and **no element is
+    read**, so `[{ bal: 1 / d }] == [{ bal: 1 }, { bal: 2 }]` is `0` whatever `d` is.
   - **Equal lengths:** elements are compared in order, and every element is read even after a
     difference, as record equality (#327) reads every field. The first error in that order is the
     result, so `[1, 1 / d] == [2, 3]` with `d = 0` is the division error, not `0`.
+  - **A result the analysis knows is used,** like any constant: it folds, so it can bound an
+    input or pick an `if` branch before anything runs.
+  - **A result known from lengths alone is also a warning,** since it is almost always a
+    mistake: `arr2 == arr5` with lengths 2 and 5 warns "always 0: arr2 has 2 elements, arr5 has 5",
+    and `[1, 2] in [[1], [2], [3]]` warns "always 0: [1, 2] has 2 elements, every element of the
+    array has 1". It is not an error: the same comparison is meaningful in general code (a
+    function called with arrays of different lengths, a search in a ragged array), and the
+    answer `0` is right. When only some elements of an `in` have another length, there is no
+    warning: those elements are simply not equal. A result known from constant values (`[1, 2]
+    == [1, 2]`) folds without a warning, as `2 == 2` does today.
   - Every compared node costs a step, nested and empty arrays included, so comparing shared
     structures stops at the step limit.
-  - Tests pin all three: unequal lengths (known and unknown, with a field error inside), equal
-    lengths with an early difference and a later error, and equal values.
+  - Tests pin: unequal lengths (known and unknown, with a field error inside: `0`, no error),
+    equal lengths with an early difference and a later error (the error), equal values, the
+    length-only warning for `==` and `in`, and no warning for a partly ragged `in`.
 - **No element-wise arithmetic.** `[1, 2] * 3` stays an error (CALC-ARRAYS question 1 is about
   mixed arrays and is not needed here). Write `for x in xs do x * 3`.
 - **Not in this design:** sorting, `first`/`last`, slicing, `zip`, `concat`, patterns over
@@ -219,9 +258,9 @@ The messages that say "in this version" are replaced by these rules. New positio
 - indexing or reading a field of the wrong kind: `rows.bal` ("rows is an array of records; read
   one element, rows[i].bal, or a column, for r in rows do r.bal") and `r[0]` on a record;
 - `==` or `in` across different types: at the operator, as for records;
-- known lengths (see "Lengths"): an index outside a known length, arrays of different known
-  lengths in `==` or `in`, and `if` branches of different known lengths where they must match;
-  each at its place, before evaluation.
+- lengths (see "Lengths"): an index outside every possible length is an error; outside some of
+  them, a warning that names when it fails;
+- warnings: a comparison whose result is known from lengths alone (`==`, `!=`, `in`, `not in`).
 
 ## Phases
 
@@ -255,13 +294,13 @@ Order: 1, then 2, then 3, then 4. Each phase ships and is verified on its own.
    `element` form above with plain frozen items. The alternative is a lazy host handle
    (`get('rows').at(3).field('bal')`), which avoids `MAX_HOST_ITEMS` but is a larger API.
 2. **Ragged arrays of arrays.** Recommended: allowed, since length is not part of the type.
-   Comparing them is where lengths matter: elements of different lengths are not comparable
-   (see "Lengths"). A matrix check, if ever needed, is a function a document can write.
+   Elements of different lengths compare as not equal. A matrix check, if ever needed, is a
+   function a document can write.
 3. **Laziness of record fields inside arrays.** Recommended: lazy, the same as every record. The
    alternative, evaluating every field when the array is made, would report errors earlier but
    makes unused fields cost steps.
-4. **Array `==` in phase 1.** Recommended: yes, with the length rule above; without it `in` on
-   arrays of arrays and `==` on records holding arrays (phase 2) have no meaning.
+4. **Array `==` in phase 1.** Recommended: yes, with the rules above; without it `in` on arrays of
+   arrays and `==` on records holding arrays (phase 2) have no meaning.
 5. **Reductions over records.** Recommended: an error with the column hint. A projecting form such
    as `sum(rows, bal)` would be a new kind of argument (a field name), and `for` already says it.
 

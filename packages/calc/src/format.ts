@@ -56,7 +56,8 @@ function compactScientific(value: number, digits: number): boolean {
 const formatters = new Map<string, Intl.NumberFormat>();
 const MAX_FORMATTERS = 256;
 function numberFormat(locale: string | undefined, options: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
-  const key = `${locale ?? ''}\u0000${JSON.stringify(options)}`;
+  // JSON keeps an omitted locale (undefined → null) apart from any string, even '' (which throws).
+  const key = JSON.stringify([locale ?? null, options]);
   let nf = formatters.get(key);
   if (!nf) {
     // An invalid locale throws here, as before, and nothing is stored.

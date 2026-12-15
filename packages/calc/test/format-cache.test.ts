@@ -45,6 +45,14 @@ it('still throws for an invalid locale, every time, without caching anything for
   expect(() => formatNumber(1, fmt('fixed:0'), 'not a locale!')).toThrow(RangeError);
 });
 
+it('keeps the default locale apart from an empty locale string, which still throws', () => {
+  const f = fmt('auto');
+  formatNumber(1234.5, f);
+  parseUserNumber('1');
+  expect(() => formatNumber(1234.5, f, '')).toThrow(RangeError);
+  expect(() => parseUserNumber('1', '')).toThrow(RangeError);
+});
+
 it('stays bounded when many distinct formatters are asked for', () => {
   // 16 digit counts × 2 kinds × many locales: well past the bound; every result must still be right.
   const locales = ['en-US', 'de-DE', 'fr-FR', 'ru-RU', 'ja-JP', 'es-ES', 'it-IT', 'pt-BR', 'nl-NL', 'sv-SE'];

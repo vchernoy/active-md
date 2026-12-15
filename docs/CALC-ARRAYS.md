@@ -365,6 +365,10 @@ and preserves following statements (#425).
 
 ## A first slice
 
+The nested-data proposal is developed in [CALC-NESTED.md](CALC-NESTED.md) (#492), with
+implementation phases and open questions for review. Arrays of records or arrays, records
+holding arrays, and nonnumeric `fold`/`scan` state remain unimplemented.
+
 Proposed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131), as a smaller start than the union model:
 
 - **Homogeneous arrays of any supported type.** Arrays of numbers, of records and of arrays all

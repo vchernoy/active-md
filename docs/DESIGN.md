@@ -254,7 +254,7 @@ Status: proposal (it needs §4.6 functions first).
 
 User functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), 0.20.0) keep recursion out: a function calls only functions defined above it, so the call graph has no cycles. Options for adding it, measured against the code and real documents, are in [CALC-RECURSION.md](CALC-RECURSION.md).
 
-A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `simplify.ts`). Most documents should not need recursion: lists with `map`, `scan` and `fold` cover loops.
+A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `simplify.ts`). Most documents should not need recursion: arrays with `for`, `fold … for` and `scan … for` cover loops ([CALC-LOOPS.md](CALC-LOOPS.md)).
 
 ### 4.8 Lists (v2)
 
@@ -401,7 +401,7 @@ The following v1–v3 entries are proposals unless already described above:
   - `random(seed, lo, hi)` and `randomInt(seed, lo, hi)`: deterministic, so the same seed always gives the same result.
 - **v2:**
   - `range(a, b, step=1)`, `len`, `sum`, `product`, `avg`;
-  - `map`, `filter`, `fold`, `scan`;
+  - map, filter, fold and scan, as syntax rather than built-ins: `for`, `for … if`, `fold … for`, `scan … for` (CALC-LOOPS, #451);
   - `first`, `last`, `at(list, i)`, `zip`;
   - `join(list, separator)`, `text(x, format)`.
 - **v3:**

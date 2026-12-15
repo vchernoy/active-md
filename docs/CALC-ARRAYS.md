@@ -12,6 +12,12 @@ The open choices are listed as questions 1–8, each with a recommendation.
 of any supported type, before any of the mixed-type model below. See "A first slice" near the
 end. The union model stays the research direction for later; it is not rejected.
 
+**Superseded: lambdas (#451, #490).** Calc has no functions as values: no lambdas, and no functions
+passed, stored or returned. Map and filter are `for`, and accumulation is `fold … for` and
+`scan … for` ([CALC-LOOPS.md](CALC-LOOPS.md)). Where this note applies `map`, `reduce`, `scan` or a
+lambda to elements, read it as the type question it asks: the same element-by-element checking
+applies to a `for`, `fold` or `scan` body.
+
 Baseline: ActiveMD after records phase 1 (#298). Calc values are numbers, and records exist
 only inside the parser.
 
@@ -205,7 +211,8 @@ zero today:
    `x: number | text` is `false` whenever `x` holds text. It is a type error when they can't
    overlap, as in CALC-RECORDS R7: `13 == "13"` (number against text) and a number against a
    record. Recommended as stated.
-8. **Argument order of `map`, `filter`, `reduce` and `scan`:** the array first, then the function,
+8. *(Superseded by CALC-LOOPS, #451: these are syntax, not built-ins with a function argument.)*
+   **Argument order of `map`, `filter`, `reduce` and `scan`:** the array first, then the function,
    as in Excel's `MAP(array, lambda)`. It reads left to right and chains well. DESIGN §4.8's
    `scan(months, 0, (b, m) => …)` already has this order. Recommended. The lambda arrow stays `=>`,
    as in DESIGN §4.8.
@@ -238,8 +245,8 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   not whole numbers, or a range longer than the limit, are errors.
 - **`for x in A do E`** maps. The body extends to the end of the expression, like `else`, and `x`
   is visible only in it. With the newline rule (#361), `in`, `if`, `then`, `do` and `{` can start
-  the next line. This is the `for` of #108's comment on iteration without lambdas; `map` and
-  `filter` with lambdas stay later work.
+  the next line. This is the `for` of #108's comment on iteration without lambdas. It is calc's
+  map and filter; there are no lambda-based `map` and `filter` (CALC-LOOPS, #451).
 - **Bodies and filters (#396, 0.25.0):**
 
   ```
@@ -349,8 +356,9 @@ plain = 20 not in extras               // not (20 in extras)
   `input b = if 2 in [1, 2] then 1 else 0 in 0..1` needs no extra parentheses (#425).
 
 **Not yet** (open in #108): arrays of records or arrays, records holding arrays, array patterns,
-`==` on arrays, display of a whole array, `reduce`/`accumulate`, sorting, `a..b` ranges, and data
-sources.
+`==` on arrays, display of a whole array, sorting, `a..b` ranges, and data sources. Accumulation
+exists as `fold … for` and `scan … for` with a number state (0.27.0, CALC-LOOPS); a record state is
+#482.
 
 Outside parentheses, keep `not in` on one line. Splitting its words reports one positioned error
 and preserves following statements (#425).
@@ -365,10 +373,15 @@ Proposed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/21
   differ too much to share an array.
 - **Length is not part of the type,** and can depend on an input (`range(1, n)`), within the
   length limit.
-- **`map(Array<T>, T → U) → Array<U>`** needs no mixed arrays and no operator overloading.
-- **`scan` returns the same state type as its initial value.** The array of states can drive a
-  table, for example one row per year.
-- **Callbacks go only to built-ins,** as DESIGN §4.8 says.
+- **Iteration stays syntax** (CALC-LOOPS, #451), with no functions as values:
+  - `for x in xs do e` makes an array whose element type is `e`'s: numbers, records of one shape,
+    or arrays. It needs no mixed arrays and no operator overloading.
+  - `fold s = init for x in xs do step` gives one value of `init`'s type. With a record state
+    (#482), several values can be carried at once (`{ bal, broke }`).
+  - `scan s = init for x in xs do step` gives an array of states of `init`'s type. With a record
+    state, that is an array of records, which can drive a table, for example one row per year.
+- **Elements are read by index and field:** `rows[i].bal`, and `for r in rows do r.bal` for one
+  column.
 
 This slice needs internal record values at run time, which may arrive with CALC-RECORDS phase 2
 (see its representation decision). It does not need the public host result for records
@@ -392,8 +405,9 @@ These are from general knowledge, not checked against current versions.
 
 - **Records (#216):** union members can be records, and "has field" is one of the constraints.
   Records phases 2–5 come before arrays.
-- **Recursion (#295):** `scan` with lists is the recommended way to build schedules. Its state can
-  be a record. This note gives the types for `scan`'s lambda.
+- **Recursion (#295):** `scan` is the recommended way to build schedules. It is syntax
+  (`scan s = init for x in xs do step`, CALC-LOOPS), and its state can become a record (#482). The
+  type rules here apply to its step expression.
 - **Arrays (#108):** this note covers the type rules that #108 leaves open ("typed values"); the
   syntax, built-ins and limits are #108's.
 

@@ -1964,11 +1964,11 @@ stay unset.
 ### Playground Sculta integration (#496)
 
 A host enables the integration at build time with `VITE_SCULTA=on`. The public
-Playground build opts in. The first fenced `sculta` block contains an inline
+Playground build opts in. The first fenced `sculta` block outside quiz questions contains an inline
 Sculta-Pipe script. Authors reference finite numeric Calc values with `{{name}}`
 or `{{record.field}}`. The Playground substitutes parenthesized numeric
 literals. Malformed bindings and missing or non-numeric values show an inline
-diagnostic. Additional fences and disabled builds display ordinary code.
+diagnostic. Quiz-question and additional fences, as well as disabled builds, display ordinary code.
 
 The viewer and same-origin geometry worker load only after all enclosing `when`
 blocks are true. The worker runs the pinned WASM with no imports or attached

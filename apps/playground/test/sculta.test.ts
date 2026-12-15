@@ -19,8 +19,9 @@ const cleanups: (() => void)[] = [];
 
 function setup(markdown = source) {
   const root = document.createElement('div');
-  root.innerHTML = renderActive(markdown).html;
-  const mounted = mount(root);
+  const rendered = renderActive(markdown, { quizManifest: true });
+  root.innerHTML = rendered.html;
+  const mounted = mount(root, rendered.quiz ? { quiz: rendered.quiz } : {});
   const stop = mountSculta(root, mounted.session);
   cleanups.push(() => { stop?.(); mounted.destroy(); });
   return { root, session: mounted.session, stop };
@@ -80,4 +81,16 @@ it('disposes and unsubscribes before a pending build returns', async () => {
   session.set('size', 12);
   await Promise.resolve();
   expect(update).toHaveBeenCalledTimes(1);
+});
+
+it('leaves quiz-owned scripts as code instead of binding document Calc values', () => {
+  const markdown = [
+    '```calc', 'input size = 5 in 1..20', '```', '',
+    ':::question{type=number}', '```sculta', 'model = box({{size}}, 4, 3)', '```', '',
+    ':answer[size]', ':::', '', '::quiz-submit[Check]',
+  ].join('\n');
+  const { root, stop } = setup(markdown);
+  expect(root.querySelector('[data-active-question] code.language-sculta')).not.toBeNull();
+  expect(stop).toBeUndefined();
+  expect(createViewer).not.toHaveBeenCalled();
 });

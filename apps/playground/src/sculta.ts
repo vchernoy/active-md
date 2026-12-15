@@ -29,7 +29,8 @@ function interpolate(source: string, session: Session): string {
 
 /** Mount at most one Sculta block per Playground document. */
 export function mountSculta(root: HTMLElement, session: Session): (() => void) | undefined {
-  const marker = root.querySelector('pre > code.language-sculta');
+  const marker = Array.from(root.querySelectorAll('pre > code.language-sculta'))
+    .find(code => !code.closest('[data-active-question]'));
   if (!marker) return;
   const source = marker.textContent?.trim() ?? '';
   const panel = document.createElement('div');

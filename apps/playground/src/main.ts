@@ -163,7 +163,7 @@ function showView(): void {
   const mounted = live = mount(doc, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}), ...quizState, loadKatex: async () => katex });
   // Remember accepted reader values only; the source keeps authored defaults.
   mounted.session.subscribe(() => saveInputs(text, mounted.session.inputValues()));
-  if (import.meta.env.VITE_SCULTA !== 'off' && exampleId === 'sculta-plate') {
+  if (import.meta.env.VITE_SCULTA === 'on') {
     stopScultaPlate = mountScultaPlate(doc, mounted.session);
   }
   stopMathScroll = watchMathScroll(doc, $('math-scroll-hint'));

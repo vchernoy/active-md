@@ -1961,16 +1961,20 @@ playground before any request is made, while the rest of the site keeps its anal
 policy cannot set `frame-ancestors` or reporting, and GitHub Pages cannot send headers, so those
 stay unset.
 
-### Playground Sculta prototype (#496)
+### Playground Sculta integration (#496)
 
-The named mounting-plate demo replaces its `sculta` fence containing `mounting-plate`
-with a viewer. Other documents render the fence as ordinary code. The Playground owns the
-geometry script, accepts only bounded numbers from Calc, and serves the viewer and WebAssembly
-from the same origin. The CSP permits WebAssembly compilation. The module is loaded on
-the first active render, after every enclosing `when` becomes true. A hidden model pauses
-rebuilding. Setting `VITE_SCULTA=off` disables the integration.
+A host enables the integration at build time with `VITE_SCULTA=on`. The public
+Playground build opts in. When enabled, the Playground mounts one model per document
+at the first `sculta` fence containing `mounting-plate`. This works in the bundled
+example and in an edited or shared document using that template. Unknown templates,
+additional fences and disabled builds display ordinary code fences.
 
-The separately shipped [Sculta engine](https://github.com/wrong-nebula/sculta) is GPL-3.0-or-later.
+The Playground owns the geometry script and accepts only bounded numbers from Calc
+(`length`, `width`, `thickness`, `holeDiameter` and `holeOffset`). The same-origin
+viewer and WebAssembly load when the model first becomes active, after every enclosing
+`when` is true. Hidden models pause rebuilding, and the engine is reused on reveal.
+The CSP permits WebAssembly compilation. The separately shipped
+[Sculta engine](https://github.com/wrong-nebula/sculta/tree/v0.4.7) is GPL-3.0-or-later.
 
 ### Playground demo entry (#181)
 

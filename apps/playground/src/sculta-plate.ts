@@ -5,10 +5,11 @@ type Dimensions = [number, number, number, number, number];
 
 type Viewer = Awaited<ReturnType<typeof import('./sculta-viewer')['createPlateViewer']>>;
 
-/** Only the bundled example is opted in by the host. Its fenced block names a fixed model. */
+/** An enabled host mounts at most one known model per document. */
 export function mountScultaPlate(root: HTMLElement, session: Mounted['session']): (() => void) | undefined {
-  const marker = root.querySelector('pre > code.language-sculta');
-  if (marker?.textContent?.trim() !== 'mounting-plate') return;
+  const marker = Array.from(root.querySelectorAll('pre > code.language-sculta'))
+    .find(code => code.textContent?.trim() === 'mounting-plate');
+  if (!marker) return;
 
   const panel = document.createElement('div');
   panel.className = 'sculta-plate';

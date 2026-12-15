@@ -271,8 +271,13 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   element is the array's error. Steps are charged per element, and the static cost estimate
   counts a computed array at the length limit. A named array means what it meant at its
   definition: its names are document names even where a reader has a local of the same name, its
-  calls use the functions defined above it, and it is evaluated once per reader. An error in it is
-  an error in every reader ("depends on an error in xs").
+  calls use the functions defined above it. Successful named-array references are memoized by name
+  within one evaluation pass, including repeated indexing inside loops/functions and scalar readers
+  sharing that pass. `evaluate()` and a session's `set`/`reset` recomputation share a pass across the
+  affected scalar definitions. The session's `get(arrayName)` path and independently evaluated
+  compiled expressions or generated row sequences do not share this cache between calls. It is not
+  retained across session updates (#481). Generated arrays are still computed strictly in full, without a
+  lazy prefix. An error in an array is an error in every reader ("depends on an error in xs").
 - **Hosts:** `names` lists an array name with kind `'array'` and `Program.arrays` holds its
   expression. Since phase 2a, `session.get` returns its elements (below).
 - **Array inputs (#86, 0.26.0):** `input extras = [10] in 0..100` declares an input whose value is

@@ -1951,7 +1951,7 @@ may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a 
 ### Playground Content Security Policy (#321)
 
 The playground page carries a Content Security Policy in a `<meta>` tag:
-`default-src 'self'; script-src 'self'; connect-src 'self'`, with inline styles allowed (KaTeX
+`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'`, with inline styles allowed (KaTeX
 and the runtime set style attributes), `data:` images and fonts (the favicon), and no plugins,
 `<base>` changes or form submissions. Only the playground's own bundled scripts run and the page
 can contact only its own origin, so the document and the reader's values stay in the browser even
@@ -1960,6 +1960,25 @@ a beacon from static.cloudflareinsights.com into every page; the browser refuses
 playground before any request is made, while the rest of the site keeps its analytics. A meta
 policy cannot set `frame-ancestors` or reporting, and GitHub Pages cannot send headers, so those
 stay unset.
+
+### Playground Sculta integration (#496)
+
+A host enables the integration at build time with `VITE_SCULTA=on`. The public
+Playground build opts in. The first fenced `sculta` block outside quiz questions contains an inline
+Sculta-Pipe script. Authors reference finite numeric Calc values with `{{name}}`
+or `{{record.field}}`. The Playground substitutes parenthesized numeric
+literals. Malformed bindings and missing or non-numeric values show an inline
+diagnostic. Quiz-question and additional fences, as well as disabled builds, display ordinary code.
+
+The viewer and same-origin geometry worker load only after all enclosing `when`
+blocks are true. The worker runs the pinned WASM with no imports or attached
+assets and returns a bounded binary glTF scene. The viewer refuses external model
+assets. Execution is bounded by the source size, a WASM memory ceiling, the mesh
+size and a worker deadline. Closing the document terminates the worker, and
+hiding the block pauses new builds until it is shown again.
+
+The CSP permits WebAssembly compilation. The separately shipped
+[Sculta engine](https://github.com/wrong-nebula/sculta/tree/v0.4.7) is GPL-3.0-or-later.
 
 ### Playground demo entry (#181)
 

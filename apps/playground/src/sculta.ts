@@ -80,10 +80,14 @@ export function mountSculta(root: HTMLElement, session: Session): (() => void) |
         await viewer.update(script);
         if (!destroyed) status.textContent = '';
       } catch (error) {
+        if (!viewer || (error instanceof Error && 'retryable' in error && error.retryable === true)) {
+          attempted = undefined;
+        }
         if (!destroyed) status.textContent = error instanceof Error ? error.message : 'Sculta could not build the model.';
       } finally {
         pending = false;
-        refresh();
+        // A transient failure waits for a user-driven refresh, never an immediate retry loop.
+        if (attempted !== undefined) refresh();
       }
     })();
   };

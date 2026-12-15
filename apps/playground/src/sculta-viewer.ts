@@ -60,7 +60,13 @@ export function createScultaViewer(panel: HTMLElement) {
   };
 
   const renderScript = (script: string): Promise<ArrayBuffer> => new Promise((resolve, reject) => {
-    const instance = worker ??= new Worker(new URL('./sculta-worker.ts', import.meta.url), { type: 'module' });
+    let instance: Worker;
+    try {
+      instance = worker ??= new Worker(new URL('./sculta-worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      reject(Object.assign(new Error('Sculta could not start the geometry engine.'), { retryable: true }));
+      return;
+    }
     const settled = () => {
       clearTimeout(timer);
       instance.onmessage = null;
@@ -71,7 +77,7 @@ export function createScultaViewer(panel: HTMLElement) {
       settled();
       instance.terminate();
       worker = undefined;
-      reject(new Error(message));
+      reject(Object.assign(new Error(message), { retryable: true }));
     };
     const timer = setTimeout(() => fail('Sculta exceeded its time limit.'), BUILD_TIMEOUT);
     cancel = () => fail('Sculta viewer was closed.');
@@ -79,7 +85,7 @@ export function createScultaViewer(panel: HTMLElement) {
     instance.onmessage = ({ data }: MessageEvent<ScultaReply>) => {
       settled();
       if (data.ok) resolve(data.mesh);
-      else reject(new Error(data.message));
+      else reject(Object.assign(new Error(data.message), { retryable: data.retryable }));
     };
     instance.postMessage(script);
   });

@@ -104,3 +104,28 @@ it('links the distributed engine license and pinned source without loading the v
   expect(links[1]?.getAttribute('href')).toBe('https://github.com/wrong-nebula/sculta/tree/v0.4.7');
   expect(createViewer).not.toHaveBeenCalled();
 });
+
+it('retries a transient engine failure on reveal without retrying immediately', async () => {
+  update.mockRejectedValueOnce(Object.assign(new Error('Sculta could not load.'), { retryable: true }));
+  const { session, root } = setup();
+  session.set('show', 1);
+  await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).toContain('could not load'));
+  expect(update).toHaveBeenCalledTimes(1);
+  session.set('show', 0);
+  session.set('show', 1);
+  await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).toBe(''));
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(createViewer).toHaveBeenCalledTimes(1);
+});
+
+it('waits for changed script values after a script failure, even across hide and reveal', async () => {
+  update.mockRejectedValueOnce(new Error('Invalid Sculta script.'));
+  const { session, root } = setup();
+  session.set('show', 1);
+  await vi.waitFor(() => expect(root.querySelector('[role=status]')?.textContent).toContain('Invalid Sculta'));
+  session.set('show', 0);
+  session.set('show', 1);
+  expect(update).toHaveBeenCalledTimes(1);
+  session.set('size', 12);
+  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+});

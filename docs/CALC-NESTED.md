@@ -106,8 +106,9 @@ best_year = best.start
 | `range(a, b)` | numbers | an array of numbers, unchanged |
 
 - **Array equality** is new. It is needed for `in` on arrays of arrays, and for `==` on records
-  that hold arrays. Like record equality (#327), every compared element costs a step, and every
-  element is read even after a difference, so an error anywhere is reported.
+  that hold arrays. Like record equality (#327), every compared node costs a step, nested arrays
+  and empty arrays included, and every element is read even after a difference, so an error
+  anywhere is reported. So comparing shared structures stops at the step limit.
 - **No element-wise arithmetic.** `[1, 2] * 3` stays an error (CALC-ARRAYS question 1 is about
   mixed arrays and is not needed here). Write `for x in xs do x * 3`.
 - **Not in this design:** sorting, `first`/`last`, slicing, `zip`, `concat`, patterns over
@@ -140,9 +141,12 @@ best_year = best.start
   items, or a frozen plain object of the record's fields in written order.
   - Building it evaluates every field it shows, so a field error makes the whole result that
     error, naming the place (`rows[3].bal: division by zero`).
-  - Shared parts can make a short program describe a huge value (`a = [b, b, …]`, `b = [c, c, …]`).
-    So building a host result counts the numbers it writes, charges a step for each, and stops at
-    `MAX_HOST_ITEMS` (100,000) with an error.
+  - Shared parts can make a short program describe a huge value (`a = [b, b, …]`, `b = [c, c, …]`),
+    even with no numbers in it (`c = []`). So building a host result counts **every node it
+    writes**: each number, each array (empty ones included), each record and each record field.
+    Each node costs a step, and the result stops at `MAX_HOST_ITEMS` (100,000) nodes with an error.
+    Sharing is not preserved in the result: a part written twice counts twice, so the bound holds
+    whatever the shape.
 - A document record holding an array: `get('b')` is `{ kind: 'record', fields: ['rates', 'n'] }`
   as now, and `get('b.rates')` is an `ArrayResult`.
 - Bindings (`compile(...).evaluate()`), `evaluate()` and `evaluateExpr` still give numbers or
@@ -158,7 +162,8 @@ best_year = best.start
 - `MAX_FIELDS` (64) per record and `MAX_LEAVES` (2,000) per record shape apply as now. A record
   field that holds an array counts as one leaf; its elements are counted by steps, not by shape.
 - `MAX_TYPE_DEPTH` (64) bounds nesting of types; the parser's depth limit bounds literals.
-- `MAX_HOST_ITEMS` (100,000) bounds one `session.get` result (see "Host API").
+- `MAX_HOST_ITEMS` (100,000) bounds the nodes of one `session.get` result: numbers, arrays (empty
+  ones included), records and fields (see "Host API").
 
 ## Diagnostics
 

@@ -115,6 +115,13 @@ describe('record state: long loops and errors at run time', () => {
     expect(run('y')).toEqual(num(0));
   });
 
+  it('counts copied fields in the static cost too, so a folded constant fits the same budget (#514 review)', () => {
+    const text = 'v = (fold y = { a: 0, b: 5 } for i in [1, 2, 3] do { a: y.a + 1, b: y.b }).a';
+    const at = (maxSteps: number) => { const limits = { ...DEFAULT_LIMITS, maxSteps }; return createSession(parse([{ id: 'b', text }], limits), limits).get('v'); };
+    expect(at(40)).toMatchObject({ kind: 'error', message: expect.stringContaining('too many steps') });
+    expect(at(45)).toEqual(num(3));
+  });
+
   it('evaluates every field at every step: an error in one is the loop\'s error', () => {
     const p = program('f = fold y = { a: 1, b: 2 } for i in range(1, 3) do { a: y.a + 1, b: 1 / (i - 2) }\nys = scan y = { a: 1, b: 2 } for i in range(1, 3) do { a: y.a + 1, b: 1 / (i - 2) }');
     expect(p.diagnostics).toEqual([]);

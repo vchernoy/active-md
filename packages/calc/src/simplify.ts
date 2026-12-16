@@ -99,7 +99,8 @@ const cost = (e: Expr): number => {
     return (e.steps ?? 1) + cost(e.source) + arrayLength(e.source) * each;
   }
   // fold/scan (#451): the initial value once, then a step and the body per element.
-  if (e.kind === 'loop') return (e.steps ?? 1) + cost(e.init) + cost(e.over) + arrayLength(e.over) * (1 + cost(e.body));
+  // A record state also costs a step per field copied, for the initial value and each element (#482).
+  if (e.kind === 'loop') { const f = e.stateFields ?? 0; return (e.steps ?? 1) + cost(e.init) + f + cost(e.over) + arrayLength(e.over) * (1 + cost(e.body) + f); }
   return (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
     + (e.kind === 'bin' && e.op !== 'in' ? (e.compareArrays ? arrayCompareCost(e) : e.compareSteps ?? 0) : 0)
     + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0)

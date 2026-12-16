@@ -2,7 +2,9 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.28.0
+
+- **Arrays of records, faster number formatting and quiz fixes.** Arrays can hold records with numeric fields, be read with `rows[i].f`, passed to functions and compared with `==` and `in` (#507); hosts read them as `{ kind: 'array', element: 'record' }`, so a host that reads `items` as numbers checks `element` first. Formatted numbers reuse `Intl.NumberFormat` objects (#485). Quiz questions keep constant labels and report array-input reads in more places (#412). The README has a section on arrays of records and `examples/phone-plans.md` uses them (#509). The entries below give the details.
 
 - Calc: arrays of records with numeric fields (CALC-NESTED milestone 1, #507). `[{ a: 1 }, { a: 2 }]` and a `for` body that gives a record make one; every element has the same shape. `rows[i].f` reads a field (a `.` may now follow `]`), `for r in rows` binds each record, and `len` takes one; `sum`, `mean`, `min` and `max` of one are an error that suggests a column. Functions infer an array's element type, so `fn total(rows) sum(for r in rows do r.bal)` takes any records with a numeric `bal`, and `fn first(xs) xs[0]` returns what the array holds. Arrays of the same element type can be compared with `==`, `!=` and `in`: lengths first (different lengths are not equal and no element is read), then every element in order; lengths known from the text that differ warn "always 0". `session.get` gives `{ kind: 'array', element: 'record', items }` with frozen plain records, every field evaluated, at most `MAX_HOST_ITEMS` (100,000) nodes; `ArrayResult` is now a union, so a host that reads `items` as numbers checks `element` first. `fold`/`scan` over an array of records, record state, arrays of arrays and arrays in records come later.
 

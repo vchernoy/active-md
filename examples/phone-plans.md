@@ -1,0 +1,52 @@
+# Five phone plans, one table
+
+Each plan has a monthly fee, the data it includes, and a price for every extra GB. The plans are
+one array of records, so a single line works out every bill, and the table reads each plan by its
+position.
+
+```calc
+input gb = 8 in 0..40   // GB of data a month
+
+plans = [
+  { fee: 10, included: 2, extra: 4 },
+  { fee: 15, included: 5, extra: 3 },
+  { fee: 20, included: 10, extra: 2 },
+  { fee: 30, included: 20, extra: 1 },
+  { fee: 45, included: 40, extra: 0 },
+]
+bills = for p in plans do p.fee + max(gb - p.included, 0) * p.extra
+cheapest = min(bills)
+best = min(for i in range(0, len(plans) - 1) if bills[i] == cheapest then i)   // the first cheapest plan, from 0
+covered = len(for p in plans if p.included >= gb then p)
+```
+
+I use :slider[Data per month in GB]{input=gb output=none step=1} **:value[gb] GB** a month.
+
+:::table[The plans at this usage, in dollars a month]{from=0 next="row + 1" until="row >= len(plans) - 1" limit=10 format=int}
+::col[Plan]{value="row + 1"}
+::col[Fee]{value=plans[row].fee}
+::col[GB included]{value=plans[row].included}
+::col[Each extra GB]{value=plans[row].extra}
+::col[Your bill]{value=bills[row]}
+:::
+
+:::bars[Your bill on each plan, in dollars]{format=int}
+::bar[Plan 1]{value=bills[0]}
+::bar[Plan 2]{value=bills[1]}
+::bar[Plan 3]{value=bills[2]}
+::bar[Plan 4]{value=bills[3]}
+::bar[Plan 5]{value=bills[4]}
+:::
+
+:::tip[The cheapest plan]
+Plan :value[best + 1] costs **\$:value[cheapest]{format=int}** a month, with
+:value[plans[best].included] GB included. :value[covered] of the :value[len(plans)] plans include
+all the data you use.
+:::
+
+:::details[How it works]
+`plans` is an array of records, all with the same fields. `plans[row].fee` reads one plan's field,
+`for p in plans do …` works out a value for each plan, and `for p in plans if … then p` keeps the
+plans that pass a test, so `len(…)` counts them. `sum(plans)` would be an error: an array of records
+has no single number, so you choose a column, such as `sum(for p in plans do p.fee)`.
+:::

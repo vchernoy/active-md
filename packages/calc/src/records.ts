@@ -462,7 +462,8 @@ function resolve(e: Expr, cx: Context): Resolved {
       const sig = cx.sigs(e.fn);
       // A function with an error, or a wrong number of arguments: other checks report it.
       if (!sig || sig.params.length !== args.length) return { t: 'unknown', expr };
-      const { result, problems } = checkCall(e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t === 'array' ? arrayType(a) : a.t)));
+      // `[]` fits an array of any element type, so it is checked as one (#507).
+      const { result, problems } = checkCall(e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t === 'array' ? (!a.rows && isEmptyArray(a.expr) ? 'empty' : arrayType(a)) : a.t)));
       for (const p of problems) cx.problems.push({ severity: 'error', span: p.index === undefined ? e.span : e.args[p.index]!.span, message: p.message });
       if (problems.length) return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       // A result's fields are counted only where they become names (`tooManyFields`): reading one stays cheap.
@@ -826,6 +827,8 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
       : `"${early.name}" is used before its definition in this block (line ${declared.get(early.name)!.line})` });
   }
   if (result.t === 'record') return { ...result, form: { k: 'block', defs, result: result.form }, span: e.span };
+  // An array keeps its element shape through the block (#507).
+  if (result.t === 'array') return { t: 'array', expr: { ...e, defs, result: result.expr }, ...(result.rows ? { rows: result.rows } : {}) };
   return { t: result.t, expr: { ...e, defs, result: result.expr } };
 }
 

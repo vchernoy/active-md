@@ -297,14 +297,16 @@ const fieldHoldsArray = (name: string): string => `a record field can't hold an 
  * Check a call to a function with a known signature, given its arguments' resolver types. Returns
  * the call's result type and one message per argument that doesn't fit, at that argument.
  */
-export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { result: Type; problems: { index?: number; message: string }[] } {
+export function checkCall(fn: string, sig: Signature, args: readonly (Type | 'empty')[]): { result: Type; problems: { index?: number; message: string }[] } {
   const store = new Store();
   const { params, result } = instantiate(store, sig);
   const problems: { index?: number; message: string }[] = [];
   try {
     params.forEach((p, i) => {
       if (i >= args.length) return;
-      const why = unify(store, p, fromType(store, args[i]!));
+      const arg = args[i]!;
+      // `[]` (#507): an array whose element type is still open.
+      const why = unify(store, p, arg === 'empty' ? { k: 'arr', of: store.fresh() } : fromType(store, arg));
       if (why) problems.push({ index: i, message: `argument ${i + 1} of ${fn} ${why}` });
     });
     const held = problems.length ? undefined : unsupported(store, result);

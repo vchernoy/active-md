@@ -35,6 +35,9 @@ describe('record arrays: making and reading them', () => {
     expect(p.diagnostics).toEqual([]);
     expect(createSession(p).get('v')).toEqual(num(100));
     expect(v('[{ a: { b: 1 } }, { a: { b: 2 } }][1].a.b')).toEqual(num(2));
+    // A block keeps the element shape of the array it gives.
+    expect(v('rows[0].a', 'rows = { xs = [{ a: 1 }]; xs }')).toEqual(num(1));
+    expect(v('{ xs = [{ a: 1 }]; xs }[0].a')).toEqual(num(1));
   });
 
   it('makes one with for, whose body gives a record', () => {
@@ -125,6 +128,9 @@ describe('record arrays: in functions', () => {
     expect(v('total([{ bal: 1, x: 2 }])', fns)).toEqual(num(1));
     expect(v('first(rows).age + first([5, 6])', `${ROWS}\n${fns}`)).toEqual(num(23));
     expect(v('len(make(3)) + make(3)[2].sq', 'fn make(n) for i in range(1, n) do { i: i, sq: i * i }')).toEqual(num(12));
+    // [] fits a parameter that holds records.
+    expect(v('total([])', fns)).toEqual(num(0));
+    expect(onlyError(`${fns}\nfn inc(x) x + 1\nv = inc([])`)).toMatchObject({ message: 'argument 1 of inc is an array, but a number is needed' });
     // A function's result can be a document array of records.
     const p = program('fn make(n) for i in range(1, n) do { i: i }\nrows = make(2)\nv = rows[1].i');
     expect(p.diagnostics).toEqual([]);
@@ -208,6 +214,11 @@ describe('record arrays: host results', () => {
     expect(r.get('nested')).toEqual({ kind: 'array', element: 'record', items: [{ a: { b: 1 }, c: 2 }] });
     // Arrays of numbers are unchanged.
     expect(r.get('nums')).toEqual({ kind: 'array', items: [1, 2] });
+    // An empty array of records keeps the record form.
+    const s = createSession(program('input c = 1 in 0..1\nrows = if c then [{ a: 1 }] else []'));
+    expect(s.get('rows')).toEqual({ kind: 'array', element: 'record', items: [{ a: 1 }] });
+    s.set('c', 0);
+    expect(s.get('rows')).toEqual({ kind: 'array', element: 'record', items: [] });
   });
 
   it('keeps a field named like an Object member as an own field', () => {

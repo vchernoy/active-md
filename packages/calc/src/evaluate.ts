@@ -443,11 +443,15 @@ export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEF
 }
 
 /** Evaluate an array-valued expression for a host (#406): its elements, frozen, or an error result. */
-export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps), name = 'the array'): ArrayResult | Extract<Result, { kind: 'error' }> {
+/**
+ * `records`: the array's type holds records (#507), so its result is the record form even when
+ * it is empty.
+ */
+export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps), name = 'the array', records = false): ArrayResult | Extract<Result, { kind: 'error' }> {
   try {
     const value = evalExpr(expr, lookup, budget);
     if (typeof value === 'number' || !isArray(value)) return { kind: 'error', message: 'this is not an array', span: expr.span };
-    if (value.items.every(x => typeof x === 'number')) return Object.freeze({ kind: 'array' as const, items: Object.freeze([...value.items] as number[]) });
+    if (!records && value.items.every(x => typeof x === 'number')) return Object.freeze({ kind: 'array' as const, items: Object.freeze([...value.items] as number[]) });
     // An array of records (#507): every field is evaluated, and every node written is counted.
     const count = { n: 1 };
     const items = value.items.map((x, i) => {

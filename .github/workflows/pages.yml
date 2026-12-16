@@ -24,7 +24,6 @@ jobs:
       - run: npm run build -w apps/playground
         env:
           BASE: /active-md/
-          VITE_SCULTA: "on"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

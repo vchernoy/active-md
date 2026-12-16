@@ -108,13 +108,3 @@ kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-
   }
   .doc p > .active-input:has(> .active-input-label) input[type="range"] { width: 100%; }
 }
-
-.sculta-model canvas {
-  display: block;
-  width: 100%;
-  height: clamp(16rem, 48vw, 24rem);
-  border-radius: 0.5rem;
-  cursor: grab;
-}
-
-.sculta-model p:empty { display: none; }

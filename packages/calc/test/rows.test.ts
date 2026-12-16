@@ -282,3 +282,21 @@ describe('rows= (#517)', () => {
     expect(r.end.kind === 'error' && r.end.message).toMatch(/the calculation took too many steps \(limit 400\)$/);
   });
 });
+
+describe('rows= errors (#518 review)', () => {
+  const SCAN = `${SAVINGS}\nfn heavy(i) sum(for k in range(1, 30) do k * i)\nwide = for i in range(1, 40) do { a: i, b: heavy(i) }`;
+  it('keeps from when rows fails, as next= does, and numbers the row an element fails at', () => {
+    const s = session(SAVINGS);
+    const failed = s.compileRows({ from: '0', rows: 'range(1, 100000000)', cells: ['row'] }).evaluate(3);
+    expect(failed.count).toBe(1);
+    expect(values(failed.cells)).toEqual([[0]]);
+    expect(failed.end).toMatchObject({ kind: 'error', part: 'rows', row: 1 });
+    // until holds for from, or the limit is 1: from is the last row anyway, with no error.
+    expect(s.compileRows({ from: '0', rows: 'range(1, 100000000)', until: 'row == 0', cells: [] }).evaluate(3).end).toEqual({ kind: 'until' });
+    expect(s.compileRows({ from: '0', rows: 'range(1, 100000000)', cells: [] }).evaluate(1).end).toEqual({ kind: 'max' });
+    const limits = { maxSourceLength: 65536, maxDefinitions: 2000, maxSteps: 3000, maxDepth: 200 };
+    const r = session(SCAN, limits).compileRows({ rows: 'wide', cells: ['row.b'] }).evaluate(40);
+    expect(r.end).toMatchObject({ kind: 'error', part: 'rows' });
+    expect(r.end.kind === 'error' && r.end.row).toBeGreaterThan(0);
+  });
+});

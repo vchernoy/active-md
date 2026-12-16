@@ -754,7 +754,19 @@ export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every 
       const array = evalExpr(p.rows, lookup, budget);
       if (!isArray(array)) throw new EvalError({ kind: 'error', message: 'rows must give an array', span: p.rows.span });
       source = array.items;
-    } catch (e) { end = failure('rows', 0, e); }
+    } catch (e) {
+      // As with next=, the rows stop where they fail: from (when given, and shown by limit) is still row 0.
+      end = failure('rows', current === undefined ? 0 : 1, e);
+      if (current !== undefined && limit > 0) {
+        rows.push(current);
+        // from was the last row anyway when until holds for it, or when the limit is 1.
+        if (limit === 1) end = { kind: 'max' };
+        if (p.until) {
+          try { if (num(evalExpr(p.until, lookup, budget, frameOf(current)), p.until) !== 0) end = { kind: 'until' }; }
+          catch (e) { end = failure('until', 0, e); }
+        }
+      }
+    }
   }
   if (source) {
     const prefix = current === undefined ? 0 : 1;

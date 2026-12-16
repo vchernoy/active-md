@@ -1074,7 +1074,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     /** Reports a generated control's stop reason at render: an error in from/next/until, or until not reached within limit (a warning). */
     function reportRows(node: ContainerDirective, label: string, result: RowsResult, limit: number, hasUntil: boolean): void {
       const end = result.end;
-      if (end.kind === 'error') report({ message: `${label}: ${end.part}${end.part === 'from' || end.part === 'rows' ? '' : ` (row ${end.row + 1})`}: ${end.message}`, severity: 'error' }, at(node));
+      if (end.kind === 'error') report({ message: `${label}: ${end.part}${end.part === 'from' ? '' : ` (row ${end.row + 1})`}: ${end.message}`, severity: 'error' }, at(node));
       else if (end.kind === 'max' && hasUntil) report({ message: `${label}: until was not reached within limit=${limit} rows; the rows stop there`, severity: 'warning' }, at(node));
     }
 

@@ -32,6 +32,7 @@ describe('shared pieces', () => {
     expect(rowsStatus({ kind: 'max' }, 10, true)).toBe('Stopped at limit=10 rows; until was not reached.');
     expect(rowsStatus({ kind: 'error', part: 'next', row: 2, message: 'boom' }, 10, true)).toBe('⚠ next, row 3: boom');
     expect(rowsStatus({ kind: 'error', part: 'from', row: 0, message: 'boom' }, 10, true)).toBe('⚠ from: boom');
+    expect(rowsStatus({ kind: 'error', part: 'rows', row: 2, message: 'boom' }, 10, true)).toBe('⚠ rows, row 3: boom');
   });
 
   it('checks a label template from the page strictly, and fills it in', () => {

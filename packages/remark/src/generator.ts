@@ -32,7 +32,7 @@ export function rowCapacity(limit: number, every: number): number {
 
 /** The text under a generated control: an error that stopped the rows, or that `until` was never reached. Empty when neither. */
 export function rowsStatus(end: RowsEnd, limit: number, hasUntil: boolean): string {
-  if (end.kind === 'error') return `⚠ ${end.part}${end.part === 'from' || end.part === 'rows' ? '' : `, row ${end.row + 1}`}: ${end.message}`;
+  if (end.kind === 'error') return `⚠ ${end.part}${end.part === 'from' ? '' : `, row ${end.row + 1}`}: ${end.message}`;
   if (end.kind === 'max' && hasUntil) return `Stopped at limit=${limit} rows; until was not reached.`;
   return '';
 }

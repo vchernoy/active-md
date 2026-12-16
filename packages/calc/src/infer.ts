@@ -272,8 +272,17 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
   if (t.k === 'arr') {
     // An element type still open is `[]`'s, which fits any array: an array of numbers (#507).
     const of = store.prune(t.of);
-    // An open element that needs fields is a record of a shape the call doesn't fix: leave it open.
-    if (of.k === 'var' && store.needs.get(of.id)?.size) return 'unknown';
+    // An open element that needs fields (from `[]`) is a record whose shape the call doesn't fix: an
+    // array of records with those fields, each marked unknown, so reading one reports nothing more.
+    if (of.k === 'var' && store.needs.get(of.id)?.size) {
+      const shape = new Map<string, 'number' | Shape>();
+      for (const [name, need] of store.needs.get(of.id)!) {
+        const ft = toType(store, need, memo, depth + 1);
+        if (ft instanceof Map) shape.set(name, ft);
+        else { shape.set(name, 'number'); markUnknown(shape, name); }
+      }
+      return { rows: shape };
+    }
     if (of.k !== 'rec') return of.k === 'arr' ? 'unknown' : 'array';
     const rows = toType(store, of, memo, depth + 1);
     return typeof rows === 'object' && rows instanceof Map ? { rows } : 'unknown';

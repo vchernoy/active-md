@@ -171,6 +171,11 @@ describe('record arrays: constraints that flow through calls', () => {
     const p = program('fn f(xs) for r in xs if r.bal > 0 then r\nw = f([])[0].bal');
     expect(p.diagnostics).toEqual([]);
     expect(createSession(p).get('w')).toMatchObject({ kind: 'error', message: 'index 0 is outside the array: it is empty' });
+    // The result stays an array name.
+    const q = program('fn positives(xs) for r in xs if r.a > 0 then r\nrows = positives([])\nn = len(rows)');
+    expect(q.diagnostics).toEqual([]);
+    const s = createSession(q);
+    expect([s.get('rows'), s.get('n')]).toEqual([{ kind: 'array', element: 'record', items: [] }, num(0)]);
   });
 
   it('does not warn about lengths of a document array that a local shadows', () => {

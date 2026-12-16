@@ -61,9 +61,10 @@ export function markUnknown(shape: Shape, field: string): void {
 
 /**
  * What an expression is, as far as records go. `unknown` is a name with an error or not defined yet;
- * other checks report it. `array` is an array of numbers; `RowsOf` an array of records (#507).
+ * other checks report it. `array` holds numbers; `RowsOf` holds records (#507). `empty` retains
+ * []'s unconstrained element type, not the current length of a typed array (#512).
  */
-export type Type = 'number' | 'unknown' | 'array' | Shape | RowsOf;
+export type Type = 'number' | 'unknown' | 'array' | 'empty' | Shape | RowsOf;
 export const isRows = (t: Type | 'number' | Shape | undefined): t is RowsOf => typeof t === 'object' && !(t instanceof Map);
 
 /** A record-valued expression, kept apart until a field is read. */
@@ -79,7 +80,7 @@ type Form =
 export type Resolved =
   | { t: 'number' | 'unknown'; expr: Expr }
   /** An array of numbers (#376), or of records of shape `rows` (#507). */
-  | { t: 'array'; expr: Expr; rows?: Shape }
+  | { t: 'array'; expr: Expr; rows?: Shape; empty?: true }
   | { t: 'record'; shape: Shape; form: Form; span: Span; label?: string };
 
 /** Document names as the resolver sees them: a type, or undefined when the name isn't defined (yet). */
@@ -152,10 +153,10 @@ function numeric(r: Resolved, cx: Context, message?: string): Expr {
   return { kind: 'num', value: 0, span: r.span };
 }
 
-/** `[]`, which fits an array of any element type (#507). */
-const isEmptyArray = (e: Expr): boolean => e.kind === 'array' && !e.items.length;
+/** Unconstrained [] values, including bindings and generic results (#512). */
+const isEmptyArray = (r: Extract<Resolved, { t: 'array' }>): boolean => !!r.empty || (!r.rows && r.expr.kind === 'array' && !r.expr.items.length);
 /** An array's type for scopes and document names (#507). */
-const arrayType = (r: Extract<Resolved, { t: 'array' }>): Type => (r.rows ? { rows: r.rows } : 'array');
+export const arrayType = (r: Extract<Resolved, { t: 'array' }>): Type => r.rows ? { rows: r.rows } : isEmptyArray(r) ? 'empty' : 'array';
 /** The column hint for a reduction of an array of records (#507): `sum(for r in rows do r.bal)`. */
 function columnHint(fn: string, rows: Shape, arg: Expr): string {
   const what = describe(arg);
@@ -294,7 +295,7 @@ function equality(left: Resolved, right: Resolved): Equality {
     // `[]` fits either element type.
     if (!left.rows || !right.rows) {
       if (!left.rows && !right.rows) return { k: 'arrays', steps: 0 };
-      const empty = isEmptyArray(left.rows ? right.expr : left.expr);
+      const empty = isEmptyArray(left.rows ? right : left);
       return empty ? { k: 'arrays', steps: comparisons((left.rows ?? right.rows)!) } : { k: 'mixed', why: `arrays of different element types can't be compared: ${typeName(left)} and ${typeName(right)}` };
     }
     const why = sameShape(left.rows, right.rows);
@@ -353,7 +354,7 @@ function membership(e: Extract<Expr, { kind: 'bin' }>, left: Resolved, right: Re
   if (right.t === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: right.expr } };
   if (right.t !== 'array') return fail(`in needs an array on the right, such as [1, 2, 3] or a checkbox group's input; this is ${typeName(right)}`, right.t === 'record' ? right.span : right.expr.span);
   // `[]` holds no elements of any type, so it takes the left side's (#507): `{ a: 1 } in []` is 0.
-  const element = !right.rows && isEmptyArray(right.expr) && left.t === 'record'
+  const element = !right.rows && isEmptyArray(right) && left.t === 'record'
     ? { t: 'record' as const, shape: left.shape, form: { k: 'expr' as const, expr: right.expr }, span: right.expr.span }
     : elementOf(right);
   if (left.t === 'array') return fail(`"in" compares ${typeName(left)} with an array of ${typeName(element, true)}; the types can never be equal`);
@@ -369,22 +370,22 @@ function resolve(e: Expr, cx: Context): Resolved {
   const num = (x: Expr): Expr => numeric(resolve(x, cx), cx);
   switch (e.kind) {
     case 'num': return { t: 'number', expr: e };
-    case 'arrayRef': return { t: 'array', expr: e };
+    case 'arrayRef': return { t: 'array', expr: e, ...(cx.doc(e.name) === 'empty' ? { empty: true } : {}) };
     // A left-out element (#396) fits the other branches of its if, whatever their type (#507).
     case 'skip': return { t: 'unknown', expr: e };
     case 'ref': {
       const scoped = cx.scoped?.get(e.name);
       if (scoped !== undefined && !cx.layers.some(layer => layer.vars.has(e.name) || layer.declared?.has(e.name)))
         return isShape(scoped) ? { t: 'record', shape: scoped, form: { k: 'expr', expr: e }, span: e.span, label: e.name }
-          : isRows(scoped) ? { t: 'array', expr: e, rows: scoped.rows } : { t: scoped, expr: e };
+          : isRows(scoped) ? { t: 'array', expr: e, rows: scoped.rows } : scoped === 'empty' ? { t: 'array', expr: e, empty: true } : { t: scoped, expr: e };
       const t = lookup(e.name, e.span, cx);
-      if (t === 'array' || isRows(t)) {
+      if (t === 'array' || t === 'empty' || isRows(t)) {
         // A document array is read where it is used (#376); a block local stays a local.
         // It stays a read of that name, evaluated in document scope, so this expression's locals
         // can't capture the names the array reads.
         const local = cx.layers.some(l => l.vars.has(e.name));
         const cell = local ? undefined : cx.arrays?.(e.name);
-        return { t: 'array', expr: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e, ...(isRows(t) ? { rows: t.rows } : {}) };
+        return { t: 'array', expr: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e, ...(isRows(t) ? { rows: t.rows } : t === 'empty' ? { empty: true } : {}) };
       }
       if (isShape(t)) {
         // A `for` element (#507) is a run-time record: its fields are read at run time, never as names.
@@ -468,12 +469,13 @@ function resolve(e: Expr, cx: Context): Resolved {
       // A function with an error, or a wrong number of arguments: other checks report it.
       if (!sig || sig.params.length !== args.length) return { t: 'unknown', expr };
       // `[]` fits an array of any element type, so it is checked as one (#507).
-      const { result, problems } = checkCall(e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t === 'array' ? (!a.rows && isEmptyArray(a.expr) ? 'empty' : arrayType(a)) : a.t)));
+      const { result, problems } = checkCall(e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t === 'array' ? arrayType(a) : a.t)));
       for (const p of problems) cx.problems.push({ severity: 'error', span: p.index === undefined ? e.span : e.args[p.index]!.span, message: p.message });
       if (problems.length) return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       // A result's fields are counted only where they become names (`tooManyFields`): reading one stays cheap.
       if (isShape(result)) return { t: 'record', shape: result, form: { k: 'expr', expr }, span: e.span };
       if (isRows(result)) return { t: 'array', expr, rows: result.rows };
+      if (result === 'empty') return { t: 'array', expr, empty: true };
       return { t: result, expr };
     }
     case 'if': {
@@ -490,7 +492,7 @@ function resolve(e: Expr, cx: Context): Resolved {
         // Every branch holds the same element type (#507); `[]` fits any.
         let rows: Shape | undefined, numbers = false;
         for (const [i, v] of values.entries()) {
-          if (v.t !== 'array' || isEmptyArray(v.expr)) continue;
+          if (v.t !== 'array' || isEmptyArray(v)) continue;
           const at = e.args[i === values.length - 1 ? e.args.length - 1 : 2 * i + 1]!.span;
           const mismatch = (why: string): Resolved => {
             cx.problems.push({ severity: 'error', span: at, message: `the branches of if give arrays of different element types: ${why}` });
@@ -509,7 +511,7 @@ function resolve(e: Expr, cx: Context): Resolved {
         const args: Expr[] = [];
         conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
         args.push((values[values.length - 1] as { expr: Expr }).expr);
-        return { t: 'array', expr: { ...e, args }, ...(rows ? { rows } : {}) };
+        return { t: 'array', expr: { ...e, args }, ...(rows ? { rows } : values.every(v => v.t === 'array' && isEmptyArray(v)) ? { empty: true } : {}) };
       }
       if (!records.length) {
         const args: Expr[] = [];
@@ -595,7 +597,7 @@ function resolve(e: Expr, cx: Context): Resolved {
         cx.problems.push({ severity: 'error', span: e.span, message: `the records in this array have ${leaves(rows)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})` });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       }
-      return { t: 'array', expr: { ...e, items }, ...(rows ? { rows } : {}) };
+      return { t: 'array', expr: { ...e, items }, ...(rows ? { rows } : !items.length ? { empty: true } : {}) };
     }
     case 'for': {
       const source = resolve(e.source, cx);
@@ -606,7 +608,7 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       // The name is an element of the source: a number, or a run-time record (#507). It is visible in the filter and the body.
       // `[]` has no elements, so its element is left open: the body type-checks with any fields.
-      const element: Type = source.t === 'array' && source.rows ? source.rows : source.t === 'array' && isEmptyArray(source.expr) ? 'unknown' : 'number';
+      const element: Type = source.t === 'array' && source.rows ? source.rows : source.t === 'array' && isEmptyArray(source) ? 'unknown' : 'number';
       cx.layers.push({ vars: new Map([[e.name, element]]), runtime: true });
       const filter = e.filter ? numeric(resolve(e.filter, cx), cx) : undefined;
       const body = resolve(e.body, cx);
@@ -834,7 +836,7 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
   }
   if (result.t === 'record') return { ...result, form: { k: 'block', defs, result: result.form }, span: e.span };
   // An array keeps its element shape through the block (#507).
-  if (result.t === 'array') return { t: 'array', expr: { ...e, defs, result: result.expr }, ...(result.rows ? { rows: result.rows } : {}) };
+  if (result.t === 'array') return { t: 'array', expr: { ...e, defs, result: result.expr }, ...(result.rows ? { rows: result.rows } : isEmptyArray(result) ? { empty: true } : {}) };
   return { t: result.t, expr: { ...e, defs, result: result.expr } };
 }
 

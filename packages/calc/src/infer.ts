@@ -258,7 +258,7 @@ function fromShape(store: Store, shape: Shape, memo = new Map<Shape, T>(), depth
   return out;
 }
 function fromType(store: Store, t: Type): T {
-  return t === 'number' ? NUM : t === 'array' ? ARR : t === 'unknown' ? store.unknown() : isRows(t) ? { k: 'arr', of: fromShape(store, t.rows) } : fromShape(store, t);
+  return t === 'number' ? NUM : t === 'empty' ? { k: 'arr', of: store.fresh() } : t === 'array' ? ARR : t === 'unknown' ? store.unknown() : isRows(t) ? { k: 'arr', of: fromShape(store, t.rows) } : fromShape(store, t);
 }
 
 /**
@@ -274,7 +274,7 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
   if (done) return done;
   if (t.k === 'num') return 'number';
   if (t.k === 'arr') {
-    // An element type still open is `[]`'s, which fits any array: an array of numbers (#507).
+    // Keep an unresolved empty element type across the resolver boundary (#512).
     const of = store.prune(t.of);
     // An open element that needs fields (from `[]`) is a record whose shape the call doesn't fix: an
     // array of records with those fields, each marked unknown, so reading one reports nothing more.
@@ -287,7 +287,7 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
       }
       return { rows: shape };
     }
-    if (of.k !== 'rec') return of.k === 'arr' ? 'unknown' : 'array';
+    if (of.k !== 'rec') return of.k === 'arr' ? 'unknown' : of.k === 'var' ? 'empty' : 'array';
     const rows = toType(store, of, memo, depth + 1);
     return typeof rows === 'object' && rows instanceof Map ? { rows } : 'unknown';
   }
@@ -296,7 +296,7 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
   memo.set(t, fields);
   for (const [name, f] of t.fields) {
     const ft = toType(store, f, memo, depth + 1);
-    if (ft === 'unknown' || ft === 'array' || isRows(ft)) { fields.set(name, 'number'); markUnknown(fields, name); }
+    if (ft === 'unknown' || ft === 'array' || ft === 'empty' || isRows(ft)) { fields.set(name, 'number'); markUnknown(fields, name); }
     else fields.set(name, ft);
   }
   return fields;
@@ -336,7 +336,7 @@ const fieldHoldsArray = (name: string): string => `a record field can't hold an 
  * Check a call to a function with a known signature, given its arguments' resolver types. Returns
  * the call's result type and one message per argument that doesn't fit, at that argument.
  */
-export function checkCall(fn: string, sig: Signature, args: readonly (Type | 'empty')[]): { result: Type; problems: { index?: number; message: string }[] } {
+export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { result: Type; problems: { index?: number; message: string }[] } {
   const store = new Store();
   const inst = instantiate(store, sig);
   const { params, result } = inst;
@@ -442,10 +442,10 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         if (local) return { t: local, e };
         if (local === null) return { t: store.unknown(), e };
         const t = doc(e.name);
-        if (t === 'array' || isRows(t)) {
+        if (t === 'array' || t === 'empty' || isRows(t)) {
           // A document array is read in document scope, as at the top level (#376, #406).
           const cell = arrays?.(e.name);
-          return { t: isRows(t) ? { k: 'arr', of: fromShape(store, t.rows) } : ARR, e: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e };
+          return { t: fromType(store, t), e: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e };
         }
         if (t !== undefined && typeof t !== 'string') return { t: fromShape(store, t), e: recordFromFields(e.name, t, e.span) };
         if (t === 'number' || (t === undefined && constant(e.name) !== undefined)) return { t: NUM, e };
@@ -489,7 +489,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         return { t: result ?? NUM, e: { ...e, args } };
       }
       // A document array in a function body (#406); its type comes from the reference that made it.
-      case 'arrayRef': return { t: ARR, e };
+      case 'arrayRef': return { t: doc(e.name) === 'empty' ? fromType(store, 'empty') : ARR, e };
       // A left-out element fits the other branches of its if, whatever their type (#396, #507).
       case 'skip': return { t: store.fresh(), e };
       case 'array': {

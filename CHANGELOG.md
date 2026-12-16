@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Calc: preserve the unresolved element type of `[]` through bindings and generic function results, so empty aliases fit record-array parameters and branches. Typed numeric or record empty arrays keep their element constraints (#512).
+
 ## 0.28.0
 
 - **Arrays of records, faster number formatting and quiz fixes.** Arrays can hold records with numeric fields, be read with `rows[i].f`, passed to functions and compared with `==` and `in` (#507); hosts read them as `{ kind: 'array', element: 'record' }`, so a host that reads `items` as numbers checks `element` first. Formatted numbers reuse `Intl.NumberFormat` objects (#485). Quiz questions keep constant labels and report array-input reads in more places (#412). The README has a section on arrays of records and `examples/phone-plans.md` uses them (#509). The entries below give the details.

@@ -677,7 +677,9 @@ function resolve(e: Expr, cx: Context): Resolved {
       } else body = shape ? (step as Extract<Resolved, { t: 'number' | 'unknown' }>).expr : numeric(step, cx, state(step));
       const expr: Expr = { ...e, init, over: from, body };
       if (!shape) return { t: e.mode === 'scan' ? 'array' : 'number', expr };
-      return e.mode === 'scan' ? { t: 'array', expr, rows: shape } : { t: 'record', shape, form: { k: 'expr', expr }, span: e.span };
+      // A document record's fields are separate definitions that each read this fold: `shared` lets
+      // them compute it once per pass (the simplifier's copies keep the same object).
+      return e.mode === 'scan' ? { t: 'array', expr, rows: shape } : { t: 'record', shape, form: { k: 'expr', expr: { ...expr, shared: {} } }, span: e.span };
     }
     case 'field': {
       const of = resolve(e.of, cx);

@@ -66,6 +66,17 @@ describe('record state: fold', () => {
     expect(v('(fold y = { a: 1 } for i in [1, 2] do y with { a: y.a * 10 }).a')).toEqual(num(100));
   });
 
+  it('computes a document fold once for all of its fields (#514 review)', () => {
+    // Three steps of two fields fit 75 steps only if f.a and f.b share one evaluation of the fold.
+    const limits = { ...DEFAULT_LIMITS, maxSteps: 75 };
+    const p = parse([{ id: 'b', text: 'input k = 0 in 0..10\nf = fold y = { a: k, b: 5 } for i in [1, 2, 3] do { a: y.a + 1, b: y.b }' }], limits);
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p, limits);
+    expect([s.get('f.a'), s.get('f.b')]).toEqual([num(3), num(5)]);
+    s.set('k', 4);
+    expect([s.get('f.a'), s.get('f.b')]).toEqual([num(7), num(5)]);
+  });
+
   it('over an empty array gives the initial value', () => {
     expect(v('f.a', 'f = fold y = { a: 5 } for i in [] do { a: y.a + 1 }')).toEqual(num(5));
   });

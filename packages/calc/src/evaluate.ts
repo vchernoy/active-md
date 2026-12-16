@@ -25,6 +25,8 @@ export class Budget {
   readonly documentCalls = new WeakMap<Expr, Value>();
   /** Document arrays already evaluated in this pass (#376), by name: each reads only document names. */
   readonly documentArrays = new Map<string, Value>();
+  /** Record-valued folds in document scope (#482), computed once per pass: a document record's fields each read the same fold. */
+  readonly sharedLoops = new WeakMap<object, Value>();
   constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5) {}
   enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); } }
   leave(): void { if (this.depth > 0) this.depth--; }
@@ -99,6 +101,61 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
 function num(v: Value, e: Expr): number {
   if (typeof v !== 'number') throw new EvalError({ kind: 'error', message: isArray(v) ? 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…)' : 'this is a record; use one of its fields', span: e.span });
   return v;
+}
+
+/** fold/scan (#451); a record state since #482. */
+function evalLoop(expr: Extract<Expr, { kind: 'loop' }>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  const value = (e: Expr): Value => evalExpr(e, lookup, budget, frame);
+  // A record fold read in document scope is the same value for every field read from it (#514 review).
+  if (expr.shared && !frame) {
+    let v = budget.sharedLoops.get(expr.shared);
+    if (v === undefined) { const { shared: _, ...own } = expr; budget.sharedLoops.set(expr.shared, v = evalExpr(own, lookup, budget)); }
+    return v;
+  }
+  // fold/scan (#451): the state starts at the initial value; each element's body gives the next
+  // state. Each element binds the state and the element in a frame of their own.
+  // The state is a number or a record (CALC-NESTED milestone 2, #482); the type checker keeps
+  // it the same type at every step and keeps arrays out.
+  // A record state is strict and materialized: every field is evaluated before the next step,
+  // and the state becomes a plain record of those values. So a long loop never builds a chain
+  // of pending fields, or of `with` wrappers that each consult the state before (#514 review);
+  // the depth stays the same at every step. An error in any field is the loop's error.
+  // A state that is already materialized (a step that gives `y` back) is reused as it is; every
+  // field copied costs a step, so a large state can't allocate past the budget (#514 review).
+  const materialize = (r: RecordValue, path: string, at: Expr): RecordValue => {
+    if (materialized.has(r)) return r;
+    const fields = new Map<string, Cell>();
+    for (const field of r.names()) {
+      budget.step();
+      let fv: Value;
+      try { fv = force(r.cell(field)!, lookup, budget); }
+      catch (e) {
+        // A nested field's own error carries its full path: the nested call is outside this try.
+        if (!(e instanceof EvalError)) throw e;
+        throw new EvalError({ ...e.result, message: `the state of ${expr.mode}, field ${path}${field}: ${e.result.message}` }, e.inFunction);
+      }
+      fields.set(field, { expr: at, frame: undefined, value: typeof fv === 'number' || isArray(fv) ? fv : materialize(fv, `${path}${field}.`, at) });
+    }
+    const names = [...fields.keys()];
+    const out: RecordValue = { cell: name => fields.get(name), names: () => [...names] };
+    materialized.add(out);
+    return out;
+  };
+  const stateOf = (v: Value, at: Expr): Value => {
+    if (isArray(v)) throw new EvalError({ kind: 'error', message: `the state of ${expr.mode} is a number or a record; this is an array`, span: at.span });
+    return typeof v === 'number' ? v : materialize(v, '', at);
+  };
+  let state = stateOf(value(expr.init), expr.init);
+  const source = numbers(value(expr.over), expr.over);
+  const out: Value[] = [];
+  const defs = new Map<string, Expr>([[expr.state, expr.init], [expr.name, expr.over]]);
+  for (const item of source) {
+    budget.step();
+    const each: Frame = { defs, values: new Map<string, Value>([[expr.state, state], [expr.name, item]]), ...(frame ? { parent: frame } : {}) };
+    state = stateOf(evalExpr(expr.body, lookup, budget, each), expr.body);
+    if (expr.mode === 'scan') out.push(state);
+  }
+  return expr.mode === 'scan' ? array(out, expr) : state;
 }
 
 function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
@@ -259,52 +316,8 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       }
       return array(out, expr);
     }
-    case 'loop': {
-      // fold/scan (#451): the state starts at the initial value; each element's body gives the next
-      // state. Each element binds the state and the element in a frame of their own.
-      // The state is a number or a record (CALC-NESTED milestone 2, #482); the type checker keeps
-      // it the same type at every step and keeps arrays out.
-      // A record state is strict and materialized: every field is evaluated before the next step,
-      // and the state becomes a plain record of those values. So a long loop never builds a chain
-      // of pending fields, or of `with` wrappers that each consult the state before (#514 review);
-      // the depth stays the same at every step. An error in any field is the loop's error.
-      // A state that is already materialized (a step that gives `y` back) is reused as it is; every
-      // field copied costs a step, so a large state can't allocate past the budget (#514 review).
-      const materialize = (r: RecordValue, path: string, at: Expr): RecordValue => {
-        if (materialized.has(r)) return r;
-        const fields = new Map<string, Cell>();
-        for (const field of r.names()) {
-          budget.step();
-          let fv: Value;
-          try { fv = force(r.cell(field)!, lookup, budget); }
-          catch (e) {
-            // A nested field's own error carries its full path: the nested call is outside this try.
-            if (!(e instanceof EvalError)) throw e;
-            throw new EvalError({ ...e.result, message: `the state of ${expr.mode}, field ${path}${field}: ${e.result.message}` }, e.inFunction);
-          }
-          fields.set(field, { expr: at, frame: undefined, value: typeof fv === 'number' || isArray(fv) ? fv : materialize(fv, `${path}${field}.`, at) });
-        }
-        const names = [...fields.keys()];
-        const out: RecordValue = { cell: name => fields.get(name), names: () => [...names] };
-        materialized.add(out);
-        return out;
-      };
-      const stateOf = (v: Value, at: Expr): Value => {
-        if (isArray(v)) throw new EvalError({ kind: 'error', message: `the state of ${expr.mode} is a number or a record; this is an array`, span: at.span });
-        return typeof v === 'number' ? v : materialize(v, '', at);
-      };
-      let state = stateOf(value(expr.init), expr.init);
-      const source = numbers(value(expr.over), expr.over);
-      const out: Value[] = [];
-      const defs = new Map<string, Expr>([[expr.state, expr.init], [expr.name, expr.over]]);
-      for (const item of source) {
-        budget.step();
-        const each: Frame = { defs, values: new Map<string, Value>([[expr.state, state], [expr.name, item]]), ...(frame ? { parent: frame } : {}) };
-        state = stateOf(evalExpr(expr.body, lookup, budget, each), expr.body);
-        if (expr.mode === 'scan') out.push(state);
-      }
-      return expr.mode === 'scan' ? array(out, expr) : state;
-    }
+    // In a function of its own, so its locals don't enlarge every evalNode frame (deep chains, #224).
+    case 'loop': return evalLoop(expr, lookup, budget, frame);
     case 'with': {
       // Each side is evaluated only when a field it supplies is read, like every other part of a
       // record (#323). The derived record shares the base's cells, so an unchanged field is

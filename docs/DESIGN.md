@@ -282,7 +282,8 @@ Lambdas `(a, b) => expr` exist only as arguments to built-in functions. They can
 
 Before lists, a schedule (every year of a recurrence, in a table or a chart) is a **generated control** (#365, see
 "Generated rows" in §6): `from`, `next` and `until` on `:::table` and `:::bars` make the rows from a record and a step
-function, with no list value in calc. When lists land, these controls also take `rows=list`, with the same syntax otherwise.
+function, with no list value in calc. Now that arrays exist, a table also takes `rows=` (#517), an array computed in calc
+such as a `scan`, after an optional `from`; charts follow.
 
 How arrays of mixed types, and lambdas applied to each element, can be type-checked without annotations is researched in [CALC-ARRAYS.md](CALC-ARRAYS.md) (#108).
 
@@ -628,7 +629,7 @@ forward/back target handling. Released in 0.6.2.
 | `::grid[Label]{total=n filled=expr}` | N of M as a grid of cells (#169) | `total` (1–400), `columns` (1–20), `color` |
 | `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
 | `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N` \| `plain[:N]` \| `compact[:N]`); `good`/`bad` conditions for tone (#170) |
-| `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365); later also from lists (`rows=list`) | `from`, `next`, `until`, `limit`, `every`, `format`; per column `format` |
+| `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365), or are the elements of a computed array (`rows=`, #517) | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`; per column `format` |
 | `:::line[Title]{from=… next=… until=… limit=…}` with `::series[Label]{value=expr}` | A line chart over generated rows (#365): one line per series on one value axis, with a data table for screen readers that "Show data" shows on screen | `from`, `next`, `until`, `limit`, `every`, `format`, `min`, `max` (constants), `x`, `xformat`, `xlabel`; per series `color`, `show` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
 
@@ -950,7 +951,9 @@ first row and a step function instead, with no list value in calc (§4.8) and no
   bars and segments of all bar charts. Both are constants, counted in source order including hidden `when` branches.
 - **Sanitizing:** `<caption>` and the `data-active-row-*`/`data-active-cell` attributes are allowed; rows contain only
   fixed tags, fixed classes, numbers and text.
-- **Later:** `rows=list` when lists land (#108), and a `repeat(n, init, f)` built-in for a final value in prose.
+- **`rows=`** (#517): a table's rows can be the elements of an array computed in calc, after an optional `from`, under the same
+  `until`, `limit` and `every`; when the array runs out first, the table ends with no note. Charts follow.
+- **Later:** `rows=` on charts, and a `repeat(n, init, f)` built-in for a final value in prose.
 
 ### Generated line charts (#365)
 

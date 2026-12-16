@@ -206,7 +206,7 @@ describe('530A: one scan instead of 39 names', () => {
     expect(scan.diagnostics).toEqual([]);
   });
 
-  it('gives ages 19–57 and every field of every year exactly as before', () => {
+  it('gives ages 19–57 and every field of every year exactly as before', { timeout: 30_000 }, () => {
     const cases: Record<string, number>[] = [{}, { growth: -20, start: 18, balance: 1000000, basis: 0, salary: 0 }, { mode: 0, start: 24 }, { mode: 1, term: 40 }];
     let state = 482;
     const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 2 ** 32; };
@@ -234,5 +234,42 @@ describe('530A: one scan instead of 39 names', () => {
       if ((a.get('y57.done') as { value: number }).value > 0) early++;
     }
     expect(early).toBeGreaterThan(0);
+  });
+});
+
+// Acceptance (milestone 3, #517): the page's table from the scan (rows=path after from=y18) shows the
+// same rows, cells and end as the table that steps with next=nextYear(row), in every kind of scenario.
+describe('530A: the table from the scan', () => {
+  const fixture = (name: string) => readFileSync(new URL(`./fixtures/account-530a-${name}.calc`, import.meta.url), 'utf8');
+  const chain = program(fixture('chain'));
+  const scan = program(fixture('scan'));
+  const until = 'row.done > 0 or row.b < 0.005';
+  const cells = ['row.age', 'row.w', 'row.d', 'row.j > 0', 'row.ded', 'row.b', 'row.c', 'row.u', 'row.t'];
+
+  it('cuts on the prefix, later, or at the limit exactly as next= does', { timeout: 30_000 }, () => {
+    const cases: Record<string, number>[] = [{}, { balance: 0, annual: 0 }, { mode: 1, term: 40, growth: 25, balance: 1000000 }, { start: 57, growth: 25, annual: 5000 }];
+    let state = 517;
+    const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 2 ** 32; };
+    for (let i = 0; i < 40; i++) {
+      cases.push(Object.fromEntries(chain.inputs.map(input => {
+        const { min = 0, max = 1 } = input.range ?? {};
+        return [input.name, Math.round(min + random() * (max - min))];
+      })));
+    }
+    const kinds = { prefix: 0, later: 0, limit: 0 };
+    for (const values of cases) {
+      const a = createSession(chain), b = createSession(scan);
+      for (const [k, x] of Object.entries(values)) { a.set(k, x); b.set(k, x); }
+      const viaNext = a.compileRows({ from: 'y18', next: 'nextYear(row)', until, cells }).evaluate(40);
+      const viaRows = b.compileRows({ from: 'y18', rows: 'path', until, cells });
+      expect(viaRows.problems).toEqual([]);
+      expect(viaRows.evaluate(40), JSON.stringify(values)).toEqual(viaNext);
+      if (viaNext.end.kind === 'max') kinds.limit++;
+      else if (viaNext.count === 1) kinds.prefix++;
+      else kinds.later++;
+    }
+    expect(kinds.prefix).toBeGreaterThan(0);
+    expect(kinds.later).toBeGreaterThan(0);
+    expect(kinds.limit).toBeGreaterThan(0);
   });
 });

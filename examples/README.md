@@ -42,7 +42,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | Example | What the reader changes | Needs |
 |---|---|---|
 | [Which phone plan is cheaper?](compare-plans.md) | Monthly data use and both plans' prices; both bills in a bar chart, the verdict, and a number line with the break-even point | 0.18.0 (number line) |
-| [Five phone plans, one table](phone-plans.md) | Monthly data use; every plan's bill from one array of records, a table that reads each plan by position, a bar chart, the cheapest plan and how many plans cover the usage | 0.28.0 (arrays of records) |
+| [Five phone plans, one table](phone-plans.md) | Monthly data use; every plan's bill from one array of records, a table with one row per plan (`rows=`), a bar chart, the cheapest plan and how many plans cover the usage | 0.28.0 (arrays of records), unreleased (`rows=`, #517) |
 | [Split the bill](split-the-bill.md) | Bill, a tip radio with a custom amount shown only when chosen, and number of people; what rounding each share up adds to the tip | 0.9.0 (constant default) |
 | [Splitting a trip](splitting-trip.md) | Radio travel choices, a room-rate menu synchronized with a number box; lodging, total and per-person share | 0.18.2 (`format=int` box) |
 | [Pancakes for any number of people](recipe-scaler.md) | Servings; the ingredient table rescales | 0.6.0 |

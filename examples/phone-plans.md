@@ -1,8 +1,7 @@
 # Five phone plans, one table
 
 Each plan has a monthly fee, the data it includes, and a price for every extra GB. The plans are
-one array of records, so a single line works out every bill, and the table reads each plan by its
-position.
+one array of records, so a single line works out every bill, and the table shows one row per plan.
 
 ```calc
 input gb = 8 in 0..40   // GB of data a month
@@ -18,16 +17,18 @@ bills = for p in plans do p.fee + max(gb - p.included, 0) * p.extra
 cheapest = min(bills)
 best = min(for i in range(0, len(plans) - 1) if bills[i] == cheapest then i)   // the first cheapest plan, from 0
 covered = len(for p in plans if p.included >= gb then p)
+// The table's rows: each plan with its number and your bill.
+rows = for i in range(1, len(plans)) do plans[i - 1] with new { plan: i, bill: bills[i - 1] }
 ```
 
 I use :slider[Data per month in GB]{input=gb output=none step=1} **:value[gb] GB** a month.
 
-:::table[The plans at this usage, in dollars a month]{from=0 next="row + 1" until="row >= len(plans) - 1" limit=10 format=int}
-::col[Plan]{value="row + 1"}
-::col[Fee]{value=plans[row].fee}
-::col[GB included]{value=plans[row].included}
-::col[Each extra GB]{value=plans[row].extra}
-::col[Your bill]{value=bills[row]}
+:::table[The plans at this usage, in dollars a month]{rows=rows limit=10 format=int}
+::col[Plan]{value=row.plan}
+::col[Fee]{value=row.fee}
+::col[GB included]{value=row.included}
+::col[Each extra GB]{value=row.extra}
+::col[Your bill]{value=row.bill}
 :::
 
 :::bars[Your bill on each plan, in dollars]{format=int}
@@ -45,8 +46,10 @@ all the data you use.
 :::
 
 :::details[How it works]
-`plans` is an array of records, all with the same fields. `plans[row].fee` reads one plan's field,
-`for p in plans do …` works out a value for each plan, and `for p in plans if … then p` keeps the
-plans that pass a test, so `len(…)` counts them. `sum(plans)` would be an error: an array of records
-has no single number, so you choose a column, such as `sum(for p in plans do p.fee)`.
+`plans` is an array of records, all with the same fields. `plans[best].included` reads one plan's
+field, `for p in plans do …` works out a value for each plan, and `for p in plans if … then p` keeps
+the plans that pass a test, so `len(…)` counts them. `rows` adds two fields to each plan with
+`with new`, and the table shows one row per record of `rows=`, with `row` as that record.
+`sum(plans)` would be an error: an array of records has no single number, so you choose a column, such as
+`sum(for p in plans do p.fee)`.
 :::

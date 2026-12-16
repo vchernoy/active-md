@@ -212,3 +212,91 @@ it('tracks inputs behind arrays read by generated cells and called functions', (
     expect(rows.deps.has('n'), cell).toBe(true);
   }
 });
+
+describe('rows= (#517)', () => {
+  const SCAN = `${SAVINGS}\npath = scan r = y0 for i in range(1, years) do step(r)\nnums = range(1, years)`;
+  const viaNext = (s: ReturnType<typeof session>, until: string, max: number, every = 1) =>
+    s.compileRows({ from: 'y0', next: 'step(row)', until, cells: ['row.year', 'row.balance', 'row.paid'] }).evaluate(max, every);
+
+  it('gives from and then the elements of rows, with the same cells and end as next=', () => {
+    const s = session(SCAN);
+    const rows = s.compileRows({ from: 'y0', rows: 'path', until: 'row.year >= 3', cells: ['row.year', 'row.balance', 'row.paid'] });
+    expect(rows.problems).toEqual([]);
+    for (const years of [0, 2, 3, 5, 9, 12]) {
+      s.set('years', years);
+      for (const [until, max, every] of [['row.year >= 3', 40, 1], ['row.year >= 0', 40, 1], ['row.year >= 99', 10, 1], ['row.year >= 99', 10, 3], ['row.year >= 99', 40, 1]] as const) {
+        const a = s.compileRows({ from: 'y0', rows: 'path', until, cells: ['row.year', 'row.balance', 'row.paid'] }).evaluate(max, every);
+        const b = viaNext(s, until, max, every);
+        if (a.end.kind === 'done') {
+          // rows ran out first: next= would go on, so compare the rows that exist.
+          expect(a.count, `${years} ${until} ${max}`).toBe(years + 1);
+          expect(values(a.cells)).toEqual(values(viaNext(s, `row.year >= ${years}`, max, every).cells));
+        } else expect(a, `${years} ${until} ${max}`).toEqual(b);
+      }
+    }
+  });
+
+  it('ends with done when rows runs out before until and the limit, and with max at the limit', () => {
+    const s = session(SCAN);
+    expect(s.compileRows({ from: 'y0', rows: 'path', until: 'row.year >= 99', cells: [] }).evaluate(40)).toMatchObject({ count: 6, end: { kind: 'done' } });
+    expect(s.compileRows({ from: 'y0', rows: 'path', until: 'row.year >= 99', cells: [] }).evaluate(6)).toMatchObject({ count: 6, end: { kind: 'max' } });
+    expect(s.compileRows({ rows: 'path', cells: ['row.year'] }).evaluate(3)).toMatchObject({ count: 3, end: { kind: 'max' } });
+    expect(s.compileRows({ rows: 'path', cells: ['row.year'] }).evaluate(40)).toMatchObject({ count: 5, end: { kind: 'done' } });
+    s.set('years', 0);
+    expect(s.compileRows({ rows: 'path', cells: [] }).evaluate(40)).toMatchObject({ count: 0, end: { kind: 'done' } });
+    expect(s.compileRows({ from: 'y0', rows: 'path', cells: [] }).evaluate(40)).toMatchObject({ count: 1, end: { kind: 'done' } });
+  });
+
+  it('takes arrays of numbers, and reads rows that depend on inputs', () => {
+    const s = session(SCAN);
+    const rows = s.compileRows({ from: '0', rows: 'nums', cells: ['row * 10'] });
+    expect(rows.problems).toEqual([]);
+    expect(values(rows.evaluate(40).cells)).toEqual([[0], [10], [20], [30], [40], [50]]);
+    expect(rows.deps.has('years')).toBe(true);
+    s.set('years', 2);
+    expect(values(rows.evaluate(40).cells)).toEqual([[0], [10], [20]]);
+  });
+
+  it('reports problems in rows at their part', () => {
+    const s = session(SCAN);
+    const problem = (spec: Parameters<typeof s.compileRows>[0]) => s.compileRows(spec).problems.map(p => [p.part, p.diagnostic.message]);
+    expect(problem({ rows: 'y0', cells: [] })).toEqual([['rows', 'rows needs an array of rows, such as a scan result; this is a record']]);
+    expect(problem({ rows: 'years', cells: [] })).toEqual([['rows', 'rows needs an array of rows, such as a scan result; this is a number']]);
+    expect(problem({ from: 'y0', rows: 'nums', cells: [] })).toEqual([['rows', 'every element of rows must be a record { year, balance, paid }, like from; its elements are numbers']]);
+    expect(problem({ from: '1', rows: 'path', cells: [] })).toEqual([['rows', 'every element of rows must be a number, like from; its elements are records { year, balance, paid }']]);
+    expect(problem({ rows: 'for i in nums do row', cells: [] })[0]?.[0]).toBe('rows');
+    expect(problem({ rows: 'path', cells: ['row.nope'] })[0]?.[0]).toBe(0);
+    // An empty array literal takes its rows' type from from.
+    expect(problem({ from: 'y0', rows: '[]', cells: ['row.year'] })).toEqual([]);
+    expect(s.compileRows({ from: 'y0', rows: '[]', cells: ['row.year'] }).evaluate(5)).toMatchObject({ count: 1, end: { kind: 'done' } });
+    const broken = s.compileRows({ rows: 'y0', cells: [] }).evaluate(5);
+    expect(broken.end).toMatchObject({ kind: 'error', part: 'rows' });
+  });
+
+  it('charges the scan and every shown row to one step budget', () => {
+    const limits = { maxSourceLength: 65536, maxDefinitions: 2000, maxSteps: 400, maxDepth: 200 };
+    const s = session(SCAN, limits);
+    s.set('years', 40);
+    const r = s.compileRows({ from: 'y0', rows: 'path', cells: ['row.balance'] }).evaluate(40);
+    expect(r.end).toMatchObject({ kind: 'error', part: 'rows' });
+    expect(r.end.kind === 'error' && r.end.message).toMatch(/the calculation took too many steps \(limit 400\)$/);
+  });
+});
+
+describe('rows= errors (#518 review)', () => {
+  const SCAN = `${SAVINGS}\nfn heavy(i) sum(for k in range(1, 30) do k * i)\nwide = for i in range(1, 40) do { a: i, b: heavy(i) }`;
+  it('keeps from when rows fails, as next= does, and numbers the row an element fails at', () => {
+    const s = session(SAVINGS);
+    const failed = s.compileRows({ from: '0', rows: 'range(1, 100000000)', cells: ['row'] }).evaluate(3);
+    expect(failed.count).toBe(1);
+    expect(values(failed.cells)).toEqual([[0]]);
+    expect(failed.end).toMatchObject({ kind: 'error', part: 'rows', row: 1 });
+    // until holds for from, or the limit is 1: from is the last row anyway, with no error.
+    expect(s.compileRows({ from: '0', rows: 'range(1, 100000000)', until: 'row == 0', cells: [] }).evaluate(3).end).toEqual({ kind: 'until' });
+    expect(s.compileRows({ from: '0', rows: 'range(1, 100000000)', cells: [] }).evaluate(1).end).toEqual({ kind: 'max' });
+    const limits = { maxSourceLength: 65536, maxDefinitions: 2000, maxSteps: 3000, maxDepth: 200 };
+    const r = session(SCAN, limits).compileRows({ rows: 'wide', cells: ['row.b'] }).evaluate(40);
+    expect(r.end).toMatchObject({ kind: 'error', part: 'rows' });
+    expect(r.end.kind === 'error' && r.end.row).toBeGreaterThan(0);
+  });
+});

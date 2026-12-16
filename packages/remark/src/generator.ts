@@ -15,7 +15,15 @@ export const MAX_COLUMNS = 12;
 /** Cells of all generated tables of a document together: each counts its shown-row capacity times its columns. */
 export const MAX_TABLE_CELLS = 4000;
 /** The attributes that make a container generate its rows. */
-export const GENERATOR_KEYS: readonly string[] = ['from', 'next', 'until', 'limit', 'every'];
+export const GENERATOR_KEYS: readonly string[] = ['from', 'next', 'rows', 'until', 'limit', 'every'];
+
+/** A generator's expressions as written: `from` and `next`, or `rows` (#517) after an optional `from`. */
+export type RowsSource = { from: string; next: string; rows?: undefined } | { from?: string; rows: string; next?: undefined };
+
+/** The source part of a calc `RowsSpec`, without undefined keys. */
+export function rowsSource(g: RowsSource): RowsSource {
+  return g.rows !== undefined ? { ...(g.from !== undefined ? { from: g.from } : {}), rows: g.rows } : { from: g.from, next: g.next };
+}
 
 /** The most rows `every` can show out of `limit`: rows 0, every, 2·every, …, plus the last. A constant, for budgets. */
 export function rowCapacity(limit: number, every: number): number {

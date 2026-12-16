@@ -815,3 +815,10 @@ it.each(['note', 'details'])('still checks active content of a supported %s cont
   expect(result.messages).toEqual([expect.objectContaining({severity: 'error', line: 8, column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet'})]);
   expect(result.quiz).toBeUndefined();
 });
+
+it.each([['for x in extras do x', true], ['range(1, 3)', false]] as const)('checks a quiz table with rows=%s (#517)', (rows, reads) => {
+  const question = '::::question{type=number}\n:::table[Rows]{from=0 rows="' + rows + '" limit=5}\n::col[A]{value=row}\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const result = renderActive(calc + question, { quizManifest: true });
+  if (reads) expect(result.messages).toEqual([expect.objectContaining({ message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+  else expect(result.messages).toEqual([]);
+});

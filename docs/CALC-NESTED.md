@@ -68,7 +68,7 @@ owed = tax(income, brackets)
 Milestone 2: 530A with a numeric source and record-state `scan`:
 
 ```calc
-// Ages 19–57; the table prepends the age-18 initializer in milestone 3.
+// Ages 19–57; the table shows the age-18 initializer first: from=y18 rows=years (milestone 3, #517).
 years = scan y = y18 for age in range(19, 57) do nextYear(y)
 final = years[len(years) - 1]
 done = final.done
@@ -298,8 +298,8 @@ The first three deliver the 530A → Roth path without waiting for every nested 
    these 39 states and the final summary against the existing calculation. Include scenarios
    where the table would end early; the scan still computes its full series. Leave the tax
    brackets unchanged.
-3. **A table driven by computed records.** Add the table consumer described separately in
-   CONTROLS.md. For 530A, support
+3. **A table driven by computed records** (#517, unreleased). Add the table consumer described
+   separately in CONTROLS.md. For 530A, support
    `from=y18 rows=years until="row.done > 0 or row.b < 0.005" limit=40`:
    - an optional `from` supplies a prefix row, `rows` supplies precomputed records, and `next`
      cannot be used with `rows`;

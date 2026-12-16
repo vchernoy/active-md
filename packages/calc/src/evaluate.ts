@@ -669,13 +669,18 @@ export function evaluateDefinition(program: Program, name: string, results: Read
 /* Generated rows (#365): from / next / until, evaluated as one chain within one budget. */
 
 /** A row generator's prepared expressions. `cells` are numeric expressions read for each shown row, or the error of one that didn't compile. */
-export type RowsProgram = { name: string; from: Expr; next: Expr; until?: Expr; cells: readonly (Expr | Extract<Result, { kind: 'error' }>)[] };
+export type RowsProgram = { name: string; from?: Expr; until?: Expr; cells: readonly (Expr | Extract<Result, { kind: 'error' }>)[] }
+  & ({ next: Expr; rows?: undefined } | { rows: Expr; next?: undefined });
 
-/** Why generation stopped: `until` held for the last row, the row cap was reached, or `from`, `next` or `until` failed at row `row` (0-based). */
+/**
+ * Why generation stopped: `until` held for the last row, the row cap was reached, `rows` ran out
+ * (#517), or `from`, `next`, `rows` or `until` failed at row `row` (0-based).
+ */
 export type RowsEnd =
   | { kind: 'until' }
   | { kind: 'max' }
-  | { kind: 'error'; part: 'from' | 'next' | 'until'; row: number; message: string; span?: Span };
+  | { kind: 'done' }
+  | { kind: 'error'; part: 'from' | 'next' | 'rows' | 'until'; row: number; message: string; span?: Span };
 
 /** `count`: rows generated; `shown`: the indexes of the rows shown, each with one result per cell in `cells`. */
 export type RowsResult = { count: number; shown: number[]; cells: Result[][]; end: RowsEnd };
@@ -719,40 +724,89 @@ function complete(v: Value, lookup: Lookup, budget: Budget, done = new Set<objec
 /**
  * Generate rows: `from` is row 0; while `until` is false (or absent) and fewer than `max` rows
  * exist, `next` (with the name bound to the current row) gives the next row. The row for which
- * `until` holds is the last one. Then each shown row's cells are evaluated with the name bound to
- * it. Every step, of every row and cell, is charged to `budget`. Never throws for calc errors.
+ * `until` holds is the last one. With `rows` (#517) instead of `next`, the rows are `from` (when
+ * given) and then the elements of that array, in order, under the same `until` and `max`; when
+ * they run out first, generation ends there (`done`). Then each shown row's cells are evaluated
+ * with the name bound to it. Every step, of every row and cell, is charged to `budget`. Never
+ * throws for calc errors.
  */
 export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every = 1, budget = new Budget(DEFAULT_LIMITS.maxSteps)): RowsResult {
   const rows: Value[] = [];
-  const placeholder: Expr = { kind: 'num', value: 0, span: p.from.span };
+  const placeholder: Expr = { kind: 'num', value: 0, span: (p.from ?? p.rows ?? p.next)!.span };
   const frameOf = (row: Value): Frame => ({ defs: new Map([[p.name, placeholder]]), values: new Map([[p.name, row]]) });
-  const failure = (part: 'from' | 'next' | 'until', row: number, e: unknown): RowsEnd => {
+  const failure = (part: 'from' | 'next' | 'rows' | 'until', row: number, e: unknown): RowsEnd => {
     if (!(e instanceof EvalError)) throw e;
     return { kind: 'error', part, row, message: e.result.message, ...(e.result.span ? { span: e.result.span } : {}) };
   };
+  const limit = Math.max(0, Math.floor(max));
   let end: RowsEnd = { kind: 'max' };
   let current: Value | undefined;
-  try {
-    current = evalExpr(p.from, lookup, budget);
-    complete(current, lookup, budget);
-  } catch (e) { end = failure('from', 0, e); current = undefined; }
-  const isRecord = current !== undefined && typeof current !== 'number';
-  for (let i = 0; current !== undefined && i < Math.max(0, Math.floor(max)); i++) {
-    rows.push(current);
-    const frame = frameOf(current);
-    if (p.until) {
-      try {
-        if (num(evalExpr(p.until, lookup, budget, frame), p.until) !== 0) { end = { kind: 'until' }; break; }
-      } catch (e) { end = failure('until', i, e); break; }
-    }
-    if (i === max - 1) break;
+  if (p.from) {
     try {
-      const next = evalExpr(p.next, lookup, budget, frame);
-      // The type checker makes next the same type as from; this is defence in depth.
-      if ((typeof next !== 'number') !== isRecord) throw new EvalError({ kind: 'error', message: isRecord ? 'next must give a record, like from' : 'next must give a number, like from', span: p.next.span });
-      complete(next, lookup, budget);
-      current = next;
-    } catch (e) { end = failure('next', i, e); break; }
+      current = evalExpr(p.from, lookup, budget);
+      complete(current, lookup, budget);
+    } catch (e) { end = failure('from', 0, e); current = undefined; }
+  }
+  // rows= (#517): the array is computed once, in full; only its display is cut.
+  let source: readonly Value[] | undefined;
+  if (p.rows && end.kind !== 'error') {
+    try {
+      const array = evalExpr(p.rows, lookup, budget);
+      if (!isArray(array)) throw new EvalError({ kind: 'error', message: 'rows must give an array', span: p.rows.span });
+      source = array.items;
+    } catch (e) {
+      // As with next=, the rows stop where they fail: from (when given, and shown by limit) is still row 0.
+      end = failure('rows', current === undefined ? 0 : 1, e);
+      if (current !== undefined && limit > 0) {
+        rows.push(current);
+        // from was the last row anyway when until holds for it, or when the limit is 1.
+        if (limit === 1) end = { kind: 'max' };
+        if (p.until) {
+          try { if (num(evalExpr(p.until, lookup, budget, frameOf(current)), p.until) !== 0) end = { kind: 'until' }; }
+          catch (e) { end = failure('until', 0, e); }
+        }
+      }
+    }
+  }
+  if (source) {
+    const prefix = current === undefined ? 0 : 1;
+    const isRecord = current !== undefined ? typeof current !== 'number' : source.length > 0 && typeof source[0] !== 'number';
+    for (let i = 0; i < limit; i++) {
+      if (i >= prefix) {
+        if (i - prefix >= source.length) { end = { kind: 'done' }; break; }
+        current = source[i - prefix]!;
+        try {
+          // The type checker makes every element the same type as from; this is defence in depth.
+          if ((typeof current !== 'number') !== isRecord) throw new EvalError({ kind: 'error', message: isRecord ? 'every element of rows must be a record, like from' : 'every element of rows must be a number, like from', span: p.rows!.span });
+          complete(current, lookup, budget);
+        } catch (e) { end = failure('rows', i, e); break; }
+      }
+      rows.push(current!);
+      if (p.until) {
+        try {
+          if (num(evalExpr(p.until, lookup, budget, frameOf(current!)), p.until) !== 0) { end = { kind: 'until' }; break; }
+        } catch (e) { end = failure('until', i, e); break; }
+      }
+    }
+  } else if (p.next) {
+    const isRecord = current !== undefined && typeof current !== 'number';
+    for (let i = 0; current !== undefined && i < limit; i++) {
+      rows.push(current);
+      const frame = frameOf(current);
+      if (p.until) {
+        try {
+          if (num(evalExpr(p.until, lookup, budget, frame), p.until) !== 0) { end = { kind: 'until' }; break; }
+        } catch (e) { end = failure('until', i, e); break; }
+      }
+      if (i === max - 1) break;
+      try {
+        const next = evalExpr(p.next, lookup, budget, frame);
+        // The type checker makes next the same type as from; this is defence in depth.
+        if ((typeof next !== 'number') !== isRecord) throw new EvalError({ kind: 'error', message: isRecord ? 'next must give a record, like from' : 'next must give a number, like from', span: p.next.span });
+        complete(next, lookup, budget);
+        current = next;
+      } catch (e) { end = failure('next', i, e); break; }
+    }
   }
   const shown = pickRows(rows.length, every);
   const cells = shown.map(index => {

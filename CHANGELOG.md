@@ -2,6 +2,15 @@
 
 All three packages share one version.
 
+## Unreleased
+
+**Tables from computed rows.** `:::table{from=y18 rows=years until=… limit=40}` shows an array
+computed in calc, such as a `scan`, after an optional `from` row, with no step function (#517,
+CALC-NESTED milestone 3). `until`, `limit` and `every` choose the rows shown, as with `next`, and
+`limit` counts `from`; when the array runs out first, the table ends there with no note. The array
+is computed in full; only its display is cut. `next` and `rows` can't be used together, and `rows`
+is for tables only for now. The `phone-plans` example shows one row per plan with `rows=`.
+
 ## 0.29.0
 
 - **Record state for loops.** `fold` and `scan` can carry a record, the same fields at every step (CALC-NESTED milestone 2, #482): `scan` gives an array of records and `fold` the final record, also in functions. `[]` keeps its open element type through names and function results (#513). The `loan-schedule` example folds its twelve months. The entries below give the details.

@@ -3,7 +3,7 @@ import { Budget, evaluateExpr } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
-import { arrayType, asNumber, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
+import { arrayType, asNumber, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
 /** One name of a destructuring pattern (#357): `field` read into `name` (the same unless renamed). */
@@ -1599,12 +1599,14 @@ export type RowType = 'number' | 'unknown' | Shape;
  * (`row`) to a value of the given type at run time; block locals shadow it, and it shadows a
  * document name of the same name. With `record`, the result may be a record (the `from` and `next`
  * expressions): it is returned as one run-time record expression, with its type. Without, it must
- * be a number. `unbound`: the message for a free reference to that name when nothing binds it.
+ * be a number. With `array` (the `rows` expression, #517), the result must be an array, and `type`
+ * is its element type ('unknown' for `[]`). `unbound`: the message for a free reference to that
+ * name when nothing binds it.
  *
  * The expression is not simplified: it is evaluated as written, with calls bound to their
  * functions, and its dependencies are every document name it can read.
  */
-export function parseRowExpression(program: Program, text: string, options: { id?: string; limits?: Limits; scope?: { name: string; type: RowType }; record?: boolean; unbound?: { name: string; message: string } } = {}):
+export function parseRowExpression(program: Program, text: string, options: { id?: string; limits?: Limits; scope?: { name: string; type: RowType }; record?: boolean; array?: boolean; unbound?: { name: string; message: string } } = {}):
   { expr?: Expr; type: RowType; deps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
   const { id = 'row', limits = DEFAULT_LIMITS, scope } = options;
   const fail = (diagnostics: Diagnostic[]) => ({ type: 'unknown' as const, deps: new Set<string>(), diagnostics });
@@ -1632,7 +1634,14 @@ export function parseRowExpression(program: Program, text: string, options: { id
       ?? (program.broken.has(name) || program.untyped?.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
     const arrays = (name: string) => { const e = program.arrays?.get(name); return e ? { expr: e } : undefined; };
     const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, arrays, ...(scope ? { scoped: new Map<string, Type>([[scope.name, scope.type]]) } : {}) });
-    if (result.t === 'record' && options.record) { expr = toExpr(result); type = result.shape; }
+    if (options.array) {
+      if (result.t === 'array') { expr = result.expr; const t = arrayType(result); type = isRows(t) ? t.rows : t === 'empty' ? 'unknown' : 'number'; }
+      else if (result.t === 'unknown') { expr = result.expr; type = 'unknown'; }
+      else {
+        problems.push({ severity: 'error', span: expr.span, message: `rows needs an array of rows, such as a scan result; this is ${result.t === 'record' ? 'a record' : 'a number'}` });
+        expr = { kind: 'num', value: 0, span: expr.span };
+      }
+    } else if (result.t === 'record' && options.record) { expr = toExpr(result); type = result.shape; }
     else { expr = asNumber(result, problems); type = result.t === 'unknown' ? 'unknown' : 'number'; }
     if (!problems.length && countNodes([expr]) > MAX_RESOLVED_NODES)
       problems.push({ severity: 'error', span: expr.span, message: `the expression is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });

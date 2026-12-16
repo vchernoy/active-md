@@ -6,8 +6,6 @@ const src = (p: string) => fileURLToPath(new URL(`../../packages/${p}`, import.m
 export default defineConfig({
   // GitHub Pages serves the site under /active-md/; set BASE there.
   base: process.env.BASE ?? '/',
-  // Discover the worker's ESM dependency up front so the first model does not reload Dev View.
-  optimizeDeps: { include: ['sculta-3d/edge'] },
   resolve: {
     alias: {
       '@vchernoy/calc': src('calc/src/index.ts'),

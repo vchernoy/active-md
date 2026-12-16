@@ -81,6 +81,13 @@ describe('record state: long loops and errors at run time', () => {
     expect(v('ys[len(ys) - 1].a', 'ys = scan y = { a: 1, b: 2 } for i in range(1, 10000) do { a: y.a + 1, b: y.b }')).toEqual(num(10001));
   });
 
+  it('runs 10,000 steps of with, also through a function whose parameter is open (#514 review)', () => {
+    // The step derives from the state; each state is a plain record, not one more wrapper around the last.
+    expect(v('f.a + f.b', 'fn next(y) y with { a: y.a + 1 }\nf = fold y = { a: 0, b: 5 } for i in range(1, 10000) do next(y)')).toEqual(num(10005));
+    expect(v('ys[9999].a', 'fn next(y) y with { a: y.a + 1 }\nys = scan y = { a: 0, b: 5 } for i in range(1, 10000) do next(y)')).toEqual(num(10000));
+    expect(v('f.b.c + f.a', 'f = fold y = { a: 0, b: { c: 5 } } for i in range(1, 10000) do y with { a: y.a + 1 }')).toEqual(num(10005));
+  });
+
   it('evaluates every field at every step: an error in one is the loop\'s error', () => {
     const p = program('f = fold y = { a: 1, b: 2 } for i in range(1, 3) do { a: y.a + 1, b: 1 / (i - 2) }\nys = scan y = { a: 1, b: 2 } for i in range(1, 3) do { a: y.a + 1, b: 1 / (i - 2) }');
     expect(p.diagnostics).toEqual([]);

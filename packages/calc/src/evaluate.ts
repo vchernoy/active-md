@@ -262,10 +262,12 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       // state. Each element binds the state and the element in a frame of their own.
       // The state is a number or a record (CALC-NESTED milestone 2, #482); the type checker keeps
       // it the same type at every step and keeps arrays out.
-      // A record state is strict: every field is evaluated before the next step, so a long loop
-      // never builds a chain of unevaluated fields that each read the state before (its depth
-      // would grow with the number of steps), and an error in any field is the loop's error.
-      const strict = (r: RecordValue, path: string): void => {
+      // A record state is strict and materialized: every field is evaluated before the next step,
+      // and the state becomes a plain record of those values. So a long loop never builds a chain
+      // of pending fields, or of `with` wrappers that each consult the state before (#514 review);
+      // the depth stays the same at every step. An error in any field is the loop's error.
+      const materialize = (r: RecordValue, path: string, at: Expr): RecordValue => {
+        const fields = new Map<string, Cell>();
         for (const field of r.names()) {
           let fv: Value;
           try { fv = force(r.cell(field)!, lookup, budget); }
@@ -273,13 +275,14 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
             if (!(e instanceof EvalError) || path) throw e;
             throw new EvalError({ ...e.result, message: `the state of ${expr.mode}, field ${field}: ${e.result.message}` }, e.inFunction);
           }
-          if (typeof fv !== 'number' && !isArray(fv)) strict(fv, `${path}${field}.`);
+          fields.set(field, { expr: at, frame: undefined, value: typeof fv === 'number' || isArray(fv) ? fv : materialize(fv, `${path}${field}.`, at) });
         }
+        const names = [...fields.keys()];
+        return { cell: name => fields.get(name), names: () => [...names] };
       };
       const stateOf = (v: Value, at: Expr): Value => {
         if (isArray(v)) throw new EvalError({ kind: 'error', message: `the state of ${expr.mode} is a number or a record; this is an array`, span: at.span });
-        if (typeof v !== 'number') strict(v, '');
-        return v;
+        return typeof v === 'number' ? v : materialize(v, '', at);
       };
       let state = stateOf(value(expr.init), expr.init);
       const source = numbers(value(expr.over), expr.over);

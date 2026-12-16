@@ -3,15 +3,15 @@
 Status: **design, for review** (#492). Nothing here is implemented yet. It builds on
 [CALC-ARRAYS.md](CALC-ARRAYS.md) (arrays of numbers, phase 1), [CALC-RECORDS.md](CALC-RECORDS.md)
 (records, phases 1–5) and [CALC-LOOPS.md](CALC-LOOPS.md) (`fold`/`scan` as syntax, no functions as
-values). It turns CALC-ARRAYS' "A first slice" into a specification and splits it into phases.
-`yield` (CALC-LOOPS) is out of scope.
+values). It turns CALC-ARRAYS' "A first slice" into a specification and organizes it into
+milestones. `yield` (CALC-LOOPS) is out of scope.
 
 ## Why
 
 Real documents carry several numbers per item, or several items per number, and today must
 spell each one out by hand:
 
-- **530A → Roth (ActivePress):** 40 lines `y19 = nextYear(y18)` … `y57 = nextYear(y56)`, each a
+- **530A → Roth (ActivePress):** a hand-written chain from `y18` through `y57`, each year a
   record `{ age, b, a, c, u, t, total, done }` (#482). The tax brackets per filing status are four
   hand-written arrays chosen by an `if` chain.
 - **S&P 500 rolling windows:** three parallel arrays (`drip_rates`, `price_rates`, `cash_rates`)
@@ -52,7 +52,7 @@ m = [[1, 2, 3], [4, 5, 6]]
 corner = m[1][2]                        // 6
 row_sums = for row in m do sum(row)     // [6, 15]
 
-// Records holding arrays, and an array of them (1e20 closes the top bracket)
+// Milestone 4: records holding arrays, and an array of them (1e20 closes the top bracket)
 single = { rates: [10, 12, 22, 24, 32, 35, 37], starts: [0, 12400, 50400, 105700, 201775, 256225, 640600, 1e20] }
 statuses = [single, joint, head, separate]
 brackets = statuses[filing - 1]
@@ -61,14 +61,18 @@ fn tax(x, b) fold t = 0 for i in range(0, len(b.rates) - 1) do
 owed = tax(income, brackets)
 ```
 
-With record state in `fold`/`scan` (phase 3), the two motivating cases become:
+Milestone 2: 530A with a numeric source and record-state `scan`:
 
 ```calc
-// 530A: one line instead of 40; the array of yearly records is the table's data
+// Ages 19–57; the table prepends the age-18 initializer in milestone 3.
 years = scan y = y18 for age in range(19, 57) do nextYear(y)
 final = years[len(years) - 1]
 done = final.done
+```
 
+Milestone 4: once loop sources can also contain records, S&P rolling uses a record-state `fold`:
+
+```calc
 // The best window and its year in one pass (argmax, #483)
 best = fold b = windows[0] for w in windows do if w.drip > b.drip then w else b
 best_year = best.start
@@ -159,7 +163,7 @@ lengths only to know their result early (see "Operations").
 | `r.f` | any record | the field, as now, also when the record came from an array |
 | `len(xs)` | any array | a number |
 | `sum`, `mean`, `min`, `max` of one array | arrays of numbers only | a number. On other arrays: an error that suggests a column, such as `sum(for r in rows do r.bal)` |
-| `for`, `fold … for`, `scan … for` | any array | see "Types" and phase 3 |
+| `for`, `fold … for`, `scan … for` | see milestones 1, 2 and 4 for supported source and state types | see "Types" and "Phases" |
 | `x in xs`, `x not in xs` | `x` of the element type | a number (0 or 1), using `==`; an element of another length is simply not equal |
 | `a == b`, `a != b` | two values of the same type | structural: records field by field (as now); arrays by length, then element by element |
 | `range(a, b)` | numbers | an array of numbers, unchanged |
@@ -215,8 +219,9 @@ lengths only to know their result early (see "Operations").
 - **Steps:** one per element made and one per record made, as now for numbers and records; field
   reads cost what their expressions cost. Since values are immutable, `[x, x, x]` shares `x`;
   nothing is copied.
-- **Document records holding arrays** keep phase 1 flattening: `b = { rates: [...], n: 7 }` gives
-  the number name `b.n` and the array name `b.rates`, the way `q.state.balance` is a name today.
+- **Document records holding arrays** keep CALC-RECORDS phase 1 flattening:
+  `b = { rates: [...], n: 7 }` gives the number name `b.n` and the array name `b.rates`, the way
+  `q.state.balance` is a name today.
   So constant folding and live dependencies stay per field.
 - **Document arrays of records or of arrays** are array names, as arrays are now: evaluated where
   they are used, and memoized per pass (#481).
@@ -271,29 +276,51 @@ The messages that say "in this version" are replaced by these rules. New positio
 
 ## Phases
 
-Each phase is its own issue and pull request, complete for what it covers, with positioned
-diagnostics and tests.
+The milestones below are individually shippable and include positioned diagnostics and tests.
+The first three deliver the 530A → Roth path without waiting for every nested type combination.
 
-1. **Values in arrays.** Arrays of records and of arrays: literals, `for` with any element and
-   body type, access chains, `len`, the reductions' new error, array `==` and `in`, function
-   inference with element types, and the host result. Document arrays only (no record holding an
-   array yet).
-2. **Records holding arrays.** In literals, `with`, function arguments and results. Document
-   records flatten an array field to an array name. Record `==` compares array fields.
-3. **`fold` and `scan` with any state type** (#482, without `yield`). The state's type is the
-   initial value's, and the step must give that type. `fold` gives one value of it, and `scan`
-   gives an array of it, so a record state makes an array of records. The static cost bound of
-   CALC-LOOPS applies unchanged. Needs phases 1 and 2, since a state can be a record holding an
-   array. **Acceptance:** ActivePress's 530A page computes `years` with one `scan`, and a parity
-   check compares every field of every year with today's 40 hand-written records; the S&P rolling
-   page finds the best window and its year with one record-state `fold`, with the same results as
-   today.
-4. **Controls from arrays of records,** designed separately in CONTROLS.md: a table or chart whose
-   rows are an array of records (`rows=years`, cells `row.total`), next to today's
-   `from`/`next`/`until`. Needs phase 3. **Acceptance:** 530A's yearly table reads `rows=years`
-   and shows the same cells as today's `from`/`next` table.
+1. **Arrays of records with numeric fields.** Support construction, indexing and field access,
+   traversal with `for`, inference, equality, membership, reductions with a column hint, and
+   host results for this slice. Start with examples such as `rows[i].bal`. Arrays of arrays and
+   records holding arrays are not prerequisites.
+2. **Numeric-field record state for `scan` and `fold`** (#482, without `yield`). The source is
+   a numeric array (such as the range of years); record-array sources follow in milestone 4. The
+   initializer and every step have the same record type. `scan` returns the states after each
+   input element, without including the initializer; `fold` returns the final state, or the
+   initializer for an empty source. Implement `scan` first for 530A; the same state typing serves
+   `fold`.
+   **Acceptance:** 530A computes the yearly records using its existing `nextYear` step and a
+   single `scan`. Verify that it emits ages 19–57, without age 18, and compare every field of
+   these 39 states and the final summary against the existing calculation. Include scenarios
+   where the table would end early; the scan still computes its full series. Leave the tax
+   brackets unchanged.
+3. **A table driven by computed records.** Add the table consumer described separately in
+   CONTROLS.md. For 530A, support
+   `from=y18 rows=years until="row.done > 0 or row.b < 0.005" limit=40`:
+   - an optional `from` supplies a prefix row, `rows` supplies precomputed records, and `next`
+     cannot be used with `rows`;
+   - `until` is applied to each displayed row in order, including the prefix; the first matching
+     row is the last one shown, as with `next` today;
+   - `limit` counts the prefix row. When `limit` rows are shown and `until` is still false, the
+     table ends there with today's note under the control and the render warning, whether or not
+     `rows` has more records. So 530A's 40 rows (age 18 and 39 computed years) behave as today
+     when nothing matches;
+   - when `rows` runs out before `until` holds and before `limit`, the table ends after the last
+     record, with no note and no warning: the data is complete, and nothing was cut.
 
-Order: 1, then 2, then 3, then 4. Each phase ships and is verified on its own.
+   This cuts display, not Calc evaluation: `scan` stays strict and no concatenation, slicing, or
+   recomputation is required. **Acceptance:** compare the visible rows, cells, note and summary
+   with today's page: a cutoff on the prefix, a later cutoff, and no cutoff (40 rows, the limit
+   note and warning). A separate test covers `rows` shorter than `limit` (no note). Charts
+   follow separately.
+4. **General nested types and loop state.** Add arrays of arrays, then records holding arrays
+   (including literals, `with`, function arguments/results, document-field flattening and
+   structural equality), and expand `fold`/`scan` to all supported state and element types.
+   Verify the S&P best-window value and year against the current calculation using a
+   record-array source.
+   These pieces can proceed independently of the first table once their own dependencies land.
+   Full arbitrary-state loops still need the corresponding type support. The static cost bound
+   in CALC-LOOPS still applies; a loop step must return a state, not skip one.
 
 ## Open questions
 
@@ -306,8 +333,8 @@ Order: 1, then 2, then 3, then 4. Each phase ships and is verified on its own.
 3. **Laziness of record fields inside arrays.** Recommended: lazy, the same as every record. The
    alternative, evaluating every field when the array is made, would report errors earlier but
    makes unused fields cost steps.
-4. **Array `==` in phase 1.** Recommended: yes, with the rules above; without it `in` on arrays of
-   arrays and `==` on records holding arrays (phase 2) have no meaning.
+4. **Array equality and membership.** Apply the rules to numeric-field record arrays in milestone 1;
+   extend them to arrays of arrays and array-valued record fields in milestone 4.
 5. **Reductions over records.** Recommended: an error with the column hint. A projecting form such
    as `sum(rows, bal)` would be a new kind of argument (a field name), and `for` already says it.
 
@@ -315,7 +342,8 @@ Order: 1, then 2, then 3, then 4. Each phase ships and is verified on its own.
 
 - **#108 (arrays):** this is the "arrays of records or arrays, records holding arrays" part of
   its "Not yet" list.
-- **#482 (record state):** phase 3 here, with array state too, and without `yield`.
+- **#482 (record state):** milestone 2 for numeric-field records; milestone 4 broadens the state
+  types. Neither milestone requires `yield`.
 - **#483 (argmax):** a record-state `fold` gives the best element and its key in one pass; see
   the example. A built-in `argmax(xs)` for arrays of numbers stays possible and independent.
 - **#481 (array memoization):** document arrays of records reuse the per-pass cache.

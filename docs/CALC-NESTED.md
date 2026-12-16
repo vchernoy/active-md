@@ -298,7 +298,7 @@ The first three deliver the 530A → Roth path without waiting for every nested 
    these 39 states and the final summary against the existing calculation. Include scenarios
    where the table would end early; the scan still computes its full series. Leave the tax
    brackets unchanged.
-3. **A table driven by computed records** (#517, unreleased). Add the table consumer described
+3. **A table driven by computed records** (#517, implemented in 0.30.0). Add the table consumer described
    separately in CONTROLS.md. For 530A, support
    `from=y18 rows=years until="row.done > 0 or row.b < 0.005" limit=40`:
    - an optional `from` supplies a prefix row, `rows` supplies precomputed records, and `next`

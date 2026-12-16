@@ -2,7 +2,7 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.30.0
 
 **Tables from computed rows.** `:::table{from=y18 rows=years until=… limit=40}` shows an array
 computed in calc, such as a `scan`, after an optional `from` row, with no step function (#517,

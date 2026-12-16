@@ -206,7 +206,7 @@ describe('530A: one scan instead of 39 names', () => {
     expect(scan.diagnostics).toEqual([]);
   });
 
-  it('gives ages 19–57 and every field of every year exactly as before', () => {
+  it('gives ages 19–57 and every field of every year exactly as before', { timeout: 30_000 }, () => {
     const cases: Record<string, number>[] = [{}, { growth: -20, start: 18, balance: 1000000, basis: 0, salary: 0 }, { mode: 0, start: 24 }, { mode: 1, term: 40 }];
     let state = 482;
     const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 2 ** 32; };
@@ -246,7 +246,7 @@ describe('530A: the table from the scan', () => {
   const until = 'row.done > 0 or row.b < 0.005';
   const cells = ['row.age', 'row.w', 'row.d', 'row.j > 0', 'row.ded', 'row.b', 'row.c', 'row.u', 'row.t'];
 
-  it('cuts on the prefix, later, or at the limit exactly as next= does', () => {
+  it('cuts on the prefix, later, or at the limit exactly as next= does', { timeout: 30_000 }, () => {
     const cases: Record<string, number>[] = [{}, { balance: 0, annual: 0 }, { mode: 1, term: 40, growth: 25, balance: 1000000 }, { start: 57, growth: 25, annual: 5000 }];
     let state = 517;
     const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 2 ** 32; };

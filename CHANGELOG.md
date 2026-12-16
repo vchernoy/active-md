@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc: arrays of records with numeric fields (CALC-NESTED milestone 1, #507). `[{ a: 1 }, { a: 2 }]` and a `for` body that gives a record make one; every element has the same shape. `rows[i].f` reads a field (a `.` may now follow `]`), `for r in rows` binds each record, and `len` takes one; `sum`, `mean`, `min` and `max` of one are an error that suggests a column. Functions infer an array's element type, so `fn total(rows) sum(for r in rows do r.bal)` takes any records with a numeric `bal`, and `fn first(xs) xs[0]` returns what the array holds. Arrays of the same element type can be compared with `==`, `!=` and `in`: lengths first (different lengths are not equal and no element is read), then every element in order; lengths known from the text that differ warn "always 0". `session.get` gives `{ kind: 'array', element: 'record', items }` with frozen plain records, every field evaluated, at most `MAX_HOST_ITEMS` (100,000) nodes; `ArrayResult` is now a union, so a host that reads `items` as numbers checks `element` first. `fold`/`scan` over an array of records, record state, arrays of arrays and arrays in records come later.
+
 - Remark: numeric edit/slider and radio/select labels keep native constant-label diagnostics in quizzes without treating inactive nested bindings as array-input reads (#412).
 
 - Remark: constant number-line mark, meter/grid and shape labels keep native diagnostics in quizzes without treating inactive child bindings as live array-input reads; live attributes remain checked (#412).

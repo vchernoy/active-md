@@ -1,6 +1,6 @@
 import { arrayFunction, builtin, constant } from './builtins.js';
 import { checkCall, recordFromFields, type Signatures } from './infer.js';
-import type { ArrayCell, Diagnostic, Expr, LocalDefinition, Shape, Span } from './types.js';
+import type { ArrayCell, Diagnostic, Expr, LocalDefinition, RowsOf, Shape, Span } from './types.js';
 
 /**
  * Records in the document (#298): `{ field: expr, … }` and `expr.field`.
@@ -59,8 +59,12 @@ export function markUnknown(shape: Shape, field: string): void {
   unknownFields.get(shape)!.add(field);
 }
 
-/** What an expression is, as far as records go. `unknown` is a name with an error or not defined yet; other checks report it. */
-export type Type = 'number' | 'unknown' | 'array' | Shape;
+/**
+ * What an expression is, as far as records go. `unknown` is a name with an error or not defined yet;
+ * other checks report it. `array` is an array of numbers; `RowsOf` an array of records (#507).
+ */
+export type Type = 'number' | 'unknown' | 'array' | Shape | RowsOf;
+export const isRows = (t: Type | 'number' | Shape | undefined): t is RowsOf => typeof t === 'object' && !(t instanceof Map);
 
 /** A record-valued expression, kept apart until a field is read. */
 type Form =
@@ -74,8 +78,8 @@ type Form =
 
 export type Resolved =
   | { t: 'number' | 'unknown'; expr: Expr }
-  /** An array of numbers (#376). */
-  | { t: 'array'; expr: Expr }
+  /** An array of numbers (#376), or of records of shape `rows` (#507). */
+  | { t: 'array'; expr: Expr; rows?: Shape }
   | { t: 'record'; shape: Shape; form: Form; span: Span; label?: string };
 
 /** Document names as the resolver sees them: a type, or undefined when the name isn't defined (yet). */
@@ -83,6 +87,8 @@ export type DocTypes = (name: string) => Type | undefined;
 
 type Layer = {
   vars: Map<string, Type>;
+  /** The names are bound at run time (a `for` element, #507): a record-typed one is a run-time record value, never flattened. */
+  runtime?: true;
   /** A block's locals, defined or not yet (rules 5 and 6 of CALC-BLOCKS). */
   declared?: Map<string, Span>;
   /** References to a local of this block before its definition; an error if that local is a record. */
@@ -96,9 +102,9 @@ type Layer = {
  * with run-time field accesses, never flattened to document names. Block locals shadow them.
  * `arrays`: the expression of each array-valued document name (#376); a use reads it in place.
  */
-type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => ArrayCell | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[]; scoped?: ReadonlyMap<string, Type> };
+type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => ArrayCell | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[]; warnings: Diagnostic[]; scoped?: ReadonlyMap<string, Type>; lengths?: (name: string) => number | undefined };
 
-const isShape = (t: Type | 'number' | Shape): t is Shape => typeof t !== 'string';
+const isShape = (t: Type | 'number' | Shape): t is Shape => t instanceof Map;
 export const fieldList = (shape: Shape): string => [...shape.keys()].join(', ');
 
 /** "a.b.c" for a name or a chain of field accesses on a name, `f(…)` for a call, otherwise undefined. */
@@ -128,16 +134,17 @@ function recordAsNumber(r: Extract<Resolved, { t: 'record' }>): string {
 }
 
 const ARRAY_AS_NUMBER = 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it';
-/** Where an array can't go (#376), say what can be done instead. */
-function arrayAsNumber(e: Expr): string {
+/** Where an array can't go (#376), say what can be done instead; for records, name a column (#507). */
+function arrayAsNumber(e: Expr, rows?: Shape): string {
   const what = e.kind === 'ref' || e.kind === 'arrayRef' ? e.name : undefined;
+  if (rows) return `${what ? `"${what}"` : 'this'} is an array of records { ${fieldList(rows)} }; use len(${what ?? '…'}), or a column, such as sum(for r in ${what ?? '…'} do r.${rows.keys().next().value as string})`;
   return what ? `"${what}" is an array; use sum(${what}), len(${what}), mean(${what}), min(${what}) or max(${what}) to get a number from it` : ARRAY_AS_NUMBER;
 }
 
 /** The numeric expression of `r`, or a placeholder after reporting why it isn't a number. */
 function numeric(r: Resolved, cx: Context, message?: string): Expr {
   if (r.t === 'array') {
-    cx.problems.push({ severity: 'error', span: r.expr.span, message: message ?? arrayAsNumber(r.expr) });
+    cx.problems.push({ severity: 'error', span: r.expr.span, message: message ?? arrayAsNumber(r.expr, r.rows) });
     return { kind: 'num', value: 0, span: r.expr.span };
   }
   if (r.t !== 'record') return r.expr;
@@ -145,8 +152,23 @@ function numeric(r: Resolved, cx: Context, message?: string): Expr {
   return { kind: 'num', value: 0, span: r.span };
 }
 
-/** The argument of `sum`, `len` or `mean` (#376): an array. */
-function arrayArgument(fn: string, r: Resolved, cx: Context): Expr {
+/** `[]`, which fits an array of any element type (#507). */
+const isEmptyArray = (e: Expr): boolean => e.kind === 'array' && !e.items.length;
+/** An array's type for scopes and document names (#507). */
+const arrayType = (r: Extract<Resolved, { t: 'array' }>): Type => (r.rows ? { rows: r.rows } : 'array');
+/** The column hint for a reduction of an array of records (#507): `sum(for r in rows do r.bal)`. */
+function columnHint(fn: string, rows: Shape, arg: Expr): string {
+  const what = describe(arg);
+  const field = rows.keys().next().value as string;
+  return `${fn} needs an array of numbers; ${what ? `"${what}"` : 'this'} is an array of records { ${fieldList(rows)} }: use a column, such as ${fn}(for r in ${what ?? '…'} do r.${field})`;
+}
+
+/** The argument of `sum`, `len` or `mean` (#376): an array; of numbers, except for `len` (#507). */
+function arrayArgument(fn: string, r: Resolved, cx: Context, arg: Expr): Expr {
+  if (r.t === 'array' && r.rows && fn !== 'len') {
+    cx.problems.push({ severity: 'error', span: arg.span, message: columnHint(fn, r.rows, arg) });
+    return { kind: 'num', value: 0, span: arg.span };
+  }
   if (r.t === 'array' || r.t === 'unknown') return r.expr;
   cx.problems.push({ severity: 'error', span: r.t === 'record' ? r.span : r.expr.span, message: `${fn} needs an array, such as [1, 2, 3], range(1, 10) or for x in … do …; this is ${r.t === 'record' ? 'a record' : 'a number'}` });
   return { kind: 'num', value: 0, span: r.t === 'record' ? r.span : r.expr.span };
@@ -250,20 +272,34 @@ export function sameShape(a: Shape, b: Shape, seen = new Map<Shape, Set<Shape>>(
 type RecordResolved = Extract<Resolved, { t: 'record' }>;
 /**
  * What `==` decides about two operands before run time (R7, #327), shared by `!=` and `in` (#423).
- * `numbers`: compared as numbers. `records`: compared field by field, costing `steps`. `unknown`: a
- * side reads a name with an error, so nothing more is said. The rest can never be compared: `array`
- * (arrays can't be compared yet), `kind` (a record and a number), `shape` (records with different fields).
+ * `numbers`: compared as numbers. `records`: compared field by field, costing `steps`. `arrays`
+ * (#507): compared by length, then element by element, each element costing `steps` more. `unknown`:
+ * a side reads a name with an error, so nothing more is said. The rest can never be compared:
+ * `kind` (a record and a number), `shape` (records with different fields), `mixed` (an array and
+ * something else, or arrays of different element types).
  */
 type Equality =
   | { k: 'numbers' }
   | { k: 'records'; steps: number }
+  | { k: 'arrays'; steps: number }
   | { k: 'unknown' }
-  | { k: 'array' }
+  | { k: 'mixed'; why: string }
   | { k: 'kind'; record: RecordResolved }
   | { k: 'shape'; left: Shape; right: Shape; why: string };
 
 function equality(left: Resolved, right: Resolved): Equality {
-  if (left.t === 'array' || right.t === 'array') return { k: 'array' };
+  if (left.t === 'array' || right.t === 'array') {
+    if (left.t === 'unknown' || right.t === 'unknown') return { k: 'unknown' };
+    if (left.t !== 'array' || right.t !== 'array') return { k: 'mixed', why: `${typeName(left)} can't be compared with ${typeName(right)}` };
+    // `[]` fits either element type.
+    if (!left.rows || !right.rows) {
+      if (!left.rows && !right.rows) return { k: 'arrays', steps: 0 };
+      const empty = isEmptyArray(left.rows ? right.expr : left.expr);
+      return empty ? { k: 'arrays', steps: comparisons((left.rows ?? right.rows)!) } : { k: 'mixed', why: `arrays of different element types can't be compared: ${typeName(left)} and ${typeName(right)}` };
+    }
+    const why = sameShape(left.rows, right.rows);
+    return why ? { k: 'mixed', why: `arrays of records with different fields can't be compared: { ${fieldList(left.rows)} } and { ${fieldList(right.rows)} }; ${why}` } : { k: 'arrays', steps: comparisons(left.rows) };
+  }
   if (left.t === 'record' || right.t === 'record') {
     if (left.t === 'unknown' || right.t === 'unknown') return { k: 'unknown' };
     if (left.t !== 'record' || right.t !== 'record') return { k: 'kind', record: (left.t === 'record' ? left : right) as RecordResolved };
@@ -274,16 +310,38 @@ function equality(left: Resolved, right: Resolved): Equality {
 }
 
 /**
- * An element of an array, for typing (#423). Arrays hold numbers in this version (#376), so it is a
- * number; when arrays of records or of arrays arrive, it is their element type, and `in` follows.
+ * An element of an array, for typing (#423): a number, or a run-time record of the array's element
+ * shape (#507). `at`: the expression that reads it.
  */
-function elementOf(array: Extract<Resolved, { t: 'array' }>): Resolved { return { t: 'number', expr: array.expr }; }
+function elementOf(array: Extract<Resolved, { t: 'array' }>, at: Expr = array.expr): Resolved {
+  return array.rows ? { t: 'record', shape: array.rows, form: { k: 'expr', expr: at }, span: at.span } : { t: 'number', expr: at };
+}
 
 /** A type in a message: "a number", "a record { a, b }", "an array"; `plural` for an array's elements. */
 function typeName(r: Resolved, plural = false): string {
   if (r.t === 'record') return `${plural ? 'records' : 'a record'} { ${fieldList(r.shape)} }`;
-  if (r.t === 'array') return plural ? 'arrays' : 'an array';
+  if (r.t === 'array') return r.rows ? `${plural ? 'arrays' : 'an array'} of records { ${fieldList(r.rows)} }` : plural ? 'arrays' : 'an array';
   return plural ? 'numbers' : 'a number';
+}
+
+/**
+ * The length of an array known from its text (#507): a literal without left-out elements, a `for`
+ * without a filter over one, or a document array that is one. Used to warn that `==` is always 0.
+ */
+export function literalLength(e: Expr, lengths?: (name: string) => number | undefined, depth = 0): number | undefined {
+  if (depth > 64) return undefined;
+  if (e.kind === 'array') return e.items.some(i => i.kind === 'skip' || i.kind === 'if') ? undefined : e.items.length;
+  if (e.kind === 'for' && !e.filter && !hasSkip(e.body)) return literalLength(e.source, lengths, depth + 1);
+  if (e.kind === 'arrayRef' && e.cell.expr) return literalLength(e.cell.expr, lengths, depth + 1);
+  if (e.kind === 'arrayRef' || e.kind === 'ref') return lengths?.(e.name);
+  return undefined;
+}
+/** Whether a `for` body can leave its element out (#396): a skip in a tail position. */
+function hasSkip(e: Expr): boolean {
+  if (e.kind === 'skip') return true;
+  if (e.kind === 'if') return e.args.some((a, i) => (i % 2 === 1 || i === e.args.length - 1) && hasSkip(a));
+  if (e.kind === 'block') return hasSkip(e.result);
+  return false;
 }
 
 /**
@@ -295,11 +353,12 @@ function membership(e: Extract<Expr, { kind: 'bin' }>, left: Resolved, right: Re
   if (right.t === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: right.expr } };
   if (right.t !== 'array') return fail(`in needs an array on the right, such as [1, 2, 3] or a checkbox group's input; this is ${typeName(right)}`, right.t === 'record' ? right.span : right.expr.span);
   const element = elementOf(right);
+  if (left.t === 'array') return fail(`"in" compares ${typeName(left)} with an array of ${typeName(element, true)}; the types can never be equal`);
   const check = equality(left, element);
   if (check.k === 'unknown' || left.t === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: right.expr } };
   if (check.k === 'numbers') return { t: 'number', expr: { ...e, left: operand(left), right: right.expr } };
   if (check.k === 'records') return { t: 'number', expr: { ...e, left: operand(left), right: right.expr, compareSteps: check.steps } };
-  const detail = check.k === 'shape' ? `; ${check.why}` : check.k === 'array' && left.t === 'array' && element.t === 'array' ? '; arrays can\'t be compared with == yet' : '';
+  const detail = check.k === 'shape' ? `; ${check.why}` : '';
   return fail(`"in" compares ${typeName(left)} with an array of ${typeName(element, true)}; the types can never be equal${detail}`);
 }
 
@@ -308,22 +367,29 @@ function resolve(e: Expr, cx: Context): Resolved {
   switch (e.kind) {
     case 'num': return { t: 'number', expr: e };
     case 'arrayRef': return { t: 'array', expr: e };
-    // A left-out element (#396) fits the number branches of its if; a body gives numbers in phase 1.
-    case 'skip': return { t: 'number', expr: e };
+    // A left-out element (#396) fits the other branches of its if, whatever their type (#507).
+    case 'skip': return { t: 'unknown', expr: e };
     case 'ref': {
       const scoped = cx.scoped?.get(e.name);
       if (scoped !== undefined && !cx.layers.some(layer => layer.vars.has(e.name) || layer.declared?.has(e.name)))
-        return isShape(scoped) ? { t: 'record', shape: scoped, form: { k: 'expr', expr: e }, span: e.span, label: e.name } : { t: scoped, expr: e };
+        return isShape(scoped) ? { t: 'record', shape: scoped, form: { k: 'expr', expr: e }, span: e.span, label: e.name }
+          : isRows(scoped) ? { t: 'array', expr: e, rows: scoped.rows } : { t: scoped, expr: e };
       const t = lookup(e.name, e.span, cx);
-      if (t === 'array') {
+      if (t === 'array' || isRows(t)) {
         // A document array is read where it is used (#376); a block local stays a local.
         // It stays a read of that name, evaluated in document scope, so this expression's locals
         // can't capture the names the array reads.
         const local = cx.layers.some(l => l.vars.has(e.name));
         const cell = local ? undefined : cx.arrays?.(e.name);
-        return { t: 'array', expr: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e };
+        return { t: 'array', expr: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e, ...(isRows(t) ? { rows: t.rows } : {}) };
       }
-      return isShape(t) ? { t: 'record', shape: t, form: { k: 'ref', name: e.name }, span: e.span, ...labelOf(e.name) } : { t, expr: e };
+      if (isShape(t)) {
+        // A `for` element (#507) is a run-time record: its fields are read at run time, never as names.
+        const layer = [...cx.layers].reverse().find(l => l.vars.has(e.name));
+        if (layer?.runtime) return { t: 'record', shape: t, form: { k: 'expr', expr: e }, span: e.span, label: e.name };
+        return { t: 'record', shape: t, form: { k: 'ref', name: e.name }, span: e.span, ...labelOf(e.name) };
+      }
+      return { t, expr: e };
     }
     case 'neg':
     case 'not': return { t: 'number', expr: { ...e, arg: num(e.arg) } };
@@ -343,8 +409,15 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       if (e.op === '==' || e.op === '!=') {
         const check = equality(left, right);
-        // Arrays (#376) can't be compared yet; say so once.
-        if (check.k === 'array') return fail(`arrays can't be compared with ${e.op} yet; compare numbers such as len(…) or sum(…)`);
+        if (check.k === 'mixed') return fail(check.why);
+        if (check.k === 'arrays') {
+          // Arrays compare by length, then element by element (#507). Lengths known from the text that
+          // differ make the result always 0: almost always a mistake, so say so (the result is still right).
+          const l = literalLength(operand(left), cx.lengths), r = literalLength(operand(right), cx.lengths);
+          if (l !== undefined && r !== undefined && l !== r)
+            cx.warnings.push({ severity: 'warning', span: e.span, message: `always ${e.op === '==' ? 0 : 1}: ${describe(e.left) ?? 'the left side'} has ${l} element${l === 1 ? '' : 's'}, ${describe(e.right) ?? 'the right side'} has ${r}` });
+          return { t: 'number', expr: { ...e, left: operand(left), right: operand(right), compareSteps: check.steps, compareArrays: true } };
+        }
         if (check.k === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: operand(right) } };
         // Records compare structurally at run time (#327); their shapes must match.
         if (check.k === 'kind') return fail(`${check.record.label ? `"${check.record.label}"` : 'a record'} { ${fieldList(check.record.shape)} } can't be compared with a number`);
@@ -371,10 +444,14 @@ function resolve(e: Expr, cx: Context): Resolved {
         // A wrong number of arguments is reported with the other call checks.
         if (e.args.length !== arrayFunction(e.fn)!.args) return { t: e.fn === 'range' ? 'array' : 'number', expr: e };
         if (e.fn === 'range') return { t: 'array', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx)) } };
-        return { t: 'number', expr: { ...e, args: e.args.map(a => arrayArgument(e.fn, resolve(a, cx), cx)) } };
+        return { t: 'number', expr: { ...e, args: e.args.map(a => arrayArgument(e.fn, resolve(a, cx), cx, a)) } };
       }
       if ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1) {
         const only = resolve(e.args[0]!, cx);
+        if (only.t === 'array' && only.rows) {
+          cx.problems.push({ severity: 'error', span: e.args[0]!.span, message: columnHint(e.fn, only.rows, e.args[0]!) });
+          return { t: 'number', expr: { kind: 'num', value: 0, span: e.span } };
+        }
         if (only.t === 'array') return { t: 'number', expr: { ...e, args: [only.expr] } };
         return { t: 'number', expr: { ...e, args: [numeric(only, cx)] } };
       }
@@ -385,11 +462,12 @@ function resolve(e: Expr, cx: Context): Resolved {
       const sig = cx.sigs(e.fn);
       // A function with an error, or a wrong number of arguments: other checks report it.
       if (!sig || sig.params.length !== args.length) return { t: 'unknown', expr };
-      const { result, problems } = checkCall(e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t)));
+      const { result, problems } = checkCall(e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t === 'array' ? arrayType(a) : a.t)));
       for (const p of problems) cx.problems.push({ severity: 'error', span: p.index === undefined ? e.span : e.args[p.index]!.span, message: p.message });
       if (problems.length) return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       // A result's fields are counted only where they become names (`tooManyFields`): reading one stays cheap.
       if (isShape(result)) return { t: 'record', shape: result, form: { k: 'expr', expr }, span: e.span };
+      if (isRows(result)) return { t: 'array', expr, rows: result.rows };
       return { t: result, expr };
     }
     case 'if': {
@@ -403,10 +481,29 @@ function resolve(e: Expr, cx: Context): Resolved {
           cx.problems.push({ severity: 'error', span: e.span, message: 'the branches of if must all be arrays, all numbers, or all records with the same fields' });
           return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
         }
+        // Every branch holds the same element type (#507); `[]` fits any.
+        let rows: Shape | undefined, numbers = false;
+        for (const [i, v] of values.entries()) {
+          if (v.t !== 'array' || isEmptyArray(v.expr)) continue;
+          const at = e.args[i === values.length - 1 ? e.args.length - 1 : 2 * i + 1]!.span;
+          const mismatch = (why: string): Resolved => {
+            cx.problems.push({ severity: 'error', span: at, message: `the branches of if give arrays of different element types: ${why}` });
+            return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+          };
+          if (v.rows) {
+            if (numbers) return mismatch(`numbers and records { ${fieldList(v.rows)} }`);
+            const why = rows && sameShape(rows, v.rows);
+            if (why) return mismatch(`records { ${fieldList(rows!)} } and { ${fieldList(v.rows)} }; ${why}`);
+            rows ??= v.rows;
+          } else {
+            if (rows) return mismatch(`records { ${fieldList(rows)} } and numbers`);
+            numbers = true;
+          }
+        }
         const args: Expr[] = [];
         conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
         args.push((values[values.length - 1] as { expr: Expr }).expr);
-        return { t: 'array', expr: { ...e, args } };
+        return { t: 'array', expr: { ...e, args }, ...(rows ? { rows } : {}) };
       }
       if (!records.length) {
         const args: Expr[] = [];
@@ -463,16 +560,36 @@ function resolve(e: Expr, cx: Context): Resolved {
       return derive(e, base, rec, cx);
     }
     case 'array': {
-      // An array of numbers (#376).
-      const items = e.items.map(item => {
+      // An array of numbers (#376) or of records of one shape (#507); every element has the first one's type.
+      let first: { r: Resolved; index: number } | undefined;
+      let nested = false;
+      const items = e.items.map((item, index) => {
         const r = resolve(item, cx);
-        if (r.t === 'array' || r.t === 'record') {
-          cx.problems.push({ severity: 'error', span: item.span, message: `an array holds numbers in this version, not ${r.t === 'array' ? 'arrays' : 'records'}` });
-          return { kind: 'num', value: 0, span: item.span } as Expr;
+        const placeholder: Expr = { kind: 'num', value: 0, span: item.span };
+        if (r.t === 'array') {
+          // Said once, at the first array element.
+          if (!nested) cx.problems.push({ severity: 'error', span: item.span, message: 'an array can\'t hold arrays yet' });
+          nested = true;
+          return placeholder;
         }
-        return r.expr;
+        if (r.t === 'unknown') return r.expr;
+        if (!first) first = { r, index };
+        else {
+          const why = first.r.t !== r.t ? '' : r.t === 'record' ? sameShape((first.r as RecordResolved).shape, r.shape) : undefined;
+          if (why !== undefined) {
+            cx.problems.push({ severity: 'error', span: item.span, message: `every element of an array has the same type: element ${first.index + 1} is ${typeName(first.r)}, element ${index + 1} is ${typeName(r)}${why ? `; ${why}` : ''}` });
+            return placeholder;
+          }
+        }
+        return r.t === 'record' ? toExpr(r) : r.expr;
       });
-      return { t: 'array', expr: { ...e, items } };
+      const found = first as { r: Resolved } | undefined;
+      const rows = found?.r.t === 'record' ? found.r.shape : undefined;
+      if (rows && leaves(rows) > MAX_LEAVES) {
+        cx.problems.push({ severity: 'error', span: e.span, message: `the records in this array have ${leaves(rows)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})` });
+        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      }
+      return { t: 'array', expr: { ...e, items }, ...(rows ? { rows } : {}) };
     }
     case 'for': {
       const source = resolve(e.source, cx);
@@ -481,17 +598,24 @@ function resolve(e: Expr, cx: Context): Resolved {
         cx.problems.push({ severity: 'error', span: e.source.span, message: `for needs an array after "in", such as [1, 2, 3] or range(1, 10); this is ${source.t === 'record' ? 'a record' : 'a number'}` });
         from = { kind: 'num', value: 0, span: e.source.span };
       }
-      // The name is a number, visible in the filter and the body.
-      cx.layers.push({ vars: new Map([[e.name, 'number']]) });
+      // The name is an element of the source: a number, or a run-time record (#507). It is visible in the filter and the body.
+      const element: Type = source.t === 'array' && source.rows ? source.rows : 'number';
+      cx.layers.push({ vars: new Map([[e.name, element]]), runtime: true });
       const filter = e.filter ? numeric(resolve(e.filter, cx), cx) : undefined;
       const body = resolve(e.body, cx);
       cx.layers.pop();
       let value: Expr;
-      if (body.t === 'array' || body.t === 'record') {
-        cx.problems.push({ severity: 'error', span: e.body.span, message: `for … do gives an array of numbers in this version; this body is ${body.t === 'array' ? 'an array' : 'a record'}` });
+      if (body.t === 'array') {
+        cx.problems.push({ severity: 'error', span: e.body.span, message: 'for … do can\'t give an array of arrays yet; this body is an array' });
         value = { kind: 'num', value: 0, span: e.body.span };
+      } else if (body.t === 'record') {
+        if (leaves(body.shape) > MAX_LEAVES) {
+          cx.problems.push({ severity: 'error', span: e.body.span, message: `this record has ${leaves(body.shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})` });
+          return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        }
+        value = toExpr(body);
       } else value = body.expr;
-      return { t: 'array', expr: { ...e, source: from, ...(filter ? { filter } : {}), body: value } };
+      return { t: 'array', expr: { ...e, source: from, ...(filter ? { filter } : {}), body: value }, ...(body.t === 'record' ? { rows: body.shape } : {}) };
     }
     case 'loop': {
       // fold/scan (#451): a number state over an array of numbers.
@@ -503,8 +627,14 @@ function resolve(e: Expr, cx: Context): Resolved {
       if (source.t !== 'array' && source.t !== 'unknown') {
         cx.problems.push({ severity: 'error', span: e.over.span, message: `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10); this is ${source.t === 'record' ? 'a record' : 'a number'}` });
         from = { kind: 'num', value: 0, span: e.over.span };
+      } else if (source.t === 'array' && source.rows) {
+        // Record-array sources come with general loop state (CALC-NESTED milestone 4).
+        const field = source.rows.keys().next().value as string;
+        cx.problems.push({ severity: 'error', span: e.over.span, message: `${e.mode} over an array of records isn't supported yet; loop over a column, such as for r in ${describe(e.over) ?? '…'} do r.${field}` });
+        from = { kind: 'num', value: 0, span: e.over.span };
       }
-      cx.layers.push({ vars: new Map([[e.state, 'number'], [e.name, 'number']]) });
+      // An element of a record array (reported above) is left open, so its uses report nothing more.
+      cx.layers.push({ vars: new Map<string, Type>([[e.state, 'number'], [e.name, source.t === 'array' && source.rows ? 'unknown' : 'number']]) });
       const step = resolve(e.body, cx);
       const body = numeric(step, cx, state(step));
       cx.layers.pop();
@@ -513,7 +643,11 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'field': {
       const of = resolve(e.of, cx);
       if (of.t === 'array') {
-        cx.problems.push({ severity: 'error', span: e.of.span, message: `${describe(e.of) ? `"${describe(e.of)}"` : 'this'} is an array, not a record, so it has no field "${e.name}"` });
+        const what = describe(e.of);
+        const message = of.rows
+          ? `${what ? `"${what}"` : 'this'} is an array of records, not a record; read one element, ${what ?? 'rows'}[i].${e.name}, or a column, for r in ${what ?? 'rows'} do r.${e.name}`
+          : `${what ? `"${what}"` : 'this'} is an array, not a record, so it has no field "${e.name}"`;
+        cx.problems.push({ severity: 'error', span: e.of.span, message });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       }
       // A name with an error, reported elsewhere: keep the read, so evaluation reaches that error.
@@ -526,10 +660,16 @@ function resolve(e: Expr, cx: Context): Resolved {
       return access(of, e.name, e.nameSpan, e.span, cx);
     }
     case 'index': {
-      // `xs[i]` (#406): an element of an array of numbers; the index is a number.
+      // `xs[i]` (#406): an element of the array, a number or a run-time record (#507); the index is a number.
       const of = resolve(e.of, cx);
       const index = numeric(resolve(e.index, cx), cx);
-      if (of.t === 'array' || of.t === 'unknown') return { t: of.t === 'array' ? 'number' : 'unknown', expr: { ...e, of: of.expr, index } };
+      if (of.t === 'array') {
+        const at: Expr = { ...e, of: of.expr, index };
+        const label = describe(e.of);
+        const element = elementOf(of, at);
+        return element.t === 'record' && label && !label.endsWith(')') ? { ...element, label: `${label}[…]` } : element;
+      }
+      if (of.t === 'unknown') return { t: 'unknown', expr: { ...e, of: of.expr, index } };
       const what = describe(e.of);
       const message = of.t === 'record'
         ? `${of.label ? `"${of.label}"` : 'this'} is a record, not an array; read it by field, such as .${[...of.shape.keys()][0]}`
@@ -675,7 +815,7 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
       if (recordLocals.has(d.name))
         cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${recordLocals.get(d.name)!.line})` });
       defs.push({ ...d, expr: r.expr });
-      if (!layer.vars.has(d.name)) layer.vars.set(d.name, r.t);
+      if (!layer.vars.has(d.name)) layer.vars.set(d.name, r.t === 'array' ? arrayType(r) : r.t);
     }
   }
   const result = resolve(e.result, cx);
@@ -773,17 +913,17 @@ export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): 
  * Resolve the records in one statement or binding (#298). `current` is the document name being
  * defined; `sigs` gives the signatures of the functions defined so far (#316).
  */
-export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures; arrays?: (name: string) => ArrayCell | undefined; scoped?: ReadonlyMap<string, Type> } = {}): { result: Resolved; problems: Diagnostic[] } {
-  const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], ...(options.current ? { current: options.current } : {}), ...(options.arrays ? { arrays: options.arrays } : {}), ...(options.scoped ? { scoped: options.scoped } : {}) };
+export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures; arrays?: (name: string) => ArrayCell | undefined; scoped?: ReadonlyMap<string, Type>; lengths?: (name: string) => number | undefined } = {}): { result: Resolved; problems: Diagnostic[]; warnings: Diagnostic[] } {
+  const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], warnings: [], ...(options.current ? { current: options.current } : {}), ...(options.arrays ? { arrays: options.arrays } : {}), ...(options.scoped ? { scoped: options.scoped } : {}), ...(options.lengths ? { lengths: options.lengths } : {}) };
   const result = resolve(e, cx);
   if (cx.selfRef && result.t === 'record') cx.problems.push({ severity: 'error', span: cx.selfRef, message: `"${options.current}" can't refer to itself` });
-  return { result, problems: cx.problems };
+  return { result, problems: cx.problems, warnings: cx.warnings };
 }
 
 /** The numeric expression of a resolved statement or binding, or a problem if it is a record. */
 export function asNumber(r: Resolved, problems: Diagnostic[], message?: string): Expr {
   if (r.t === 'array') {
-    problems.push({ severity: 'error', span: r.expr.span, message: message ?? arrayAsNumber(r.expr) });
+    problems.push({ severity: 'error', span: r.expr.span, message: message ?? arrayAsNumber(r.expr, r.rows) });
     return { kind: 'num', value: 0, span: r.expr.span };
   }
   if (r.t !== 'record') return r.expr;

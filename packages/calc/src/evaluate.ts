@@ -1,5 +1,5 @@
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayInput, type ArrayResult, type Expr, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, type ArrayInput, type ArrayResult, type Expr, type HostRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
@@ -54,17 +54,26 @@ type Frame = { defs: ReadonlyMap<string, Expr>; values: Map<string, Value>; pare
 type Cell = { expr: Expr; frame: Frame | undefined; value?: Value; failed?: EvalError };
 /** `names`: every field, in written order (the base's first, then fields `with new` added); used by `==` (#327). */
 type RecordValue = { cell(name: string): Cell | undefined; names(): string[] };
-/** An array of numbers (#376), computed in full when it is made. */
-type ArrayValue = { readonly items: readonly number[] };
+/**
+ * An array (#376), computed in full when it is made: numbers, or records (#507), whose fields stay
+ * lazy as in any record.
+ */
+type ArrayValue = { readonly items: readonly Value[] };
 type Value = number | RecordValue | ArrayValue;
 const isArray = (v: Value): v is ArrayValue => typeof v !== 'number' && 'items' in v;
 /** The elements of an array value; anything else is a bug in a hand-built tree, reported as an error. */
-function items(v: Value, e: Expr): readonly number[] {
+function items(v: Value, e: Expr): readonly Value[] {
   if (typeof v !== 'number' && isArray(v)) return v.items;
   throw new EvalError({ kind: 'error', message: 'this is not an array', span: e.span });
 }
+/** The elements of an array of numbers: `sum`, `mean`, `min` and `max` read only these (#507). */
+function numbers(v: Value, e: Expr): readonly number[] {
+  const xs = items(v, e);
+  for (const x of xs) num(x, e);
+  return xs as readonly number[];
+}
 /** A new array value, within the length limit. */
-function array(values: number[], e: Expr): ArrayValue {
+function array(values: Value[], e: Expr): ArrayValue {
   if (values.length > MAX_ARRAY_LENGTH) throw new EvalError({ kind: 'error', message: `the array would have ${values.length} elements (limit ${MAX_ARRAY_LENGTH})`, span: e.span });
   return { items: values };
 }
@@ -73,7 +82,7 @@ function array(values: number[], e: Expr): ArrayValue {
  * What a `for` body gives for an element it leaves out (#396). The parser allows a skip only as the
  * body's result, so the value only ever reaches the loop below, never an operator or a reader.
  */
-const SKIPPED = Object.freeze({ items: [] as number[] }) as unknown as Value;
+const SKIPPED = Object.freeze({ items: [] as Value[] }) as unknown as Value;
 
 function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.enter();
@@ -113,7 +122,11 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       // The parser reads a record name through its fields; only a hand-built tree gets here.
       if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${expr.name}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
       // An array input (#86): its canonical value is frozen, so the array value can share it.
-      if (r.kind === 'array') return { items: r.items };
+      if (r.kind === 'array') {
+        // A host array result of records can't be read back as a value; only array inputs get here.
+        if ('element' in r && r.element) throw new EvalError({ kind: 'error', message: `"${expr.name}" is an array of records; read it where it is defined`, span: expr.span });
+        return { items: r.items as readonly number[] };
+      }
       return r.value;
     }
     case 'neg': return -ev(expr.arg);
@@ -166,9 +179,10 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
         return array(Array.from({ length }, (_, i) => from + i), expr);
       }
       if ((expr.fn === 'sum' || expr.fn === 'len' || expr.fn === 'mean') && expr.args.length === 1) {
-        const xs = items(value(expr.args[0]!), expr.args[0]!);
-        budget.step(xs.length);
-        if (expr.fn === 'len') return xs.length;
+        const all = items(value(expr.args[0]!), expr.args[0]!);
+        budget.step(all.length);
+        if (expr.fn === 'len') return all.length;
+        const xs = numbers({ items: all }, expr.args[0]!);
         if (expr.fn === 'mean' && !xs.length) throw new EvalError({ kind: 'error', message: 'mean of an empty array', span: expr.span });
         let total = 0;
         for (const x of xs) total += x;
@@ -177,9 +191,10 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       if ((expr.fn === 'min' || expr.fn === 'max') && expr.args.length === 1) {
         const only = value(expr.args[0]!);
         if (typeof only !== 'number' && isArray(only)) {
-          budget.step(only.items.length);
-          if (!only.items.length) throw new EvalError({ kind: 'error', message: `${expr.fn} of an empty array`, span: expr.span });
-          return expr.fn === 'min' ? Math.min(...only.items) : Math.max(...only.items);
+          const xs = numbers(only, expr.args[0]!);
+          budget.step(xs.length);
+          if (!xs.length) throw new EvalError({ kind: 'error', message: `${expr.fn} of an empty array`, span: expr.span });
+          return expr.fn === 'min' ? Math.min(...xs) : Math.max(...xs);
         }
         return num(only, expr.args[0]!);
       }
@@ -223,20 +238,22 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       return v;
     }
     case 'array': {
+      // Elements are numbers or records (#507); a record's fields stay lazy.
       budget.step(expr.items.length);
-      return array(expr.items.map(ev), expr);
+      return array(expr.items.map(value), expr);
     }
     case 'for': {
       // Each element binds the name in a frame of its own; the filter and the body see it (#376).
       const source = items(value(expr.source), expr.source);
-      const out: number[] = [];
+      const out: Value[] = [];
       const defs = new Map<string, Expr>([[expr.name, expr.source]]);
       for (const item of source) {
         budget.step();
         const each: Frame = { defs, values: new Map([[expr.name, item]]), ...(frame ? { parent: frame } : {}) };
         if (expr.filter && num(evalExpr(expr.filter, lookup, budget, each), expr.filter) === 0) continue;
         const v = evalExpr(expr.body, lookup, budget, each);
-        if (v !== SKIPPED) out.push(num(v, expr.body));
+        // An element is a number or a record (#507); the type checker keeps arrays out.
+        if (v !== SKIPPED) out.push(v);
       }
       return array(out, expr);
     }
@@ -244,7 +261,7 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       // fold/scan (#451): the state starts at the initial value; each element's body gives the next
       // state. Each element binds the state and the element in a frame of their own.
       let state = num(ev(expr.init), expr.init);
-      const source = items(value(expr.over), expr.over);
+      const source = numbers(value(expr.over), expr.over);
       const out: number[] = [];
       const defs = new Map<string, Expr>([[expr.state, expr.init], [expr.name, expr.over]]);
       for (const item of source) {
@@ -324,9 +341,25 @@ function force(cell: Cell, lookup: Lookup, budget: Budget): Value {
  * Structural equality (R7, #327): the same fields, each equal. Every field of both sides is
  * read, in the left side's written order, even after a difference, so an error in any field is
  * reported. Each field compared costs a step.
+ * Arrays (#507) compare by length first: different lengths are not equal, and no element is read.
+ * Equal lengths compare every element in order, even after a difference, each costing a step.
  */
 function equal(a: Value, b: Value, expr: Expr, lookup: Lookup, budget: Budget): boolean {
-  if (isArray(a) || isArray(b)) throw new EvalError({ kind: 'error', message: 'arrays can\'t be compared yet', span: expr.span });
+  if (typeof a !== 'number' && typeof b !== 'number' && isArray(a) && isArray(b)) {
+    budget.step();
+    if (a.items.length !== b.items.length) return false;
+    budget.enter();
+    try {
+      let same = true;
+      for (let i = 0; i < a.items.length; i++) {
+        budget.step();
+        const l = a.items[i]!, r = b.items[i]!;
+        if (typeof l === 'number' && typeof r === 'number' ? l !== r : !equal(l, r, expr, lookup, budget)) same = false;
+      }
+      return same;
+    } finally { budget.leave(); }
+  }
+  if ((typeof a !== 'number' && isArray(a)) || (typeof b !== 'number' && isArray(b))) throw new EvalError({ kind: 'error', message: 'an array can only be compared with an array', span: expr.span });
   if (typeof a === 'number' || typeof b === 'number') {
     if (typeof a === 'number' && typeof b === 'number') return a === b;
     throw new EvalError({ kind: 'error', message: 'a record can\'t be compared with a number', span: expr.span });
@@ -410,15 +443,53 @@ export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEF
 }
 
 /** Evaluate an array-valued expression for a host (#406): its elements, frozen, or an error result. */
-export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps)): ArrayResult | Extract<Result, { kind: 'error' }> {
+export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps), name = 'the array'): ArrayResult | Extract<Result, { kind: 'error' }> {
   try {
     const value = evalExpr(expr, lookup, budget);
     if (typeof value === 'number' || !isArray(value)) return { kind: 'error', message: 'this is not an array', span: expr.span };
-    return Object.freeze({ kind: 'array' as const, items: Object.freeze([...value.items]) });
+    if (value.items.every(x => typeof x === 'number')) return Object.freeze({ kind: 'array' as const, items: Object.freeze([...value.items] as number[]) });
+    // An array of records (#507): every field is evaluated, and every node written is counted.
+    const count = { n: 1 };
+    const items = value.items.map((x, i) => {
+      const item = hostValue(x, `${name}[${i}]`, expr, lookup, budget, count);
+      if (typeof item === 'number') throw new EvalError({ kind: 'error', message: 'the elements of an array have one type', span: expr.span });
+      return item;
+    });
+    return Object.freeze({ kind: 'array' as const, element: 'record' as const, items: Object.freeze(items) });
   } catch (e) {
     if (e instanceof EvalError) return e.result;
     throw e;
   }
+}
+
+/**
+ * A value as a host sees it (#507): a number, or a frozen plain object of a record's fields in
+ * written order, every field evaluated. Each node written (a number, a record, a field) costs a step
+ * and counts toward MAX_HOST_ITEMS; a shared part is written, and counted, each time it occurs. An
+ * error in a field is the result, naming where it is (`rows[3].bal: …`).
+ */
+function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: Budget, count: { n: number }): number | HostRecord {
+  if (++count.n > MAX_HOST_ITEMS) throw new EvalError({ kind: 'error', message: `the array is too large to show: more than ${MAX_HOST_ITEMS} numbers, records and fields`, span: expr.span });
+  budget.step();
+  if (typeof v === 'number') return v;
+  if (isArray(v)) throw new EvalError({ kind: 'error', message: `${place} is an array; arrays of arrays aren't supported yet`, span: expr.span });
+  const out = {};
+  budget.enter();
+  try {
+    for (const field of v.names()) {
+      if (++count.n > MAX_HOST_ITEMS) throw new EvalError({ kind: 'error', message: `the array is too large to show: more than ${MAX_HOST_ITEMS} numbers, records and fields`, span: expr.span });
+      budget.step();
+      let fv: Value;
+      try { fv = force(v.cell(field)!, lookup, budget); }
+      catch (e) {
+        if (!(e instanceof EvalError)) throw e;
+        throw new EvalError({ ...e.result, message: `${place}.${field}: ${e.result.message}` }, e.inFunction);
+      }
+      // defineProperty, so a field named like an Object.prototype member stays an own field.
+      Object.defineProperty(out, field, { value: hostValue(fv, `${place}.${field}`, expr, lookup, budget, count), enumerable: true });
+    }
+  } finally { budget.leave(); }
+  return Object.freeze(out) as HostRecord;
 }
 
 /** Check a reader-supplied value for an input. Returns an error message, or undefined if it's acceptable. */

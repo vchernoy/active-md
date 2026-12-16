@@ -180,7 +180,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   // An array name (#406) is evaluated when asked for, with the session's limits, against the current values.
   const arrayResult = (name: string): NameResult | undefined => {
     const expr = program.arrays?.get(name);
-    if (expr) return evaluateArray(expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5));
+    if (expr) return evaluateArray(expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5), name);
     // An array name with an error reads as that error.
     const broken = program.names.get(name)?.kind === 'array' ? program.broken.get(name) : undefined;
     return broken ? { kind: 'error', message: broken.message, ...(broken.span ? { span: broken.span } : {}) } : undefined;

@@ -1,5 +1,5 @@
 import { arrayFunction, builtin, constant } from './builtins.js';
-import { describe, distance, fieldList, unknownDerive, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
+import { describe, distance, fieldList, unknownDerive, isRows, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
 import type { ArrayCell, Diagnostic, Expr, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
 
 /**
@@ -29,12 +29,11 @@ class TooLarge extends Error {}
 const tooLarge = (): never => { throw new TooLarge(); };
 const LIMIT_MESSAGE = `records nested more than ${MAX_TYPE_DEPTH} levels deep or more than ${MAX_TYPE_PARTS} parts`;
 
-/** `arr`: an array of numbers (#406). Arrays of arrays or records are later work. */
-type T = { k: 'num' } | { k: 'arr' } | { k: 'rec'; fields: Map<string, T> } | { k: 'var'; id: number };
+/** `arr`: an array (#406) of elements of type `of`: numbers or records (#507). Arrays of arrays are later work. */
+type T = { k: 'num' } | { k: 'arr'; of: T } | { k: 'rec'; fields: Map<string, T> } | { k: 'var'; id: number };
 const NUM: T = { k: 'num' };
-const ARR: T = { k: 'arr' };
-/** The type of an array's elements: numbers in this version (#376), so what `in` compares with (#423). */
-const ELEMENT: T = NUM;
+/** An array of numbers. */
+const ARR: T = { k: 'arr', of: NUM };
 
 class Store {
   private next = 0;
@@ -64,7 +63,13 @@ class Store {
 function show(store: Store, t: T): string {
   t = store.prune(t);
   if (t.k === 'num') return 'a number';
-  if (t.k === 'arr') return 'an array';
+  if (t.k === 'arr') {
+    const of = store.prune(t.of);
+    if (of.k === 'rec') return `an array of records { ${[...of.fields.keys()].join(', ')} }`;
+    if (of.k === 'arr') return 'an array of arrays';
+    const needs = of.k === 'var' ? [...(store.needs.get(of.id)?.keys() ?? [])] : [];
+    return needs.length ? `an array of records with ${needs.map(n => `"${n}"`).join(', ')}` : 'an array';
+  }
   if (t.k === 'rec') return `a record { ${[...t.fields.keys()].join(', ')} }`;
   const needs = [...(store.needs.get(t.id)?.keys() ?? [])];
   return needs.length ? `a record with ${needs.map(n => `"${n}"`).join(', ')}` : 'any value';
@@ -82,6 +87,7 @@ function occurs(store: Store, id: number, t: T): boolean {
       if (u.id === id) return true;
       stack.push(...(store.needs.get(u.id)?.values() ?? []));
     } else if (u.k === 'rec') stack.push(...u.fields.values());
+    else if (u.k === 'arr') stack.push(u.of);
   }
   return false;
 }
@@ -98,7 +104,14 @@ function unify(store: Store, expected: T, actual: T, seen = new Set<string>(), d
   if (e.k === 'var') return bind(store, e, a, false, seen, depth);
   if (a.k === 'var') return bind(store, a, e, true, seen, depth);
   if (e.k === 'num' && a.k === 'num') return undefined;
-  if (e.k === 'arr' && a.k === 'arr') return undefined;
+  if (e.k === 'arr' && a.k === 'arr') {
+    const ek = store.prune(e.of).k, ak = store.prune(a.of).k;
+    const why = unify(store, e.of, a.of, seen, depth + 1);
+    if (!why) return undefined;
+    // Numbers against records needs no more detail; records with other fields say which (#507).
+    const arrays = (t: T, k: T['k']): string => (k === 'num' ? 'an array of numbers' : show(store, t));
+    return `is ${arrays(a, ak)}, but ${arrays(e, ek)} is needed${ek === ak ? `: an element ${why}` : ''}`;
+  }
   if (e.k !== a.k) return `is ${show(store, a)}, but ${show(store, e)} is needed`;
   const er = e as Extract<T, { k: 'rec' }>, ar = a as Extract<T, { k: 'rec' }>;
   const key = `${idOf(er)}:${idOf(ar)}`;
@@ -160,7 +173,7 @@ function toSig(store: Store, t: T, ids = new Map<number, number>(), memo = new M
   const done = memo.get(t);
   if (done) return done;
   if (t.k === 'num') return { k: 'num' };
-  if (t.k === 'arr') return { k: 'arr' };
+  if (t.k === 'arr') return { k: 'arr', of: toSig(store, t.of, ids, memo, depth + 1) };
   if (t.k === 'rec') {
     const fields = new Map<string, SigType>();
     const out: SigType = { k: 'rec', fields };
@@ -185,7 +198,7 @@ function instantiate(store: Store, sig: Signature): { params: T[]; result: T } {
     const done = memo.get(s);
     if (done) return done;
     if (s.k === 'num') return NUM;
-    if (s.k === 'arr') return ARR;
+    if (s.k === 'arr') return { k: 'arr', of: go(s.of) };
     if (s.k === 'rec') {
       const fields = new Map<string, T>();
       const out: T = { k: 'rec', fields };
@@ -217,7 +230,7 @@ function fromShape(store: Store, shape: Shape, memo = new Map<Shape, T>(), depth
   return out;
 }
 function fromType(store: Store, t: Type): T {
-  return t === 'number' ? NUM : t === 'array' ? ARR : t === 'unknown' ? store.unknown() : fromShape(store, t);
+  return t === 'number' ? NUM : t === 'array' ? ARR : t === 'unknown' ? store.unknown() : isRows(t) ? { k: 'arr', of: fromShape(store, t.rows) } : fromShape(store, t);
 }
 
 /**
@@ -232,13 +245,19 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
   const done = memo.get(t);
   if (done) return done;
   if (t.k === 'num') return 'number';
-  if (t.k === 'arr') return 'array';
+  if (t.k === 'arr') {
+    // An element type still open is `[]`'s, which fits any array: an array of numbers (#507).
+    const of = store.prune(t.of);
+    if (of.k !== 'rec') return of.k === 'arr' ? 'unknown' : 'array';
+    const rows = toType(store, of, memo, depth + 1);
+    return typeof rows === 'object' && rows instanceof Map ? { rows } : 'unknown';
+  }
   if (t.k === 'var') return 'unknown';
   const fields = new Map<string, 'number' | Shape>();
   memo.set(t, fields);
   for (const [name, f] of t.fields) {
     const ft = toType(store, f, memo, depth + 1);
-    if (ft === 'unknown' || ft === 'array') { fields.set(name, 'number'); markUnknown(fields, name); }
+    if (ft === 'unknown' || ft === 'array' || isRows(ft)) { fields.set(name, 'number'); markUnknown(fields, name); }
     else fields.set(name, ft);
   }
   return fields;
@@ -246,16 +265,31 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
 
 export type Signatures = (fn: string) => Signature | undefined;
 
-/** Whether `t` is a record with an array somewhere in its fields (#406). Shared parts are visited once. */
-function holdsArray(store: Store, t: T, seen = new Set<T>(), depth = 0): boolean {
+/**
+ * What `t` holds that isn't supported yet: a record field that is an array (#406), or an array of
+ * arrays (#507). Shared parts are visited once.
+ */
+function unsupported(store: Store, t: T, seen = new Set<T>(), depth = 0): 'field' | 'nested' | undefined {
   if (depth > MAX_TYPE_DEPTH) tooLarge();
   const p = store.prune(t);
-  if (p.k !== 'rec' || seen.has(p)) return false;
+  if (seen.has(p)) return undefined;
   seen.add(p);
-  for (const f of p.fields.values()) if (store.prune(f).k === 'arr' || holdsArray(store, f, seen, depth + 1)) return true;
-  return false;
+  if (p.k === 'arr') return store.prune(p.of).k === 'arr' ? 'nested' : unsupported(store, p.of, seen, depth + 1);
+  if (p.k !== 'rec') return undefined;
+  for (const f of p.fields.values()) {
+    if (store.prune(f).k === 'arr') return 'field';
+    const inner = unsupported(store, f, seen, depth + 1);
+    if (inner) return inner;
+  }
+  return undefined;
 }
-const RECORD_OF_ARRAYS = (fn: string): string => `${fn} would give a record that holds an array here; records can't hold arrays yet`;
+const NESTED_ARRAY = 'an array can\'t hold arrays yet';
+const RECORD_OF_ARRAYS = (fn: string, kind: 'field' | 'nested'): string => kind === 'nested' ? `${fn} would give an array of arrays here; ${NESTED_ARRAY}` : `${fn} would give a record that holds an array here; records can't hold arrays yet`;
+/** The column hint for a reduction of an array of records (#507). */
+const columnHint = (fn: string, at: Expr, of: Extract<T, { k: 'rec' }>): string => {
+  const d = describe(at);
+  return `${fn} needs an array of numbers; ${d ? `"${d}"` : 'this'} is an array of records { ${[...of.fields.keys()].join(', ')} }: use a column, such as ${fn}(for r in ${d ?? '…'} do r.${of.fields.keys().next().value as string})`;
+};
 /** A record can't hold an array yet (#406); records of arrays are later work. */
 const fieldHoldsArray = (name: string): string => `a record field can't hold an array yet; "${name}" could hold sum(…), len(…), mean(…), min(…) or max(…) of it`;
 
@@ -273,7 +307,8 @@ export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { 
       const why = unify(store, p, fromType(store, args[i]!));
       if (why) problems.push({ index: i, message: `argument ${i + 1} of ${fn} ${why}` });
     });
-    if (!problems.length && holdsArray(store, result)) problems.push({ message: RECORD_OF_ARRAYS(fn) });
+    const held = problems.length ? undefined : unsupported(store, result);
+    if (held) problems.push({ message: RECORD_OF_ARRAYS(fn, held) });
     return { result: problems.length ? 'unknown' : toType(store, result), problems };
   } catch (e) {
     if (!(e instanceof TooLarge)) throw e;
@@ -319,14 +354,27 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     if (why) fail(at.span, `${what(at)} ${why}`);
     return w.e;
   };
-  /** An array where one is needed (#406): a for source, an aggregate's argument, an indexed value. */
-  const array = (w: Walked, at: Expr, need: string): Expr => {
+  /** An array where one is needed (#406): a for source, an aggregate's argument, an indexed value. Also gives its element type (#507). */
+  const array = (w: Walked, at: Expr, need: string): { e: Expr; of: T } => {
     const t = store.prune(w.t);
-    if (t.k === 'num') fail(at.span, `${need}; ${what(at)} is a number`);
-    else if (t.k === 'rec') fail(at.span, `${need}; ${what(at)} is a record`);
-    else { const why = unify(store, ARR, w.t); if (why) fail(at.span, `${what(at)} ${why}`); }
-    return w.e;
+    if (t.k === 'num') { fail(at.span, `${need}; ${what(at)} is a number`); return { e: w.e, of: store.unknown() }; }
+    if (t.k === 'rec') { fail(at.span, `${need}; ${what(at)} is a record`); return { e: w.e, of: store.unknown() }; }
+    if (t.k === 'arr') return { e: w.e, of: t.of };
+    const of = store.fresh();
+    const why = unify(store, { k: 'arr', of }, w.t);
+    if (why) fail(at.span, `${what(at)} ${why}`);
+    return { e: w.e, of };
   };
+  /** An array of numbers where one is needed (#507): `sum`, `mean`, and `min`/`max` of one array; a column hint for records. */
+  const numbers = (a: { e: Expr; of: T }, at: Expr, fn: string, message?: string): Expr => {
+    const of = store.prune(a.of);
+    if (of.k === 'rec') { fail(at.span, message ?? columnHint(fn, at, of)); return a.e; }
+    const why = unify(store, NUM, a.of);
+    if (why) fail(at.span, `the elements of ${what(at)} must be numbers here: an element ${why}`);
+    return a.e;
+  };
+  /** Arrays made in the body (literals, for, scan), checked once types are known: none may hold arrays (#507). */
+  const made: { t: T; span: Span; items?: { t: T; span: Span }[] }[] = [];
   /** Record fields typed in the body, checked once types are known: none may hold an array (#406). */
   const fieldTypes: { name: string; t: T; span: Span }[] = [];
   const lookup = (n: string): T | null | undefined => {
@@ -336,7 +384,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   /** Comparisons in the body; once types are known, a comparison that may be of records gets an unknown cost (#327). */
   const comparisons: { e: Extract<Expr, { kind: 'bin' }>; t: T }[] = [];
   // Membership must see record requirements from the whole body before constraining a parameter.
-  const memberships: { e: Extract<Expr, { kind: 'bin' }>; t: T }[] = [];
+  const memberships: { e: Extract<Expr, { kind: 'bin' }>; t: T; of: T }[] = [];
   /** Derived records; once types are known, one whose base's fields are known lists all its fields (#328). */
   const derives: { e: Extract<Expr, { kind: 'with' }>; base: T }[] = [];
   const walk = (e: Expr): Walked => {
@@ -347,10 +395,10 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         if (local) return { t: local, e };
         if (local === null) return { t: store.unknown(), e };
         const t = doc(e.name);
-        if (t === 'array') {
+        if (t === 'array' || isRows(t)) {
           // A document array is read in document scope, as at the top level (#376, #406).
           const cell = arrays?.(e.name);
-          return { t: ARR, e: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e };
+          return { t: isRows(t) ? { k: 'arr', of: fromShape(store, t.rows) } : ARR, e: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e };
         }
         if (t !== undefined && typeof t !== 'string') return { t: fromShape(store, t), e: recordFromFields(e.name, t, e.span) };
         if (t === 'number' || (t === undefined && constant(e.name) !== undefined)) return { t: NUM, e };
@@ -373,8 +421,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         // as one side of == takes the other's. A type that can never be it is an error at the `in`.
         if (e.op === 'in') {
           const source = array(right, e.right, 'in needs an array on the right, such as [1, 2, 3]');
-          const out: Extract<Expr, { kind: 'bin' }> = { ...e, left: left.e, right: source };
-          memberships.push({ e: out, t: left.t });
+          const out: Extract<Expr, { kind: 'bin' }> = { ...e, left: left.e, right: source.e };
+          memberships.push({ e: out, t: left.t, of: source.of });
           return { t: NUM, e: out };
         }
         return { t: NUM, e: { ...e, left: number(left, e.left), right: number(right, e.right) } };
@@ -393,49 +441,62 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         });
         return { t: result ?? NUM, e: { ...e, args } };
       }
-      // Arrays of numbers in a function body (#406).
+      // A document array in a function body (#406); its type comes from the reference that made it.
       case 'arrayRef': return { t: ARR, e };
-      // A left-out element fits the number branches of its if, as at the top level (#396).
-      case 'skip': return { t: NUM, e };
+      // A left-out element fits the other branches of its if, whatever their type (#396, #507).
+      case 'skip': return { t: store.fresh(), e };
       case 'array': {
-        const items = e.items.map(item => {
+        // Every element has the same type: numbers or records of one shape (#507).
+        const of = store.fresh();
+        const typed: { t: T; span: Span }[] = [];
+        const items = e.items.map((item, i) => {
           const w = walk(item);
-          const k = store.prune(w.t).k;
-          if (k === 'arr' || k === 'rec') { fail(item.span, `an array holds numbers in this version, not ${k === 'arr' ? 'arrays' : 'records'}`); return w.e; }
-          return number(w, item);
+          typed.push({ t: w.t, span: item.span });
+          const why = unify(store, of, w.t);
+          if (why) fail(item.span, `every element of an array has the same type: element ${i + 1} ${why}`);
+          return w.e;
         });
-        return { t: ARR, e: { ...e, items } };
+        const t: T = { k: 'arr', of };
+        made.push({ t, span: e.span, items: typed });
+        return { t, e: { ...e, items } };
       }
       case 'for': {
         const source = array(walk(e.source), e.source, 'for needs an array after "in", such as [1, 2, 3] or range(1, 10)');
-        scopes.push(new Map([[e.name, NUM]]));
+        // The name is an element of the source: a number or a record (#507).
+        scopes.push(new Map([[e.name, source.of]]));
         const filter = e.filter ? number(walk(e.filter), e.filter) : undefined;
-        const bodyW = walk(e.body);
-        const k = store.prune(bodyW.t).k;
-        if (k === 'arr' || k === 'rec') fail(e.body.span, `for … do gives an array of numbers in this version; this body is ${k === 'arr' ? 'an array' : 'a record'}`);
-        const body = k === 'arr' || k === 'rec' ? bodyW.e : number(bodyW, e.body);
+        const body = walk(e.body);
         scopes.pop();
-        return { t: ARR, e: { ...e, source, ...(filter ? { filter } : {}), body } };
+        const t: T = { k: 'arr', of: body.t };
+        made.push({ t, span: e.body.span });
+        return { t, e: { ...e, source: source.e, ...(filter ? { filter } : {}), body: body.e } };
       }
       case 'loop': {
         // fold/scan (#451): the state is a number in this version, so the initial value and the step are numbers.
         const state = `the state of ${e.mode} is a number in this version; this is an array`;
         const init = number(walk(e.init), e.init, state);
-        const source = array(walk(e.over), e.over, `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10)`);
+        const over = array(walk(e.over), e.over, `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10)`);
+        const of = store.prune(over.of);
+        const source = numbers(over, e.over, e.mode, of.k === 'rec' ? `${e.mode} over an array of records isn't supported yet; loop over a column, such as for r in ${describe(e.over) ?? '…'} do r.${of.fields.keys().next().value as string}` : undefined);
         scopes.push(new Map([[e.state, NUM], [e.name, NUM]]));
         const body = number(walk(e.body), e.body, state);
         scopes.pop();
         return { t: e.mode === 'scan' ? ARR : NUM, e: { ...e, init, over: source, body } };
       }
       case 'index': {
+        // An element of the array (#406): a number or a record (#507).
         const of = array(walk(e.of), e.of, 'only an array can be indexed, such as xs[0]');
-        return { t: NUM, e: { ...e, of, index: number(walk(e.index), e.index) } };
+        return { t: of.of, e: { ...e, of: of.e, index: number(walk(e.index), e.index) } };
       }
       case 'call': {
         // Functions over arrays (#376) unless a function of that name hides them, as at the top level.
         if (arrayFunction(e.fn) && !sigs(e.fn) && lookup(e.fn) === undefined && e.args.length === arrayFunction(e.fn)!.args) {
           if (e.fn === 'range') return { t: ARR, e: { ...e, args: e.args.map(a => number(walk(a), a)) } };
-          return { t: NUM, e: { ...e, args: e.args.map(a => array(walk(a), a, `${e.fn} needs an array, such as [1, 2, 3], range(1, 10) or for x in … do …`)) } };
+          // len takes any array; sum and mean take numbers (#507).
+          return { t: NUM, e: { ...e, args: e.args.map(a => {
+            const xs = array(walk(a), a, `${e.fn} needs an array, such as [1, 2, 3], range(1, 10) or for x in … do …`);
+            return e.fn === 'len' ? xs.e : numbers(xs, a, e.fn);
+          }) } };
         }
         // min/max of one value take a number or an array, as at the top level. A value whose type is
         // still open (a parameter used nowhere else) stays open, so the function takes either (#409 review).
@@ -443,6 +504,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           const only = walk(e.args[0]!);
           const ot = store.prune(only.t);
           if (ot.k === 'rec' || (ot.k === 'var' && store.needs.get(ot.id)?.size)) fail(e.args[0]!.span, `${what(e.args[0]!)} is a record; ${e.fn} takes a number or an array`);
+          else if (ot.k === 'arr') return { t: NUM, e: { ...e, args: [numbers({ e: only.e, of: ot.of }, e.args[0]!, e.fn)] } };
           return { t: NUM, e: { ...e, args: [only.e] } };
         }
         const walked = e.args.map(walk);
@@ -454,7 +516,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           const why = unify(store, p, walked[i]!.t);
           if (why) fail(e.args[i]!.span, `argument ${i + 1} of ${e.fn} ${why}`);
         });
-        if (holdsArray(store, inst.result)) fail(e.span, RECORD_OF_ARRAYS(e.fn));
+        const held = unsupported(store, inst.result);
+        if (held) fail(e.span, RECORD_OF_ARRAYS(e.fn, held));
         return { t: inst.result, e: { ...e, args: walked.map(w => w.e) } };
       }
       case 'block': {
@@ -541,7 +604,10 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           }
           ft = f;
         } else if (t.k === 'arr') {
-          fail(e.of.span, `${what(e.of)} is an array, not a record, so it has no field "${e.name}"`);
+          const d = describe(e.of);
+          fail(e.of.span, store.prune(t.of).k === 'rec'
+            ? `${what(e.of)} is an array of records, not a record; read one element, ${d ?? 'rows'}[i].${e.name}, or a column, for r in ${d ?? 'rows'} do r.${e.name}`
+            : `${what(e.of)} is an array, not a record, so it has no field "${e.name}"`);
           return { t: store.unknown(), e: { kind: 'num', value: 0, span: e.span } };
         } else if (t.k === 'var') {
           const needs = store.needsOf(t);
@@ -561,22 +627,26 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   };
   try {
     const w = walk(body);
-    // Once types are known: no record field holds an array, and arrays aren't compared (#406).
+    // Once types are known: the left side of `in` has the element type (#423, #507), no record
+    // field holds an array (#406), and no array holds arrays (#507).
     for (const m of memberships) {
-      const l = store.prune(m.t);
-      const kind = l.k === 'arr' || l.k === 'rec' || (l.k === 'var' && store.needs.get(l.id)?.size) ? show(store, l) : undefined;
-      if (kind) fail(m.e.span, `"in" compares ${kind} with an array of numbers; the types can never be equal`);
-      else {
-        const why = unify(store, ELEMENT, m.t);
-        if (why) fail(m.e.left.span, `the left side of in must have the type of the array's elements: it ${why}`);
-        comparisons.push(m);
-      }
+      const l = store.prune(m.t), of = store.prune(m.of);
+      const elements = of.k === 'rec' ? `records { ${[...of.fields.keys()].join(', ')} }` : of.k === 'num' ? 'numbers' : 'its elements';
+      if (l.k === 'arr') { fail(m.e.span, `"in" compares ${show(store, l)} with an array of ${elements}; ${of.k === 'num' || of.k === 'rec' ? 'the types can never be equal' : 'arrays of arrays aren\'t supported yet'}`); continue; }
+      const why = unify(store, m.of, m.t);
+      if (why) {
+        fail(l.k === 'var' && !store.needs.get(l.id)?.size ? m.e.left.span : m.e.span, `"in" compares ${show(store, l)} with an array of ${elements}; the types can never be equal`);
+      } else comparisons.push(m);
     }
     for (const f of fieldTypes) if (store.prune(f.t).k === 'arr') fail(f.span, fieldHoldsArray(f.name));
-    for (const c of comparisons) if (store.prune(c.t).k === 'arr') fail(c.e.span, `arrays can't be compared with ${c.e.op} yet; compare numbers such as len(…) or sum(…)`);
+    for (const m of made) if (unsupported(store, m.t) === 'nested') fail((m.items?.find(i => store.prune(i.t).k === 'arr') ?? m).span, NESTED_ARRAY);
     if (problems.length) return { body: w.e, problems };
     // Its record shape depends on the call, so the number of field comparisons isn't known here.
-    for (const c of comparisons) if (store.prune(c.t).k !== 'num') c.e.compareSteps = Infinity;
+    for (const c of comparisons) {
+      const k = store.prune(c.t).k;
+      if (k !== 'num') c.e.compareSteps = Infinity;
+      if (k === 'arr' && c.e.op !== 'in') c.e.compareArrays = true;
+    }
     // A base whose fields are known once the whole body is inferred (even a parameter, if a later
     // comparison fixed its shape) needn't be evaluated just to list the fields for `==`.
     for (const d of derives) {
@@ -601,7 +671,8 @@ export function showSignature(sig: Signature, maxParts = 200): string {
   const go = (s: SigType, seen: Set<SigType>): string => {
     if (++parts > maxParts) return '…';
     if (s.k === 'num') return 'number';
-    if (s.k === 'arr') return 'array';
+    // An array of numbers reads `array`, as before element types (#507); other arrays read `[T]`.
+    if (s.k === 'arr') return s.of.k === 'num' ? 'array' : `[${go(s.of, seen)}]`;
     if (seen.has(s)) return '…';
     const inner = new Set(seen).add(s);
     if (s.k === 'rec') return `{ ${[...s.fields].map(([k, f]) => `${k}: ${go(f, inner)}`).join(', ')} }`;

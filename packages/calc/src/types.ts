@@ -172,6 +172,8 @@ export type Program = {
   arrays?: ReadonlyMap<string, Expr>;
   /** The element shape of each array name in `arrays` that holds records (#507). */
   rowShapes?: ReadonlyMap<string, Shape>;
+  /** Array names whose element type remains unconstrained, rather than numeric (#512). */
+  emptyArrays?: ReadonlySet<string>;
   /**
    * Array-valued inputs (#86), in document order. Each is also in `arrays` (its expression reads the
    * input's current value) and in `names` with kind `'array'`; it is never in `inputs` or `definitions`.

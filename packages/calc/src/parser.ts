@@ -3,7 +3,7 @@ import { Budget, evaluateExpr } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
-import { asNumber, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
+import { arrayType, asNumber, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
 /** One name of a destructuring pattern (#357): `field` read into `name` (the same unless renamed). */
@@ -19,7 +19,7 @@ type Raw =
   /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
   | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
   /** An array-valued name (#376): not a definition; every use reads `expr` in place. */
-  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape }
+  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape; empty?: true }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true };
 
@@ -1109,7 +1109,7 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
 function arrayTypeOf(program: Program, name: string): Type | undefined {
   if (!program.arrays?.has(name)) return undefined;
   const rows = program.rowShapes?.get(name);
-  return rows ? { rows } : 'array';
+  return rows ? { rows } : program.emptyArrays?.has(name) ? 'empty' : 'array';
 }
 
 /**
@@ -1193,12 +1193,12 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       // An array-valued name (#376) never becomes a result: its uses evaluate it (an arrayRef).
       tooLarge(r, [result.expr], problems);
       if (problems.length) { failed(r, problems); continue; }
-      types.set(r.name, result.rows ? { rows: result.rows } : 'array');
+      types.set(r.name, arrayType(result));
       const length = literalLength(result.expr, lengths);
       if (length !== undefined) knownLengths.set(r.name, length);
       const cell: ArrayCell = {};
       cells.set(r.name, cell);
-      out.push({ kind: 'array', name: r.name, nameSpan: r.nameSpan, span: r.span, expr: result.expr, cell, ...(result.rows ? { rows: result.rows } : {}) });
+      out.push({ kind: 'array', name: r.name, nameSpan: r.nameSpan, span: r.span, expr: result.expr, cell, ...(result.rows ? { rows: result.rows } : arrayType(result) === 'empty' ? { empty: true } : {}) });
       continue;
     }
     if (result.t !== 'record') {
@@ -1272,6 +1272,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const records = new Map<string, Shape>();
   const arrays = new Map<string, Expr>();
   const rowShapes = new Map<string, Shape>();
+  const emptyArrays = new Set<string>();
   // The document names each computed array reads, its arrays already expanded. An array name has no
   // session result, so a definition that reads it depends on these instead: otherwise a session
   // running the unsimplified program would never recompute the reader when an input changes.
@@ -1323,6 +1324,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         const bound = bindCalls(r.expr, functions);
         arrays.set(r.name, bound);
         if (r.rows) rowShapes.set(r.name, r.rows);
+        if (r.empty) emptyArrays.add(r.name);
         arrayDeps.set(r.name, expandArrays(freeNames(refs.keys(), calls, functions)));
         r.cell.expr = bound;
       }
@@ -1485,7 +1487,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     reported.add(key);
     return true;
   };
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */

@@ -36,4 +36,6 @@ it('renders the table with one row per plan', () => {
   const table = html.slice(html.indexOf('<table'), html.indexOf('</table>'));
   expect(table.match(/<tr/g)?.length).toBe(6);
   expect(table).toContain('>45<');
+  // The rows are the computed records of `rows` (#517).
+  expect(html).toContain('data-active-row-rows="rows"');
 });

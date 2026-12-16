@@ -101,15 +101,15 @@ describe(':::table', () => {
 
   it.each([
     ['from=y0 next="step(row)"', 'a generated table needs limit=, the most rows it may make (a whole number from 1 to 200)'],
-    ['next="step(row)" limit=5', 'a generated table needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)"'],
-    ['from=y0 limit=5', 'a generated table needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)"'],
+    ['next="step(row)" limit=5', 'a generated table needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)", or rows= (an array of rows, e.g. rows=years)'],
+    ['from=y0 limit=5', 'a generated table needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)", or rows= (an array of rows, e.g. rows=years)'],
     ['from=y0 next="step(row)" limit=201', 'limit must be a whole number from 1 to 200'],
     ['from=y0 next="step(row)" limit=2.5', 'limit must be a whole number from 1 to 200'],
     ['from=y0 next="step(row)" limit=years', 'limit needs a finite numeric constant proven within calc limits'],
     ['from=y0 next="step(row)" limit=5 every=6', 'every must be a whole number from 1 to limit'],
     ['from=y0 next="step(row)" limit=5 every=0', 'every must be a whole number from 1 to limit'],
     ['from=y0 next="step(row)" limit=5 until=""', 'until needs a calc expression over row, e.g. until="row.year >= years"'],
-    ['from=y0 next="step(row)" limit=5 max=3', 'table accepts only from, next, until, limit, every and format'],
+    ['from=y0 next="step(row)" limit=5 max=3', 'table accepts only from, next, rows, until, limit, every and format'],
     ['from=y0 next="step(row)" limit=5 format=nope', 'unknown format "nope" (use auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15, or 1 to 15 for compact)'],
     ['from=y0 next="row.year" limit=5', 'table "Year by year": next: next must give a record { year, paid, balance }, like from; it gives a number'],
     ['from=row next="step(row)" limit=5', 'table "Year by year": from: "row" is the current row; from gives the first row, so it can\'t read row'],

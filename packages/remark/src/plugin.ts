@@ -6,7 +6,8 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, arrayInputsRead, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, arrayInputsRead, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
+
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
@@ -16,7 +17,10 @@ import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
-import { GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, type BarsTemplate, type LabelPart, type LineTemplate, type Piece } from './generator.js';
+import { GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, type BarsTemplate, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
+
+/** A generated control's attributes, checked (#365, #517). */
+type Generator = RowsSource & { until?: string; limit: number; every: number };
 
 export type ActiveOptions = {
   /** Prepare validated quiz metadata without changing HTML or enabling runtime controls. */
@@ -185,17 +189,22 @@ export function remarkActive(options: ActiveOptions = {}) {
         return index + 1;
       }
       if (node.type === 'containerDirective' && ['table', 'bars', 'line'].includes(node.name)) {
-        const { from, next, until } = node.attributes ?? {};
-        if (typeof from === 'string' && from.trim() && typeof next === 'string' && next.trim()
-          && (until === undefined || (typeof until === 'string' && until.trim()))) {
-          const rows = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: [] });
+        const { from, next, rows: list, until } = node.attributes ?? {};
+        const filled = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+        // from= and next=, or rows= (#517) after an optional from=, as the control itself accepts them.
+        const source: RowsSource | undefined = node.name === 'table' && list !== undefined
+          ? filled(list) && next === undefined && (from === undefined || filled(from)) ? { ...(from !== undefined ? { from } : {}), rows: list } : undefined
+          : list === undefined && filled(from) && filled(next) ? { from, next } : undefined;
+        if (source && (until === undefined || filled(until))) {
+          const spec = (cells: string[]) => ({ ...source, ...(until !== undefined ? { until } : {}), cells });
+          const rows = session.compileRows(spec([]));
           if (!rows.problems.length) {
             checkQuizDisplay(node, rows.deps);
             // An array-dependent chain is already reported at the container; don't repeat it for cells.
             if (!quizArrayProblem(rows.deps)) {
               const checkCell = (value: unknown, where: ContainerDirective | LeafDirective): void => {
                 if (typeof value !== 'string' || !value.trim()) return;
-                const cell = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: [value] });
+                const cell = session.compileRows(spec([value]));
                 if (!cell.problems.length) checkQuizDisplay(where, cell.deps);
               };
               if (node.name === 'line') checkCell(node.attributes?.x, node);
@@ -210,7 +219,7 @@ export function remarkActive(options: ActiveOptions = {}) {
                   if (scan.unclosed !== undefined || scan.malformed !== undefined || scan.matches.length > MAX_FLOW_PLACEHOLDERS) continue;
                   const bindings = scan.matches.map(match => numericBinding(match.source.trim()));
                   if (bindings.some(binding => binding.problem)) continue;
-                  const label = session.compileRows({ from, next, ...(until !== undefined ? { until } : {}), cells: bindings.map(binding => binding.expression) });
+                  const label = session.compileRows(spec(bindings.map(binding => binding.expression)));
                   if (!label.problems.length) checkQuizDisplay(child, label.deps);
                 }
               }
@@ -1010,13 +1019,18 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /**
-     * The generator attributes (#365) of a :::table or :::bars: from= and next= (live), until= (live,
-     * optional), limit= (a constant whole number from 1 to MAX_ROWS) and every= (a constant from 1 to
-     * limit, default 1). A string is the problem.
+     * The generator attributes (#365) of a :::table or :::bars: from= and next= (live), or rows= (live, an
+     * array, #517; tables only for now) after an optional from=, until= (live, optional), limit= (a constant
+     * whole number from 1 to MAX_ROWS) and every= (a constant from 1 to limit, default 1). A string is the problem.
      */
-    function generatorOf(attrs: Record<string, string | null | undefined>, what: string): { from: string; next: string; until?: string; limit: number; every: number } | string {
-      const from = attrs.from?.trim(), next = attrs.next?.trim();
-      if (!from || !next) return `a generated ${what} needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)"`;
+    function generatorOf(attrs: Record<string, string | null | undefined>, what: string): Generator | string {
+      const from = attrs.from?.trim(), next = attrs.next?.trim(), rows = attrs.rows?.trim();
+      if (attrs.rows !== undefined) {
+        if (what !== 'table') return `rows= works only on :::table for now; a generated ${what} needs from= and next=`;
+        if (!rows) return 'rows needs a calc expression that gives an array of rows, e.g. rows=years';
+        if (attrs.next !== undefined) return 'a generated table takes next= or rows=, not both: rows= already lists the rows after from=';
+        if (attrs.from !== undefined && !from) return 'from needs a calc expression, the row before the rows, e.g. from=start';
+      } else if (!from || !next) return `a generated ${what} needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)"${what === 'table' ? ', or rows= (an array of rows, e.g. rows=years)' : ''}`;
       if (attrs.until !== undefined && !attrs.until?.trim()) return 'until needs a calc expression over row, e.g. until="row.year >= years"';
       if (attrs.limit === undefined) return `a generated ${what} needs limit=, the most rows it may make (a whole number from 1 to ${MAX_ROWS})`;
       const limit = constantControlValue((attrs.limit ?? '').trim(), 'limit');
@@ -1029,12 +1043,21 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (!Number.isInteger(parsed) || parsed < 1 || parsed > limit) return 'every must be a whole number from 1 to limit';
         every = parsed;
       }
-      return { from, next, ...(attrs.until !== undefined ? { until: attrs.until!.trim() } : {}), limit, every };
+      const source: RowsSource = rows !== undefined ? { ...(from ? { from } : {}), rows } : { from: from!, next: next! };
+      return { ...source, ...(attrs.until !== undefined ? { until: attrs.until!.trim() } : {}), limit, every };
+    }
+
+    /** The calc spec of a generator with these cells. */
+    function rowsSpec(g: Generator, cells: readonly string[]): RowsSpec {
+      return { ...rowsSource(g), ...(g.until !== undefined ? { until: g.until } : {}), cells };
     }
 
     /** The row attributes the runtime reads, as hast properties. */
-    function rowProperties(g: { from: string; next: string; until?: string; limit: number; every: number }): Record<string, string> {
-      return { dataActiveRowFrom: g.from, dataActiveRowNext: g.next, ...(g.until !== undefined ? { dataActiveRowUntil: g.until } : {}), dataActiveRowLimit: String(g.limit), ...(g.every !== 1 ? { dataActiveRowEvery: String(g.every) } : {}) };
+    function rowProperties(g: Generator): Record<string, string> {
+      return {
+        ...(g.from !== undefined ? { dataActiveRowFrom: g.from } : {}), ...(g.next !== undefined ? { dataActiveRowNext: g.next } : {}), ...(g.rows !== undefined ? { dataActiveRowRows: g.rows } : {}),
+        ...(g.until !== undefined ? { dataActiveRowUntil: g.until } : {}), dataActiveRowLimit: String(g.limit), ...(g.every !== 1 ? { dataActiveRowEvery: String(g.every) } : {}),
+      };
     }
 
     /** A generator problem in from, next or until, as text for the control. */
@@ -1051,7 +1074,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     /** Reports a generated control's stop reason at render: an error in from/next/until, or until not reached within limit (a warning). */
     function reportRows(node: ContainerDirective, label: string, result: RowsResult, limit: number, hasUntil: boolean): void {
       const end = result.end;
-      if (end.kind === 'error') report({ message: `${label}: ${end.part}${end.part === 'from' ? '' : ` (row ${end.row + 1})`}: ${end.message}`, severity: 'error' }, at(node));
+      if (end.kind === 'error') report({ message: `${label}: ${end.part}${end.part === 'from' || end.part === 'rows' ? '' : ` (row ${end.row + 1})`}: ${end.message}`, severity: 'error' }, at(node));
       else if (end.kind === 'max' && hasUntil) report({ message: `${label}: until was not reached within limit=${limit} rows; the rows stop there`, severity: 'warning' }, at(node));
     }
 
@@ -1068,7 +1091,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
         node.children = [];
       };
-      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'format'].includes(key))) return fail('table accepts only from, next, until, limit, every and format');
+      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'format'].includes(key))) return fail('table accepts only from, next, rows, until, limit, every and format');
       const gen = generatorOf(attrs, 'table');
       if (typeof gen === 'string') return fail(gen);
       const tableFormat = formatAttribute(attrs.format);
@@ -1088,7 +1111,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         columns.push({ header, expression: a.value.trim(), format, ...(a.format !== undefined ? { spec: a.format ?? '' } : {}), node: col });
       }
       if (!columns.length || columns.length > MAX_COLUMNS) return fail(`table needs 1 to ${MAX_COLUMNS} columns`);
-      const rows = session.compileRows({ from: gen.from, next: gen.next, ...(gen.until !== undefined ? { until: gen.until } : {}), cells: columns.map(c => c.expression) });
+      const rows = session.compileRows(rowsSpec(gen, columns.map(c => c.expression)));
       const chain = chainProblem(rows);
       if (chain) return fail(`table "${title}": ${chain}`);
       const cellProblem = rows.problems.find(p => typeof p.part === 'number');
@@ -1230,7 +1253,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         Object.assign(t, { segments: list });
       }
       const cells = barsCells(t);
-      const rows = session.compileRows({ from: gen.from, next: gen.next, ...(gen.until !== undefined ? { until: gen.until } : {}), cells });
+      const rows = session.compileRows(rowsSpec(gen, cells));
       const chain = chainProblem(rows);
       if (chain) return fail(`bars "${title}": ${chain}`);
       const cellProblem = rows.problems.find(p => typeof p.part === 'number');
@@ -1351,7 +1374,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       if (!series.length) return fail('line needs 1 to 8 ::series[Label]{value=expression} lines');
       const t: LineTemplate = { ...(attrs.x !== undefined ? { x: attrs.x!.trim() } : {}), series: series.map(({ label, value, color, show }) => ({ label, value, color, ...(show !== undefined ? { show } : {}) })) };
-      const rows = session.compileRows({ from: gen.from, next: gen.next, ...(gen.until !== undefined ? { until: gen.until } : {}), cells: lineCells(t) });
+      const rows = session.compileRows(rowsSpec(gen, lineCells(t)));
       const chain = chainProblem(rows);
       if (chain) return fail(`line "${title}": ${chain}`);
       const cellProblem = rows.problems.find(p => typeof p.part === 'number');

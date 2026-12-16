@@ -133,8 +133,9 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
   (`if c then acc + x else acc`).
 - **Including the initial value in `scan`**, as Python's `accumulate(…, initial=…)` does. Not
   needed for alignment with the source; can be an option later.
-- **`rows=` on tables and charts.** Generated rows keep `from`/`next`/`until`; a `scan` result can
-  be read in a row with `running[row.i]`.
+- **`rows=` on charts.** A table shows a `scan` result with `rows=` (#517, CONTROLS.md); bar and
+  line charts keep `from`/`next`/`until` for now, and can read a `scan` result in a row with
+  `running[row.i]`.
 
 ## Implementation notes
 

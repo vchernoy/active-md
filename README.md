@@ -122,6 +122,17 @@ A table, bar chart or line chart can make its rows from a first row and a step, 
 holds is the last one. `limit` caps the rows (at most 200) and `every` shows every Nth row and always the last.
 Rows come and go as inputs change.
 
+A table can also show rows that are already computed, such as a `scan` (unreleased, #517): `rows=` is the
+array, and an optional `from` is a row before it. `until`, `limit` and `every` work as with `next`; when the
+array runs out first, the table ends there, with no note.
+
+```markdown
+:::table[Year by year]{from=y0 rows=path until="row.balance <= 0" limit=41 format=int}
+::col[Year]{value=row.year}
+::col[Balance]{value=row.balance}
+:::
+```
+
 A line chart draws one line per `::series` over the same kind of rows (not yet released):
 
 ```markdown

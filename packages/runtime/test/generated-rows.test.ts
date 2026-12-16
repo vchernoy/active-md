@@ -186,3 +186,41 @@ it('updates generated cells when an input behind a document array changes', () =
   set('n', '5');
   expect(host.querySelector('tbody td')!.textContent).toBe('15');
 });
+
+// rows= (#517): a table over a computed scan, after an optional from, follows inputs like next= does.
+const scanCalc = (d = { years: 3, steps: 12 }) => `\`\`\`calc
+input years = ${d.years} in 0..40
+input steps = ${d.steps} in 0..40
+fn step(r) r with { year: r.year + 1, balance: r.balance * 1.1 + 100 }
+y0 = { year: 0, balance: 1000 }
+path = scan r = y0 for i in range(1, steps) do step(r)
+\`\`\`
+
+:edit{input=years}
+:edit{input=steps}
+
+`;
+const ROWS_TABLE = `:::table[From a scan]{from=y0 rows=path until="row.year >= years" limit=10 format=int}
+::col[Year]{value=row.year}
+::col[Balance]{value=row.balance}
+:::
+`;
+
+it('rebuilds a rows= table as inputs change, exactly as the server renders it', () => {
+  const { host, set } = setup(scanCalc() + ROWS_TABLE);
+  const years = () => [...host.querySelectorAll('.active-table tbody tr')].map(tr => tr.firstElementChild!.textContent);
+  const status = () => host.querySelector<HTMLElement>('.active-table .active-chart-status')!;
+  expect(years()).toEqual(['0', '1', '2', '3']);
+  const parts = (root: HTMLElement) => [...root.querySelectorAll('.active-table')].map(el => el.outerHTML);
+  for (const [y, s] of [[0, 12], [7, 12], [40, 12], [40, 4], [5, 0], [9, 9]] as const) {
+    set('years', String(y));
+    set('steps', String(s));
+    expect(parts(host), `years=${y} steps=${s}`).toEqual(parts(server(scanCalc({ years: y, steps: s }) + ROWS_TABLE)));
+  }
+  set('years', '40'); set('steps', '12');
+  expect(years().length).toBe(10);
+  expect([status().hidden, status().textContent]).toEqual([false, 'Stopped at limit=10 rows; until was not reached.']);
+  set('steps', '4');
+  expect(years()).toEqual(['0', '1', '2', '3', '4']);
+  expect(status().hidden).toBe(true);
+});

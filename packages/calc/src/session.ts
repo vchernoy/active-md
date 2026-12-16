@@ -40,20 +40,23 @@ export type Session = {
    * Compile a row generator (#365): `from` gives the first row (a number or a record), `next` the
    * row after `row`, `until` the stop condition over `row`, and `cells` the numbers read from each
    * shown row. Inside `next`, `until` and `cells`, `row` is the current row; it shadows a document
-   * name `row`, and block locals shadow it. `from` can't read it.
+   * name `row`, and block locals shadow it. `from` can't read it. With `rows` (#517) instead of
+   * `next`, the rows are the elements of that array, after `from` when it is given; `rows` can't
+   * read `row` either.
    */
   compileRows(spec: RowsSpec): CompiledRows;
 };
 
 /** The expressions of a row generator (#365), as written in a document. */
-export type RowsSpec = { from: string; next: string; until?: string; cells: readonly string[] };
-/** Which expression of a generator a problem is in: `from`, `next`, `until`, or a cell by its index. */
-export type RowsPart = 'from' | 'next' | 'until' | number;
+export type RowsSpec = { until?: string; cells: readonly string[] }
+  & ({ from: string; next: string; rows?: undefined } | { from?: string; rows: string; next?: undefined });
+/** Which expression of a generator a problem is in: `from`, `next`, `rows`, `until`, or a cell by its index. */
+export type RowsPart = 'from' | 'next' | 'rows' | 'until' | number;
 
 export type CompiledRows = {
   /** Every document name the generator can read. */
   readonly deps: ReadonlySet<string>;
-  /** Compile problems, at most one per expression, in the order from, next, until, cells. */
+  /** Compile problems, at most one per expression, in the order from, next or rows, until, cells. */
   readonly problems: readonly { part: RowsPart; diagnostic: Diagnostic }[];
   /**
    * Generate up to `max` rows against the session's current results and evaluate the cells of the
@@ -248,18 +251,25 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         for (const d of c.deps) deps.add(d);
         if (c.diagnostics[0]) problems.push({ part, diagnostic: c.diagnostics[0] });
       };
-      const from = parseRowExpression(program, spec.from, { id: 'from', limits, record: true, unbound: { name: ROW, message: `"${ROW}" is the current row; from gives the first row, so it can't read ${ROW}` } });
-      take('from', from);
-      const scope = { name: ROW, type: from.type };
-      const next = parseRowExpression(program, spec.next, { id: 'next', limits, record: true, scope });
-      take('next', next);
-      // next gives the row after row, so it must be the same type as from.
-      if (next.expr && from.expr && from.type !== 'unknown' && next.type !== 'unknown') {
+      const unbound = (what: string) => ({ name: ROW, message: `"${ROW}" is the current row; ${what}, so it can't read ${ROW}` });
+      const from = spec.from === undefined ? undefined : parseRowExpression(program, spec.from, { id: 'from', limits, record: true, unbound: unbound('from gives the first row') });
+      if (from) take('from', from);
+      const list = spec.rows === undefined ? undefined : parseRowExpression(program, spec.rows, { id: 'rows', limits, array: true, unbound: unbound('rows gives the rows') });
+      if (list) take('rows', list);
+      // The current row's type: from's, or (rows= without from) the element type of rows.
+      const rowType = from && from.type !== 'unknown' ? from.type : list ? list.type : 'unknown';
+      const scope = { name: ROW, type: rowType };
+      const next = spec.next === undefined ? undefined : parseRowExpression(program, spec.next, { id: 'next', limits, record: true, scope });
+      if (next) take('next', next);
+      // next gives the row after row, and every element of rows is a row after from, so each must be the same type as from.
+      const after = next ?? list;
+      if (after?.expr && from?.expr && from.type !== 'unknown' && after.type !== 'unknown') {
+        const [part, what, gives] = next ? ['next' as const, 'next must give', 'it gives'] : ['rows' as const, 'every element of rows must be', 'its elements are'];
         const message = typeof from.type === 'string'
-          ? typeof next.type === 'string' ? undefined : `next must give a number, like from; it gives a record { ${fieldList(next.type)} }`
-          : typeof next.type === 'string' ? `next must give a record { ${fieldList(from.type)} }, like from; it gives a number`
-          : (why => why && `next must give a record with the same fields as from: { ${fieldList(from.type as Shape)} } and { ${fieldList(next.type as Shape)} }; ${why}`)(sameShape(from.type, next.type));
-        if (message) problems.push({ part: 'next', diagnostic: { severity: 'error', message, span: next.expr.span } });
+          ? typeof after.type === 'string' ? undefined : `${what} a number, like from; ${gives} records { ${fieldList(after.type)} }`.replace('it gives records', 'it gives a record')
+          : typeof after.type === 'string' ? `${what} a record { ${fieldList(from.type)} }, like from; ${gives} ${next ? 'a number' : 'numbers'}`
+          : (why => why && `${what} a record with the same fields as from: { ${fieldList(from.type as Shape)} } and { ${fieldList(after.type as Shape)} }; ${why}`)(sameShape(from.type, after.type));
+        if (message) problems.push({ part, diagnostic: { severity: 'error', message, span: after.expr.span } });
       }
       const until = spec.until === undefined ? undefined : parseRowExpression(program, spec.until, { id: 'until', limits, scope });
       if (until) take('until', until);
@@ -270,11 +280,12 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         deps,
         problems,
         evaluate(max, every = 1) {
-          if (chain || !from.expr || !next.expr || (until && !until.expr)) {
+          const step = next?.expr ? { next: next.expr } : list?.expr ? { rows: list.expr } : undefined;
+          if (chain || (from && !from.expr) || !step || (!from && !list) || (until && !until.expr)) {
             const d = chain?.diagnostic;
-            return { count: 0, shown: [], cells: [], end: { kind: 'error', part: (chain?.part ?? 'from') as 'from' | 'next' | 'until', row: 0, message: d?.message ?? 'invalid expression', ...(d ? { span: d.span } : {}) } };
+            return { count: 0, shown: [], cells: [], end: { kind: 'error', part: (chain?.part ?? (next || !list ? (from ? 'next' : 'from') : 'rows')) as 'from' | 'next' | 'rows' | 'until', row: 0, message: d?.message ?? (!from && !list ? 'a generator needs from and next, or rows' : 'invalid expression'), ...(d ? { span: d.span } : {}) } };
           }
-          return evaluateRows({ name: ROW, from: from.expr, next: next.expr, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
+          return evaluateRows({ name: ROW, ...(from?.expr ? { from: from.expr } : {}), ...step, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
             read, max, every, new Budget(limits.maxSteps, limits.maxDepth * 5));
         },
       };
@@ -303,4 +314,4 @@ export function arrayInputsRead(program: Program, names: Iterable<string>): stri
   return [...arrays].filter(name => seen.has(name));
 }
 
-const rank = (part: RowsPart): number => (part === 'from' ? -3 : part === 'next' ? -2 : part === 'until' ? -1 : part);
+const rank = (part: RowsPart): number => (part === 'from' ? -3 : part === 'next' || part === 'rows' ? -2 : part === 'until' ? -1 : part);

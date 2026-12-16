@@ -8,7 +8,7 @@ import { renderKatex, placeholders, substitute, type MathOutput } from '@vcherno
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
-import { MAX_ROWS, attributeName, barsCells, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, type BarsTemplate, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
+import { MAX_ROWS, attributeName, barsCells, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, type BarsTemplate, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -729,13 +729,21 @@ function fromSvgPiece(doc: Document, piece: SvgPiece): Element {
   return el;
 }
 
-/** A generated control's row attributes (#365), checked; undefined when they don't fit. */
-function rowSpec(el: HTMLElement): { from: string; next: string; until?: string; limit: number; every: number } | undefined {
-  const { activeRowFrom: from, activeRowNext: next, activeRowUntil: until } = el.dataset;
+type RowSpec = RowsSource & { until?: string; limit: number; every: number };
+
+/** A generated control's row attributes (#365): from and next, or rows (#517) after an optional from; checked, undefined when they don't fit. */
+function rowSpec(el: HTMLElement): RowSpec | undefined {
+  const { activeRowFrom: from, activeRowNext: next, activeRowRows: rows, activeRowUntil: until } = el.dataset;
   const limit = Number(el.dataset.activeRowLimit);
   const every = el.dataset.activeRowEvery === undefined ? 1 : Number(el.dataset.activeRowEvery);
-  if (from === undefined || next === undefined || !Number.isInteger(limit) || limit < 1 || limit > MAX_ROWS || !Number.isInteger(every) || every < 1 || every > limit) return undefined;
-  return { from, next, ...(until !== undefined ? { until } : {}), limit, every };
+  const source: RowsSource | undefined = rows !== undefined ? (next === undefined ? { ...(from !== undefined ? { from } : {}), rows } : undefined) : from !== undefined && next !== undefined ? { from, next } : undefined;
+  if (!source || !Number.isInteger(limit) || limit < 1 || limit > MAX_ROWS || !Number.isInteger(every) || every < 1 || every > limit) return undefined;
+  return { ...source, ...(until !== undefined ? { until } : {}), limit, every };
+}
+
+/** The calc spec of a generated control with these cells. */
+function rowsSpec(spec: RowSpec, cells: readonly string[]) {
+  return { ...rowsSource(spec), ...(spec.until !== undefined ? { until: spec.until } : {}), cells };
 }
 
 /** Draw a flow's edges with DOM calls only, from the figure's numbers (when the host didn't add the server SVG). */
@@ -974,7 +982,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const direction: BarDirection = fig.dataset.activeBarDirection === 'up' ? 'up' : 'right';
     const showOf = (el: HTMLElement) => (el.dataset.activeShow !== undefined ? session.compile(el.dataset.activeShow, 'value') : undefined);
     // Generated bars (#365): the figure carries the row generator and the template; rows are rebuilt on every change.
-    if (fig.dataset.activeRowFrom !== undefined) {
+    if (fig.dataset.activeRowFrom !== undefined || fig.dataset.activeRowRows !== undefined) {
       const spec = rowSpec(fig);
       const label = parseLabelTemplate(fig.dataset.activeRowLabel);
       const list = fig.querySelector<HTMLElement>('.active-bars-list');
@@ -991,7 +999,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       const rawLabels = fig.dataset.activeBarLabels;
       const labels = stacked ? (rawLabels && STACK_LABELS.includes(rawLabels as StackLabels) ? rawLabels as StackLabels : 'total') : (rawLabels && BAR_LABELS.includes(rawLabels as BarLabels) ? rawLabels as BarLabels : 'value');
       const status = fig.querySelector<HTMLElement>(':scope > .active-chart-status');
-      const rows = session.compileRows({ from: spec.from, next: spec.next, ...(spec.until !== undefined ? { until: spec.until } : {}), cells: barsCells(template) });
+      const rows = session.compileRows(rowsSpec(spec, barsCells(template)));
       views.push({
         el: fig, deps: rows.deps,
         update: () => {
@@ -1141,7 +1149,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     if (!spec || !body) continue;
     const heads = [...box.querySelectorAll<HTMLElement>('thead th[data-active-cell]')];
     const formats = heads.map(th => formatOf(th.dataset.activeFormat ?? box.dataset.activeFormat));
-    const rows = session.compileRows({ from: spec.from, next: spec.next, ...(spec.until !== undefined ? { until: spec.until } : {}), cells: heads.map(th => th.dataset.activeCell ?? '') });
+    const rows = session.compileRows(rowsSpec(spec, heads.map(th => th.dataset.activeCell ?? '')));
     views.push({
       el: box, deps: rows.deps,
       update: () => {
@@ -1171,7 +1179,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const end = (raw: string | undefined) => { const n = raw === undefined ? NaN : Number(raw); return Number.isFinite(n) ? n : undefined; };
     const min = end(fig.dataset.activeMin), max = end(fig.dataset.activeMax);
     const options = { format: formatOf(fig.dataset.activeFormat), xformat: formatOf(xHead.dataset.activeFormat), locale: ctx.locale, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), limit: spec.limit, hasUntil: spec.until !== undefined };
-    const rows = session.compileRows({ from: spec.from, next: spec.next, ...(spec.until !== undefined ? { until: spec.until } : {}), cells: lineCells(template) });
+    const rows = session.compileRows(rowsSpec(spec, lineCells(template)));
     const shows = template.series.map(s => (s.show !== undefined ? session.compile(s.show, 'value') : undefined));
     views.push({
       // Series labels with live values (#240) name a series in the status text, so they are read on every update.

@@ -203,7 +203,7 @@ describe('membership: typing follows ==', () => {
     expect(onlyError('fn f(r) r.a + (r in [1])')).toMatchObject({ message: '"in" compares a record with "a" with an array of numbers; the types can never be equal', text: 'r in [1]' });
     expect(onlyError('fn f(xs) len(xs) + (xs in [1])')).toMatchObject({ message: '"in" compares an array with an array of numbers; the types can never be equal', text: 'xs in [1]' });
     // A parameter whose type is open takes the element type, as one side of == takes the other's.
-    expect(onlyError('fn has(x, ys) x in ys\nv = has({ a: 1 }, [1])')).toMatchObject({ message: 'argument 1 of has is a record { a }, but a number is needed' });
+    expect(onlyError('fn has(x, ys) x in ys\nv = has({ a: 1 }, [1])')).toMatchObject({ message: 'argument 2 of has is an array of numbers, but an array of records { a } is needed' });
   });
 
   it.each([
@@ -273,7 +273,7 @@ describe('== and in type like generic functions (DESIGN §4.4)', () => {
   });
 
   it('checks a user function built on in against the element type at the call', () => {
-    expect(onlyError('fn has(e, xs) e in xs\nv = has({x: 1}, [1])')).toMatchObject({ message: 'argument 1 of has is a record { x }, but a number is needed', text: '{x: 1}' });
+    expect(onlyError('fn has(e, xs) e in xs\nv = has({x: 1}, [1])')).toMatchObject({ message: 'argument 2 of has is an array of numbers, but an array of records { x } is needed', text: '[1]' });
   });
 });
 

@@ -80,7 +80,7 @@ describe('declaration', () => {
 
   it('is an array wherever a number is needed, and functions can read it', () => {
     expect(errors('input extras = [1]\nx = extras + 1')).toEqual([{ message: '"extras" is an array; use sum(extras), len(extras), mean(extras), min(extras) or max(extras) to get a number from it', line: 2, column: 5 }]);
-    expect(errors('input extras = [1]\nx = extras == extras')[0]?.message).toContain("arrays can't be compared");
+    expect(errors('input extras = [1]\nx = extras == 1')[0]?.message).toBe('an array can\'t be compared with a number');
     const p = program('input extras = [1]\nfn f(n) { n + len(extras) }\nv = f(2)');
     expect(p.diagnostics).toEqual([]);
     const s = createSession(p);

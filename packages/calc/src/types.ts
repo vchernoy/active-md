@@ -15,8 +15,10 @@ export type Expr = Preparation & (
    * For `in` (#423), the field comparisons of each element compared.
    * `e in xs` (#423): 1 when some element of the array `xs` is `== e`, otherwise 0. `e not in xs` is
    * a `not` of it.
+   * `compareArrays`: `==` or `!=` on two arrays (#507), compared by length, then element by element:
+   * `compareSteps` is then what each element pair costs beyond its own step.
    */
-  | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or' | 'in'; left: Expr; right: Expr; span: Span; compareSteps?: number }
+  | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or' | 'in'; left: Expr; right: Expr; span: Span; compareSteps?: number; compareArrays?: true }
   /** A built-in call, or a user function call (#275) when `target` is set. */
   /** `site`: the call's document line, when it is in a calc block whose line the host gave to `parse` (#286). */
   | { kind: 'call'; fn: string; args: Expr[]; span: Span; target?: UserFunction; site?: number }
@@ -35,7 +37,7 @@ export type Expr = Preparation & (
    * base's fields are known too (not an open parameter), so `==` needn't evaluate the base (#328).
    */
   | { kind: 'with'; base: Expr; rec: Expr; add: boolean; opSpan: Span; span: Span; names?: readonly string[]; all?: readonly string[] }
-  /** `[a, b, c]` (#376): an array of numbers, computed when it is read. */
+  /** `[a, b, c]` (#376): an array of numbers or of records (#507), computed when it is read. */
   | { kind: 'array'; items: Expr[]; span: Span }
   /**
    * `for name in source if filter do body` (#376): an array of `body` for each element of `source`
@@ -72,6 +74,9 @@ export type RecordField = { name: string; nameSpan: Span; expr: Expr };
 /** A record's shape: its fields in written order, each a number or a nested record (#298). */
 export type Shape = ReadonlyMap<string, 'number' | Shape>;
 
+/** The type of an array of records (#507): every element has the shape `rows`. */
+export type RowsOf = { readonly rows: Shape };
+
 /** `scopeOnly`: a placeholder that only restores a block's names around a checked-but-unused expression (#324); never warned about. */
 export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: Span; scopeOnly?: true };
 
@@ -88,13 +93,18 @@ export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: 
  */
 export type SigType =
   | { k: 'num' }
-  /** An array of numbers (#406). */
-  | { k: 'arr' }
+  /** An array (#406) of elements of type `of`: numbers, or records (CALC-NESTED milestone 1, #507). */
+  | { k: 'arr'; of: SigType }
   | { k: 'rec'; fields: ReadonlyMap<string, SigType> }
   | { k: 'var'; id: number; needs: ReadonlyMap<string, SigType> };
 
 /** A function's inferred signature (#316): checked at every call with fresh copies of its vars. */
-export type Signature = { params: readonly SigType[]; result: SigType };
+/**
+ * `elements`: ids of variables that become elements of an array the body makes, so they can't be
+ * arrays (#507: arrays of arrays come later). `numbers`: ids of variables passed alone to `min` or
+ * `max`: a number, or an array that holds numbers.
+ */
+export type Signature = { params: readonly SigType[]; result: SigType; elements?: readonly number[]; numbers?: readonly number[] };
 
 export type UserFunction = {
   name: string;
@@ -160,6 +170,8 @@ export type Program = {
    * reads the array's expression; session.get evaluates a frozen ArrayResult for hosts (#406).
    */
   arrays?: ReadonlyMap<string, Expr>;
+  /** The element shape of each array name in `arrays` that holds records (#507). */
+  rowShapes?: ReadonlyMap<string, Shape>;
   /**
    * Array-valued inputs (#86), in document order. Each is also in `arrays` (its expression reads the
    * input's current value) and in `names` with kind `'array'`; it is never in `inputs` or `definitions`.
@@ -186,7 +198,15 @@ export type RecordResult = { readonly kind: 'record'; readonly fields: readonly 
  * An array-valued document name, as a host sees it (#406): its elements, evaluated when asked for,
  * frozen. A name whose array can't be computed gets an error result instead.
  */
-export type ArrayResult = { readonly kind: 'array'; readonly items: readonly number[] };
+export type ArrayResult = { readonly kind: 'array'; readonly element?: undefined; readonly items: readonly number[] } | RecordArrayResult;
+/**
+ * An array of records (#507), as a host sees it: every record evaluated in full, as a frozen plain
+ * object of its fields in written order (a nested record is another such object).
+ */
+export type RecordArrayResult = { readonly kind: 'array'; readonly element: 'record'; readonly items: readonly HostRecord[] };
+export type HostRecord = { readonly [field: string]: number | HostRecord };
+/** At most this many nodes (numbers, arrays, records and fields) in one `session.get` result (#507). */
+export const MAX_HOST_ITEMS = 100_000;
 /** What `session.get` returns for a name: a value, an error, a record or an array. */
 export type NameResult = Result | RecordResult | ArrayResult;
 

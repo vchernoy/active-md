@@ -101,7 +101,7 @@ const cost = (e: Expr): number => {
   // fold/scan (#451): the initial value once, then a step and the body per element.
   if (e.kind === 'loop') return (e.steps ?? 1) + cost(e.init) + cost(e.over) + arrayLength(e.over) * (1 + cost(e.body));
   return (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
-    + (e.kind === 'bin' && e.op !== 'in' ? e.compareSteps ?? 0 : 0)
+    + (e.kind === 'bin' && e.op !== 'in' ? (e.compareArrays ? arrayCompareCost(e) : e.compareSteps ?? 0) : 0)
     + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0)
     + arrayCost(e);
 };
@@ -119,6 +119,10 @@ function arrayCost(e: Expr): number {
   if (e.kind === 'call' && !e.target && (arrayFunction(e.fn) || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))
     return e.fn === 'range' ? MAX_ARRAY_LENGTH : arrayLength(e.args[0]!);
   return 0;
+}
+/** `==` on arrays (#507): a step for the lengths, then a step and the element comparison per pair. */
+function arrayCompareCost(e: Extract<Expr, { kind: 'bin' }>): number {
+  return 1 + Math.min(arrayLength(e.left), arrayLength(e.right)) * (1 + (e.compareSteps ?? 0));
 }
 /** The most elements `e` can have, if it is an array. */
 function arrayLength(e: Expr): number {

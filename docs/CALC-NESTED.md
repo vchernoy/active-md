@@ -1,6 +1,9 @@
 # Calc nested data: arrays of records, arrays of arrays, records holding arrays
 
-Status: **design, for review** (#492). Nothing here is implemented yet. It builds on
+Status: **design** (#492). Milestone 1, arrays of records with numeric fields, is **implemented,
+unreleased (#507)**; it shows the "always 0" length warning only for lengths known from the text
+(literals, `for` without a filter over one, and names of such arrays): the general analysis of
+possible lengths in "Lengths" is not implemented yet. The rest is design. It builds on
 [CALC-ARRAYS.md](CALC-ARRAYS.md) (arrays of numbers, phase 1), [CALC-RECORDS.md](CALC-RECORDS.md)
 (records, phases 1–5) and [CALC-LOOPS.md](CALC-LOOPS.md) (`fold`/`scan` as syntax, no functions as
 values). It turns CALC-ARRAYS' "A first slice" into a specification and organizes it into

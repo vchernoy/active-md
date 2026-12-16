@@ -287,7 +287,7 @@ After 3 years: \$:value[y3.balance]{format=fixed:0}, of which \$:value[y3.balanc
 - **Hosts:** each numeric field is its own name (`session.get('y3.balance')`), and `session.get('y3')` returns `{ kind: 'record', fields: ['balance', 'paid'] }`.
 - **Destructuring** (0.23.0): `{ balance, paid } = y3` defines `balance = y3.balance` and `paid = y3.paid`. `{ balance: b } = y3` renames, and it works in blocks and function bodies too: `fn growth(s) { { balance, paid } = s; balance - paid }`. The fields of one call are computed once, however many of them are read.
 
-`with` and `new` are reserved words. Lists of numbers are [arrays](#arrays-0230); arrays of records are later work. See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
+`with` and `new` are reserved words. Lists of numbers are [arrays](#arrays-0230), and arrays can hold records too ([0.28.0](#arrays-of-records-0280)). See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
 
 ## Arrays (0.23.0)
 
@@ -314,7 +314,29 @@ yearly = for y in range(1, 5) do 12 * monthly * (1 + raise / 100) ^ (y - 1)
 
 **Hosts** (0.26.0): `session.get('xs')` returns `{ kind: 'array', items: [...] }`, evaluated when asked for, or an error result.
 
-Not yet: arrays of records or of arrays, records holding arrays, `==` on arrays and showing a whole array. See [docs/CALC-ARRAYS.md](docs/CALC-ARRAYS.md).
+Not yet: arrays of arrays, records holding arrays, and showing a whole array. See [docs/CALC-ARRAYS.md](docs/CALC-ARRAYS.md).
+
+### Arrays of records (0.28.0)
+
+An array can hold records, all with the same fields (#507):
+
+````markdown
+```calc
+input gb = 8 in 0..40
+plans = [{ fee: 10, included: 2, extra: 4 }, { fee: 20, included: 10, extra: 2 }]
+bills = for p in plans do p.fee + max(gb - p.included, 0) * p.extra
+cheapest = min(bills)
+```
+
+The second plan includes :value[plans[1].included] GB; the cheapest bill is :value[cheapest].
+````
+
+- **Make:** a literal of records, or a `for` whose body gives a record: `for s in starts do { start: s, drip: rate(s) }`. Every element has the same fields; another shape, or a number among records, is an error at that element. `[]` fits an array of any element type.
+- **Read:** `rows[i]` is a record and `rows[i].bal` its field; `for r in rows do r.bal` is a column, and `for r in rows if r.bal > 0 then r` keeps some records. `len(rows)` counts them. `sum`, `mean`, `min` and `max` need numbers, so on an array of records they are an error that suggests a column, such as `sum(for r in rows do r.bal)`. Fields stay lazy: one that is never read is never computed.
+- **Functions:** an array's element type is inferred, so `fn total(rows) sum(for r in rows do r.bal)` takes any records with a numeric `bal`, and `fn first(xs) xs[0]` returns a number or a record, whatever the array holds.
+- **Compare:** `==`, `!=` and `in` work on arrays of one element type (numbers too): lengths first, and arrays of different lengths are not equal without reading an element; then every element in order. Two arrays whose lengths are known from the text and differ give a warning ("always 0"). `{ fee: 20, included: 10, extra: 2 } in plans` finds a record.
+- **Hosts:** `session.get('plans')` returns `{ kind: 'array', element: 'record', items }`, with each record a frozen plain object of its fields, every field computed. A result has at most 100,000 numbers, records and fields (`MAX_HOST_ITEMS`); a field's error is the result and names its place (`plans[1].fee: …`).
+- **Not yet:** `fold` and `scan` over an array of records or with a record state, arrays of arrays and records holding arrays. See [docs/CALC-NESTED.md](docs/CALC-NESTED.md).
 
 ## Packages
 

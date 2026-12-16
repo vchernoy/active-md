@@ -1,6 +1,6 @@
 # active-md: design
 
-Status: **design intent, partly implemented** (packages at 0.27.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), the record result kind for hosts, phase 5 (0.22.0, #333), and vertical columns, stacked bars and `show=` on chart items (0.23.0, #364), the `if … then … else` form, expression function bodies, destructuring and the newline rule (0.23.0, #222, #356, #357, #361), arrays of numbers, phase 1 (0.23.0, [CALC-ARRAYS.md](CALC-ARRAYS.md), #376), line charts over generated rows, live values in chart titles and labels, the `plain` and `compact` number formats and the empty array `[]` (0.24.0, #365, #240, #144, #388), and `for` bodies that start with `{`, `if` or `for` and can leave an element out (0.25.0, #396).
+Status: **design intent, partly implemented** (packages at 0.27.0). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), the record result kind for hosts, phase 5 (0.22.0, #333), and vertical columns, stacked bars and `show=` on chart items (0.23.0, #364), the `if … then … else` form, expression function bodies, destructuring and the newline rule (0.23.0, #222, #356, #357, #361), arrays of numbers, phase 1 (0.23.0, [CALC-ARRAYS.md](CALC-ARRAYS.md), #376), line charts over generated rows, live values in chart titles and labels, the `plain` and `compact` number formats and the empty array `[]` (0.24.0, #365, #240, #144, #388), and `for` bodies that start with `{`, `if` or `for` and can leave an element out (0.25.0, #396), `fold`/`scan` and `in` (0.27.0, #451, #423), and arrays of records with numeric fields and array equality (0.28.0, [CALC-NESTED.md](CALC-NESTED.md) milestone 1, #507).
 Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, text, `int`) and missing values, function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists beyond arrays of numbers and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
@@ -193,8 +193,8 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
   `a in xs in ys` and `a == b in xs` are errors; write parentheses or `and`.
 - **Membership (0.27.0, #423):** `e in xs` is 1 when some element `x` of the array `xs` has `x == e`, otherwise 0;
   `e not in xs` is `not (e in xs)`. `e in []` is 0. It is defined entirely by `==`:
-  - *Run time:* the same comparison as `==`, element by element (`-0 in [0]` is 1; records, and later
-    arrays, compare structurally). The left side is evaluated first, then the array; each element compared
+  - *Run time:* the same comparison as `==`, element by element (`-0 in [0]` is 1; records compare structurally, and arrays
+    by length, then element by element, since 0.28.0). The left side is evaluated first, then the array; each element compared
     costs a step (plus the field comparisons for records), and the first match ends the comparisons. The
     whole array is built before any comparison, so an error in the left side or anywhere in the array
     is the result even when an earlier element matches (`1 in [1, [1, 2][5]]` is the index error).
@@ -202,8 +202,8 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
     expression already has a diagnostic, that original positioned error is kept without a cascading membership
     type error (#425). The
     left side is typed as one side of `==` against an element. Where the two types can never be equal
-    (a record or an array against an array of numbers today; records of different shapes once arrays hold
-    records) it is a positioned error at the `in`: `"in" compares a record { a } with an array of numbers;
+    (a record or an array against an array of numbers; a record of another shape than an array's records,
+    0.28.0) it is a positioned error at the `in`: `"in" compares a record { a } with an array of numbers;
     the types can never be equal`. Inside functions the message also lists known concrete record fields,
     or the fields an open parameter is already required to have (#425). It is never a silent 0 at run time.
   - *Typing, like a generic function:* `==` and `!=` type as `fn <T> equal(a: T, b: T)` and `in` as
@@ -258,7 +258,7 @@ A function may call itself only within its own clauses. Calls would be limited b
 
 ### 4.8 Lists (v2)
 
-**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (and `[]`, the empty array, since #388), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C then E` (a body that ends in an `if` without `else` leaves the element out, and `do` may be omitted before `{`, `if` or `for`; #396, 0.25.0), and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Since #406 (0.26.0): `xs[i]` from 0, arrays as function parameters, results and bodies, and `session.get` returning `{ kind: 'array', items }`. Not yet: arrays of records or arrays, records holding arrays, `==` on arrays and displaying an array. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1" and "Phase 2a".
+**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (and `[]`, the empty array, since #388), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C then E` (a body that ends in an `if` without `else` leaves the element out, and `do` may be omitted before `{`, `if` or `for`; #396, 0.25.0), and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Since #406 (0.26.0): `xs[i]` from 0, arrays as function parameters, results and bodies, and `session.get` returning `{ kind: 'array', items }`. Since #507 (0.28.0): arrays of records of one shape, `rows[i].f`, `for r in rows`, inferred element types in functions, and `==`/`!=`/`in` on arrays (lengths first, then each element). Not yet: arrays of arrays, records holding arrays, and displaying an array. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1" and "Phase 2a", and [CALC-NESTED.md](CALC-NESTED.md).
 
 ```calc
 prices = [12, 30, 7.5]
@@ -286,7 +286,7 @@ function, with no list value in calc. When lists land, these controls also take 
 
 How arrays of mixed types, and lambdas applied to each element, can be type-checked without annotations is researched in [CALC-ARRAYS.md](CALC-ARRAYS.md) (#108).
 
-Arrays of records, arrays of arrays and records holding arrays, with one element type per array, are designed in [CALC-NESTED.md](CALC-NESTED.md) (#492, for review).
+Arrays of records, arrays of arrays and records holding arrays, with one element type per array, are designed in [CALC-NESTED.md](CALC-NESTED.md) (#492); milestone 1, arrays of records, is implemented in 0.28.0 (#507).
 
 #### Array inputs (#86, phase 1)
 
@@ -323,8 +323,8 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
 - **Formulas.** An array input is read like any document array: `len`, `sum`, `mean`, `min`, `max`, a `for` source
   or an `if` branch, and a whole array where a number is needed is a positioned error. Membership is `v in extras`
   (§4.4, #423); the older idiom `sum(for x in extras do x == v)` also works and is exactly 1 or 0, since members
-  are distinct. Equality of two selections
-  (`==` on arrays) is not in phase 1; compare `len`, `sum` or memberships.
+  are distinct. Two selections can be
+  compared with `==` since 0.28.0 (#507): the same members, since values are canonical.
 - **Program.** `Program.arrayInputs` lists them (name, canonical default, optional range, span). Each is in `names`
   with kind `'array'` and index -1, and in `arrays`, as a read of the input. It is never in `inputs` or
   `definitions`, so code that walks numeric inputs is unchanged. Readers depend on the input's name: a change

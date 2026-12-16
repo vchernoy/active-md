@@ -154,6 +154,8 @@ describe('record arrays: equality and membership', () => {
       .toEqual([num(1), num(0), num(1), num(0)]);
     expect(v('{ age: 19, bal: 110 } in rows', ROWS)).toEqual(num(1));
     expect(v('{ age: 19, bal: 111 } not in rows', ROWS)).toEqual(num(1));
+    // [] takes the left side's type.
+    expect([v('{ a: 1 } in []'), v('{ a: 1 } not in []')]).toEqual([num(0), num(1)]);
     expect(v('has([{ a: 1 }, { a: 2 }])', 'fn has(rows) { a: 2 } in rows')).toEqual(num(1));
     expect(v('same(rows, rows)', `${ROWS}\nfn same(a, b) a == b`)).toEqual(num(1));
   });

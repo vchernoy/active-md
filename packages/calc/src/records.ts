@@ -352,7 +352,10 @@ function hasSkip(e: Expr): boolean {
 function membership(e: Extract<Expr, { kind: 'bin' }>, left: Resolved, right: Resolved, fail: (message: string, span?: Span) => Resolved, operand: (r: Resolved) => Expr): Resolved {
   if (right.t === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: right.expr } };
   if (right.t !== 'array') return fail(`in needs an array on the right, such as [1, 2, 3] or a checkbox group's input; this is ${typeName(right)}`, right.t === 'record' ? right.span : right.expr.span);
-  const element = elementOf(right);
+  // `[]` holds no elements of any type, so it takes the left side's (#507): `{ a: 1 } in []` is 0.
+  const element = !right.rows && isEmptyArray(right.expr) && left.t === 'record'
+    ? { t: 'record' as const, shape: left.shape, form: { k: 'expr' as const, expr: right.expr }, span: right.expr.span }
+    : elementOf(right);
   if (left.t === 'array') return fail(`"in" compares ${typeName(left)} with an array of ${typeName(element, true)}; the types can never be equal`);
   const check = equality(left, element);
   if (check.k === 'unknown' || left.t === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: right.expr } };

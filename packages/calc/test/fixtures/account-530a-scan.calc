@@ -1,0 +1,91 @@
+input planMode = 0 in 0..1
+input age = 0 in 0..18
+input annual = 5000 in 0..5000
+input years = 18 in 0..18
+input growth = 10 in -20..25
+input balance = 0 in 0..1000000
+input basis = 0 in 0..1000000
+input start = 18 in 18..57
+input mode = 2 in 0..2
+input term = 3 in 1..40
+input job = 18 in 18..57
+input salary = 10000 in 0..1000000
+input raise = 0 in -10..50
+input raise_years = 3 in 0..15
+input parent_support = 30000 in 0..1000000
+input own_support = 10000 in 0..1000000
+input other_support = 0 in 0..1000000
+input student_from = 18 in 18..24
+input student_to = 22 in 18..23
+input is_student = 1 in 0..1
+input dependency = 0 in 0..2
+input resident = 1 in 0..1
+input alive = 1 in 0..1
+input parent_income = 400000 in 0..5000000
+input filing = 1 in 0..3
+input child_cap = 24 in 0..37
+input parent_cap = 24 in 0..37
+g=1+growth/100
+gi=if(g<1,1/(1-g),0)
+yearsTo18 = 18 - round(age)
+// The quick projection always contributes until age 18. The Roth plan can stop contributions earlier.
+fn balanceAt18(initial, contribution, factor, count, horizon) {
+  initial * factor^horizon + if(factor == 1, contribution * count, contribution * (factor^count - 1) / (factor - 1) * factor^(horizon - count))
+}
+quickPaid = annual * yearsTo18
+quickBalance = balanceAt18(balance, annual, g, yearsTo18, yearsTo18)
+quickInvestmentResult = quickBalance - balance - quickPaid
+n=min(round(years),yearsTo18)
+paid=annual*n
+opening_basis=basis+paid
+opening=balanceAt18(balance, annual, g, n, yearsTo18)
+first=round(start)
+last=first+round(term)-1
+support=parent_support+own_support+other_support
+// 2026 federal brackets: the rates, and where each rate after the first starts
+rates = [10, 12, 22, 24, 32, 35, 37]
+single = [12400, 50400, 105700, 201775, 256225, 640600]
+parent = if filing == 1 then [24800, 100800, 211400, 403550, 512450, 768700]
+  else if filing == 2 then [17700, 67450, 105700, 201750, 256200, 640600]
+  else if filing == 3 then [12400, 50400, 105700, 201775, 256225, 384350]
+  else single
+// Each bracket as a record: income from lo to hi is taxed at rate %
+fn brackets(t) for i in range(0, 6) do { lo: if i == 0 then 0 else t[i - 1], hi: if i == 6 then 1e20 else t[i], rate: rates[i] }
+singleBr = brackets(single)
+parentBr = brackets(parent)
+// Top of the chosen bracket: 0% means nothing, 37% means no limit
+fn capLimit(cap, br) if cap <= 0 then 0 else if cap > 35 then 1e20 else min(for b in br if b.rate >= cap then b.hi)
+// Federal income tax on taxable income x: the part of x inside each bracket, at that bracket's rate
+fn tax(x, br) sum(for b in br do max(0, min(x, b.hi) - b.lo) * b.rate / 100)
+// Extra tax when kiddie income j is taxed at the parent's rate: the part of j above parent_income inside each bracket
+fn parentTax(j) sum(for b in parentBr do max(0, min(parent_income + j, b.hi) - max(parent_income, b.lo)) * b.rate / 100)
+child_limit = capLimit(child_cap, singleBr)
+parent_head = max(0, capLimit(parent_cap, parentBr) - parent_income)
+fn wage(age) { if(age<round(job),0,salary*(1+raise/100)^min(round(raise_years),age-round(job))) }
+// Conversion for the year: everything, an even split, or as much as stays tax-free
+fn conversion(age, b, a, w, ded, k) {
+  h = min(max(0,child_limit+ded-w),if(k,max(2700+parent_head,ded-w+parent_head),1e20))
+  q = b*g-a+h*(g-1)
+  if(age<first or b<0.005,0,mode==0,b,mode==1,b/max(1,last-age+1),b-a<=h,b,min(b,max((a-b*g)*gi,2*h*b*g/max(1e-9,q+sqrt(abs(q*q-4*(g-1)*h*b*g))))))
+}
+// One year of the plan, from the balance b and basis a at the start of the year
+fn year(age, b, a, total, done) {
+  w = wage(age)
+  student = age == 18 or (is_student and age>=round(student_from) and age<=round(student_to))
+  d = if(dependency==0, resident and student and own_support<=support/2, dependency==1)
+  k = alive and student and w<=support/2
+  ded = if(d, min(16100, max(1350, w+450)), 16100)
+  c = conversion(age, b, a, w, ded, k)
+  u = c * if(c>0, max(0, 1-a/((b-c)*g+c)), 0)
+  x = max(0, w+u-ded)
+  j = if(k, min(x, max(0, u-2700)), 0)
+  t = if(u==0, 0, max(tax(x, singleBr), tax(x-j, singleBr)+parentTax(j)) - tax(max(0, w-ded), singleBr))
+  { age: age, w: w, d: d, j: j, ded: ded, b: b, a: a, c: c, u: u, t: t, total: total+t,
+    done: if(done>0, done, opening>=0.005 and b-c<0.005, age, 0) }
+}
+fn nextYear(y) { year(y.age+1, if(y.b-y.c<0.005, 0, (y.b-y.c)*g), max(0, y.a-(y.c-y.u)), y.total, y.done) }
+y18 = year(18, opening, opening_basis, 0, 0)
+// Ages 19–57, one record per year (CALC-NESTED milestone 2)
+path = scan y = y18 for age in range(19, 57) do nextYear(y)
+y57 = path[len(path) - 1]
+remaining = max(0, (y57.b-y57.c)*g)

@@ -260,14 +260,35 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
     case 'loop': {
       // fold/scan (#451): the state starts at the initial value; each element's body gives the next
       // state. Each element binds the state and the element in a frame of their own.
-      let state = num(ev(expr.init), expr.init);
+      // The state is a number or a record (CALC-NESTED milestone 2, #482); the type checker keeps
+      // it the same type at every step and keeps arrays out.
+      // A record state is strict: every field is evaluated before the next step, so a long loop
+      // never builds a chain of unevaluated fields that each read the state before (its depth
+      // would grow with the number of steps), and an error in any field is the loop's error.
+      const strict = (r: RecordValue, path: string): void => {
+        for (const field of r.names()) {
+          let fv: Value;
+          try { fv = force(r.cell(field)!, lookup, budget); }
+          catch (e) {
+            if (!(e instanceof EvalError) || path) throw e;
+            throw new EvalError({ ...e.result, message: `the state of ${expr.mode}, field ${field}: ${e.result.message}` }, e.inFunction);
+          }
+          if (typeof fv !== 'number' && !isArray(fv)) strict(fv, `${path}${field}.`);
+        }
+      };
+      const stateOf = (v: Value, at: Expr): Value => {
+        if (isArray(v)) throw new EvalError({ kind: 'error', message: `the state of ${expr.mode} is a number or a record; this is an array`, span: at.span });
+        if (typeof v !== 'number') strict(v, '');
+        return v;
+      };
+      let state = stateOf(value(expr.init), expr.init);
       const source = numbers(value(expr.over), expr.over);
-      const out: number[] = [];
+      const out: Value[] = [];
       const defs = new Map<string, Expr>([[expr.state, expr.init], [expr.name, expr.over]]);
       for (const item of source) {
         budget.step();
-        const each: Frame = { defs, values: new Map([[expr.state, state], [expr.name, item]]), ...(frame ? { parent: frame } : {}) };
-        state = num(evalExpr(expr.body, lookup, budget, each), expr.body);
+        const each: Frame = { defs, values: new Map<string, Value>([[expr.state, state], [expr.name, item]]), ...(frame ? { parent: frame } : {}) };
+        state = stateOf(evalExpr(expr.body, lookup, budget, each), expr.body);
         if (expr.mode === 'scan') out.push(state);
       }
       return expr.mode === 'scan' ? array(out, expr) : state;

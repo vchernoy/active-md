@@ -627,10 +627,21 @@ function resolve(e: Expr, cx: Context): Resolved {
       return { t: 'array', expr: { ...e, source: from, ...(filter ? { filter } : {}), body: value }, ...(body.t === 'record' ? { rows: body.shape } : {}) };
     }
     case 'loop': {
-      // fold/scan (#451): a number state over an array of numbers.
-      const state = (r: Resolved): string | undefined => r.t === 'array' || r.t === 'record' ? `the state of ${e.mode} is a number in this version; this is ${r.t === 'array' ? 'an array' : 'a record'}` : undefined;
+      // fold/scan (#451) over an array of numbers. The state is a number, or a record with the same
+      // shape at every step (CALC-NESTED milestone 2, #482).
       const first = resolve(e.init, cx);
-      const init = numeric(first, cx, state(first));
+      let shape: Shape | undefined;
+      let init: Expr;
+      if (first.t === 'record') {
+        if (leaves(first.shape) > MAX_LEAVES) {
+          cx.problems.push({ severity: 'error', span: e.init.span, message: `this record has ${leaves(first.shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})` });
+          return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        }
+        shape = first.shape;
+        init = toExpr(first);
+      } else init = numeric(first, cx, first.t === 'array' ? `the state of ${e.mode} is a number or a record; this is an array` : undefined);
+      const state = (r: Resolved): string | undefined => r.t === 'array' ? `each step of ${e.mode} gives the next state, a ${shape ? `record { ${fieldList(shape)} }` : 'number'}; this is an array`
+        : r.t === 'record' ? `each step of ${e.mode} gives the next state, a number like the initial value; this is a record { ${fieldList(r.shape)} }` : undefined;
       const source = resolve(e.over, cx);
       let from: Expr = source.t === 'record' ? { kind: 'num', value: 0, span: e.over.span } : source.expr;
       if (source.t !== 'array' && source.t !== 'unknown') {
@@ -643,11 +654,22 @@ function resolve(e: Expr, cx: Context): Resolved {
         from = { kind: 'num', value: 0, span: e.over.span };
       }
       // An element of a record array (reported above) is left open, so its uses report nothing more.
-      cx.layers.push({ vars: new Map<string, Type>([[e.state, 'number'], [e.name, source.t === 'array' && source.rows ? 'unknown' : 'number']]) });
+      // A record state is a run-time record, like a `for` element: its fields are read at run time.
+      cx.layers.push({ vars: new Map<string, Type>([[e.state, shape ?? 'number'], [e.name, source.t === 'array' && source.rows ? 'unknown' : 'number']]), runtime: true });
       const step = resolve(e.body, cx);
-      const body = numeric(step, cx, state(step));
       cx.layers.pop();
-      return { t: e.mode === 'scan' ? 'array' : 'number', expr: { ...e, init, over: from, body } };
+      let body: Expr;
+      if (shape && step.t === 'record') {
+        const why = sameShape(shape, step.shape);
+        if (why) cx.problems.push({ severity: 'error', span: e.body.span, message: `each step of ${e.mode} gives the next state, a record with the initial value's fields: { ${fieldList(shape)} } and this step's { ${fieldList(step.shape)} }; ${why}` });
+        body = toExpr(step);
+      } else if (shape && step.t !== 'unknown') {
+        cx.problems.push({ severity: 'error', span: e.body.span, message: state(step) ?? `each step of ${e.mode} gives the next state, a record { ${fieldList(shape)} } like the initial value; this is a number` });
+        body = init;
+      } else body = shape ? (step as Extract<Resolved, { t: 'number' | 'unknown' }>).expr : numeric(step, cx, state(step));
+      const expr: Expr = { ...e, init, over: from, body };
+      if (!shape) return { t: e.mode === 'scan' ? 'array' : 'number', expr };
+      return e.mode === 'scan' ? { t: 'array', expr, rows: shape } : { t: 'record', shape, form: { k: 'expr', expr }, span: e.span };
     }
     case 'field': {
       const of = resolve(e.of, cx);

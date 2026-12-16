@@ -95,9 +95,11 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
 
 ### Types (this slice)
 
-- The initial value, the state, the element and the body are **numbers**. A record or array
-  initial value or body is a positioned error that says so ("fold's state is a number in this
-  version").
+- The element is a **number**. The initial value, the state and the body are numbers, or, since
+  #482 (CALC-NESTED milestone 2), records with the same fields: the body must give the initial
+  value's type, and an array state is a positioned error. A record state is strict: every field of
+  each state is evaluated before the next step, so a long loop never builds a chain of pending
+  fields, and an error in any field is the loop's error.
 - The source is an array of numbers, as for `for`.
 - `fold` is a number, `scan` an array of numbers. Both work wherever a number or an array works
   today: document definitions, block locals, function bodies, `if` branches, `:value`, charts.

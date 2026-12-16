@@ -110,9 +110,10 @@ describe('loops: scope', () => {
 
 describe('loops: types', () => {
   it('needs a number initial value and step, and an array source', () => {
-    expect(onlyError('v = fold s = [1] for x in [1] do s')).toEqual({ message: 'the state of fold is a number in this version; this is an array', line: 1, column: 14 });
-    expect(onlyError('v = fold s = { a: 1 } for x in [1] do 1')).toEqual({ message: 'the state of fold is a number in this version; this is a record', line: 1, column: 14 });
-    expect(onlyError('v = len(scan s = 0 for x in [1] do [x])')).toEqual({ message: 'the state of scan is a number in this version; this is an array', line: 1, column: 36 });
+    expect(onlyError('v = fold s = [1] for x in [1] do s')).toEqual({ message: 'the state of fold is a number or a record; this is an array', line: 1, column: 14 });
+    // A record state is supported since #482; its step must give the same record (loop-records.test.ts).
+    expect(onlyError('v = fold s = { a: 1 } for x in [1] do 1')).toEqual({ message: 'each step of fold gives the next state, a record { a } like the initial value; this is a number', line: 1, column: 39 });
+    expect(onlyError('v = len(scan s = 0 for x in [1] do [x])')).toEqual({ message: 'each step of scan gives the next state, a number; this is an array', line: 1, column: 36 });
     expect(onlyError('v = fold s = 0 for x in 5 do s + x')).toEqual({ message: 'fold needs an array after "in", such as [1, 2, 3] or range(1, 10); this is a number', line: 1, column: 25 });
     expect(onlyError('v = len(scan s = 0 for x in 5 do s + x)')).toMatchObject({ message: expect.stringMatching(/^scan needs an array after "in"/) });
     // A fold is a number; a scan is an array.
@@ -121,8 +122,8 @@ describe('loops: types', () => {
   });
 
   it('checks types in function bodies too', () => {
-    expect(errors(program('fn f(xs) fold s = [1] for x in xs do s')).map(d => d.message)).toEqual(['the state of fold is a number in this version; this is an array']);
-    expect(errors(program('fn f(xs) fold s = 0 for x in xs do [s]')).map(d => d.message)).toEqual(['the state of fold is a number in this version; this is an array']);
+    expect(errors(program('fn f(xs) fold s = [1] for x in xs do s')).map(d => d.message)).toEqual(['the state of fold is a number or a record; this is an array']);
+    expect(errors(program('fn f(xs) fold s = 0 for x in xs do [s]')).map(d => d.message)).toEqual(['each step of fold gives the next state, a number like the initial value; this is an array']);
     expect(errors(program('fn f(n) fold s = 0 for x in n do s + x\nv = f(3)')).length).toBeGreaterThan(0);
   });
 

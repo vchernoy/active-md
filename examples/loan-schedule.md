@@ -18,7 +18,7 @@ fn month(s) {
   pay = if(owed - (payment + extra) < 0.005, owed, payment + extra)
   s with { balance: owed - pay, paid: s.paid + pay, interest: s.interest + owed - s.balance }
 }
-fn months12(s) month(month(month(month(month(month(month(month(month(month(month(month(s))))))))))))
+fn months12(s) fold m = s for i in range(1, 12) do month(m)
 // One year of payments, from the balance at the end of the year before.
 fn yearAfter(s) months12(s with { year: s.year + 1, paid: 0, interest: 0 })
 loan = { year: 0, balance: amount, paid: 0, interest: 0 }
@@ -55,8 +55,9 @@ each extra dollar goes straight to the loan, so less interest is charged on what
 
 :::tip[How it works]
 `loan` is the loan before the first payment, as a record. `fn yearAfter(s)` takes the record at the
-end of one year and returns the next year's: twelve calls of `month`, which adds a month's interest
-and takes off a payment. The table and the chart start from the first year (`from="yearAfter(loan)"`),
+end of one year and returns the next year's: `months12` folds `month` over the twelve months
+(`fold m = s for i in range(1, 12) do month(m)`, with the record as the state), and each `month` adds
+a month's interest and takes off a payment. The table and the chart start from the first year (`from="yearAfter(loan)"`),
 make each next year from the row before (`next="yearAfter(row)"`), and stop with the year whose
 balance reaches 0 (`until="row.balance <= 0"`). `limit=40` caps them at the longest term.
 :::

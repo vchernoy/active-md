@@ -2,7 +2,9 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.29.0
+
+- **Record state for loops.** `fold` and `scan` can carry a record, the same fields at every step (CALC-NESTED milestone 2, #482): `scan` gives an array of records and `fold` the final record, also in functions. `[]` keeps its open element type through names and function results (#513). The `loan-schedule` example folds its twelve months. The entries below give the details.
 
 - Calc: preserve the unresolved element type of `[]` through bindings and generic function results, so empty aliases fit record-array parameters and branches. Typed numeric or record empty arrays keep their element constraints (#512).
 

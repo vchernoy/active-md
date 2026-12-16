@@ -178,6 +178,16 @@ describe('record state in functions', () => {
     expect(onlyError('fn bad(s) scan y = s for i in [1] do { a: 1 }\nt = bad({ b: 1 })').message).toBe('argument 1 of bad has no field "a"');
   });
 
+  it('counts a state type with shared subtypes once per subtype (#514 review)', () => {
+    // d doubles the type at each level: expanded, 40 levels would be 2^40 fields to walk.
+    let t = '{ x: 1 }';
+    for (let i = 0; i < 40; i++) t = `d(${t})`;
+    const started = performance.now();
+    const p = program(`fn d(r) { a: r, b: r }\nfn f(n) fold y = ${t} for i in range(1, n) do y\nv = 1`);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(p.diagnostics).toEqual([]);
+  });
+
   it('keeps arrays out of the state through a call', () => {
     expect(errors(program('fn bad(xs) fold y = xs for i in [1] do y\nt = len(bad([1, 2]))'))).toHaveLength(1);
   });

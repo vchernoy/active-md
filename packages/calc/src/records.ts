@@ -24,13 +24,6 @@ export const MAX_RESOLVED_NODES = 100_000;
  */
 export const MAX_LEAVES = 2000;
 const leafCounts = new WeakMap<Shape, number>();
-/** Every field of a shape, nested records and their fields included: what copying a record state costs (#482). */
-export function copied(shape: Shape): number {
-  let n = 0;
-  for (const t of shape.values()) n += 1 + (t instanceof Map ? copied(t) : 0);
-  return n;
-}
-
 export function leaves(shape: Shape): number {
   let n = leafCounts.get(shape);
   if (n === undefined) {
@@ -682,7 +675,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         cx.problems.push({ severity: 'error', span: e.body.span, message: state(step) ?? `each step of ${e.mode} gives the next state, a record { ${fieldList(shape)} } like the initial value; this is a number` });
         body = init;
       } else body = shape ? (step as Extract<Resolved, { t: 'number' | 'unknown' }>).expr : numeric(step, cx, state(step));
-      const expr: Expr = { ...e, init, over: from, body, ...(shape ? { stateFields: copied(shape) } : {}) };
+      // Copying a record state costs a step per field, nested ones included: as many as `==` compares (memoized per shape).
+      const expr: Expr = { ...e, init, over: from, body, ...(shape ? { stateFields: comparisons(shape) } : {}) };
       if (!shape) return { t: e.mode === 'scan' ? 'array' : 'number', expr };
       // A document record's fields are separate definitions that each read this fold: `shared` lets
       // them compute it once per pass (the simplifier's copies keep the same object).

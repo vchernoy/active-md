@@ -725,13 +725,21 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     }
     if (problems.length) return { body: w.e, problems };
     // Its record shape depends on the call, so the number of field comparisons isn't known here.
-    // What copying each record state costs (#482): known from a closed type, otherwise only at the call.
+    // What copying each record state costs (#482): known from a closed type, otherwise only at the
+    // call. Types share subtypes, so each record type is counted once (its expanded count can be
+    // exponential in its depth); past MAX_SAFE_INTEGER it is Infinity.
+    const counted = new Map<T, number>();
     const fieldsOf = (t: T, depth = 0): number => {
       const p = store.prune(t);
       if (p.k === 'num') return 0;
       if (p.k !== 'rec' || depth > MAX_TYPE_DEPTH) return Infinity;
-      let n = 0;
-      for (const f of p.fields.values()) n += 1 + fieldsOf(f, depth + 1);
+      let n = counted.get(p);
+      if (n === undefined) {
+        n = 0;
+        for (const f of p.fields.values()) n += 1 + fieldsOf(f, depth + 1);
+        if (n > Number.MAX_SAFE_INTEGER) n = Infinity;
+        counted.set(p, n);
+      }
       return n;
     };
     for (const st of states) { const f = fieldsOf(st.t); if (f) st.node.stateFields = f; }

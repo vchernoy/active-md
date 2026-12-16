@@ -154,6 +154,8 @@ describe('record arrays: constraints that flow through calls', () => {
     const minOf = 'fn f(xs) min(xs)';
     expect(onlyError(`rows = [{ a: 1, b: 2 }]\n${minOf}\nm = f(rows)`)).toEqual({ message: 'f takes min or max of this array, which holds records { a, b }; pass a column, such as for r in … do r.a', line: 3, column: 7 });
     expect([v('f([3, 1])', minOf), v('f(4)', minOf)]).toEqual([num(1), num(4)]);
+    // A wrapper that also reads fields of the same elements.
+    expect(onlyError(`${minOf}\nfn total(xs) f(xs) + sum(for r in xs do r.a)`)).toMatchObject({ message: 'f takes min or max of this array, so its elements must be numbers: an element is used as a record with "a", but a number is needed', line: 2, column: 16 });
     // Through another function, too.
     expect(onlyError(`rows = [{ a: 1 }]\n${minOf}\nfn g(ys) f(ys)\nm = g(rows)`)).toMatchObject({ message: expect.stringContaining('g takes min or max of this array'), line: 4, column: 7 });
   });

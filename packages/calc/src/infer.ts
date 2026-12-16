@@ -237,7 +237,11 @@ function callConstraints(store: Store, fn: string, sig: Signature, inst: { param
     const of = store.prune(p.of);
     const index = indexOf(v!);
     if (of.k === 'rec') out.push({ ...(index !== undefined ? { index } : {}), message: `${fn} takes min or max of this array, which holds records { ${[...of.fields.keys()].join(', ')} }; pass a column, such as for r in … do r.${of.fields.keys().next().value as string}` });
-    else unify(store, NUM, p.of);
+    else {
+      // An element still open may need fields (it is read as a record elsewhere): then it can't be a number.
+      const why = unify(store, NUM, p.of);
+      if (why) out.push({ ...(index !== undefined ? { index } : {}), message: `${fn} takes min or max of this array, so its elements must be numbers: an element ${why}` });
+    }
   }
   return out;
 }

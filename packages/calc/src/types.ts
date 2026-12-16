@@ -99,7 +99,12 @@ export type SigType =
   | { k: 'var'; id: number; needs: ReadonlyMap<string, SigType> };
 
 /** A function's inferred signature (#316): checked at every call with fresh copies of its vars. */
-export type Signature = { params: readonly SigType[]; result: SigType };
+/**
+ * `elements`: ids of variables that become elements of an array the body makes, so they can't be
+ * arrays (#507: arrays of arrays come later). `numbers`: ids of variables passed alone to `min` or
+ * `max`: a number, or an array that holds numbers.
+ */
+export type Signature = { params: readonly SigType[]; result: SigType; elements?: readonly number[]; numbers?: readonly number[] };
 
 export type UserFunction = {
   name: string;

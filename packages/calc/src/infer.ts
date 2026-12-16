@@ -191,7 +191,7 @@ function toSig(store: Store, t: T, ids = new Map<number, number>(), memo = new M
 }
 
 /** Fresh copies of a signature's variables in `store`. */
-function instantiate(store: Store, sig: Signature): { params: T[]; result: T } {
+function instantiate(store: Store, sig: Signature): { params: T[]; result: T; vars: Map<number, T> } {
   const vars = new Map<number, T>();
   const memo = new Map<SigType, T>();
   const go = (s: SigType): T => {
@@ -215,7 +215,31 @@ function instantiate(store: Store, sig: Signature): { params: T[]; result: T } {
     }
     return v;
   };
-  return { params: sig.params.map(go), result: go(sig.result) };
+  return { params: sig.params.map(go), result: go(sig.result), vars };
+}
+
+/**
+ * What a call must still satisfy once its arguments are unified (#507): a variable that becomes an
+ * array element is not an array, and one passed alone to min/max holds numbers if it is an array.
+ * Returns a message per failure, with the argument it came from when one carries it.
+ */
+function callConstraints(store: Store, fn: string, sig: Signature, inst: { params: T[]; vars: Map<number, T> }): { index?: number; message: string }[] {
+  const out: { index?: number; message: string }[] = [];
+  const indexOf = (t: T): number | undefined => { const p = store.prune(t); const i = inst.params.findIndex(q => store.prune(q) === p); return i >= 0 ? i : undefined; };
+  for (const id of sig.elements ?? []) {
+    const v = inst.vars.get(id);
+    if (v && store.prune(v).k === 'arr') { const index = indexOf(v); out.push({ ...(index !== undefined ? { index } : {}), message: `${fn} would put this array inside an array; ${NESTED_ARRAY}` }); }
+  }
+  for (const id of sig.numbers ?? []) {
+    const v = inst.vars.get(id);
+    const p = v && store.prune(v);
+    if (!p || p.k !== 'arr') continue;
+    const of = store.prune(p.of);
+    const index = indexOf(v!);
+    if (of.k === 'rec') out.push({ ...(index !== undefined ? { index } : {}), message: `${fn} takes min or max of this array, which holds records { ${[...of.fields.keys()].join(', ')} }; pass a column, such as for r in … do r.${of.fields.keys().next().value as string}` });
+    else unify(store, NUM, p.of);
+  }
+  return out;
 }
 
 /** A resolver shape as a store type; a field left open by an error elsewhere is a fresh variable. */
@@ -248,6 +272,8 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
   if (t.k === 'arr') {
     // An element type still open is `[]`'s, which fits any array: an array of numbers (#507).
     const of = store.prune(t.of);
+    // An open element that needs fields is a record of a shape the call doesn't fix: leave it open.
+    if (of.k === 'var' && store.needs.get(of.id)?.size) return 'unknown';
     if (of.k !== 'rec') return of.k === 'arr' ? 'unknown' : 'array';
     const rows = toType(store, of, memo, depth + 1);
     return typeof rows === 'object' && rows instanceof Map ? { rows } : 'unknown';
@@ -299,7 +325,8 @@ const fieldHoldsArray = (name: string): string => `a record field can't hold an 
  */
 export function checkCall(fn: string, sig: Signature, args: readonly (Type | 'empty')[]): { result: Type; problems: { index?: number; message: string }[] } {
   const store = new Store();
-  const { params, result } = instantiate(store, sig);
+  const inst = instantiate(store, sig);
+  const { params, result } = inst;
   const problems: { index?: number; message: string }[] = [];
   try {
     params.forEach((p, i) => {
@@ -309,6 +336,7 @@ export function checkCall(fn: string, sig: Signature, args: readonly (Type | 'em
       const why = unify(store, p, arg === 'empty' ? { k: 'arr', of: store.fresh() } : fromType(store, arg));
       if (why) problems.push({ index: i, message: `argument ${i + 1} of ${fn} ${why}` });
     });
+    if (!problems.length) problems.push(...callConstraints(store, fn, sig, inst));
     const held = problems.length ? undefined : unsupported(store, result);
     if (held) problems.push({ message: RECORD_OF_ARRAYS(fn, held) });
     return { result: problems.length ? 'unknown' : toType(store, result), problems };
@@ -377,6 +405,10 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   };
   /** Arrays made in the body (literals, for, scan), checked once types are known: none may hold arrays (#507). */
   const made: { t: T; span: Span; items?: { t: T; span: Span }[] }[] = [];
+  /** Types that become array elements through calls, and arguments of min/max of one value whose type is open (#507). */
+  const elementTypes: { t: T; span: Span }[] = [];
+  const minMax: { t: T; at: Expr; fn: string; call?: true }[] = [];
+  const calls: { fn: string; sig: Signature; inst: ReturnType<typeof instantiate>; span: Span; args: Expr[] }[] = [];
   /** Record fields typed in the body, checked once types are known: none may hold an array (#406). */
   const fieldTypes: { name: string; t: T; span: Span }[] = [];
   const lookup = (n: string): T | null | undefined => {
@@ -507,6 +539,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           const ot = store.prune(only.t);
           if (ot.k === 'rec' || (ot.k === 'var' && store.needs.get(ot.id)?.size)) fail(e.args[0]!.span, `${what(e.args[0]!)} is a record; ${e.fn} takes a number or an array`);
           else if (ot.k === 'arr') return { t: NUM, e: { ...e, args: [numbers({ e: only.e, of: ot.of }, e.args[0]!, e.fn)] } };
+          else if (ot.k === 'var') minMax.push({ t: only.t, at: e.args[0]!, fn: e.fn });
           return { t: NUM, e: { ...e, args: [only.e] } };
         }
         const walked = e.args.map(walk);
@@ -520,6 +553,9 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         });
         const held = unsupported(store, inst.result);
         if (held) fail(e.span, RECORD_OF_ARRAYS(e.fn, held));
+        calls.push({ fn: e.fn, sig, inst, span: e.span, args: e.args });
+        for (const id of sig.elements ?? []) { const v = inst.vars.get(id); if (v) elementTypes.push({ t: v, span: e.span }); }
+        for (const id of sig.numbers ?? []) { const v = inst.vars.get(id); if (v) minMax.push({ t: v, at: e, fn: e.fn, call: true }); }
         return { t: inst.result, e: { ...e, args: walked.map(w => w.e) } };
       }
       case 'block': {
@@ -641,7 +677,23 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
       } else comparisons.push(m);
     }
     for (const f of fieldTypes) if (store.prune(f.t).k === 'arr') fail(f.span, fieldHoldsArray(f.name));
-    for (const m of made) if (unsupported(store, m.t) === 'nested') fail((m.items?.find(i => store.prune(i.t).k === 'arr') ?? m).span, NESTED_ARRAY);
+    for (const m of made) {
+      if (unsupported(store, m.t) === 'nested') fail((m.items?.find(i => store.prune(i.t).k === 'arr') ?? m).span, NESTED_ARRAY);
+      else elementTypes.push({ t: (m.t as Extract<T, { k: 'arr' }>).of, span: m.span });
+    }
+    // Through calls: an argument that would become an array element, or min/max of an array of records.
+    const elementVars = new Set<number>(), numberVars = new Set<number>();
+    for (const x of elementTypes) {
+      const p = store.prune(x.t);
+      if (p.k === 'var') elementVars.add(p.id);
+    }
+    for (const c of calls) for (const p of callConstraints(store, c.fn, c.sig, c.inst)) fail(p.index !== undefined ? c.args[p.index]!.span : c.span, p.message);
+    for (const m of minMax) {
+      const p = store.prune(m.t);
+      if (p.k === 'var') { numberVars.add(p.id); continue; }
+      // A call's own constraints were checked above; min/max written in this body is checked here.
+      if (p.k === 'arr' && !m.call) numbers({ e: m.at, of: p.of }, m.at, m.fn);
+    }
     if (problems.length) return { body: w.e, problems };
     // Its record shape depends on the call, so the number of field comparisons isn't known here.
     for (const c of comparisons) {
@@ -657,7 +709,12 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     }
     const sigIds = new Map<number, number>();
     const memo = new Map<T, SigType>();
-    return { signature: { params: paramTypes.map(p => toSig(store, p, sigIds, memo)), result: toSig(store, w.t, sigIds, memo) }, body: w.e, problems };
+    const params = paramTypes.map(p => toSig(store, p, sigIds, memo));
+    const result = toSig(store, w.t, sigIds, memo);
+    // Only variables the signature shows can be constrained at a call.
+    const ids = (vars: Set<number>): number[] => [...vars].flatMap(v => (sigIds.has(v) ? [sigIds.get(v)!] : []));
+    const elements = ids(elementVars), numbered = ids(numberVars);
+    return { signature: { params, result, ...(elements.length ? { elements } : {}), ...(numbered.length ? { numbers: numbered } : {}) }, body: w.e, problems };
   } catch (e) {
     if (!(e instanceof TooLarge)) throw e;
     return { body, problems: [{ severity: 'error', span: at, message: `the types in ${name} are too large (${LIMIT_MESSAGE})` }] };

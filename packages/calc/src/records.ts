@@ -416,7 +416,9 @@ function resolve(e: Expr, cx: Context): Resolved {
         if (check.k === 'arrays') {
           // Arrays compare by length, then element by element (#507). Lengths known from the text that
           // differ make the result always 0: almost always a mistake, so say so (the result is still right).
-          const l = literalLength(operand(left), cx.lengths), r = literalLength(operand(right), cx.lengths);
+          // A block local or loop name that shadows a document array is not that array.
+          const lengths = (name: string): number | undefined => (cx.layers.some(layer => layer.vars.has(name) || layer.declared?.has(name)) ? undefined : cx.lengths?.(name));
+          const l = literalLength(operand(left), lengths), r = literalLength(operand(right), lengths);
           if (l !== undefined && r !== undefined && l !== r)
             cx.warnings.push({ severity: 'warning', span: e.span, message: `always ${e.op === '==' ? 0 : 1}: ${describe(e.left) ?? 'the left side'} has ${l} element${l === 1 ? '' : 's'}, ${describe(e.right) ?? 'the right side'} has ${r}` });
           return { t: 'number', expr: { ...e, left: operand(left), right: operand(right), compareSteps: check.steps, compareArrays: true } };
@@ -603,7 +605,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         from = { kind: 'num', value: 0, span: e.source.span };
       }
       // The name is an element of the source: a number, or a run-time record (#507). It is visible in the filter and the body.
-      const element: Type = source.t === 'array' && source.rows ? source.rows : 'number';
+      // `[]` has no elements, so its element is left open: the body type-checks with any fields.
+      const element: Type = source.t === 'array' && source.rows ? source.rows : source.t === 'array' && isEmptyArray(source.expr) ? 'unknown' : 'number';
       cx.layers.push({ vars: new Map([[e.name, element]]), runtime: true });
       const filter = e.filter ? numeric(resolve(e.filter, cx), cx) : undefined;
       const body = resolve(e.body, cx);

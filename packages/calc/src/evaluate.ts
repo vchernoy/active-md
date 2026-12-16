@@ -69,7 +69,7 @@ function items(v: Value, e: Expr): readonly Value[] {
 /** The elements of an array of numbers: `sum`, `mean`, `min` and `max` read only these (#507). */
 function numbers(v: Value, e: Expr): readonly number[] {
   const xs = items(v, e);
-  for (const x of xs) num(x, e);
+  for (const x of xs) if (typeof x !== 'number') throw new EvalError({ kind: 'error', message: 'this array holds records, not numbers; use a column, such as for r in … do r.field', span: e.span });
   return xs as readonly number[];
 }
 /** A new array value, within the length limit. */

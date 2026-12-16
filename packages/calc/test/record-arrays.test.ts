@@ -148,6 +148,38 @@ describe('record arrays: in functions', () => {
   });
 });
 
+describe('record arrays: constraints that flow through calls', () => {
+  it('checks min and max of a parameter against the array it gets', () => {
+    expect(onlyError('rows = [{ a: 1, b: 2 }]\nfn f(xs) max(xs) + len(xs)\nm = f(rows)')).toEqual({ message: 'argument 1 of f is an array of records { a, b }, but an array of numbers is needed', line: 3, column: 7 });
+    const minOf = 'fn f(xs) min(xs)';
+    expect(onlyError(`rows = [{ a: 1, b: 2 }]\n${minOf}\nm = f(rows)`)).toEqual({ message: 'f takes min or max of this array, which holds records { a, b }; pass a column, such as for r in … do r.a', line: 3, column: 7 });
+    expect([v('f([3, 1])', minOf), v('f(4)', minOf)]).toEqual([num(1), num(4)]);
+    // Through another function, too.
+    expect(onlyError(`rows = [{ a: 1 }]\n${minOf}\nfn g(ys) f(ys)\nm = g(rows)`)).toMatchObject({ message: expect.stringContaining('g takes min or max of this array'), line: 4, column: 7 });
+  });
+
+  it('keeps arrays of arrays out, also through a function', () => {
+    expect(onlyError('fn g(a) len([a, a])\nz = g([1, 2])')).toEqual({ message: 'g would put this array inside an array; an array can\'t hold arrays yet', line: 2, column: 7 });
+    expect(v('g(3)', 'fn g(a) len([a, a])')).toEqual(num(2));
+    expect(onlyError('fn eq(a, b) [a] == [b]\nz = eq([1], [1, 2])')).toMatchObject({ message: expect.stringContaining('an array can\'t hold arrays yet') });
+    expect(onlyError('fn has(a, b) a in [b]\nz = has([1], [1])')).toMatchObject({ message: expect.stringContaining('an array can\'t hold arrays yet') });
+    expect(onlyError('fn g(a) len([a, a])\nfn h(b) g(b)\nz = h([1])')).toMatchObject({ message: 'h would put this array inside an array; an array can\'t hold arrays yet', line: 3, column: 7 });
+  });
+
+  it('lets [] fit records in for and in a generic result', () => {
+    expect(v('len(for r in [] do r.a)')).toEqual(num(0));
+    const p = program('fn f(xs) for r in xs if r.bal > 0 then r\nw = f([])[0].bal');
+    expect(p.diagnostics).toEqual([]);
+    expect(createSession(p).get('w')).toMatchObject({ kind: 'error', message: 'index 0 is outside the array: it is empty' });
+  });
+
+  it('does not warn about lengths of a document array that a local shadows', () => {
+    const p = program('xs = [1, 2]\nz = { xs = [7]; xs == [7] }');
+    expect(p.diagnostics).toEqual([]);
+    expect(createSession(p).get('z')).toEqual(num(1));
+  });
+});
+
 describe('record arrays: equality and membership', () => {
   it('compares arrays of the same element type by length, then element by element', () => {
     expect([v('rows == [{ age: 18, bal: 100 }, { age: 19, bal: 110 }, { age: 20, bal: 121 }]', ROWS), v('rows != rows', ROWS), v('[1, 2] == [1, 2]'), v('[1, 2] == [2, 1]')])

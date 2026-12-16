@@ -272,8 +272,9 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
           let fv: Value;
           try { fv = force(r.cell(field)!, lookup, budget); }
           catch (e) {
-            if (!(e instanceof EvalError) || path) throw e;
-            throw new EvalError({ ...e.result, message: `the state of ${expr.mode}, field ${field}: ${e.result.message}` }, e.inFunction);
+            // A nested field's own error carries its full path: the nested call is outside this try.
+            if (!(e instanceof EvalError)) throw e;
+            throw new EvalError({ ...e.result, message: `the state of ${expr.mode}, field ${path}${field}: ${e.result.message}` }, e.inFunction);
           }
           fields.set(field, { expr: at, frame: undefined, value: typeof fv === 'number' || isArray(fv) ? fv : materialize(fv, `${path}${field}.`, at) });
         }

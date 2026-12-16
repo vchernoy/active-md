@@ -6,8 +6,6 @@ All three packages share one version.
 
 - Calc: preserve the unresolved element type of `[]` through bindings and generic function results, so empty aliases fit record-array parameters and branches. Typed numeric or record empty arrays keep their element constraints (#512).
 
-## Unreleased
-
 - Calc: `fold` and `scan` can carry a record state (CALC-NESTED milestone 2, #482). The initial value is a number or a record, and each step must give the same type: `years = scan y = y18 for age in range(19, 57) do nextYear(y)` is an array of 39 records, and `fold` gives the final record (the initial one over an empty source). Every field of each state is evaluated before the next step, so long loops don't grow the stack and an error in any field is the loop's error ("the state of fold, field b: …"). Works in function bodies too, with the state's type inferred from the initial value. The source is still an array of numbers; record-array sources come in milestone 4.
 
 ## 0.28.0

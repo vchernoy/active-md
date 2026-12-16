@@ -94,17 +94,30 @@ describe('record state: long loops and errors at run time', () => {
     const s = createSession(p);
     expect(s.get('f.a')).toMatchObject({ kind: 'error', message: 'the state of fold, field b: division by zero' });
     expect(s.get('ys')).toMatchObject({ kind: 'error', message: 'the state of scan, field b: division by zero' });
+    // A nested field's error names its whole path.
+    const nested = program('f = fold y = { a: 1, b: { c: 2 } } for i in range(1, 3) do { a: y.a + 1, b: { c: 1 / (i - 2) } }');
+    expect(nested.diagnostics).toEqual([]);
+    expect(createSession(nested).get('f.a')).toMatchObject({ kind: 'error', message: 'the state of fold, field b.c: division by zero' });
   });
 });
 
 describe('record state: types', () => {
   it('needs the same fields at every step', () => {
     expect(onlyError('xs = scan y = { a: 1 } for i in [1, 2] do { b: 2 }')).toEqual({
-      message: 'each step of scan gives the next state, a record with the initial value\'s fields: { a } and this step\'s { b }; only one has "a"', line: 1, column: 43,
+      message: 'each step of scan gives the next state, a record of the initial value\'s type: { a } and this step\'s { b }; only one has "a"', line: 1, column: 43,
     });
+    // The same fields with another nested type don't list the fields twice.
+    expect(onlyError('f = fold y = { a: { b: 1 } } for i in [1] do { a: 2 }').message)
+      .toBe('each step of fold gives the next state, a record of the initial value\'s type; "a" is a record in one and a number in the other');
     expect(onlyError('xs = fold y = { a: 1 } for i in [1, 2] do 3').message).toBe('each step of fold gives the next state, a record { a } like the initial value; this is a number');
     expect(onlyError('xs = scan y = 0 for i in [1, 2] do { a: 3 }').message).toBe('each step of scan gives the next state, a number like the initial value; this is a record { a }');
     expect(onlyError('xs = scan y = { a: 1 } for i in [1, 2] do [1]').message).toBe('each step of scan gives the next state, a record { a }; this is an array');
+  });
+
+  it('stays open when the initial value is (an element of [])', () => {
+    expect(v('sum(for r in [] do (fold y = r for i in [1] do { a: 1 }).a)')).toEqual(num(0));
+    // The source is still checked.
+    expect(onlyError('t = sum(for r in [] do (fold y = r for i in 5 do { a: 1 }).a)').message).toMatch(/fold needs an array after "in"/);
   });
 
   it('is never an array', () => {

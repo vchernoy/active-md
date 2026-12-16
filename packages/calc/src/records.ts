@@ -632,6 +632,7 @@ function resolve(e: Expr, cx: Context): Resolved {
       const first = resolve(e.init, cx);
       let shape: Shape | undefined;
       let init: Expr;
+      let open = false;
       if (first.t === 'record') {
         if (leaves(first.shape) > MAX_LEAVES) {
           cx.problems.push({ severity: 'error', span: e.init.span, message: `this record has ${leaves(first.shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})` });
@@ -639,6 +640,11 @@ function resolve(e: Expr, cx: Context): Resolved {
         }
         shape = first.shape;
         init = toExpr(first);
+      } else if (first.t === 'unknown') {
+        // An initial value left open by an error reported elsewhere (or an element of []): the
+        // state stays open too, so its uses report nothing more.
+        open = true;
+        init = first.expr;
       } else init = numeric(first, cx, first.t === 'array' ? `the state of ${e.mode} is a number or a record; this is an array` : undefined);
       const state = (r: Resolved): string | undefined => r.t === 'array' ? `each step of ${e.mode} gives the next state, a ${shape ? `record { ${fieldList(shape)} }` : 'number'}; this is an array`
         : r.t === 'record' ? `each step of ${e.mode} gives the next state, a number like the initial value; this is a record { ${fieldList(r.shape)} }` : undefined;
@@ -655,13 +661,15 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       // An element of a record array (reported above) is left open, so its uses report nothing more.
       // A record state is a run-time record, like a `for` element: its fields are read at run time.
-      cx.layers.push({ vars: new Map<string, Type>([[e.state, shape ?? 'number'], [e.name, source.t === 'array' && source.rows ? 'unknown' : 'number']]), runtime: true });
+      cx.layers.push({ vars: new Map<string, Type>([[e.state, open ? 'unknown' : shape ?? 'number'], [e.name, source.t === 'array' && source.rows ? 'unknown' : 'number']]), runtime: true });
       const step = resolve(e.body, cx);
       cx.layers.pop();
+      if (open) return { t: 'unknown', expr: { ...e, init, over: from, body: step.t === 'record' ? toExpr(step) : step.expr } };
       let body: Expr;
       if (shape && step.t === 'record') {
         const why = sameShape(shape, step.shape);
-        if (why) cx.problems.push({ severity: 'error', span: e.body.span, message: `each step of ${e.mode} gives the next state, a record with the initial value's fields: { ${fieldList(shape)} } and this step's { ${fieldList(step.shape)} }; ${why}` });
+        const fields = fieldList(shape) === fieldList(step.shape) ? '' : `: { ${fieldList(shape)} } and this step's { ${fieldList(step.shape)} }`;
+        if (why) cx.problems.push({ severity: 'error', span: e.body.span, message: `each step of ${e.mode} gives the next state, a record of the initial value's type${fields}; ${why}` });
         body = toExpr(step);
       } else if (shape && step.t !== 'unknown') {
         cx.problems.push({ severity: 'error', span: e.body.span, message: state(step) ?? `each step of ${e.mode} gives the next state, a record { ${fieldList(shape)} } like the initial value; this is a number` });

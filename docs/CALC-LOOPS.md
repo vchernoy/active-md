@@ -1,6 +1,6 @@
 # Calc loops: `fold` and `scan` as syntax
 
-Status: **implemented** (#451): the first slice below, number state only. This note records a decision on how calc gets accumulation (reduce /
+Status: **implemented** (#451): the first slice below, with a number state; a record state since #482 (CALC-NESTED milestone 2). This note records a decision on how calc gets accumulation (reduce /
 fold, and Python's `itertools.accumulate`) **without functions as values**, and specifies the first
 slice to implement.
 
@@ -84,7 +84,7 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
 - The initial value and the source are evaluated once, outside the loop, in the enclosing scope.
 - The state starts at the initial value. For each element of the source, in order, the body is
   evaluated with the state and the element bound, and its value becomes the new state.
-- **`fold`** is the final state: a number. With an empty source it is the initial value.
+- **`fold`** is the final state: a number, or a record (#482). With an empty source it is the initial value.
 - **`scan`** is the array of the states after each step: element `i` is the state after element
   `i` of the source, so `len(scan …) == len(source)` and the two line up for indexing. The initial
   value is not included (it is known: it is the initial value). With an empty source it is `[]`.
@@ -95,11 +95,14 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
 
 ### Types (this slice)
 
-- The initial value, the state, the element and the body are **numbers**. A record or array
-  initial value or body is a positioned error that says so ("fold's state is a number in this
-  version").
+- The element is a **number**. The initial value, the state and the body are numbers, or, since
+  #482 (CALC-NESTED milestone 2), records with the same fields: the body must give the initial
+  value's type, and an array state is a positioned error. A record state is strict: every field of
+  each state is evaluated before the next step and kept as a plain record of values, so a long
+  loop never builds a chain of pending fields or of `with` wrappers, and an error in any field is
+  the loop's error.
 - The source is an array of numbers, as for `for`.
-- `fold` is a number, `scan` an array of numbers. Both work wherever a number or an array works
+- `fold` is a number or a record, `scan` an array of numbers or of records. Both work wherever a number or an array works
   today: document definitions, block locals, function bodies, `if` branches, `:value`, charts.
 
 ### Limits
@@ -116,11 +119,9 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
 
 ### Not in this slice
 
-- **A record state.** A loop that carries several values (`{ bal, broke, year }`) needs records to
-  exist at run time at the top level: today records are resolved statically there (records.ts),
-  which a loop-carried value can't be. Many cases fit one number (a balance floored at 0 already
-  says whether the money lasted). A record state, and `scan … yield expr` to pick the number kept
-  per step, are the next slice.
+- **A record state** was the next slice and is implemented (#482): the state is a run-time record,
+  as a `for` element is (#507). `scan … yield expr`, to pick the number kept per step, stays set
+  aside.
 - **`while`.** A loop driven only by a condition has no array to bound it, so the static cost
   estimate can't bound it and a mistake could run to the step budget on every input change.
   `for i in range(0, n)` covers bounded iteration, and an early stop can be written by keeping the
@@ -148,8 +149,8 @@ One new expression kind, handled everywhere `for` is:
   one scope around the body only; a clear error when they are equal; the unknown-name hint names
   the loop); `bind`; constant substitution with both names bound; `checkSkips` (the body is read
   with `for`-body skipping turned off, so an `if` without `else` in it is the ordinary error).
-- **records.ts / infer.ts:** initial value and body numbers, source an array, both names numbers
-  in the body; the result a number or an array.
+- **records.ts / infer.ts:** initial value and body numbers or records of one shape (#482), source an
+  array of numbers, the state bound as a run-time record; the result a number, a record or an array.
 - **simplify.ts:** nesting, cost, array length (`scan` = its source's), children, free references
   (both names bound in the body), and the simplifier visiting the body with both names local.
 - **evaluate.ts:** as above, charging one step per element.

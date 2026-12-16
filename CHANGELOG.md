@@ -6,6 +6,8 @@ All three packages share one version.
 
 - Calc: preserve the unresolved element type of `[]` through bindings and generic function results, so empty aliases fit record-array parameters and branches. Typed numeric or record empty arrays keep their element constraints (#512).
 
+- Calc: `fold` and `scan` can carry a record state (CALC-NESTED milestone 2, #482). The initial value is a number or a record, and each step must give the same type: `years = scan y = y18 for age in range(19, 57) do nextYear(y)` is an array of 39 records, and `fold` gives the final record (the initial one over an empty source). Every field of each state is evaluated before the next step, so long loops don't grow the stack and an error in any field is the loop's error ("the state of fold, field b: …"). Works in function bodies too, with the state's type inferred from the initial value. The source is still an array of numbers; record-array sources come in milestone 4.
+
 ## 0.28.0
 
 - **Arrays of records, faster number formatting and quiz fixes.** Arrays can hold records with numeric fields, be read with `rows[i].f`, passed to functions and compared with `==` and `in` (#507); hosts read them as `{ kind: 'array', element: 'record' }`, so a host that reads `items` as numbers checks `element` first. Formatted numbers reuse `Intl.NumberFormat` objects (#485). Quiz questions keep constant labels and report array-input reads in more places (#412). The README has a section on arrays of records and `examples/phone-plans.md` uses them (#509). The entries below give the details.

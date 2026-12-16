@@ -627,10 +627,27 @@ function resolve(e: Expr, cx: Context): Resolved {
       return { t: 'array', expr: { ...e, source: from, ...(filter ? { filter } : {}), body: value }, ...(body.t === 'record' ? { rows: body.shape } : {}) };
     }
     case 'loop': {
-      // fold/scan (#451): a number state over an array of numbers.
-      const state = (r: Resolved): string | undefined => r.t === 'array' || r.t === 'record' ? `the state of ${e.mode} is a number in this version; this is ${r.t === 'array' ? 'an array' : 'a record'}` : undefined;
+      // fold/scan (#451) over an array of numbers. The state is a number, or a record with the same
+      // shape at every step (CALC-NESTED milestone 2, #482).
       const first = resolve(e.init, cx);
-      const init = numeric(first, cx, state(first));
+      let shape: Shape | undefined;
+      let init: Expr;
+      let open = false;
+      if (first.t === 'record') {
+        if (leaves(first.shape) > MAX_LEAVES) {
+          cx.problems.push({ severity: 'error', span: e.init.span, message: `this record has ${leaves(first.shape)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})` });
+          return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+        }
+        shape = first.shape;
+        init = toExpr(first);
+      } else if (first.t === 'unknown') {
+        // An initial value left open by an error reported elsewhere (or an element of []): the
+        // state stays open too, so its uses report nothing more.
+        open = true;
+        init = first.expr;
+      } else init = numeric(first, cx, first.t === 'array' ? `the state of ${e.mode} is a number or a record; this is an array` : undefined);
+      const state = (r: Resolved): string | undefined => r.t === 'array' ? `each step of ${e.mode} gives the next state, a ${shape ? `record { ${fieldList(shape)} }` : 'number'}; this is an array`
+        : r.t === 'record' ? `each step of ${e.mode} gives the next state, a number like the initial value; this is a record { ${fieldList(r.shape)} }` : undefined;
       const source = resolve(e.over, cx);
       let from: Expr = source.t === 'record' ? { kind: 'num', value: 0, span: e.over.span } : source.expr;
       if (source.t !== 'array' && source.t !== 'unknown') {
@@ -643,11 +660,27 @@ function resolve(e: Expr, cx: Context): Resolved {
         from = { kind: 'num', value: 0, span: e.over.span };
       }
       // An element of a record array (reported above) is left open, so its uses report nothing more.
-      cx.layers.push({ vars: new Map<string, Type>([[e.state, 'number'], [e.name, source.t === 'array' && source.rows ? 'unknown' : 'number']]) });
+      // A record state is a run-time record, like a `for` element: its fields are read at run time.
+      cx.layers.push({ vars: new Map<string, Type>([[e.state, open ? 'unknown' : shape ?? 'number'], [e.name, source.t === 'array' && source.rows ? 'unknown' : 'number']]), runtime: true });
       const step = resolve(e.body, cx);
-      const body = numeric(step, cx, state(step));
       cx.layers.pop();
-      return { t: e.mode === 'scan' ? 'array' : 'number', expr: { ...e, init, over: from, body } };
+      if (open) return { t: 'unknown', expr: { ...e, init, over: from, body: step.t === 'record' ? toExpr(step) : step.expr } };
+      let body: Expr;
+      if (shape && step.t === 'record') {
+        const why = sameShape(shape, step.shape);
+        const fields = fieldList(shape) === fieldList(step.shape) ? '' : `: { ${fieldList(shape)} } and this step's { ${fieldList(step.shape)} }`;
+        if (why) cx.problems.push({ severity: 'error', span: e.body.span, message: `each step of ${e.mode} gives the next state, a record of the initial value's type${fields}; ${why}` });
+        body = toExpr(step);
+      } else if (shape && step.t !== 'unknown') {
+        cx.problems.push({ severity: 'error', span: e.body.span, message: state(step) ?? `each step of ${e.mode} gives the next state, a record { ${fieldList(shape)} } like the initial value; this is a number` });
+        body = init;
+      } else body = shape ? (step as Extract<Resolved, { t: 'number' | 'unknown' }>).expr : numeric(step, cx, state(step));
+      // Copying a record state costs a step per field, nested ones included: as many as `==` compares (memoized per shape).
+      const expr: Expr = { ...e, init, over: from, body, ...(shape ? { stateFields: comparisons(shape) } : {}) };
+      if (!shape) return { t: e.mode === 'scan' ? 'array' : 'number', expr };
+      // A document record's fields are separate definitions that each read this fold: `shared` lets
+      // them compute it once per pass (the simplifier's copies keep the same object).
+      return e.mode === 'scan' ? { t: 'array', expr, rows: shape } : { t: 'record', shape, form: { k: 'expr', expr: { ...expr, shared: {} } }, span: e.span };
     }
     case 'field': {
       const of = resolve(e.of, cx);

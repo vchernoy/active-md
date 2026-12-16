@@ -418,6 +418,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   };
   /** Arrays made in the body (literals, for, scan), checked once types are known: none may hold arrays (#507). */
   const made: { t: T; span: Span; items?: { t: T; span: Span }[] }[] = [];
+  /** The states of fold/scan loops (#482), checked once types are known: a number or a record, never an array. */
+  const states: { t: T; span: Span; message: string; node: Extract<Expr, { kind: 'loop' }> }[] = [];
   /** Types that become array elements through calls, and arguments of min/max of one value whose type is open (#507). */
   const elementTypes: { t: T; span: Span }[] = [];
   const minMax: { t: T; at: Expr; fn: string; call?: true }[] = [];
@@ -519,16 +521,26 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         return { t, e: { ...e, source: source.e, ...(filter ? { filter } : {}), body: body.e } };
       }
       case 'loop': {
-        // fold/scan (#451): the state is a number in this version, so the initial value and the step are numbers.
-        const state = `the state of ${e.mode} is a number in this version; this is an array`;
-        const init = number(walk(e.init), e.init, state);
+        // fold/scan (#451): the state is a number, or a record of the same type at every step
+        // (CALC-NESTED milestone 2, #482). It is never an array; that is checked once types are known.
+        const stateArray = `the state of ${e.mode} is a number or a record; this is an array`;
+        const init = walk(e.init);
         const over = array(walk(e.over), e.over, `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10)`);
         const of = store.prune(over.of);
         const source = numbers(over, e.over, e.mode, of.k === 'rec' ? `${e.mode} over an array of records isn't supported yet; loop over a column, such as for r in ${describe(e.over) ?? '…'} do r.${of.fields.keys().next().value as string}` : undefined);
-        scopes.push(new Map([[e.state, NUM], [e.name, NUM]]));
-        const body = number(walk(e.body), e.body, state);
+        scopes.push(new Map([[e.state, init.t], [e.name, NUM]]));
+        const body = walk(e.body);
         scopes.pop();
-        return { t: e.mode === 'scan' ? ARR : NUM, e: { ...e, init, over: source, body } };
+        // An array initial value is reported once, below, with the other states.
+        if (store.prune(init.t).k !== 'arr') {
+          const step = `each step of ${e.mode} gives the next state, ${show(store, init.t)} like the initial value`;
+          const why = store.prune(body.t).k === 'arr' ? undefined : unify(store, init.t, body.t);
+          if (store.prune(body.t).k === 'arr') fail(e.body.span, `${step}; this is an array`);
+          else if (why) fail(e.body.span, `${step}; this step ${why}`);
+        }
+        const node: Extract<Expr, { kind: 'loop' }> = { ...e, init: init.e, over: source, body: body.e };
+        states.push({ t: init.t, span: e.init.span, message: stateArray, node });
+        return { t: e.mode === 'scan' ? { k: 'arr', of: init.t } : init.t, e: node };
       }
       case 'index': {
         // An element of the array (#406): a number or a record (#507).
@@ -690,6 +702,10 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
       } else comparisons.push(m);
     }
     for (const f of fieldTypes) if (store.prune(f.t).k === 'arr') fail(f.span, fieldHoldsArray(f.name));
+    for (const st of states) {
+      if (store.prune(st.t).k === 'arr') fail(st.span, st.message);
+      else elementTypes.push({ t: st.t, span: st.span });
+    }
     for (const m of made) {
       if (unsupported(store, m.t) === 'nested') fail((m.items?.find(i => store.prune(i.t).k === 'arr') ?? m).span, NESTED_ARRAY);
       else elementTypes.push({ t: (m.t as Extract<T, { k: 'arr' }>).of, span: m.span });
@@ -709,6 +725,24 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     }
     if (problems.length) return { body: w.e, problems };
     // Its record shape depends on the call, so the number of field comparisons isn't known here.
+    // What copying each record state costs (#482): known from a closed type, otherwise only at the
+    // call. Types share subtypes, so each record type is counted once (its expanded count can be
+    // exponential in its depth); past MAX_SAFE_INTEGER it is Infinity.
+    const counted = new Map<T, number>();
+    const fieldsOf = (t: T, depth = 0): number => {
+      const p = store.prune(t);
+      if (p.k === 'num') return 0;
+      if (p.k !== 'rec' || depth > MAX_TYPE_DEPTH) return Infinity;
+      let n = counted.get(p);
+      if (n === undefined) {
+        n = 0;
+        for (const f of p.fields.values()) n += 1 + fieldsOf(f, depth + 1);
+        if (n > Number.MAX_SAFE_INTEGER) n = Infinity;
+        counted.set(p, n);
+      }
+      return n;
+    };
+    for (const st of states) { const f = fieldsOf(st.t); if (f) st.node.stateFields = f; }
     for (const c of comparisons) {
       const k = store.prune(c.t).k;
       if (k !== 'num') c.e.compareSteps = Infinity;

@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { createSession, parse, type Program } from '../src/index.js';
+import { createSession, DEFAULT_LIMITS, parse, type Program } from '../src/index.js';
 
 const program = (text: string) => parse([{ id: 'b', text }]);
 const num = (value: number) => ({ kind: 'value', value });
@@ -86,6 +86,22 @@ describe('record state: long loops and errors at run time', () => {
     expect(v('f.a + f.b', 'fn next(y) y with { a: y.a + 1 }\nf = fold y = { a: 0, b: 5 } for i in range(1, 10000) do next(y)')).toEqual(num(10005));
     expect(v('ys[9999].a', 'fn next(y) y with { a: y.a + 1 }\nys = scan y = { a: 0, b: 5 } for i in range(1, 10000) do next(y)')).toEqual(num(10000));
     expect(v('f.b.c + f.a', 'f = fold y = { a: 0, b: { c: 5 } } for i in range(1, 10000) do y with { a: y.a + 1 }')).toEqual(num(10005));
+  });
+
+  it('charges a step for every field it copies, and reuses a state given back as it is (#514 review)', () => {
+    const fields = Array.from({ length: 64 }, (_, i) => `f${i}: ${i}`).join(', ');
+    const limits = { ...DEFAULT_LIMITS, maxSteps: 5000 };
+    const run = (step: string) => {
+      const p = parse([{ id: 'b', text: `input k = 1 in 1..2000\nys = scan y = { ${fields} } for i in range(1, k) do ${step}\nn = ys[len(ys) - 1].f0` }], limits);
+      expect(p.diagnostics).toEqual([]);
+      const s = createSession(p, limits);
+      s.set('k', 1000);
+      return s.get('n');
+    };
+    // 1,000 copies of 64 fields are over 5,000 steps.
+    expect(run('y with { f0: y.f0 + 1 }')).toMatchObject({ kind: 'error', message: expect.stringContaining('too many steps (limit 5000)') });
+    // A step that gives the state back copies nothing.
+    expect(run('y')).toEqual(num(0));
   });
 
   it('evaluates every field at every step: an error in one is the loop\'s error', () => {

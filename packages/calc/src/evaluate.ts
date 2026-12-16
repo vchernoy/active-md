@@ -60,6 +60,8 @@ type RecordValue = { cell(name: string): Cell | undefined; names(): string[] };
  */
 type ArrayValue = { readonly items: readonly Value[] };
 type Value = number | RecordValue | ArrayValue;
+/** Record states of fold/scan that hold only evaluated fields (#482): reused, not copied, by the next step. */
+const materialized = new WeakSet<RecordValue>();
 const isArray = (v: Value): v is ArrayValue => typeof v !== 'number' && 'items' in v;
 /** The elements of an array value; anything else is a bug in a hand-built tree, reported as an error. */
 function items(v: Value, e: Expr): readonly Value[] {
@@ -266,9 +268,13 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       // and the state becomes a plain record of those values. So a long loop never builds a chain
       // of pending fields, or of `with` wrappers that each consult the state before (#514 review);
       // the depth stays the same at every step. An error in any field is the loop's error.
+      // A state that is already materialized (a step that gives `y` back) is reused as it is; every
+      // field copied costs a step, so a large state can't allocate past the budget (#514 review).
       const materialize = (r: RecordValue, path: string, at: Expr): RecordValue => {
+        if (materialized.has(r)) return r;
         const fields = new Map<string, Cell>();
         for (const field of r.names()) {
+          budget.step();
           let fv: Value;
           try { fv = force(r.cell(field)!, lookup, budget); }
           catch (e) {
@@ -279,7 +285,9 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
           fields.set(field, { expr: at, frame: undefined, value: typeof fv === 'number' || isArray(fv) ? fv : materialize(fv, `${path}${field}.`, at) });
         }
         const names = [...fields.keys()];
-        return { cell: name => fields.get(name), names: () => [...names] };
+        const out: RecordValue = { cell: name => fields.get(name), names: () => [...names] };
+        materialized.add(out);
+        return out;
       };
       const stateOf = (v: Value, at: Expr): Value => {
         if (isArray(v)) throw new EvalError({ kind: 'error', message: `the state of ${expr.mode} is a number or a record; this is an array`, span: at.span });

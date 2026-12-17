@@ -109,6 +109,18 @@ describe('arrays of arrays: fold and scan', () => {
     expect(v('(fold s = { rows: [[0]] } for i in [1, 2] do s with { rows: [[i]] }).rows[0][0]')).toEqual(num(2));
   });
 
+  it('evaluates the records in an array state at each step, so long loops stay shallow (#529 review)', () => {
+    expect(v('(fold s = [{ x: 0 }] for i in range(1, 1000) do [{ x: s[0].x + i }])[0].x')).toEqual(num(500500));
+    expect(v('(fold s = [[{ x: 0 }]] for i in range(1, 1000) do [[{ x: s[0][0].x + i }]])[0][0].x')).toEqual(num(500500));
+    // Also records in an array field of a record state (milestone 4b).
+    expect(v('(fold s = { xs: [{ x: 0 }] } for i in range(1, 1000) do { xs: [{ x: s.xs[0].x + i }] }).xs[0].x')).toEqual(num(500500));
+    expect(v('len(scan s = [{ x: 0 }] for i in range(1, 1000) do [{ x: s[0].x + i }])')).toEqual(num(1000));
+    // Like a record state, a record in the state is strict: an error in any of its fields is the loop's error.
+    expect(v('len(fold s = [{ x: 0, y: 0 }] for i in [1, 0] do [{ x: i, y: 1 / i }])')).toMatchObject({ kind: 'error', message: 'the state of fold, field [0].y: division by zero' });
+    // An unchanged state is reused, not walked again.
+    expect(v('len(fold s = for i in range(1, 10000) do { x: i, y: i } for j in range(1, 150) do s)')).toEqual(num(10000));
+  });
+
   it('checks each step against the state, at the step', () => {
     expect(errorsAt('v = len(fold s = [1] for x in [1] do [[x]])')).toEqual([{ message: 'each step of fold gives the next state, an array of numbers like the initial value; this is an array of arrays of numbers', line: 1, column: 38 }]);
     expect(errorsAt('v = len(fold s = [[1]] for x in [1] do x)')).toEqual([{ message: 'each step of fold gives the next state, an array of arrays of numbers like the initial value; this is a number', line: 1, column: 40 }]);

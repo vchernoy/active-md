@@ -77,7 +77,8 @@ export function copies(shape: Shape): number {
   let n = copyCounts.get(shape);
   if (n === undefined) {
     n = 0;
-    for (const t of shape.values()) n += 1 + (isShape(t) ? copies(t) : 0);
+    // An array field is shared; one that holds records has them materialized, at a cost known only at run time (#529 review).
+    for (const t of shape.values()) n += 1 + (isShape(t) ? copies(t) : t !== 'number' && arrayHoldsRecords(t) ? Infinity : 0);
     if (n > Number.MAX_SAFE_INTEGER) n = Infinity;
     copyCounts.set(shape, n);
   }
@@ -193,6 +194,10 @@ export function refineArray(a: ArrayType, b: ArrayType, seen = new Map<Shape, Ma
   if (isRows(a) && isRows(b)) { const rows = refine(a.rows, b.rows, seen); return rows === a.rows ? a : { rows }; }
   if (isArrays(a) && isArrays(b)) { const of = refineArray(a.of, b.of, seen, depth + 1); return of === a.of ? a : { of }; }
   return a;
+}
+/** Whether an array type holds records, at any level. */
+export function arrayHoldsRecords(t: ArrayType, depth = 0): boolean {
+  return depth <= MAX_ARRAY_DEPTH && (isRows(t) || (isArrays(t) && arrayHoldsRecords(t.of, depth + 1)));
 }
 /** Whether an array type has a `[]` anywhere inside. */
 function arrayHoldsEmpty(t: ArrayType, depth = 0): boolean {
@@ -912,7 +917,8 @@ function resolve(e: Expr, cx: Context): Resolved {
       if (arr && e.mode === 'scan' && tooDeep({ of: arr }, e.span, cx)) return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       // Copying a record state costs a step per field, nested ones included; an array field is shared,
       // one step (memoized per shape). An array state is shared, never copied.
-      const expr: Expr = { ...e, init, over: from, body, ...(shape ? { stateFields: copies(shape) } : {}) };
+      // An array state of records has its records materialized at each step (#529 review): a cost known only at run time.
+      const expr: Expr = { ...e, init, over: from, body, ...(shape ? { stateFields: copies(shape) } : arr && arrayHoldsRecords(arr) ? { stateFields: Infinity } : {}) };
       if (arr) return e.mode === 'scan' ? { t: 'array', expr, of: arr } : toArray(expr, arr);
       if (!shape) return { t: e.mode === 'scan' ? 'array' : 'number', expr };
       // A document record's fields are separate definitions that each read this fold: `shared` lets

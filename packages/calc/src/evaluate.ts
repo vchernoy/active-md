@@ -64,6 +64,8 @@ type ArrayValue = { readonly items: readonly Value[] };
 type Value = number | RecordValue | ArrayValue;
 /** Record states of fold/scan that hold only evaluated fields (#482): reused, not copied, by the next step. */
 const materialized = new WeakSet<RecordValue>();
+/** Arrays in fold/scan states whose records are all materialized (CALC-NESTED milestone 4c): reused as they are. */
+const materializedArrays = new WeakSet<ArrayValue>();
 const isArray = (v: Value): v is ArrayValue => typeof v !== 'number' && 'items' in v;
 /** The elements of an array value; anything else is a bug in a hand-built tree, reported as an error. */
 function items(v: Value, e: Expr): readonly Value[] {
@@ -137,15 +139,29 @@ function evalLoop(expr: Extract<Expr, { kind: 'loop' }>, lookup: Lookup, budget:
         if (!(e instanceof EvalError)) throw e;
         throw new EvalError({ ...e.result, message: `the state of ${expr.mode}, field ${path}${field}: ${e.result.message}` }, e.inFunction);
       }
-      fields.set(field, { expr: at, frame: undefined, value: typeof fv === 'number' || isArray(fv) ? fv : materialize(fv, `${path}${field}.`, at) });
+      fields.set(field, { expr: at, frame: undefined, value: typeof fv === 'number' ? fv : isArray(fv) ? materializeArray(fv, `${path}${field}`, at) : materialize(fv, `${path}${field}.`, at) });
     }
     const names = [...fields.keys()];
     const out: RecordValue = { cell: name => fields.get(name), names: () => [...names] };
     materialized.add(out);
     return out;
   };
-  // An array state (CALC-NESTED milestone 4c) is already evaluated in full and immutable: shared, never copied.
-  const stateOf = (v: Value, at: Expr): Value => (typeof v === 'number' || isArray(v) ? v : materialize(v, '', at));
+  // An array in a state (CALC-NESTED milestones 4b, 4c) is evaluated in full and immutable, so it
+  // is shared, not copied; but its records' fields are lazy, and each could read the state before,
+  // so records in it are materialized too (#529 review). An array is walked once: one already
+  // walked, or one that holds only numbers and arrays of them, is reused as it is.
+  const materializeArray = (a: ArrayValue, path: string, at: Expr): ArrayValue => {
+    if (materializedArrays.has(a)) return a;
+    let items: Value[] | undefined;
+    a.items.forEach((x, i) => {
+      const y = typeof x === 'number' ? x : isArray(x) ? materializeArray(x, `${path}[${i}]`, at) : materialize(x, `${path}[${i}].`, at);
+      if (y !== x) (items ??= [...a.items])[i] = y;
+    });
+    const out = items ? { items } : a;
+    materializedArrays.add(out);
+    return out;
+  };
+  const stateOf = (v: Value, at: Expr): Value => (typeof v === 'number' ? v : isArray(v) ? materializeArray(v, '', at) : materialize(v, '', at));
   let state = stateOf(value(expr.init), expr.init);
   // Elements are numbers, records (CALC-NESTED milestone 4a) or arrays (4c); a record element's fields stay lazy, as in `for`.
   const source = items(value(expr.over), expr.over);

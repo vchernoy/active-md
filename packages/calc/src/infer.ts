@@ -693,16 +693,25 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     // call. Types share subtypes, so each record type is counted once (its expanded count can be
     // exponential in its depth); past MAX_SAFE_INTEGER it is Infinity.
     const counted = new Map<T, number>();
+    /** Whether an array may hold records (an element still open may become one). */
+    const holdsRecords = (t: T, depth = 0): boolean => {
+      const p = store.prune(t);
+      if (p.k !== 'arr' || depth > MAX_TYPE_DEPTH) return p.k !== 'num';
+      const of = store.prune(p.of);
+      return of.k === 'arr' ? holdsRecords(of, depth + 1) : of.k !== 'num';
+    };
     const fieldsOf = (t: T, depth = 0): number => {
       const p = store.prune(t);
-      // An array state is shared, never copied (CALC-NESTED milestone 4c).
-      if (p.k === 'num' || (p.k === 'arr' && depth === 0)) return 0;
+      // An array state is shared, never copied (CALC-NESTED milestone 4c), but records in it are
+      // materialized at each step, at a cost known only at run time (#529 review).
+      if (p.k === 'num') return 0;
+      if (p.k === 'arr') return holdsRecords(p) ? Infinity : 0;
       if (p.k !== 'rec' || depth > MAX_TYPE_DEPTH) return Infinity;
       let n = counted.get(p);
       if (n === undefined) {
         n = 0;
         // An array field is shared, not copied: one step (CALC-NESTED milestone 4b).
-        for (const f of p.fields.values()) n += 1 + (store.prune(f).k === 'arr' ? 0 : fieldsOf(f, depth + 1));
+        for (const f of p.fields.values()) n += 1 + fieldsOf(f, depth + 1);
         if (n > Number.MAX_SAFE_INTEGER) n = Infinity;
         counted.set(p, n);
       }

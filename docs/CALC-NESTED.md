@@ -376,7 +376,10 @@ The first three deliver the 530A → Roth path without waiting for every nested 
      (`for i in range(1, n) do range(1, i)`); records go inside arrays of arrays and arrays of
      arrays inside records (`b.m[1][0]`, document name `b.m`).
      - **`fold`/`scan`:** the source's element may be an array, and the state may be an array
-       of the same type at every step. An array state is shared, never copied. A `[]` in the
+       of the same type at every step. An array state is shared, never copied, but a record in it
+       (or in an array field of a record state) is strict like a record state: its fields are
+       evaluated at each step, so a long loop builds no chain of pending fields, and an error in
+       any of them is the loop's error. A `[]` in the
        initial value takes the type a step gives it, and the body is checked again with that
        type, so `[]` in a state type still means an empty array; a state that would hold itself
        (`fold y = [] for i in xs do [y]`) has no single type and is an error at the step.

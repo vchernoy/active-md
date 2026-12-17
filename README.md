@@ -348,7 +348,8 @@ The second plan includes :value[plans[1].included] GB; the cheapest bill is :val
 - **Compare:** `==`, `!=` and `in` work on arrays of one element type (numbers too): lengths first, and arrays of different lengths are not equal without reading an element; then every element in order. Two arrays whose lengths are known from the text and differ give a warning ("always 0"). `{ fee: 20, included: 10, extra: 2 } in plans` finds a record.
 - **Hosts:** `session.get('plans')` returns `{ kind: 'array', element: 'record', items }`, with each record a frozen plain object of its fields, every field computed. A result has at most 100,000 numbers, records and fields (`MAX_HOST_ITEMS`); a field's error is the result and names its place (`plans[1].fee: …`).
 - **Record state** (0.29.0, #482): `fold` and `scan` can carry a record, as in `scan y = { b: 100, n: 0 } for i in range(1, 3) do { b: y.b * 1.05, n: y.n + 1 }`; `scan` then gives an array of records. Every field of every state is evaluated, so an error in any field is the loop's error.
-- **Not yet:** `fold` and `scan` over an array of records, arrays of arrays and records holding arrays. See [docs/CALC-NESTED.md](docs/CALC-NESTED.md).
+- **Loops over records** (unreleased, #483): `fold` and `scan` take an array of records too, and the state can be one of its elements, so `best = fold b = plans[0] for p in plans do if p.fee < b.fee then p else b` is the cheapest plan as a whole record, with every field of that plan.
+- **Not yet:** arrays of arrays and records holding arrays. See [docs/CALC-NESTED.md](docs/CALC-NESTED.md).
 
 ## Packages
 

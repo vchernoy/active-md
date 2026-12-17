@@ -14,11 +14,12 @@ plans = [
   { fee: 45, included: 40, extra: 0 },
 ]
 bills = for p in plans do p.fee + max(gb - p.included, 0) * p.extra
-cheapest = min(bills)
-best = min(for i in range(0, len(plans) - 1) if bills[i] == cheapest then i)   // the first cheapest plan, from 0
 covered = len(for p in plans if p.included >= gb then p)
 // The table's rows: each plan with its number and your bill.
 rows = for i in range(1, len(plans)) do plans[i - 1] with new { plan: i, bill: bills[i - 1] }
+// The first cheapest plan, in one pass: keep a row while no later one costs less.
+best = fold b = rows[0] for r in rows do if r.bill < b.bill then r else b
+cheapest = best.bill
 ```
 
 I use :slider[Data per month in GB]{input=gb output=none step=1} **:value[gb] GB** a month.
@@ -40,16 +41,18 @@ I use :slider[Data per month in GB]{input=gb output=none step=1} **:value[gb] GB
 :::
 
 :::tip[The cheapest plan]
-Plan :value[best + 1] costs **\$:value[cheapest]{format=int}** a month, with
-:value[plans[best].included] GB included. :value[covered] of the :value[len(plans)] plans include
+Plan :value[best.plan] costs **\$:value[cheapest]{format=int}** a month, with
+:value[best.included] GB included. :value[covered] of the :value[len(plans)] plans include
 all the data you use.
 :::
 
 :::details[How it works]
-`plans` is an array of records, all with the same fields. `plans[best].included` reads one plan's
+`plans` is an array of records, all with the same fields. `plans[0].fee` reads one plan's
 field, `for p in plans do …` works out a value for each plan, and `for p in plans if … then p` keeps
 the plans that pass a test, so `len(…)` counts them. `rows` adds two fields to each plan with
-`with new`, and the table shows one row per record of `rows=`, with `row` as that record.
+`with new`, and the table shows one row per record of `rows=`, with `row` as that record. `best`
+goes through the rows once with `fold`, keeping the cheaper of the row so far and the next one, so
+it is a whole row: `best.plan`, `best.bill` and `best.included` come from the same plan.
 `sum(plans)` would be an error: an array of records has no single number, so you choose a column, such as
 `sum(for p in plans do p.fee)`.
 :::

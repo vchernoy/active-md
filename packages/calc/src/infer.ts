@@ -526,9 +526,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         const stateArray = `the state of ${e.mode} is a number or a record; this is an array`;
         const init = walk(e.init);
         const over = array(walk(e.over), e.over, `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10)`);
-        const of = store.prune(over.of);
-        const source = numbers(over, e.over, e.mode, of.k === 'rec' ? `${e.mode} over an array of records isn't supported yet; loop over a column, such as for r in ${describe(e.over) ?? '…'} do r.${of.fields.keys().next().value as string}` : undefined);
-        scopes.push(new Map([[e.state, init.t], [e.name, NUM]]));
+        // The element is a number or a record (CALC-NESTED milestone 4a), as for `for`.
+        scopes.push(new Map([[e.state, init.t], [e.name, over.of]]));
         const body = walk(e.body);
         scopes.pop();
         // An array initial value is reported once, below, with the other states.
@@ -538,7 +537,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           if (store.prune(body.t).k === 'arr') fail(e.body.span, `${step}; this is an array`);
           else if (why) fail(e.body.span, `${step}; this step ${why}`);
         }
-        const node: Extract<Expr, { kind: 'loop' }> = { ...e, init: init.e, over: source, body: body.e };
+        const node: Extract<Expr, { kind: 'loop' }> = { ...e, init: init.e, over: over.e, body: body.e };
         states.push({ t: init.t, span: e.init.span, message: stateArray, node });
         return { t: e.mode === 'scan' ? { k: 'arr', of: init.t } : init.t, e: node };
       }

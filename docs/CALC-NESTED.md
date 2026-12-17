@@ -2,7 +2,12 @@
 
 Status: **design** (#492). Milestone 1, arrays of records with numeric fields, is **implemented in
 0.28.0 (#507)**. Milestone 2, record state for `fold` and `scan`, is **implemented in 0.29.0
-(#482)**: the 530A acceptance test compares one `scan` with the 39 names it replaces. Milestone 1 shows the "always 0" length warning only for lengths known from the text
+(#482)**: the 530A acceptance test compares one `scan` with the 39 names it replaces. Milestone 3,
+tables from computed rows, is **implemented in 0.30.0 (#517)**. Milestone 4 comes in three steps;
+step 4a, `fold` and `scan` over arrays of records, is **implemented for the next release**: the
+S&P acceptance test compares one record `fold` with the max-then-find-the-year calculation it
+replaces. Steps 4b (records holding arrays) and 4c (arrays of arrays, array equality for them)
+are design. Milestone 1 shows the "always 0" length warning only for lengths known from the text
 (literals, `for` without a filter over one, and names of such arrays): the general analysis of
 possible lengths in "Lengths" is not implemented yet. The rest is design. It builds on
 [CALC-ARRAYS.md](CALC-ARRAYS.md) (arrays of numbers, phase 1), [CALC-RECORDS.md](CALC-RECORDS.md)
@@ -74,7 +79,7 @@ final = years[len(years) - 1]
 done = final.done
 ```
 
-Milestone 4: once loop sources can also contain records, S&P rolling uses a record-state `fold`:
+Milestone 4a: with loop sources that contain records, S&P rolling uses a record-state `fold`:
 
 ```calc
 // The best window and its year in one pass (argmax, #483)
@@ -167,7 +172,7 @@ lengths only to know their result early (see "Operations").
 | `r.f` | any record | the field, as now, also when the record came from an array |
 | `len(xs)` | any array | a number |
 | `sum`, `mean`, `min`, `max` of one array | arrays of numbers only | a number. On other arrays: an error that suggests a column, such as `sum(for r in rows do r.bal)` |
-| `for`, `fold … for`, `scan … for` | see milestones 1, 2 and 4 for supported source and state types | see "Types" and "Phases" |
+| `for`, `fold … for`, `scan … for` | arrays of numbers or of records (milestones 1, 2 and 4a); arrays of arrays in 4c | see "Types" and "Phases" |
 | `x in xs`, `x not in xs` | `x` of the element type | a number (0 or 1), using `==`; an element of another length is simply not equal |
 | `a == b`, `a != b` | two values of the same type | structural: records field by field (as now); arrays by length, then element by element |
 | `range(a, b)` | numbers | an array of numbers, unchanged |
@@ -288,7 +293,7 @@ The first three deliver the 530A → Roth path without waiting for every nested 
    host results for this slice. Start with examples such as `rows[i].bal`. Arrays of arrays and
    records holding arrays are not prerequisites.
 2. **Numeric-field record state for `scan` and `fold`** (#482, without `yield`). The source is
-   a numeric array (such as the range of years); record-array sources follow in milestone 4. The
+   a numeric array (such as the range of years); record-array sources follow in milestone 4a. The
    initializer and every step have the same record type. `scan` returns the states after each
    input element, without including the initializer; `fold` returns the final state, or the
    initializer for an empty source. Implement `scan` first for 530A; the same state typing serves
@@ -317,11 +322,26 @@ The first three deliver the 530A → Roth path without waiting for every nested 
    with today's page: a cutoff on the prefix, a later cutoff, and no cutoff (40 rows, the limit
    note and warning). A separate test covers `rows` shorter than `limit` (no note). Charts
    follow separately.
-4. **General nested types and loop state.** Add arrays of arrays, then records holding arrays
-   (including literals, `with`, function arguments/results, document-field flattening and
-   structural equality), and expand `fold`/`scan` to all supported state and element types.
-   Verify the S&P best-window value and year against the current calculation using a
-   record-array source.
+4. **General nested types and loop state,** in three steps, each its own pull request:
+   - **4a. `fold` and `scan` over arrays of records** (implemented for the next release). The
+     element is a run-time record with lazy fields, as a `for` element is; the state is a number
+     or a record, including a record of the source's element type, so
+     `best = fold b = windows[0] for w in windows do if w.drip > b.drip then w else b` gives the
+     best window and its year in one pass (#483). A record state stays strict: an element that
+     becomes the state has every field evaluated, so an error in any of its fields is the loop's
+     error ("the state of fold, field e: …"); a field of an element that is only read reports its
+     own error where it is read. Steps, limits and the per-pass `shared` value of a document fold
+     are as in milestone 2: one step per element, and one per field copied into a new state. In
+     functions the element type is inferred from the fields read, so
+     `fn best(ws) fold b = ws[0] for w in ws do if w.v > b.v then w else b` takes any records
+     with a numeric `v`. **Acceptance:** the S&P best and worst window values and years from one
+     record fold equal the page's `max`/`min` followed by a second pass for the year, for every
+     window length from 1 to 100, on a fixed 150-year series.
+   - **4b. Records holding arrays,** including literals, `with`, function arguments/results,
+     document-field flattening and structural equality.
+   - **4c. Arrays of arrays,** and array equality for them, then `fold`/`scan` state and elements
+     of every supported type.
+
    These pieces can proceed independently of the first table once their own dependencies land.
    Full arbitrary-state loops still need the corresponding type support. The static cost bound
    in CALC-LOOPS still applies; a loop step must return a state, not skip one.

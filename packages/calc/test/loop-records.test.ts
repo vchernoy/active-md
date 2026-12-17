@@ -1,6 +1,7 @@
 /*
  * Record state for fold and scan (#482, docs/CALC-NESTED.md milestone 2): the state is a number or
- * a record with the same fields at every step; the source is an array of numbers.
+ * a record with the same fields at every step. Sources that are arrays of records (milestone 4a)
+ * are tested in loop-record-sources.test.ts.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -158,8 +159,8 @@ describe('record state: types', () => {
     expect(onlyError('xs = fold y = [1] for i in [1] do y')).toEqual({ message: 'the state of fold is a number or a record; this is an array', line: 1, column: 15 });
   });
 
-  it('still needs an array of numbers as the source', () => {
-    expect(onlyError('rows = [{ a: 1 }]\nf = fold y = { s: 0 } for r in rows do { s: y.s + r.a }').message).toMatch(/fold over an array of records isn't supported yet/);
+  it('takes an array of records as the source too (milestone 4a; more in loop-record-sources.test.ts)', () => {
+    expect(v('f.s', 'rows = [{ a: 1 }, { a: 2 }]\nf = fold y = { s: 0 } for r in rows do { s: y.s + r.a }')).toEqual(num(3));
   });
 });
 

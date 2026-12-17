@@ -24,7 +24,9 @@ it('computes every bill, the cheapest plan and the plans that cover the usage', 
     const cheapest = Math.min(...bills);
     expect(s.get('bills')).toEqual({ kind: 'array', items: bills });
     expect(value('cheapest')).toBe(cheapest);
-    expect(value('best')).toBe(bills.indexOf(cheapest));
+    // One fold finds the first cheapest plan as a whole row (CALC-NESTED milestone 4a, #483).
+    expect(value('best.plan')).toBe(bills.indexOf(cheapest) + 1);
+    expect(value('best.included')).toBe(plans[bills.indexOf(cheapest)]![1]);
     expect(value('covered')).toBe(plans.filter(([, included]) => included >= gb).length);
   }
   expect(s.get('plans')).toEqual({ kind: 'array', element: 'record', items: plans.map(([fee, included, extra]) => ({ fee, included, extra })) });

@@ -357,8 +357,8 @@ plain = 20 not in extras               // not (20 in extras)
 
 **Not yet** (open in #108): arrays of records or arrays, records holding arrays, array patterns,
 `==` on arrays, display of a whole array, sorting, `a..b` ranges, and data sources. Accumulation
-exists as `fold … for` and `scan … for` with a number state (0.27.0, CALC-LOOPS); a record state is
-#482.
+exists as `fold … for` and `scan … for` with a number state (0.27.0, CALC-LOOPS), a record state
+(0.29.0, #482), and arrays of records as the source (CALC-NESTED milestone 4a).
 
 Outside parentheses, keep `not in` on one line. Splitting its words reports one positioned error
 and preserves following statements (#425).
@@ -366,8 +366,9 @@ and preserves following statements (#425).
 ## A first slice
 
 The nested-data proposal is developed in [CALC-NESTED.md](CALC-NESTED.md) (#492), with
-implementation phases and open questions for review. Arrays of records or arrays, records
-holding arrays, and nonnumeric `fold`/`scan` state remain unimplemented.
+implementation phases and open questions for review. Arrays of records (0.28.0), record state
+for `fold`/`scan` (0.29.0) and `fold`/`scan` over arrays of records (milestone 4a) are
+implemented; arrays of arrays and records holding arrays are not yet.
 
 Proposed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131), as a smaller start than the union model:
 

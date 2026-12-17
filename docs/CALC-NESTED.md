@@ -4,12 +4,12 @@ Status: **design** (#492). Milestone 1, arrays of records with numeric fields, i
 0.28.0 (#507)**. Milestone 2, record state for `fold` and `scan`, is **implemented in 0.29.0
 (#482)**: the 530A acceptance test compares one `scan` with the 39 names it replaces. Milestone 3,
 tables from computed rows, is **implemented in 0.30.0 (#517)**. Milestone 4 comes in three steps;
-step 4a, `fold` and `scan` over arrays of records, is **implemented for the next release**: the
+step 4a, `fold` and `scan` over arrays of records, is **implemented in 0.31.0**: the
 S&P acceptance test compares one record `fold` with the max-then-find-the-year calculation it
-replaces. Step 4b, records holding arrays, is **implemented for the next release** too: the tax
+replaces. Step 4b, records holding arrays, is **implemented in 0.31.0** too: the tax
 acceptance test compares four filing statuses as records holding `rates` and `starts` with the
-per-status arrays chosen by an `if` chain. Step 4c, arrays of arrays, is **implemented for the
-next release** as well, so milestone 4 is implemented: ragged literals, `m[i][j]`, `for` bodies
+per-status arrays chosen by an `if` chain. Step 4c, arrays of arrays, is **implemented in
+0.31.0** as well, so milestone 4 is implemented: ragged literals, `m[i][j]`, `for` bodies
 that give arrays, `fold`/`scan` with an array state, functions, `==` and `in` on them, and host
 results (`element: 'array'`). Milestone 1 shows the "always 0" length warning only for lengths known from the text
 (literals, `for` without a filter over one, and names of such arrays): the general analysis of
@@ -327,7 +327,7 @@ The first three deliver the 530A → Roth path without waiting for every nested 
    note and warning). A separate test covers `rows` shorter than `limit` (no note). Charts
    follow separately.
 4. **General nested types and loop state,** in three steps, each its own pull request:
-   - **4a. `fold` and `scan` over arrays of records** (implemented for the next release). The
+   - **4a. `fold` and `scan` over arrays of records** (implemented in 0.31.0). The
      element is a run-time record with lazy fields, as a `for` element is; the state is a number
      or a record, including a record of the source's element type, so
      `best = fold b = windows[0] for w in windows do if w.drip > b.drip then w else b` gives the
@@ -341,7 +341,7 @@ The first three deliver the 530A → Roth path without waiting for every nested 
      with a numeric `v`. **Acceptance:** the S&P best and worst window values and years from one
      record fold equal the page's `max`/`min` followed by a second pass for the year, for every
      window length from 1 to 100, on a fixed 150-year series.
-   - **4b. Records holding arrays** (implemented for the next release). A record field is a
+   - **4b. Records holding arrays** (implemented in 0.31.0). A record field is a
      number, a record, or an array of numbers or of records: `{ rates: [10, 12], starts: [0,
      12400, 1e20] }`, read with `b.rates[i]`, `len(b.starts)`, `for r in b.rates`, `sum(b.rates)`.
      It works in literals, `with` and `with new` (a field keeps its type: an array of numbers
@@ -370,7 +370,7 @@ The first three deliver the 530A → Roth path without waiting for every nested 
      and `starts` in an array, chosen by index and folded over the brackets, equals the 530A-style
      calculation (thresholds by an `if` chain, then bracket records) for every status and about
      130 incomes, including every threshold ± 1.
-   - **4c. Arrays of arrays** (implemented for the next release). An element is a number, a
+   - **4c. Arrays of arrays** (implemented in 0.31.0). An element is a number, a
      record or an array, at any level up to `MAX_TYPE_DEPTH`: `[[1, 2], [3]]` (ragged allowed),
      read with `m[i][j]`, `len(m[i])`, `for row in m do sum(row)`; a `for` body may give an array
      (`for i in range(1, n) do range(1, i)`); records go inside arrays of arrays and arrays of

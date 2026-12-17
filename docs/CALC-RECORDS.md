@@ -4,7 +4,7 @@ Status: **implemented.** Design decided (R1–R10), implemented in phases. Phase
 field access, was released in 0.21.0 (#298). Phases 2 to 5 were released in 0.22.0: records in
 user functions (#316), `with` and `with new` (#323), structural `==` and `!=` (#327; hashing is
 deferred until sets or dictionaries) and the host result kind (#333). The overview of all Calc design work is #315.
-Since CALC-NESTED milestone 4b (next release), a field can also hold an array of numbers or of
+Since CALC-NESTED milestone 4b (0.31.0), a field can also hold an array of numbers or of
 records, flattened at document level into an array name such as `b.rates`; see
 [CALC-NESTED.md](CALC-NESTED.md).
 

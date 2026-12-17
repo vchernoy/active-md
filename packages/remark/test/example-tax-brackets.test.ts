@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { createSession, parse } from '@vchernoy/calc';
+import { renderActive } from '../src/index.js';
 
 // "Income tax by bracket": records holding arrays (CALC-NESTED milestone 4b, #526) give the same
 // tax as the brackets worked out by hand, for every filing status.
@@ -19,7 +20,7 @@ function byHand(status: (typeof statuses)[number], income: number) {
   const ends = [...status.starts.slice(1), Infinity];
   const parts = status.starts.map((start, i) => Math.max(0, Math.min(taxable, ends[i]!) - start));
   const tax = parts.reduce((t, part, i) => t + part * rates[i]! / 100, 0);
-  // The next dollar falls in the last bracket starting at or below the taxable income.
+  // The marginal bracket is the last one starting at or below the taxable income.
   const last = status.starts.reduce((top, start, i) => (start <= taxable ? i : top), 0);
   return { taxable, tax, top: rates[last]! };
 }
@@ -46,4 +47,21 @@ it('matches the brackets worked out by hand for every filing status', () => {
       expect(s.get('b.starts')).toEqual({ kind: 'array', items: [...statuses[filing - 1]!.starts, 1e20] });
     }
   }
+});
+
+it('applies both rates when a dollar of income crosses a bracket boundary', () => {
+  const session = createSession(parse([{ id: 'c', text: calc }]));
+  expect(session.set('income', 66499.50)).toBeUndefined();
+  expect(session.get('top.rate')).toEqual({ kind: 'value', value: 12 });
+  const before = session.get('owed');
+  expect(session.set('income', 66500.50)).toBeUndefined();
+  expect(session.get('top.rate')).toEqual({ kind: 'value', value: 22 });
+  const after = session.get('owed');
+  if (before?.kind !== 'value' || after?.kind !== 'value') throw new Error('Expected numeric tax results');
+  expect(after.value - before.value).toBeCloseTo(0.17, 8);
+
+  const rendered = renderActive(md);
+  expect(rendered.messages).toEqual([]);
+  expect(rendered.html).toContain('for additional income within this bracket.');
+  expect(rendered.html).toContain('each portion is taxed at its own rate.');
 });

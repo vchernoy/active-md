@@ -32,6 +32,21 @@ $$ P_n = {{principal}} \cdot (1 + {{rate}}/100)^{ {{years}} } = {{final | fixed:
 
 More: **[examples/](examples/)** contains complete calculators using readable controls, radio groups and dropdowns, plus an explicit compatibility comparison. Every example is rendered in CI.
 
+## How Calc checks your formulas
+
+Calc is **statically typed**. It infers types from expressions, so you can write **generic functions** without type annotations. Each name has one definition in its scope. When a reader changes an `input`, Calc recomputes dependent results from the same definitions.
+
+```calc
+fn first(xs) xs[0]
+fn price(plan) plan.fee
+
+days = first([30, 31])
+basic = first([{ fee: 10, limit: 5 }, { fee: 25, limit: 40 }])
+monthly = price(basic)
+```
+
+Calc checks each call to `first` separately. It returns a number for the first array and a record for the second. The `price` function accepts any record with a `fee` field, including one with an extra `limit` field. Calling `price({ limit: 5 })` gives a type error before evaluation. An index outside an array's bounds produces an error when evaluated.
+
 ## Readable controls (0.6.0)
 
 For new documents, use `:edit{input=principal}` and

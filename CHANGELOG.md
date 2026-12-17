@@ -2,7 +2,7 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.31.1
 
 - Calc: a host expression that names a constant definition, such as `::option[Single]{value=Single}` with `Single = 1`, is a constant again in programs whose cost bound is over the step budget. A loop over `range(0, n)` with a live `n` is bounded by the most an array can hold, so such a program is evaluated unsimplified (#275), and `Session.compile` read names from that graph, where nothing is folded: every attribute that needs a constant (`option value`, `min`, `max`, `step`, `limit`) failed with "needs a finite numeric constant proven within calc limits". `compile` now folds against the prepared graph and still refuses an expression that reads an input, a live definition, or a name whose result in the session is an error.
 

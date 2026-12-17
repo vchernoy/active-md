@@ -49,6 +49,22 @@ describe('records holding arrays: making and reading them', () => {
     expect(s.get('b.xs')).toEqual({ kind: 'array', element: 'record', items: [] });
   });
 
+  it('gives a [] field the type of a later element, an array branch, a with or a nested branch (#527 review)', () => {
+    const cases = [
+      'rs = [{ xs: [] }, { xs: [{ a: 7 }] }]\nr = rs[1].xs[0]',
+      'a = { xs: [] }\nc = a with { xs: [{ a: 7 }] }\nr = c.xs[0]',
+      'input c = 0 in 0..1\nq = if c then { ys: [{ xs: [] }] } else { ys: [{ xs: [{ a: 7 }] }] }\nr = q.ys[0].xs[0]',
+      'input c = 0 in 0..1\nrs = if c then [{ xs: [] }] else [{ xs: [{ a: 7 }] }]\nr = rs[0].xs[0]',
+    ];
+    for (const text of cases) {
+      const p = program(`${text}\nv = r.a`);
+      expect(p.diagnostics, text).toEqual([]);
+      const s = createSession(p);
+      expect(s.get('r'), text).toEqual({ kind: 'record', fields: ['a'] });
+      expect(s.get('v'), text).toEqual(num(7));
+    }
+  });
+
   it('works in blocks, with destructuring, and in bindings', () => {
     expect(v('{ r = { xs: [1, 2] }; r.xs[1] }')).toEqual(num(2));
     expect(v('rates[1] + starts[1]', `${B}\n{ rates, starts } = b`)).toEqual(num(112));

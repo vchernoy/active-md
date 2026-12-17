@@ -338,8 +338,7 @@ export function refine(a: Shape, b: Shape, seen = new Map<Shape, Map<Shape, Shap
   let out: Map<string, FieldType> | undefined;
   for (const [name, t] of a) {
     const u = b.get(name);
-    const next = t === 'empty' && u !== undefined && u !== 'empty' && !isShape(u) && u !== 'number' ? u
-      : isShape(t) && u !== undefined && isShape(u) ? refine(t, u, seen) : t;
+    const next = u === undefined ? t : refineField(t, u, seen);
     if (next !== t) (out ??= new Map(a)).set(name, next);
   }
   if (out) for (const name of unknownFields.get(a) ?? []) markUnknown(out, name);
@@ -347,13 +346,20 @@ export function refine(a: Shape, b: Shape, seen = new Map<Shape, Map<Shape, Shap
   seen.get(a)!.set(b, result);
   return result;
 }
-/** Whether a shape has a field typed by `[]`, nested records included; memoized per shape. */
+/** One field type of `refine`: `[]` takes a typed array's type; records and arrays of records are refined inside. */
+function refineField(t: FieldType, u: FieldType, seen: Map<Shape, Map<Shape, Shape>>): FieldType {
+  if (t === 'empty') return u === 'array' || isRows(u) ? u : t;
+  if (isShape(t)) return isShape(u) ? refine(t, u, seen) : t;
+  if (isRows(t) && isRows(u)) { const rows = refine(t.rows, u.rows, seen); return rows === t.rows ? t : { rows }; }
+  return t;
+}
+/** Whether a shape has a field typed by `[]`, in nested records and arrays of records too; memoized per shape. */
 const emptyHolders = new WeakMap<Shape, boolean>();
 function holdsEmpty(shape: Shape): boolean {
   let v = emptyHolders.get(shape);
   if (v === undefined) {
     emptyHolders.set(shape, false);
-    v = [...shape.values()].some(t => t === 'empty' || (isShape(t) && holdsEmpty(t)));
+    v = [...shape.values()].some(t => t === 'empty' || (isShape(t) && holdsEmpty(t)) || (isRows(t) && holdsEmpty(t.rows)));
     emptyHolders.set(shape, v);
   }
   return v;
@@ -598,7 +604,7 @@ function resolve(e: Expr, cx: Context): Resolved {
             if (numbers) return mismatch(`numbers and records { ${fieldList(v.rows)} }`);
             const why = rows && sameShape(rows, v.rows);
             if (why) return mismatch(`records { ${fieldList(rows!)} } and { ${fieldList(v.rows)} }; ${why}`);
-            rows ??= v.rows;
+            rows = rows ? refine(rows, v.rows) : v.rows;
           } else {
             if (rows) return mismatch(`records { ${fieldList(rows)} } and numbers`);
             numbers = true;
@@ -664,6 +670,8 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'array': {
       // An array of numbers (#376) or of records of one shape (#507); every element has the first one's type.
       let first: { r: Resolved; index: number } | undefined;
+      // The element shape, refined by later elements: `[{ xs: [] }, { xs: rows }]` holds `{ xs: rows }` (milestone 4b).
+      let refined: Shape | undefined;
       let nested = false;
       const items = e.items.map((item, index) => {
         const r = resolve(item, cx);
@@ -675,18 +683,18 @@ function resolve(e: Expr, cx: Context): Resolved {
           return placeholder;
         }
         if (r.t === 'unknown') return r.expr;
-        if (!first) first = { r, index };
+        if (!first) { first = { r, index }; if (r.t === 'record') refined = r.shape; }
         else {
           const why = first.r.t !== r.t ? '' : r.t === 'record' ? sameShape((first.r as RecordResolved).shape, r.shape) : undefined;
           if (why !== undefined) {
             cx.problems.push({ severity: 'error', span: item.span, message: `every element of an array has the same type: element ${first.index + 1} is ${typeName(first.r)}, element ${index + 1} is ${typeName(r)}${why ? `; ${why}` : ''}` });
             return placeholder;
           }
+          if (r.t === 'record') refined = refine(refined!, r.shape);
         }
         return r.t === 'record' ? toExpr(r) : r.expr;
       });
-      const found = first as { r: Resolved } | undefined;
-      const rows = found?.r.t === 'record' ? found.r.shape : undefined;
+      const rows = refined;
       if (rows && leaves(rows) > MAX_LEAVES) {
         cx.problems.push({ severity: 'error', span: e.span, message: `the records in this array have ${leaves(rows)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})` });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
@@ -899,7 +907,8 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
   }
   // The size of a derived record is bounded where it becomes names (`tooManyFields`); reading one
   // field never flattens the others (#332), so a large function result can still be patched and read.
-  const shape: Shape = e.add ? new Map([...base.shape, ...rec.shape]) : base.shape;
+  // A replaced `[]` field takes the new array's type (milestone 4b).
+  const shape: Shape = e.add ? new Map([...base.shape, ...rec.shape]) : refine(base.shape, rec.shape);
   const fields = new Map<string, Resolved>();
   for (const [name, type] of shape) {
     const own = rec.shape.get(name);

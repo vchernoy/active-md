@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interactive examples · ActiveMD</title>
+  <style>
+    :root { color-scheme: light dark; font: 100%/1.6 system-ui, sans-serif; }
+    body { margin: 0 auto; max-width: 68rem; padding: 2rem 5%; }
+    a { color: light-dark(#164bc0, #95bcff); text-underline-offset: .2em; }
+    a:focus-visible { outline: .18rem solid currentColor; outline-offset: .2rem; }
+    h1, h2 { line-height: 1.2; text-wrap: balance; }
+    h1 { font-size: clamp(2rem, 5vw, 3rem); margin: 1.2em 0 .4em; }
+    p { max-width: 62ch; }
+    section { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; margin: 2rem 0; }
+    article { display: flex; flex-direction: column; padding: 1.25rem; border: 1px solid light-dark(#c6d1e1, #455068); border-radius: .75rem; }
+    small { font-weight: 650; }
+    h2 { font-size: 1.3rem; margin: .5rem 0 0; }
+    strong { font-variant-numeric: tabular-nums; padding: .8rem; margin-top: auto; background: light-dark(#eef4ff, #17283e); border-radius: .4rem; }
+    article > a { align-self: start; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <a href="./">← ActiveMD Playground</a>
+  <main>
+    <h1>Interactive examples</h1>
+    <p>Open a question and change the numbers. Choose <b>Edit</b> to change the Markdown or the formula, then <b>View</b> to try it. Use <b>Share link</b> to keep a copy before leaving. Your regular draft stays separate.</p>
+    <section aria-label="Featured examples">
+      <article>
+        <small>API throughput</small>
+        <h2><a href="./?example=api-throughput">How long will it take to fetch 1 million records?</a></h2>
+        <p>Increase concurrent requests. At what point does the rate limit take over?</p>
+        <strong>100 records per request → 10,000 requests</strong>
+        <a href="https://github.com/vchernoy/active-md/blob/main/examples/api-throughput.md">API source</a>
+      </article>
+      <article>
+        <small>Fund fees</small>
+        <h2><a href="./?example=fees-over-time">What fees cost over time</a></h2>
+        <p>How much of your savings goes to fees? Compare two balances on the same chart over 30 years.</p>
+        <strong>6% growth − 1% fee → 5% net growth</strong>
+        <a href="https://github.com/vchernoy/active-md/blob/main/examples/fees-over-time.md">Fund fees source</a>
+      </article>
+      <article>
+        <small>Quiz</small>
+        <h2><a href="./?example=percent-quiz">Percentages: practice</a></h2>
+        <p>Can you predict the sale price? Try the discount slider, then start a quiz with fresh numbers.</p>
+        <strong>25% off $80 → $60</strong>
+        <a href="https://github.com/vchernoy/active-md/blob/main/examples/percent-quiz.md">Quiz source</a>
+      </article>
+    </section>
+    <a href="https://github.com/vchernoy/active-md/blob/main/examples/README.md">Browse the full examples catalogue</a>
+  </main>
+</body>
+</html>

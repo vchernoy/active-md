@@ -1969,3 +1969,11 @@ stay unset.
 `?example=api-rate-limit` selects a known bundled example in the existing Playground; `/demo/` remains an alias serving the same shell. Unknown example IDs fall back to the ordinary Playground (including its saved draft). The recognized entry opens `examples/api-throughput.md` in View. It ignores the regular saved draft and keeps demo source edits in memory only, including shared-link edits on this route. Returning to the regular Playground restores its saved draft. Share link can retain a demo edit explicitly. Visiting or reloading the demo always starts from the canonical example (unless a share fragment supplies a document).
 
 `?example=queue-recovery` opens `examples/queue-recovery.md` with the same draft-safe behavior. Its backlog and spare-capacity equations always show; the recovery-time equation and output appear only for positive spare capacity. At zero or negative spare capacity, prose explains that the backlog stays flat or grows.
+
+### Featured examples (#540)
+
+The Playground footer links to `gallery.html`, a static page with three questions,
+worked previews and source links. Its relative links open the existing named
+examples in View under the same Pages base path. The gallery has no scripts or
+storage. Its example names, destinations and sources are checked against the
+bundled catalogue in the Playground tests.

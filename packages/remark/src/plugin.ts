@@ -787,7 +787,6 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       let format: Format = { kind: 'auto' };
       if (attrs.format !== undefined) {
-        if (segmented ? labels === 'none' : labels !== 'value') return fail(`format sets how values are shown; it needs ${segmented ? 'labels=total or labels=value' : 'labels=value'}`);
         const parsed = parseFormat(attrs.format ?? undefined);
         if (typeof parsed === 'string') return fail(parsed);
         format = parsed;
@@ -1190,7 +1189,6 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       let format: Format = { kind: 'auto' };
       if (attrs.format !== undefined) {
-        if (segmented ? labels === 'none' : labels !== 'value') return fail(`format sets how values are shown; it needs ${segmented ? 'labels=total or labels=value' : 'labels=value'}`);
         const parsed = parseFormat(attrs.format ?? undefined);
         if (typeof parsed === 'string') return fail(parsed);
         format = parsed;

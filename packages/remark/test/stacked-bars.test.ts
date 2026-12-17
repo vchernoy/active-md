@@ -223,7 +223,6 @@ describe('stacked and vertical bars in the plugin (#364)', () => {
     ['{direction=down}', '::bar[A]{value=1}', 6, 'unknown direction "down" (use right or up)'],
     ['{labels=total}', '::bar[A]{value=1}', 6, 'labels=total needs stacked bars'],
     ['{labels=percent}', stacked, 6, 'unknown labels "percent" (use total, value or none)'],
-    ['{labels=none format=int}', stacked, 6, 'format sets how values are shown; it needs labels=total or labels=value'],
     ['{stack=percent max=100}', stacked, 6, 'max has no effect with stack=percent'],
     ['', '::segment[X]{value=1}\n::bar[A]{value=1}', 7, 'a ::segment belongs to the ::bar line above it'],
     ['', '::bar[A]{value=1}\n::bar[B]\n::segment[X]{value=1}', 7, 'bar "A" has no ::segment lines'],

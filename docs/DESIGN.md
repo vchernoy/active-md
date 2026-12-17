@@ -816,7 +816,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 - **Errors:** an evaluation error or a non-finite value is reported at that bar (its value shows `⚠ message`) and
   no bars are drawn until it is fixed, as with pies.
 - **Labels:** `value` (default; `format` takes the `:value` specs) or `none`. With `none` the values stay in the rows,
-  visually hidden, so screen readers still get the data; an error stays visible. `format` with `labels=none` is an error.
+  visually hidden, so screen readers still get the data in the requested `format`; an error stays visible.
   A nonzero value is drawn at least 0.5% of the row wide, so it never looks like 0.
 - **Output:** `<figure>` with a `<figcaption>` and a `<ul>` named "Bar chart: <title>", one `<li>` per bar with the
   label, a track and the value, so the data is text. Each track holds an `aria-hidden` SVG built only from computed

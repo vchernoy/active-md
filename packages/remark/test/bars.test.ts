@@ -100,7 +100,6 @@ it('shows an evaluation error at the bar, with a positioned message, and draws n
 it.each([
   ['{labels=pct}', 'unknown labels "pct" (use value or none)'],
   ['{digits=1}', 'bars accepts only labels, format, max, direction and stack'],
-  ['{labels=none format=fixed}', 'format sets how values are shown; it needs labels=value'],
   ['{format=nope}', 'unknown format'],
   ['{max=0}', 'max must be greater than 0'],
   ['{max=rent}', 'max needs a finite numeric constant'],

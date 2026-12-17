@@ -86,3 +86,28 @@ it('clamps to max after an update, and redraws the same SVG as the server', () =
   const shape = (root: Element) => { const r = root.querySelector('rect')!; return ['class', 'x', 'y', 'width', 'height'].map(a => r.getAttribute(a)); };
   expect(shape(host)).toEqual(shape(server));
 });
+
+it.each([
+  { kind: 'plain', generator: '', rows: '::bar[Ratio]{value="rent / food"}', stacked: false },
+  { kind: 'stacked', generator: '', rows: '::bar[Ratio]\n::segment[Amount]{value="rent / food"}', stacked: true },
+  { kind: 'generated plain', generator: ' from=1 next="row + 1" until="row >= 1" limit=1', rows: '::bar[Ratio]{value="row * rent / food"}', stacked: false },
+  { kind: 'generated stacked', generator: ' from=1 next="row + 1" until="row >= 1" limit=1', rows: '::bar[Ratio]\n::segment[Amount]{value="row * rent / food"}', stacked: true },
+])('formats visually hidden $kind bar values before and after mounting', ({ generator, rows, stacked }) => {
+  const source = calc + ':edit{input=food}\n\n' + `:::bars[R]{labels=none format=fixed:2${generator}}\n${rows}\n:::\n`;
+  const rendered = renderActive(source, { locale: 'en-US' });
+  expect(rendered.messages).toEqual([]);
+  const server = document.createElement('div');
+  server.innerHTML = rendered.html;
+
+  const hiddenText = (root: HTMLElement) => {
+    const selector = stacked
+      ? '.active-bar-parts.active-visually-hidden, .active-chart-share.active-visually-hidden'
+      : '.active-chart-share.active-visually-hidden';
+    return [...root.querySelectorAll(selector)].map(node => node.textContent);
+  };
+  expect(hiddenText(server)).toEqual(stacked ? ['Amount 2.00', '2.00'] : ['2.00']);
+
+  const { host, set } = setup(source);
+  set('food', '320');
+  expect(hiddenText(host)).toEqual(stacked ? ['Amount 3.13', '3.13'] : ['3.13']);
+});

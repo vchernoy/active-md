@@ -124,7 +124,7 @@ $$ … {{expr | fmt?}} … $$
 ```
 
 - 1–24 bars on one scale from min(0, smallest) to the largest value, or to `max` (> 0). Values above `max` fill the row.
-- Negative values go left of a zero line. With `labels=none` the values stay in the rows for screen readers.
+- Negative values go left of a zero line. With `labels=none` the values stay in the rows for screen readers and use `format` when specified.
 - `format` needs `labels=value`.
 - `direction=up` draws vertical columns on the same scale, with negatives below a zero line and labels under the columns. Many columns scroll sideways inside the chart, not the page; while they overflow, the column list is a tab stop, so arrow keys scroll it. `right` (horizontal rows) is the default.
 
@@ -141,7 +141,7 @@ $$ … {{expr | fmt?}} … $$
 - A **stacked bar** is a `::bar` line with no `value`, followed by its `::segment` lines; they belong to it up to the next `::bar`. Give a bar `value` or segments, not both.
 - All bars of a chart are plain or all are stacked. Stacked bars have the same segments (labels) in the same order, so the chart has one legend; 1–8 segments. A segment's `color` (default: its position) is set once and kept in every bar; later bars may leave it out.
 - `stack=sum` (default): positive segments stack up from 0 and negative ones down from 0, on one scale; `max` cuts a stack. `stack=percent`: each bar fills the scale, split by its segments' shares; values must be 0 or more (otherwise an error at the segment), and `max` is not allowed.
-- `labels=total` (default) shows each bar's total; `labels=value` shows each segment's value (and its share with `percent`) under the bar; `labels=none` shows neither. Each bar's text for screen readers lists its shown segments either way: "10 years: Contributed 70,000, Growth 45,000, Lost to fees 12,000; total 127,000", formatted with `format` (which needs `labels=total|value`). A total too large for a number (two segments of `1e308`) is left out, with its "; total"; the segments still show.
+- `labels=total` (default) shows each bar's total; `labels=value` shows each segment's value (and its share with `percent`) under the bar; `labels=none` shows neither. Each bar's text for screen readers lists its shown segments either way: "10 years: Contributed 70,000, Growth 45,000, Lost to fees 12,000; total 127,000", formatted with `format` when specified. A total too large for a number (two segments of `1e308`) is left out, with its "; total"; the segments still show.
 - All bar charts of a document together have at most 2,000 bars and segments: a plain bar counts 1, a stacked bar its number of segments. They count in source order, including charts inside `when` branches; a chart past the limit shows an error instead, and a chart refused for another reason uses none of it.
 
 `show=expr` on a bar, segment or slice: a value of 0 removes the item from the drawing, the legend, the scale and the text for screen readers, live. A stacked bar whose segments are all hidden is hidden too. When every item of a chart is hidden, the chart says "Nothing to show." (a pie whose shown slices are all 0 still says "Nothing to show: every slice is 0."). An evaluation error leaves it shown, with a positioned error and a ⚠ note in its chart.

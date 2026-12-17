@@ -35,6 +35,7 @@
     </div>
     <div class="actions">
       <button type="button" id="reset-values" hidden>Reset values</button>
+      <button type="button" id="copy-ai" title="Copy a writing prompt without your document or answers">Copy AI instructions</button>
       <button type="button" id="share" aria-describedby="reader-state-help" title="Copy a link to this document">Share link</button>
       <label class="share-values" title="Add the values you see now to the link. Off by default: your numbers stay out of links unless you tick this."><input type="checkbox" id="share-values" autocomplete="off"> Include my values</label>
       <label class="share-values" id="share-quiz-label" hidden title="Add your quiz progress to the link: the same questions, your answers and, if you checked, your result. The questions' numbers can include calculator values the quiz reads. Off by default."><input type="checkbox" id="share-quiz" autocomplete="off"> Include my quiz answers</label>
@@ -45,6 +46,12 @@
     </div>
   </header>
   <p id="status" class="status" role="status" aria-live="polite"></p>
+  <dialog id="ai-fallback" aria-labelledby="ai-title">
+    <h2 id="ai-title">Copy AI instructions</h2>
+    <label for="ai-prompt">Automatic copying is unavailable. Copy this prompt and add your topic.</label>
+    <textarea id="ai-prompt" rows="7" spellcheck="false" readonly></textarea>
+    <button type="button" id="ai-close">Close</button>
+  </dialog>
   <main>
     <section id="edit-pane" class="pane">
       <label for="source" class="visually-hidden">Document source (Markdown, LaTeX and calc)</label>

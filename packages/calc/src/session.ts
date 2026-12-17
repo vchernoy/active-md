@@ -85,6 +85,7 @@ const same = (a: Result | undefined, b: Result | undefined): boolean =>
 
 /** A live evaluation of a program: inputs can change, and only affected names are recomputed. */
 export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS): Session {
+  const prepared = program;
   program = evaluationProgram(program, limits);
   const values = new Map<string, number>(program.inputs.map(i => [i.name, i.default]));
   // Array inputs (#86) hold canonical frozen arrays; they are read through `read`, never through `results`.
@@ -230,12 +231,17 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     compile(text, id, constants) {
       const c = parseExpression(program, text, id, limits, constants);
       const original = c.expr?.source ?? c.expr;
+      // When the budget can't cover the program's cost bound, the session runs the unsimplified graph
+      // (#275), where no name is folded, so even a reference to `Single = 1` would never be proven a
+      // constant. Fold against the prepared graph instead: the guards below check that every name the
+      // expression reads has a successful result in this session, so a name the budget broke still fails.
+      const folded = c.expr && c.expr.kind !== 'num' && program !== prepared ? parseExpression(prepared, text, id, limits, constants).expr : c.expr;
       return {
         deps: c.deps,
         sourceDeps: c.sourceDeps,
         // A constant only if the source fits the host's step and nesting limits (#275) and reads no failed name.
-        ...(c.expr?.kind === 'num' && (c.expr.sourceCost ?? 1) <= limits.maxSteps && (c.expr.sourceDepth ?? 0) <= limits.maxDepth * 5
-          && !c.expr.guards?.some(name => lookup(name)?.kind === 'error') ? { constant: c.expr.value } : {}),
+        ...(folded?.kind === 'num' && (folded.sourceCost ?? 1) <= limits.maxSteps && (folded.sourceDepth ?? 0) <= limits.maxDepth * 5
+          && !folded.guards?.some(name => lookup(name)?.kind === 'error') ? { constant: folded.value } : {}),
         diagnostics: c.diagnostics,
         evaluate: () => c.expr
           // A bare name shows that name's own result, including its error message.

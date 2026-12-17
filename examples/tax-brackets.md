@@ -21,8 +21,8 @@ taxable = max(0, income - b.deduction)
 fn part(i) max(0, min(taxable, b.starts[i + 1]) - b.starts[i])
 rows = for i in range(0, len(b.rates) - 1) do { rate: b.rates[i], from: b.starts[i], amount: part(i), tax: part(i) * b.rates[i] / 100 }
 owed = sum(for r in rows do r.tax)
-// The top bracket reached: the last one with income in it, found in one pass.
-top = fold t = rows[0] for r in rows do if r.amount > 0 then r else t
+// The bracket the next dollar falls in: the last one starting at or below the taxable income, in one pass.
+top = fold t = rows[0] for r in rows do if r.from <= taxable then r else t
 effective = if(income > 0, owed / income, 0)
 ```
 
@@ -46,10 +46,11 @@ Income: \$:edit[Income]{input=income step=1000}. After the standard deduction of
 - **Tax: \$:value[owed]{format=int}**, :value[effective]{format=percent:1} of the income.
 
 ::::when[taxable > 0]
-The top bracket reached is :value[top.rate]{format=int}%: one more dollar of income adds
+The next dollar is taxed at :value[top.rate]{format=int}%: one more dollar of income adds
 :value[top.rate]{format=int} cents of tax.
 ::::
 
 `b.starts[i + 1]` is the end of bracket `i`, so `part(i)` is the slice of the income between two
 neighbours of one array, and `rows` turns the two arrays of the chosen record into one row per
-bracket. `top` is a `fold` whose state is a whole row: it keeps the last row with income in it.
+bracket. `top` is a `fold` whose state is a whole row: it keeps the last row that starts at or
+below the taxable income, so at a bracket boundary it is already the next bracket.

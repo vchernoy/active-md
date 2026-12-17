@@ -19,7 +19,8 @@ function byHand(status: (typeof statuses)[number], income: number) {
   const ends = [...status.starts.slice(1), Infinity];
   const parts = status.starts.map((start, i) => Math.max(0, Math.min(taxable, ends[i]!) - start));
   const tax = parts.reduce((t, part, i) => t + part * rates[i]! / 100, 0);
-  const last = parts.reduce((top, part, i) => (part > 0 ? i : top), 0);
+  // The next dollar falls in the last bracket starting at or below the taxable income.
+  const last = status.starts.reduce((top, start, i) => (start <= taxable ? i : top), 0);
   return { taxable, tax, top: rates[last]! };
 }
 
@@ -34,12 +35,14 @@ it('matches the brackets worked out by hand for every filing status', () => {
   };
   for (let filing = 1; filing <= 4; filing++) {
     expect(s.set('filing', filing)).toBeUndefined();
-    for (const income of [0, 10000, 16100, 50000, 90000, 250000, 500000, 700000, 2000000]) {
+    for (const income of [0, 10000, 16100, 50000, 66500, 90000, 121800, 250000, 500000, 700000, 2000000]) {
       expect(s.set('income', income)).toBeUndefined();
       const expected = byHand(statuses[filing - 1]!, income);
       expect(value('taxable')).toBe(expected.taxable);
       expect(value('owed')).toBeCloseTo(expected.tax, 6);
       expect(value('top.rate')).toBe(expected.top);
+      // At a bracket boundary the next dollar is taxed at the next rate (single, $66,500: 22%).
+      if (filing === 1 && income === 66500) expect(value('top.rate')).toBe(22);
       expect(s.get('b.starts')).toEqual({ kind: 'array', items: [...statuses[filing - 1]!.starts, 1e20] });
     }
   }

@@ -1,5 +1,5 @@
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, type ArrayInput, type ArrayResult, type Expr, type HostRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
@@ -57,13 +57,15 @@ type Cell = { expr: Expr; frame: Frame | undefined; value?: Value; failed?: Eval
 /** `names`: every field, in written order (the base's first, then fields `with new` added); used by `==` (#327). */
 type RecordValue = { cell(name: string): Cell | undefined; names(): string[] };
 /**
- * An array (#376), computed in full when it is made: numbers, or records (#507), whose fields stay
- * lazy as in any record.
+ * An array (#376), computed in full when it is made: numbers, records (#507), whose fields stay
+ * lazy as in any record, or arrays (CALC-NESTED milestone 4c).
  */
 type ArrayValue = { readonly items: readonly Value[] };
 type Value = number | RecordValue | ArrayValue;
 /** Record states of fold/scan that hold only evaluated fields (#482): reused, not copied, by the next step. */
 const materialized = new WeakSet<RecordValue>();
+/** Arrays in fold/scan states whose records are all materialized (CALC-NESTED milestone 4c): reused as they are. */
+const materializedArrays = new WeakSet<ArrayValue>();
 const isArray = (v: Value): v is ArrayValue => typeof v !== 'number' && 'items' in v;
 /** The elements of an array value; anything else is a bug in a hand-built tree, reported as an error. */
 function items(v: Value, e: Expr): readonly Value[] {
@@ -73,7 +75,10 @@ function items(v: Value, e: Expr): readonly Value[] {
 /** The elements of an array of numbers: `sum`, `mean`, `min` and `max` read only these (#507). */
 function numbers(v: Value, e: Expr): readonly number[] {
   const xs = items(v, e);
-  for (const x of xs) if (typeof x !== 'number') throw new EvalError({ kind: 'error', message: 'this array holds records, not numbers; use a column, such as for r in … do r.field', span: e.span });
+  for (const x of xs) {
+    if (typeof x === 'number') continue;
+    throw new EvalError({ kind: 'error', message: isArray(x) ? 'this array holds arrays, not numbers; reduce each one, such as for row in … do sum(row)' : 'this array holds records, not numbers; use a column, such as for r in … do r.field', span: e.span });
+  }
   return xs as readonly number[];
 }
 /** A new array value, within the length limit. */
@@ -114,8 +119,8 @@ function evalLoop(expr: Extract<Expr, { kind: 'loop' }>, lookup: Lookup, budget:
   }
   // fold/scan (#451): the state starts at the initial value; each element's body gives the next
   // state. Each element binds the state and the element in a frame of their own.
-  // The state is a number or a record (CALC-NESTED milestone 2, #482); the type checker keeps
-  // it the same type at every step and keeps arrays out.
+  // The state is a number, a record (CALC-NESTED milestone 2, #482) or an array (milestone 4c);
+  // the type checker keeps it the same type at every step.
   // A record state is strict and materialized: every field is evaluated before the next step,
   // and the state becomes a plain record of those values. So a long loop never builds a chain
   // of pending fields, or of `with` wrappers that each consult the state before (#514 review);
@@ -134,19 +139,31 @@ function evalLoop(expr: Extract<Expr, { kind: 'loop' }>, lookup: Lookup, budget:
         if (!(e instanceof EvalError)) throw e;
         throw new EvalError({ ...e.result, message: `the state of ${expr.mode}, field ${path}${field}: ${e.result.message}` }, e.inFunction);
       }
-      fields.set(field, { expr: at, frame: undefined, value: typeof fv === 'number' || isArray(fv) ? fv : materialize(fv, `${path}${field}.`, at) });
+      fields.set(field, { expr: at, frame: undefined, value: typeof fv === 'number' ? fv : isArray(fv) ? materializeArray(fv, `${path}${field}`, at) : materialize(fv, `${path}${field}.`, at) });
     }
     const names = [...fields.keys()];
     const out: RecordValue = { cell: name => fields.get(name), names: () => [...names] };
     materialized.add(out);
     return out;
   };
-  const stateOf = (v: Value, at: Expr): Value => {
-    if (isArray(v)) throw new EvalError({ kind: 'error', message: `the state of ${expr.mode} is a number or a record; this is an array`, span: at.span });
-    return typeof v === 'number' ? v : materialize(v, '', at);
+  // An array in a state (CALC-NESTED milestones 4b, 4c) is evaluated in full and immutable, so it
+  // is shared, not copied; but its records' fields are lazy, and each could read the state before,
+  // so records in it are materialized too (#529 review). An array is walked once: one already
+  // walked, or one that holds only numbers and arrays of them, is reused as it is.
+  const materializeArray = (a: ArrayValue, path: string, at: Expr): ArrayValue => {
+    if (materializedArrays.has(a)) return a;
+    let items: Value[] | undefined;
+    a.items.forEach((x, i) => {
+      const y = typeof x === 'number' ? x : isArray(x) ? materializeArray(x, `${path}[${i}]`, at) : materialize(x, `${path}[${i}].`, at);
+      if (y !== x) (items ??= [...a.items])[i] = y;
+    });
+    const out = items ? { items } : a;
+    materializedArrays.add(out);
+    return out;
   };
+  const stateOf = (v: Value, at: Expr): Value => (typeof v === 'number' ? v : isArray(v) ? materializeArray(v, '', at) : materialize(v, '', at));
   let state = stateOf(value(expr.init), expr.init);
-  // Elements are numbers or records (CALC-NESTED milestone 4a); a record element's fields stay lazy, as in `for`.
+  // Elements are numbers, records (CALC-NESTED milestone 4a) or arrays (4c); a record element's fields stay lazy, as in `for`.
   const source = items(value(expr.over), expr.over);
   const out: Value[] = [];
   const defs = new Map<string, Expr>([[expr.state, expr.init], [expr.name, expr.over]]);
@@ -312,7 +329,7 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
         const each: Frame = { defs, values: new Map([[expr.name, item]]), ...(frame ? { parent: frame } : {}) };
         if (expr.filter && num(evalExpr(expr.filter, lookup, budget, each), expr.filter) === 0) continue;
         const v = evalExpr(expr.body, lookup, budget, each);
-        // An element is a number or a record (#507); the type checker keeps arrays out.
+        // An element is a number, a record (#507) or an array (CALC-NESTED milestone 4c).
         if (v !== SKIPPED) out.push(v);
       }
       return array(out, expr);
@@ -489,24 +506,27 @@ export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEF
   }
 }
 
-/** Evaluate an array-valued expression for a host (#406): its elements, frozen, or an error result. */
 /**
- * `records`: the array's type holds records (#507), so its result is the record form even when
- * it is empty.
+ * Evaluate an array-valued expression for a host (#406): its elements, frozen, or an error result.
+ * `element`: what the array's type holds, records (#507, also `true`) or arrays (CALC-NESTED
+ * milestone 4c), so its result has that form even when it is empty; left out, an array of numbers
+ * (or of whatever its first element is).
  */
-export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps), name = 'the array', records = false): ArrayResult | Extract<Result, { kind: 'error' }> {
+export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps), name = 'the array', element: boolean | 'record' | 'array' = false): ArrayResult | Extract<Result, { kind: 'error' }> {
   try {
     const value = evalExpr(expr, lookup, budget);
     if (typeof value === 'number' || !isArray(value)) return { kind: 'error', message: 'this is not an array', span: expr.span };
-    if (!records && value.items.every(x => typeof x === 'number')) return Object.freeze({ kind: 'array' as const, items: Object.freeze([...value.items] as number[]) });
-    // An array of records (#507): every field is evaluated, and every node written is counted.
+    if (!element && value.items.every(x => typeof x === 'number')) return Object.freeze({ kind: 'array' as const, items: Object.freeze([...value.items] as number[]) });
+    const kind = element === 'array' || (!element && isArray(value.items[0]!)) ? 'array' : 'record';
+    // An array of records (#507) or of arrays (milestone 4c): every field is evaluated, and every node written is counted.
     const count = { n: 1 };
     const items = value.items.map((x, i) => {
       const item = hostValue(x, `${name}[${i}]`, expr, lookup, budget, count);
-      if (typeof item === 'number' || Array.isArray(item)) throw new EvalError({ kind: 'error', message: 'the elements of an array have one type', span: expr.span });
-      return item as HostRecord;
+      if (typeof item === 'number' || Array.isArray(item) !== (kind === 'array')) throw new EvalError({ kind: 'error', message: 'the elements of an array have one type', span: expr.span });
+      return item;
     });
-    return Object.freeze({ kind: 'array' as const, element: 'record' as const, items: Object.freeze(items) });
+    if (kind === 'array') return Object.freeze({ kind: 'array' as const, element: 'array' as const, items: Object.freeze(items as HostArray[]) });
+    return Object.freeze({ kind: 'array' as const, element: 'record' as const, items: Object.freeze(items as HostRecord[]) });
   } catch (e) {
     if (e instanceof EvalError) return e.result;
     throw e;
@@ -515,12 +535,12 @@ export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DE
 
 /**
  * A value as a host sees it (#507): a number, a frozen plain object of a record's fields in
- * written order, every field evaluated, or a frozen array (a record field that holds one, milestone
- * 4b). Each node written (a number, an array, a record, a field) costs a step
+ * written order, every field evaluated, or a frozen array (a record field or an array element that holds one, milestones
+ * 4b, 4c). Each node written (a number, an array, a record, a field) costs a step
  * and counts toward MAX_HOST_ITEMS; a shared part is written, and counted, each time it occurs. An
  * error in a field is the result, naming where it is (`rows[3].bal: …`).
  */
-type HostValue = number | HostRecord | readonly number[] | readonly HostRecord[];
+type HostValue = number | HostRecord | HostArray;
 function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: Budget, count: { n: number }): HostValue {
   if (++count.n > MAX_HOST_ITEMS) throw new EvalError({ kind: 'error', message: `the array is too large to show: more than ${MAX_HOST_ITEMS} numbers, records and fields`, span: expr.span });
   budget.step();
@@ -528,7 +548,7 @@ function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: 
   // An array in a record field (CALC-NESTED milestone 4b): a frozen array, each element a node of its own.
   if (isArray(v)) {
     budget.enter();
-    try { return Object.freeze(v.items.map((x, i) => hostValue(x, `${place}[${i}]`, expr, lookup, budget, count))) as readonly number[] | readonly HostRecord[]; }
+    try { return Object.freeze(v.items.map((x, i) => hostValue(x, `${place}[${i}]`, expr, lookup, budget, count))) as HostArray; }
     finally { budget.leave(); }
   }
   const out = {};

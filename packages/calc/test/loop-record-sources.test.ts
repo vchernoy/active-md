@@ -113,7 +113,9 @@ describe('record sources: types', () => {
     expect(errorsAt(`${WS}\nf = fold t = 0 for w in ws do w`)).toEqual([{ message: 'each step of fold gives the next state, a number like the initial value; this is a record { v, k }', line: 2, column: 31 }]);
     expect(errorsAt(`${WS}\nf = scan t = { a: 1 } for w in ws do w`)).toEqual([{ message: 'each step of scan gives the next state, a record of the initial value\'s type: { a } and this step\'s { v, k }; only one has "a"', line: 2, column: 38 }]);
     expect(errorsAt(`${WS}\nf = fold b = ws[0] for w in ws do { v: w.v }`)).toEqual([{ message: 'each step of fold gives the next state, a record of the initial value\'s type: { v, k } and this step\'s { v }; only one has "k"', line: 2, column: 35 }]);
-    expect(errorsAt(`${WS}\nf = fold b = ws for w in ws do b`)).toEqual([{ message: 'the state of fold is a number or a record; this is an array', line: 2, column: 14 }]);
+    // An array state is allowed since milestone 4c; its steps keep its type.
+    expect(errorsAt(`${WS}\nf = len(fold b = ws for w in ws do b)`)).toEqual([]);
+    expect(errorsAt(`${WS}\nf = len(fold b = ws for w in ws do [1])`)).toEqual([{ message: 'each step of fold gives the next state, an array of records { v, k } like the initial value; this is an array of numbers', line: 2, column: 36 }]);
   });
 
   it('reads the element as a record, positioned', () => {

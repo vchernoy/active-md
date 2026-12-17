@@ -325,7 +325,7 @@ yearly = for y in range(1, 5) do 12 * monthly * (1 + raise / 100) ^ (y - 1)
 
 **Hosts** (0.26.0): `session.get('xs')` returns `{ kind: 'array', items: [...] }`, evaluated when asked for, or an error result.
 
-Not yet: arrays of arrays and showing a whole array. See [docs/CALC-ARRAYS.md](docs/CALC-ARRAYS.md).
+Not yet: showing a whole array. See [docs/CALC-ARRAYS.md](docs/CALC-ARRAYS.md).
 
 ### Arrays of records (0.28.0)
 
@@ -350,7 +350,7 @@ The second plan includes :value[plans[1].included] GB; the cheapest bill is :val
 - **Record state** (0.29.0, #482): `fold` and `scan` can carry a record, as in `scan y = { b: 100, n: 0 } for i in range(1, 3) do { b: y.b * 1.05, n: y.n + 1 }`; `scan` then gives an array of records. Every field of every state is evaluated, so an error in any field is the loop's error.
 - **Loops over records** (unreleased, #483): `fold` and `scan` take an array of records too, and the state can be one of its elements, so `best = fold b = plans[0] for p in plans do if p.fee < b.fee then p else b` is the cheapest plan as a whole record, with every field of that plan.
 - **Records holding arrays** (unreleased): a field can be an array of numbers or of records, as in `single = { rates: [10, 12, 22], starts: [0, 12400, 50400, 1e20] }`, read with `single.rates[i]` or `len(single.starts)`, passed to functions (`fn tax(x, b) fold t = 0 for i in range(0, len(b.rates) - 1) do t + max(0, min(x, b.starts[i + 1]) - b.starts[i]) * b.rates[i] / 100`) and put in arrays (`statuses = [single, joint]`, `statuses[filing].starts[1]`). `session.get('single.rates')` is an array result. `==` compares array fields by length, then element by element.
-- **Not yet:** arrays of arrays. See [docs/CALC-NESTED.md](docs/CALC-NESTED.md).
+- **Arrays of arrays** (unreleased): `m = [[1, 2], [3]]` (rows may differ in length), read with `m[i][j]`, `len(m[i])` and `for row in m do sum(row)`; a `for` body can give an array (`for i in range(1, n) do range(1, i)`), and `fold`/`scan` can carry one as the state. They go in records and records go in them, pass to functions, and compare with `==` and `in` (lengths first). `sum(m)` is an error that suggests `sum(for row in m do sum(row))`. `session.get('m')` is `{ kind: 'array', element: 'array', items }`, every node counted toward the 100,000 limit. See [docs/CALC-NESTED.md](docs/CALC-NESTED.md).
 
 ## Packages
 

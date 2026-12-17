@@ -155,8 +155,9 @@ describe('record state: types', () => {
     expect(onlyError('t = sum(for r in [] do (fold y = r for i in 5 do { a: 1 }).a)').message).toMatch(/fold needs an array after "in"/);
   });
 
-  it('is never an array', () => {
-    expect(onlyError('xs = fold y = [1] for i in [1] do y')).toEqual({ message: 'the state of fold is a number or a record; this is an array', line: 1, column: 15 });
+  it('may be an array since milestone 4c, of one type at every step', () => {
+    expect(errors(program('xs = fold y = [1] for i in [1] do y'))).toEqual([]);
+    expect(onlyError('xs = fold y = [1] for i in [1] do { a: 1 }')).toEqual({ message: 'each step of fold gives the next state, an array of numbers like the initial value; this is a record { a }', line: 1, column: 35 });
   });
 
   it('takes an array of records as the source too (milestone 4a; more in loop-record-sources.test.ts)', () => {
@@ -189,8 +190,8 @@ describe('record state in functions', () => {
     expect(p.diagnostics).toEqual([]);
   });
 
-  it('keeps arrays out of the state through a call', () => {
-    expect(errors(program('fn bad(xs) fold y = xs for i in [1] do y\nt = len(bad([1, 2]))'))).toHaveLength(1);
+  it('takes an array state through a call (milestone 4c)', () => {
+    expect(v('len(f([1, 2]))', 'fn f(xs) fold y = xs for i in [1] do y')).toEqual(num(2));
   });
 });
 

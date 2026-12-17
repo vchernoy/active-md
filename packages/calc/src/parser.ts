@@ -2,8 +2,8 @@ import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './sim
 import { Budget, evaluateExpr } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
-import { arrayType, asNumber, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayType, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { arrayExtras, arrayType, asNumber, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
 /** One name of a destructuring pattern (#357): `field` read into `name` (the same unless renamed). */
@@ -20,7 +20,7 @@ type Raw =
   | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
   /** An array-valued name (#376): not a definition; every use reads `expr` in place. */
   /** `record`: an array field of that document record (CALC-NESTED milestone 4b), named `record.field`. */
-  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape; empty?: true; record?: string }
+  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape; empty?: true; of?: ArrayType; record?: string }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true };
 
@@ -1106,11 +1106,12 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
   }
 }
 
-/** The type of a document array name (#376, #507): of numbers, or of records of its element shape. */
+/** The type of a document array name (#376, #507): of numbers, of records of its element shape, or of arrays (CALC-NESTED milestone 4c). */
 function arrayTypeOf(program: Program, name: string): Type | undefined {
   if (!program.arrays?.has(name)) return undefined;
   const rows = program.rowShapes?.get(name);
-  return rows ? { rows } : program.emptyArrays?.has(name) ? 'empty' : 'array';
+  const of = program.nestedArrays?.get(name);
+  return rows ? { rows } : of ? { of } : program.emptyArrays?.has(name) ? 'empty' : 'array';
 }
 
 /**
@@ -1199,7 +1200,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       if (length !== undefined) knownLengths.set(r.name, length);
       const cell: ArrayCell = {};
       cells.set(r.name, cell);
-      out.push({ kind: 'array', name: r.name, nameSpan: r.nameSpan, span: r.span, expr: result.expr, cell, ...(result.rows ? { rows: result.rows } : arrayType(result) === 'empty' ? { empty: true } : {}) });
+      out.push({ kind: 'array', name: r.name, nameSpan: r.nameSpan, span: r.span, expr: result.expr, cell, ...arrayExtras(arrayType(result)) });
       continue;
     }
     if (result.t !== 'record') {
@@ -1226,7 +1227,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       types.set(name, arrayType(array));
       const length = literalLength(expr, lengths);
       if (length !== undefined) knownLengths.set(name, length);
-      out.push({ kind: 'array', name, nameSpan: r.nameSpan, span: r.span, expr, cell, ...(array.rows ? { rows: array.rows } : arrayType(array) === 'empty' ? { empty: true } : {}), record: r.name });
+      out.push({ kind: 'array', name, nameSpan: r.nameSpan, span: r.span, expr, cell, ...arrayExtras(arrayType(array)), record: r.name });
     }
   }
   return out;
@@ -1283,6 +1284,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const arrays = new Map<string, Expr>();
   const rowShapes = new Map<string, Shape>();
   const emptyArrays = new Set<string>();
+  const nestedArrays = new Map<string, ArrayType>();
   // The document names each computed array reads, its arrays already expanded. An array name has no
   // session result, so a definition that reads it depends on these instead: otherwise a session
   // running the unsimplified program would never recompute the reader when an input changes.
@@ -1335,6 +1337,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         arrays.set(r.name, bound);
         if (r.rows) rowShapes.set(r.name, r.rows);
         if (r.empty) emptyArrays.add(r.name);
+        if (r.of) nestedArrays.set(r.name, r.of);
         arrayDeps.set(r.name, expandArrays(freeNames(refs.keys(), calls, functions)));
         r.cell.expr = bound;
       }
@@ -1497,7 +1500,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     reported.add(key);
     return true;
   };
-  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  return simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */
@@ -1645,7 +1648,11 @@ export function parseRowExpression(program: Program, text: string, options: { id
     const arrays = (name: string) => { const e = program.arrays?.get(name); return e ? { expr: e } : undefined; };
     const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, arrays, ...(scope ? { scoped: new Map<string, Type>([[scope.name, scope.type]]) } : {}) });
     if (options.array) {
-      if (result.t === 'array') { expr = result.expr; const t = arrayType(result); type = isRows(t) ? t.rows : t === 'empty' ? 'unknown' : 'number'; }
+      if (result.t === 'array' && isArrays(arrayType(result))) {
+        // A table row is a number or a record (milestone 4c): name a reduction of each element instead.
+        problems.push({ severity: 'error', span: expr.span, message: 'rows needs an array of numbers or of records; this is an array of arrays: give each row a number or a record, such as for row in … do { total: sum(row) }' });
+        expr = { kind: 'num', value: 0, span: expr.span };
+      } else if (result.t === 'array') { expr = result.expr; const t = arrayType(result); type = isRows(t) ? t.rows : t === 'empty' ? 'unknown' : 'number'; }
       else if (result.t === 'unknown') { expr = result.expr; type = 'unknown'; }
       else {
         problems.push({ severity: 'error', span: expr.span, message: `rows needs an array of rows, such as a scan result; this is ${result.t === 'record' ? 'a record' : 'a number'}` });

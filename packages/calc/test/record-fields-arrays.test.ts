@@ -1,7 +1,7 @@
 /*
  * Records holding arrays (docs/CALC-NESTED.md milestone 4b): literals, reading, `with`, functions,
  * arrays of such records, fold/scan state, document fields as array names, `==`, host results,
- * limits and positioned errors. Arrays of arrays stay for milestone 4c.
+ * limits and positioned errors. Arrays of arrays inside them: nested-arrays.test.ts (milestone 4c).
  */
 import { describe, expect, it } from 'vitest';
 import { createSession, DEFAULT_LIMITS, parse, type Program } from '../src/index.js';
@@ -210,9 +210,10 @@ describe('records holding arrays: errors, positioned', () => {
     expect(errorsAt('fn f(r) sum(r.xs)\nv = f({ xs: [{ a: 1 }] })')).toHaveLength(1);
   });
 
-  it('still refuses arrays of arrays inside a record (milestone 4c)', () => {
-    expect(errorsAt('r = { a: [[1], [2]] }')).toEqual([{ message: 'an array can\'t hold arrays yet', line: 1, column: 11 }]);
-    expect(errorsAt('fn g(x) { a: [[x]] }')).toEqual([{ message: 'an array can\'t hold arrays yet', line: 1, column: 15 }]);
+  it('lets a record hold arrays of arrays (milestone 4c; more in nested-arrays.test.ts)', () => {
+    expect(errorsAt('r = { a: [[1], [2]] }\nv = r.a[1][0]')).toEqual([]);
+    expect(errorsAt('fn g(x) { a: [[x]] }')).toEqual([]);
+    expect(errorsAt('r = { a: [[1], [2]] }\nv = sum(r.a)')).toEqual([{ message: 'sum needs an array of numbers; "r.a" is an array of arrays of numbers: reduce each element first, such as sum(for row in r.a do sum(row))', line: 2, column: 9 }]);
   });
 });
 

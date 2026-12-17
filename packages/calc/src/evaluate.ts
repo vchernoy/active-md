@@ -146,7 +146,8 @@ function evalLoop(expr: Extract<Expr, { kind: 'loop' }>, lookup: Lookup, budget:
     return typeof v === 'number' ? v : materialize(v, '', at);
   };
   let state = stateOf(value(expr.init), expr.init);
-  const source = numbers(value(expr.over), expr.over);
+  // Elements are numbers or records (CALC-NESTED milestone 4a); a record element's fields stay lazy, as in `for`.
+  const source = items(value(expr.over), expr.over);
   const out: Value[] = [];
   const defs = new Map<string, Expr>([[expr.state, expr.init], [expr.name, expr.over]]);
   for (const item of source) {

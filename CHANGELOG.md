@@ -2,6 +2,10 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Calc: `fold` and `scan` over an array of records (CALC-NESTED milestone 4a, #483). The element is a record with lazy fields, as in `for`, and the state may be a record of the same type, so one fold finds the best element and its key: `best = fold b = windows[0] for w in windows do if w.drip > b.drip then w else b` gives `best.start` with `best.drip`, with no second pass to find the year. Works in function bodies too, where the element type is inferred from the fields read (`fn best(ws) fold b = ws[0] for w in ws do if w.v > b.v then w else b`). An element that becomes the state is evaluated in full, like every record state. The message "fold over an array of records isn't supported yet" is gone. The `phone-plans` example finds the cheapest plan as a whole row with one fold.
+
 ## 0.30.0
 
 **Tables from computed rows.** `:::table{from=y18 rows=years until=… limit=40}` shows an array

@@ -47,7 +47,8 @@ export type Expr = Preparation & (
   /**
    * `fold state = init for name in source do body` and `scan …` (#451): the state starts at `init`,
    * and for each element of `source` becomes `body`, which sees `state` and `name`. `fold` is the
-   * final state; `scan` the array of the states after each element. Numbers in this version.
+   * final state; `scan` the array of the states after each element. The state is a number or a
+   * record (#482); the source is an array of numbers or of records (CALC-NESTED milestone 4a).
    */
   /** `shared`: a record-valued fold (#482); in document scope its value is computed once per pass and shared by the fields read from it. */
   | { kind: 'loop'; mode: 'fold' | 'scan'; state: string; stateSpan: Span; init: Expr; name: string; nameSpan: Span; over: Expr; body: Expr; span: Span; shared?: object;

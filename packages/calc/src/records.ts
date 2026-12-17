@@ -627,8 +627,8 @@ function resolve(e: Expr, cx: Context): Resolved {
       return { t: 'array', expr: { ...e, source: from, ...(filter ? { filter } : {}), body: value }, ...(body.t === 'record' ? { rows: body.shape } : {}) };
     }
     case 'loop': {
-      // fold/scan (#451) over an array of numbers. The state is a number, or a record with the same
-      // shape at every step (CALC-NESTED milestone 2, #482).
+      // fold/scan (#451) over an array of numbers or of records (CALC-NESTED milestone 4a). The state
+      // is a number, or a record with the same shape at every step (milestone 2, #482).
       const first = resolve(e.init, cx);
       let shape: Shape | undefined;
       let init: Expr;
@@ -653,15 +653,12 @@ function resolve(e: Expr, cx: Context): Resolved {
       if (source.t !== 'array' && source.t !== 'unknown') {
         cx.problems.push({ severity: 'error', span: e.over.span, message: `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10); this is ${source.t === 'record' ? 'a record' : 'a number'}` });
         from = { kind: 'num', value: 0, span: e.over.span };
-      } else if (source.t === 'array' && source.rows) {
-        // Record-array sources come with general loop state (CALC-NESTED milestone 4).
-        const field = source.rows.keys().next().value as string;
-        cx.problems.push({ severity: 'error', span: e.over.span, message: `${e.mode} over an array of records isn't supported yet; loop over a column, such as for r in ${describe(e.over) ?? '…'} do r.${field}` });
-        from = { kind: 'num', value: 0, span: e.over.span };
       }
-      // An element of a record array (reported above) is left open, so its uses report nothing more.
-      // A record state is a run-time record, like a `for` element: its fields are read at run time.
-      cx.layers.push({ vars: new Map<string, Type>([[e.state, open ? 'unknown' : shape ?? 'number'], [e.name, source.t === 'array' && source.rows ? 'unknown' : 'number']]), runtime: true });
+      // The element is a number or, for an array of records, a run-time record (CALC-NESTED
+      // milestone 4a), like a `for` element: its fields are read at run time. An element of `[]`
+      // is left open, so the body type-checks with any fields. A record state is a run-time record too.
+      const element: Type = source.t === 'array' && source.rows ? source.rows : source.t === 'array' && isEmptyArray(source) ? 'unknown' : 'number';
+      cx.layers.push({ vars: new Map<string, Type>([[e.state, open ? 'unknown' : shape ?? 'number'], [e.name, element]]), runtime: true });
       const step = resolve(e.body, cx);
       cx.layers.pop();
       if (open) return { t: 'unknown', expr: { ...e, init, over: from, body: step.t === 'record' ? toExpr(step) : step.expr } };

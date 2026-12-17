@@ -95,13 +95,17 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
 
 ### Types (this slice)
 
-- The element is a **number**. The initial value, the state and the body are numbers, or, since
+- The element is a **number**, or, since CALC-NESTED milestone 4a, a **record** of an array of
+  records: a run-time record with lazy fields, as a `for` element. The initial value, the state
+  and the body are numbers, or, since
   #482 (CALC-NESTED milestone 2), records with the same fields: the body must give the initial
   value's type, and an array state is a positioned error. A record state is strict: every field of
   each state is evaluated before the next step and kept as a plain record of values, so a long
   loop never builds a chain of pending fields or of `with` wrappers, and an error in any field is
-  the loop's error.
-- The source is an array of numbers, as for `for`.
+  the loop's error. The state can be a record of the source's element type, so
+  `fold b = rows[0] for r in rows do if r.v > b.v then r else b` is the first row with the largest
+  `v`; an element that becomes the state is evaluated in full, like any record state.
+- The source is an array of numbers or of records, as for `for`.
 - `fold` is a number or a record, `scan` an array of numbers or of records. Both work wherever a number or an array works
   today: document definitions, block locals, function bodies, `if` branches, `:value`, charts.
 

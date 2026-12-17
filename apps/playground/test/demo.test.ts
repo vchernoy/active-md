@@ -59,3 +59,20 @@ it('the throughput demo reaches the rate limit at exactly `enough` concurrent re
     }
   }
 });
+
+it('prices LLM input and output separately over 30 days and handles zero traffic', () => {
+  const markdown = readFileSync(new URL('../../../examples/llm-token-cost.md', import.meta.url), 'utf8');
+  expect(renderActive(markdown).messages).toEqual([]);
+  const text = /```calc\n([\s\S]*?)```/.exec(markdown)![1]!;
+  const program = parse([{ id: 'llm-token-cost', text }]);
+  expect(program.diagnostics).toEqual([]);
+  const session = createSession(program);
+  // 60 million input tokens at $2 and 15 million output tokens at $10.
+  expect(session.get('inputCost')).toEqual({ kind: 'value', value: 120 });
+  expect(session.get('outputCost')).toEqual({ kind: 'value', value: 150 });
+  expect(session.get('total')).toEqual({ kind: 'value', value: 270 });
+  expect(session.set('outputRate', 0.5)).toBeUndefined();
+  expect(session.get('total')).toEqual({ kind: 'value', value: 127.5 });
+  expect(session.set('requests', 0)).toBeUndefined();
+  expect(session.get('total')).toEqual({ kind: 'value', value: 0 });
+});

@@ -13,6 +13,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [How long will it take to fetch 1 million records?](api-throughput.md) | Concurrency, latency, page size and the rate limit; when more concurrency stops helping, with a meter of the rate limit in use and the concurrency that reaches it | 0.19.2 (box `step`) |
 | [Will our queue recover after an outage?](queue-recovery.md) | Incoming traffic, worker capacity and outage duration; recovery time with live equations | 0.6.0 |
 | [Which monitor, which cable?](monitor.md) | Resolution, size, refresh rate and color depth; pixel density, a screen-shape rectangle, and data rate against DisplayPort links in a bar chart | 0.21.0 (records) |
+| [How much will my LLM API cost?](llm-token-cost.md) | Requests per day, prompt and reply lengths, and prices per million tokens. Compare 30-day costs and savings from shorter prompts or replies. | 0.18.2 (`format=int` box) |
 
 ## Finance
 

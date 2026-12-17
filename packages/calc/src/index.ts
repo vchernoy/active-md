@@ -5,7 +5,7 @@ export { pickRows, type RowsResult, type RowsEnd } from './evaluate.js';
 export { formatNumber, parseFormat, parseUserNumber, type Format } from './format.js';
 export { BUILTINS } from './builtins.js';
 export { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS } from './types.js';
-export type { ArrayInput, ArrayResult, RecordArrayResult, HostRecord, Definition, Diagnostic, Expr, InputValue, Limits, LocalDefinition, NameInfo, NameResult, Program, Range, RecordField, RecordResult, Result, Severity, Shape, Span } from './types.js';
+export type { ArrayInput, ArrayResult, RecordArrayResult, HostRecord, Definition, Diagnostic, Expr, InputValue, Limits, LocalDefinition, NameInfo, NameResult, Program, Range, RecordField, RecordResult, Result, Severity, Shape, FieldType, RowsOf, Span } from './types.js';
 export { checkAnswer, type NumericAnswerOptions, type NumericAnswerCheck } from './answer.js';
 export { checkChoiceAnswer, type ChoiceOption, type ChoiceMode, type ChoiceAnswerCheck } from './choice-answer.js';
 export { shuffleChoiceIds, type ChoiceOrderResult } from './choice-order.js';

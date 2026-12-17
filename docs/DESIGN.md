@@ -287,7 +287,7 @@ such as a `scan`, after an optional `from`; charts follow.
 
 How arrays of mixed types, and lambdas applied to each element, can be type-checked without annotations is researched in [CALC-ARRAYS.md](CALC-ARRAYS.md) (#108).
 
-Arrays of records, arrays of arrays and records holding arrays, with one element type per array, are designed in [CALC-NESTED.md](CALC-NESTED.md) (#492); milestone 1, arrays of records, is implemented in 0.28.0 (#507), milestone 2, record state for `fold`/`scan`, in 0.29.0 (#482), and milestone 3, tables from computed rows (`rows=`), in 0.30.0 (#517); step 4a, `fold`/`scan` over arrays of records, is implemented for the next release.
+Arrays of records, arrays of arrays and records holding arrays, with one element type per array, are designed in [CALC-NESTED.md](CALC-NESTED.md) (#492); milestone 1, arrays of records, is implemented in 0.28.0 (#507), milestone 2, record state for `fold`/`scan`, in 0.29.0 (#482), and milestone 3, tables from computed rows (`rows=`), in 0.30.0 (#517); steps 4a, `fold`/`scan` over arrays of records, and 4b, records holding arrays, are implemented for the next release.
 
 #### Array inputs (#86, phase 1)
 

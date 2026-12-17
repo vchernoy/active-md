@@ -320,12 +320,12 @@ yearly = for y in range(1, 5) do 12 * monthly * (1 + raise / 100) ^ (y - 1)
 - **Accumulate** (0.27.0, #451): `fold s = init for x in xs do E` starts the state `s` at `init`, sets it to `E` for each element in turn, and gives the final state; `scan` gives the array of the states after each element, as long as `xs`. `balance = fold b = 1000 for r in returns do b * (1 + r / 100)` compounds a list of yearly returns; `path = scan b = 1000 for r in returns do b * (1 + r / 100)` is the balance after each year, and `total = scan t = 0 for x in xs do t + x` a running total. Over an empty array, `fold` gives `init` and `scan` gives `[]`. The state is a number, or a record with the same fields at every step (0.29.0, #482): `years = scan y = start for age in range(19, 57) do nextYear(y)` is one record per year. An `if` in `E` needs its `else`. `s` and `x` are visible only in `E`, which extends to the end of the expression; `init` and `xs` see the names outside. `for`, `in` and `do` may start the next line. `fold` and `scan` start a loop only before `name =`, so they stay usable as names. Details in [docs/CALC-LOOPS.md](docs/CALC-LOOPS.md).
 - **Read:** `sum` and `len` of an empty array are 0; `mean`, `min` and `max` of one are errors. `min` and `max` still take several numbers, too. `xs[i]` (0.26.0) is an element, counted from 0: `prices[0]` is the first and `prices[len(prices) - 1]` the last. The index is any expression, so it can follow an input; one that is not a whole number from 0 to `len(xs) - 1` is a positioned error value. Like `.field`, `[` reads an element only on the same line.
 - **Functions** (0.26.0): parameters, results and bodies can be arrays, with types inferred as for records. `fn big(xs, limit) for x in xs if x > limit then x`, then `total = sum(big(prices, 10))` or `top = big(prices, 10)` (a document array). An array where a number is needed, or a number where an array is needed, is an error at the call.
-- **Where:** arrays can be document names, block locals, `if` results (every branch an array), function parameters and results, and arguments of the functions above. Wherever a number is needed (arithmetic, `:value`, `{{…}}`, `when`, attributes, record fields), a whole array is a positioned error that suggests `sum(…)` or `len(…)`.
+- **Where:** arrays can be document names, block locals, `if` results (every branch an array), function parameters and results, and arguments of the functions above. Wherever a number is needed (arithmetic, `:value`, `{{…}}`, `when`, attributes), a whole array is a positioned error that suggests `sum(…)` or `len(…)`.
 - **Names:** `sum`, `len`, `mean` and `range` are still usable as names for values, and a function you define with one of these names replaces the built-in. `for` and `do` are reserved words.
 
 **Hosts** (0.26.0): `session.get('xs')` returns `{ kind: 'array', items: [...] }`, evaluated when asked for, or an error result.
 
-Not yet: arrays of arrays, records holding arrays, and showing a whole array. See [docs/CALC-ARRAYS.md](docs/CALC-ARRAYS.md).
+Not yet: arrays of arrays and showing a whole array. See [docs/CALC-ARRAYS.md](docs/CALC-ARRAYS.md).
 
 ### Arrays of records (0.28.0)
 
@@ -349,7 +349,8 @@ The second plan includes :value[plans[1].included] GB; the cheapest bill is :val
 - **Hosts:** `session.get('plans')` returns `{ kind: 'array', element: 'record', items }`, with each record a frozen plain object of its fields, every field computed. A result has at most 100,000 numbers, records and fields (`MAX_HOST_ITEMS`); a field's error is the result and names its place (`plans[1].fee: …`).
 - **Record state** (0.29.0, #482): `fold` and `scan` can carry a record, as in `scan y = { b: 100, n: 0 } for i in range(1, 3) do { b: y.b * 1.05, n: y.n + 1 }`; `scan` then gives an array of records. Every field of every state is evaluated, so an error in any field is the loop's error.
 - **Loops over records** (unreleased, #483): `fold` and `scan` take an array of records too, and the state can be one of its elements, so `best = fold b = plans[0] for p in plans do if p.fee < b.fee then p else b` is the cheapest plan as a whole record, with every field of that plan.
-- **Not yet:** arrays of arrays and records holding arrays. See [docs/CALC-NESTED.md](docs/CALC-NESTED.md).
+- **Records holding arrays** (unreleased): a field can be an array of numbers or of records, as in `single = { rates: [10, 12, 22], starts: [0, 12400, 50400, 1e20] }`, read with `single.rates[i]` or `len(single.starts)`, passed to functions (`fn tax(x, b) fold t = 0 for i in range(0, len(b.rates) - 1) do t + max(0, min(x, b.starts[i + 1]) - b.starts[i]) * b.rates[i] / 100`) and put in arrays (`statuses = [single, joint]`, `statuses[filing].starts[1]`). `session.get('single.rates')` is an array result. `==` compares array fields by length, then element by element.
+- **Not yet:** arrays of arrays. See [docs/CALC-NESTED.md](docs/CALC-NESTED.md).
 
 ## Packages
 

@@ -1,6 +1,6 @@
-import { arrayFunction, builtin, constant } from './builtins.js';
+import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { checkCall, recordFromFields, type Signatures } from './infer.js';
-import type { ArrayCell, Diagnostic, Expr, LocalDefinition, RowsOf, Shape, Span } from './types.js';
+import type { ArrayCell, Diagnostic, Expr, FieldType, LocalDefinition, RowsOf, Shape, Span } from './types.js';
 
 /**
  * Records in the document (#298): `{ field: expr, … }` and `expr.field`.
@@ -28,7 +28,8 @@ export function leaves(shape: Shape): number {
   let n = leafCounts.get(shape);
   if (n === undefined) {
     n = 0;
-    for (const t of shape.values()) n += typeof t === 'string' ? 1 : leaves(t);
+    // An array field is one leaf (CALC-NESTED milestone 4b): its elements are counted by steps, not by shape.
+    for (const t of shape.values()) n += isShape(t) ? leaves(t) : 1;
     leafCounts.set(shape, n);
   }
   return n;
@@ -43,9 +44,33 @@ export function comparisons(shape: Shape): number {
   let n = comparisonCounts.get(shape);
   if (n === undefined) {
     n = 0;
-    for (const t of shape.values()) n += 1 + (typeof t === 'string' ? 0 : comparisons(t));
+    for (const t of shape.values()) n += 1 + (t === 'number' ? 0 : isShape(t) ? comparisons(t) : arrayComparisons(t));
     if (n > Number.MAX_SAFE_INTEGER) n = Infinity;
     comparisonCounts.set(shape, n);
+  }
+  return n;
+}
+/**
+ * At most how many steps `==` takes on an array field beyond the field's own step (milestone 4b):
+ * one for the lengths, then one per element and its own comparisons, for the longest array.
+ */
+function arrayComparisons(t: 'array' | 'empty' | RowsOf): number {
+  return 1 + MAX_ARRAY_LENGTH * (1 + (typeof t === 'object' ? comparisons(t.rows) : 0));
+}
+
+/**
+ * How many steps copying a fold/scan state of this shape takes (#482): one per field, nested
+ * records' fields included. An array field is one step: arrays are immutable, so it is shared,
+ * never copied (CALC-NESTED milestone 4b).
+ */
+const copyCounts = new WeakMap<Shape, number>();
+export function copies(shape: Shape): number {
+  let n = copyCounts.get(shape);
+  if (n === undefined) {
+    n = 0;
+    for (const t of shape.values()) n += 1 + (isShape(t) ? copies(t) : 0);
+    if (n > Number.MAX_SAFE_INTEGER) n = Infinity;
+    copyCounts.set(shape, n);
   }
   return n;
 }
@@ -65,13 +90,17 @@ export function markUnknown(shape: Shape, field: string): void {
  * []'s unconstrained element type, not the current length of a typed array (#512).
  */
 export type Type = 'number' | 'unknown' | 'array' | 'empty' | Shape | RowsOf;
-export const isRows = (t: Type | 'number' | Shape | undefined): t is RowsOf => typeof t === 'object' && !(t instanceof Map);
+export const isRows = (t: Type | undefined): t is RowsOf => typeof t === 'object' && !(t instanceof Map);
 
 /** A record-valued expression, kept apart until a field is read. */
 type Form =
   | { k: 'lit'; fields: ReadonlyMap<string, Resolved> }
-  /** A record-valued name; its numeric fields are the names `name.field…`. */
-  | { k: 'ref'; name: string }
+  /**
+   * A record-valued name; its numeric fields are the names `name.field…`. `arrays`: for a document
+   * record, the cells of document arrays, so an array field (`b.rates`, milestone 4b) is read as
+   * that document array; a block local's array field is a local.
+   */
+  | { k: 'ref'; name: string; arrays?: (name: string) => ArrayCell | undefined }
   | { k: 'if'; conds: Expr[]; values: Form[] }
   | { k: 'block'; defs: LocalDefinition[]; result: Form }
   /** A record value computed at run time, such as a call to a function that returns one (#316). */
@@ -105,7 +134,16 @@ type Layer = {
  */
 type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => ArrayCell | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[]; warnings: Diagnostic[]; scoped?: ReadonlyMap<string, Type>; lengths?: (name: string) => number | undefined };
 
-const isShape = (t: Type | 'number' | Shape): t is Shape => t instanceof Map;
+const isShape = (t: Type): t is Shape => t instanceof Map;
+/** An array type's element information, for a resolved array (milestone 4b). */
+const arrayExtras = (t: 'array' | 'empty' | RowsOf): { rows?: Shape; empty?: true } => (isRows(t) ? { rows: t.rows } : t === 'empty' ? { empty: true } : {});
+/** A field type in a message: "a number", "a record { a }", "an array of numbers", "an array of records { a }", "an empty array". */
+export function fieldTypeName(t: FieldType): string {
+  if (t === 'number') return 'a number';
+  if (isShape(t)) return `a record { ${fieldList(t)} }`;
+  return t === 'array' ? 'an array of numbers' : t === 'empty' ? 'an empty array' : `an array of records { ${fieldList(t.rows)} }`;
+}
+const kindName = (t: FieldType): string => (t === 'number' ? 'a number' : isShape(t) ? 'a record' : 'an array');
 export const fieldList = (shape: Shape): string => [...shape.keys()].join(', ');
 
 /** "a.b.c" for a name or a chain of field accesses on a name, `f(…)` for a call, otherwise undefined. */
@@ -200,8 +238,9 @@ const labelOf = (name: string): { label?: string } => (name.startsWith(UNREAD) ?
  * other fields stay as unused locals around the result: never evaluated (D2), but still checked
  * for names, calls and scope like any source text.
  */
-function project(form: Form, field: string, type: 'number' | Shape, span: Span, label?: string, keep = false): Resolved {
+function project(form: Form, field: string, type: FieldType, span: Span, label?: string, keep = false): Resolved {
   const sub = label ? `${label}.${field}` : undefined;
+  const array = (expr: Expr): Resolved => ({ t: 'array', expr, ...arrayExtras(type as 'array' | 'empty' | RowsOf) });
   switch (form.k) {
     case 'lit': {
       const chosen = form.fields.get(field)!;
@@ -214,11 +253,15 @@ function project(form: Form, field: string, type: 'number' | Shape, span: Span, 
       }
       if (!defs.length) return chosen;
       if (chosen.t === 'record') return { ...chosen, form: { k: 'block', defs, result: chosen.form } };
-      return { t: chosen.t, expr: { kind: 'block', defs, result: chosen.expr, span: chosen.expr.span } };
+      return { ...chosen, expr: { kind: 'block', defs, result: chosen.expr, span: chosen.expr.span } };
     }
     case 'ref': {
       const name = `${form.name}.${field}`;
-      return isShape(type) ? { t: 'record', shape: type, form: { k: 'ref', name }, span, ...labelOf(name) } : { t: 'number', expr: { kind: 'ref', name, span } };
+      if (isShape(type)) return { t: 'record', shape: type, form: { k: 'ref', name, ...(form.arrays ? { arrays: form.arrays } : {}) }, span, ...labelOf(name) };
+      if (type === 'number') return { t: 'number', expr: { kind: 'ref', name, span } };
+      // A document record's array field is a document array (milestone 4b), read where it is used.
+      const cell = form.arrays?.(name);
+      return array(cell ? { kind: 'arrayRef', name, cell, span } : { kind: 'ref', name, span });
     }
     case 'if': {
       const values = form.values.map(v => project(v, field, type, span, sub, keep));
@@ -226,16 +269,16 @@ function project(form: Form, field: string, type: 'number' | Shape, span: Span, 
       const args: Expr[] = [];
       form.conds.forEach((c, i) => args.push(c, (values[i] as { expr: Expr }).expr));
       args.push((values[values.length - 1] as { expr: Expr }).expr);
-      return { t: 'number', expr: { kind: 'if', args, span } };
+      return type === 'number' ? { t: 'number', expr: { kind: 'if', args, span } } : array({ kind: 'if', args, span });
     }
     case 'expr': {
       const expr: Expr = { kind: 'field', of: form.expr, name: field, nameSpan: span, span };
-      return isShape(type) ? { t: 'record', shape: type, form: { k: 'expr', expr }, span } : { t: 'number', expr };
+      return isShape(type) ? { t: 'record', shape: type, form: { k: 'expr', expr }, span } : type === 'number' ? { t: 'number', expr } : array(expr);
     }
     case 'block': {
       const inner = project(form.result, field, type, span, sub, keep);
       if (inner.t === 'record') return { ...inner, form: { k: 'block', defs: form.defs, result: inner.form } };
-      return { t: inner.t, expr: { kind: 'block', defs: form.defs, result: inner.expr, span } };
+      return { ...inner, expr: { kind: 'block', defs: form.defs, result: inner.expr, span } };
     }
   }
 }
@@ -263,12 +306,69 @@ export function sameShape(a: Shape, b: Shape, seen = new Map<Shape, Set<Shape>>(
   for (const [name, t] of a) {
     const u = b.get(name);
     if (u === undefined) return `only one has "${name}"`;
-    if (isShape(t) !== isShape(u)) return `"${name}" is a record in one and a number in the other`;
-    if (isShape(t) && isShape(u)) { const inner = sameShape(t, u, seen); if (inner) return `in "${name}", ${inner}`; }
+    const why = sameField(name, t, u, seen);
+    if (why) return why;
   }
   for (const name of b.keys()) if (!a.has(name)) return `only one has "${name}"`;
   return undefined;
 }
+
+/** Why two field types differ, or undefined; `[]` fits an array of any element type (milestone 4b). */
+function sameField(name: string, t: FieldType, u: FieldType, seen: Map<Shape, Set<Shape>>): string | undefined {
+  if (kindName(t) !== kindName(u)) return `"${name}" is ${kindName(t)} in one and ${kindName(u)} in the other`;
+  if (isShape(t) && isShape(u)) { const inner = sameShape(t, u, seen); return inner && `in "${name}", ${inner}`; }
+  if (t === 'number' || t === 'empty' || u === 'empty' || isShape(t) || isShape(u)) return undefined;
+  if (isRows(t) && isRows(u)) { const inner = sameShape(t.rows, u.rows, seen); return inner && `in the records of "${name}", ${inner}`; }
+  return isRows(t) !== isRows(u) ? `"${name}" is ${fieldTypeName(t)} in one and ${fieldTypeName(u)} in the other` : undefined;
+}
+
+/**
+ * `a`, with each `[]` field (`'empty'`) that `b` has as a typed array taking `b`'s type, nested
+ * records included (milestone 4b): the branches `{ xs: [] }` and `{ xs: rows }` give `{ xs: rows }`.
+ * The shapes already match (`sameShape`). Returns `a` itself when nothing changes.
+ */
+export function refine(a: Shape, b: Shape, seen = new Map<Shape, Map<Shape, Shape>>()): Shape {
+  // Shapes can share subshapes and describe exponentially many fields (#316): only shapes with a
+  // `[]` field somewhere are walked, and each pair of subshapes once.
+  if (a === b || !holdsEmpty(a)) return a;
+  const done = seen.get(a)?.get(b);
+  if (done) return done;
+  if (!seen.has(a)) seen.set(a, new Map());
+  seen.get(a)!.set(b, a);
+  let out: Map<string, FieldType> | undefined;
+  for (const [name, t] of a) {
+    const u = b.get(name);
+    const next = u === undefined ? t : refineField(t, u, seen);
+    if (next !== t) (out ??= new Map(a)).set(name, next);
+  }
+  if (out) for (const name of unknownFields.get(a) ?? []) markUnknown(out, name);
+  const result = out ?? a;
+  seen.get(a)!.set(b, result);
+  return result;
+}
+/** One field type of `refine`: `[]` takes a typed array's type; records and arrays of records are refined inside. */
+function refineField(t: FieldType, u: FieldType, seen: Map<Shape, Map<Shape, Shape>>): FieldType {
+  if (t === 'empty') return u === 'array' || isRows(u) ? u : t;
+  if (isShape(t)) return isShape(u) ? refine(t, u, seen) : t;
+  if (isRows(t) && isRows(u)) { const rows = refine(t.rows, u.rows, seen); return rows === t.rows ? t : { rows }; }
+  return t;
+}
+/** Whether a shape has a field typed by `[]`, in nested records and arrays of records too; memoized per shape. */
+const emptyHolders = new WeakMap<Shape, boolean>();
+function holdsEmpty(shape: Shape): boolean {
+  let v = emptyHolders.get(shape);
+  if (v === undefined) {
+    emptyHolders.set(shape, false);
+    v = [...shape.values()].some(t => t === 'empty' || (isShape(t) && holdsEmpty(t)) || (isRows(t) && holdsEmpty(t.rows)));
+    emptyHolders.set(shape, v);
+  }
+  return v;
+}
+
+/** "with different fields", or "of different types" when only a field's type differs (milestone 4b). */
+const differ = (a: Shape, b: Shape): string => (fieldList(a) === fieldList(b) ? 'of different types' : 'with different fields');
+/** ": { a } and { b }" when the field lists differ, otherwise nothing. */
+const lists = (a: Shape, b: Shape): string => (fieldList(a) === fieldList(b) ? '' : `: { ${fieldList(a)} } and { ${fieldList(b)} }`);
 
 type RecordResolved = Extract<Resolved, { t: 'record' }>;
 /**
@@ -299,7 +399,7 @@ function equality(left: Resolved, right: Resolved): Equality {
       return empty ? { k: 'arrays', steps: comparisons((left.rows ?? right.rows)!) } : { k: 'mixed', why: `arrays of different element types can't be compared: ${typeName(left)} and ${typeName(right)}` };
     }
     const why = sameShape(left.rows, right.rows);
-    return why ? { k: 'mixed', why: `arrays of records with different fields can't be compared: { ${fieldList(left.rows)} } and { ${fieldList(right.rows)} }; ${why}` } : { k: 'arrays', steps: comparisons(left.rows) };
+    return why ? { k: 'mixed', why: `arrays of records ${differ(left.rows, right.rows)} can't be compared${lists(left.rows, right.rows)}; ${why}` } : { k: 'arrays', steps: comparisons(left.rows) };
   }
   if (left.t === 'record' || right.t === 'record') {
     if (left.t === 'unknown' || right.t === 'unknown') return { k: 'unknown' };
@@ -391,7 +491,9 @@ function resolve(e: Expr, cx: Context): Resolved {
         // A `for` element (#507) is a run-time record: its fields are read at run time, never as names.
         const layer = [...cx.layers].reverse().find(l => l.vars.has(e.name));
         if (layer?.runtime) return { t: 'record', shape: t, form: { k: 'expr', expr: e }, span: e.span, label: e.name };
-        return { t: 'record', shape: t, form: { k: 'ref', name: e.name }, span: e.span, ...labelOf(e.name) };
+        // A document record's array fields are document arrays (milestone 4b); a block local's are locals.
+        const arrays = layer ? undefined : cx.arrays;
+        return { t: 'record', shape: t, form: { k: 'ref', name: e.name, ...(arrays ? { arrays } : {}) }, span: e.span, ...labelOf(e.name) };
       }
       return { t, expr: e };
     }
@@ -427,7 +529,7 @@ function resolve(e: Expr, cx: Context): Resolved {
         if (check.k === 'unknown') return { t: 'unknown', expr: { ...e, left: operand(left), right: operand(right) } };
         // Records compare structurally at run time (#327); their shapes must match.
         if (check.k === 'kind') return fail(`${check.record.label ? `"${check.record.label}"` : 'a record'} { ${fieldList(check.record.shape)} } can't be compared with a number`);
-        if (check.k === 'shape') return fail(`records with different fields can't be compared: { ${fieldList(check.left)} } and { ${fieldList(check.right)} }; ${check.why}`);
+        if (check.k === 'shape') return fail(`records ${differ(check.left, check.right)} can't be compared${lists(check.left, check.right)}; ${check.why}`);
         if (check.k === 'records') return { t: 'number', expr: { ...e, left: operand(left), right: operand(right), compareSteps: check.steps } };
       }
       return { t: 'number', expr: { ...e, left: numeric(left, cx), right: numeric(right, cx) } };
@@ -502,7 +604,7 @@ function resolve(e: Expr, cx: Context): Resolved {
             if (numbers) return mismatch(`numbers and records { ${fieldList(v.rows)} }`);
             const why = rows && sameShape(rows, v.rows);
             if (why) return mismatch(`records { ${fieldList(rows!)} } and { ${fieldList(v.rows)} }; ${why}`);
-            rows ??= v.rows;
+            rows = rows ? refine(rows, v.rows) : v.rows;
           } else {
             if (rows) return mismatch(`records { ${fieldList(rows)} } and numbers`);
             numbers = true;
@@ -528,11 +630,12 @@ function resolve(e: Expr, cx: Context): Resolved {
         cx.problems.push({ severity: 'error', span: e.span, message: 'the branches of if must all be records with the same fields, or all numbers' });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       }
-      const shape = records[0]!.shape;
+      let shape = records[0]!.shape;
       for (const r of records.slice(1)) {
         const why = sameShape(shape, r.shape);
+        if (!why) shape = refine(shape, r.shape);
         if (why) {
-          cx.problems.push({ severity: 'error', span: r.span, message: `the branches of if give records with different fields: { ${fieldList(shape)} } and { ${fieldList(r.shape)} }; ${why}` });
+          cx.problems.push({ severity: 'error', span: r.span, message: `the branches of if give records ${differ(shape, r.shape)}${lists(shape, r.shape)}; ${why}` });
           return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
         }
       }
@@ -541,15 +644,12 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'block': return resolveBlock(e, cx);
     case 'record': {
       const fields = new Map<string, Resolved>();
-      const shape = new Map<string, 'number' | Shape>();
+      const shape = new Map<string, FieldType>();
       for (const f of e.fields) {
-        let r = resolve(f.expr, cx);
-        if (r.t === 'array') {
-          cx.problems.push({ severity: 'error', span: f.expr.span, message: `a record field can't hold an array yet; "${f.name}" could hold sum(…), len(…), mean(…), min(…) or max(…) of it` });
-          r = { t: 'unknown', expr: { kind: 'num', value: 0, span: f.expr.span } };
-        }
+        // A field holds a number, a record, or an array (CALC-NESTED milestone 4b).
+        const r = resolve(f.expr, cx);
         fields.set(f.name, r);
-        shape.set(f.name, r.t === 'record' ? r.shape : 'number');
+        shape.set(f.name, r.t === 'record' ? r.shape : r.t === 'array' ? arrayType(r) as 'array' | 'empty' | RowsOf : 'number');
         if (r.t === 'unknown') { if (!unknownFields.has(shape)) unknownFields.set(shape, new Set()); unknownFields.get(shape)!.add(f.name); }
       }
       if (leaves(shape) > MAX_LEAVES) {
@@ -570,6 +670,8 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'array': {
       // An array of numbers (#376) or of records of one shape (#507); every element has the first one's type.
       let first: { r: Resolved; index: number } | undefined;
+      // The element shape, refined by later elements: `[{ xs: [] }, { xs: rows }]` holds `{ xs: rows }` (milestone 4b).
+      let refined: Shape | undefined;
       let nested = false;
       const items = e.items.map((item, index) => {
         const r = resolve(item, cx);
@@ -581,18 +683,19 @@ function resolve(e: Expr, cx: Context): Resolved {
           return placeholder;
         }
         if (r.t === 'unknown') return r.expr;
-        if (!first) first = { r, index };
+        if (!first) { first = { r, index }; if (r.t === 'record') refined = r.shape; }
         else {
-          const why = first.r.t !== r.t ? '' : r.t === 'record' ? sameShape((first.r as RecordResolved).shape, r.shape) : undefined;
+          // Records are checked against the shape so far, refined by earlier elements (#527 review).
+          const why = first.r.t !== r.t ? '' : r.t === 'record' ? sameShape(refined!, r.shape) : undefined;
           if (why !== undefined) {
             cx.problems.push({ severity: 'error', span: item.span, message: `every element of an array has the same type: element ${first.index + 1} is ${typeName(first.r)}, element ${index + 1} is ${typeName(r)}${why ? `; ${why}` : ''}` });
             return placeholder;
           }
+          if (r.t === 'record') refined = refine(refined!, r.shape);
         }
         return r.t === 'record' ? toExpr(r) : r.expr;
       });
-      const found = first as { r: Resolved } | undefined;
-      const rows = found?.r.t === 'record' ? found.r.shape : undefined;
+      const rows = refined;
       if (rows && leaves(rows) > MAX_LEAVES) {
         cx.problems.push({ severity: 'error', span: e.span, message: `the records in this array have ${leaves(rows)} numeric fields in all, nested ones included (limit ${MAX_LEAVES})` });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
@@ -665,6 +768,8 @@ function resolve(e: Expr, cx: Context): Resolved {
       let body: Expr;
       if (shape && step.t === 'record') {
         const why = sameShape(shape, step.shape);
+        // A `[]` field of the initial value takes the step's array type (milestone 4b).
+        if (!why) shape = refine(shape, step.shape);
         const fields = fieldList(shape) === fieldList(step.shape) ? '' : `: { ${fieldList(shape)} } and this step's { ${fieldList(step.shape)} }`;
         if (why) cx.problems.push({ severity: 'error', span: e.body.span, message: `each step of ${e.mode} gives the next state, a record of the initial value's type${fields}; ${why}` });
         body = toExpr(step);
@@ -672,8 +777,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         cx.problems.push({ severity: 'error', span: e.body.span, message: state(step) ?? `each step of ${e.mode} gives the next state, a record { ${fieldList(shape)} } like the initial value; this is a number` });
         body = init;
       } else body = shape ? (step as Extract<Resolved, { t: 'number' | 'unknown' }>).expr : numeric(step, cx, state(step));
-      // Copying a record state costs a step per field, nested ones included: as many as `==` compares (memoized per shape).
-      const expr: Expr = { ...e, init, over: from, body, ...(shape ? { stateFields: comparisons(shape) } : {}) };
+      // Copying a record state costs a step per field, nested ones included; an array field is shared, one step (memoized per shape).
+      const expr: Expr = { ...e, init, over: from, body, ...(shape ? { stateFields: copies(shape) } : {}) };
       if (!shape) return { t: e.mode === 'scan' ? 'array' : 'number', expr };
       // A document record's fields are separate definitions that each read this fold: `shared` lets
       // them compute it once per pass (the simplifier's copies keep the same object).
@@ -705,6 +810,8 @@ function resolve(e: Expr, cx: Context): Resolved {
       if (of.t === 'array') {
         const at: Expr = { ...e, of: of.expr, index };
         const label = describe(e.of);
+        // An element of `[]` (also a record field typed by `[]`, milestone 4b) is left open, as a `for` element of `[]` is.
+        if (isEmptyArray(of)) return { t: 'unknown', expr: at };
         const element = elementOf(of, at);
         return element.t === 'record' && label && !label.endsWith(')') ? { ...element, label: `${label}[…]` } : element;
       }
@@ -725,10 +832,17 @@ function fieldSpan(rec: Expr, field: string): Span {
 }
 
 /** Why a field's new type differs from its old one, or undefined. */
-function sameType(a: 'number' | Shape, b: 'number' | Shape): string | undefined {
-  if (!isShape(a) || !isShape(b)) return isShape(a) === isShape(b) ? undefined : isShape(a) ? `it is a record { ${fieldList(a)} }, and the new value is a number` : `it is a number, and the new value is a record { ${fieldList(b as Shape)} }`;
-  const why = sameShape(a, b);
-  return why && `the records { ${fieldList(a)} } and { ${fieldList(b)} } differ: ${why}`;
+function sameType(a: FieldType, b: FieldType): string | undefined {
+  if (kindName(a) !== kindName(b)) return `it is ${fieldTypeName(a)}, and the new value is ${fieldTypeName(b)}`;
+  if (isShape(a) && isShape(b)) {
+    const why = sameShape(a, b);
+    return why && `the records { ${fieldList(a)} } and { ${fieldList(b)} } differ: ${why}`;
+  }
+  // Arrays (milestone 4b): `[]` fits either; otherwise the same element type.
+  if (a === 'number' || a === 'empty' || b === 'empty' || isShape(a) || isShape(b)) return undefined;
+  if (isRows(a) !== isRows(b)) return `it is ${fieldTypeName(a)}, and the new value is ${fieldTypeName(b)}`;
+  const why = isRows(a) && isRows(b) ? sameShape(a.rows, b.rows) : undefined;
+  return why && `the arrays of records { ${fieldList((a as RowsOf).rows)} } and { ${fieldList((b as RowsOf).rows)} } differ: ${why}`;
 }
 
 /** The expressions of field `name` in every record literal `form` can end in (each branch of an `if`, a block's result). */
@@ -794,7 +908,8 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
   }
   // The size of a derived record is bounded where it becomes names (`tooManyFields`); reading one
   // field never flattens the others (#332), so a large function result can still be patched and read.
-  const shape: Shape = e.add ? new Map([...base.shape, ...rec.shape]) : base.shape;
+  // A replaced `[]` field takes the new array's type (milestone 4b).
+  const shape: Shape = e.add ? new Map([...base.shape, ...rec.shape]) : refine(base.shape, rec.shape);
   const fields = new Map<string, Resolved>();
   for (const [name, type] of shape) {
     const own = rec.shape.get(name);
@@ -810,7 +925,7 @@ function derive(e: Extract<Expr, { kind: 'with' }>, base: Resolved, rec: Resolve
     const defs = exprs.map(expr => ({ name: `${UNREAD}${unread++}`, nameSpan: expr.span, expr, span: expr.span }));
     // A record is flattened into one name per numeric field: wrap only its first, so each name is reported once.
     const wrapFirst = (r: Resolved): Resolved => {
-      if (r.t !== 'record') return { t: r.t, expr: { kind: 'block', defs, result: r.expr, span: r.expr.span } };
+      if (r.t !== 'record') return { ...r, expr: { kind: 'block', defs, result: r.expr, span: r.expr.span } };
       const parts = new Map<string, Resolved>();
       let first = true;
       for (const [field, type] of r.shape) {
@@ -884,7 +999,7 @@ export function toExpr(r: Extract<Resolved, { t: 'record' }>): Expr {
   const go = (form: Form, shape: Shape, span: Span): Expr => {
     switch (form.k) {
       case 'expr': return form.expr;
-      case 'ref': return recordFromFields(form.name, shape, span);
+      case 'ref': return recordFromFields(form.name, shape, span, form.arrays);
       case 'lit': return {
         kind: 'record', span,
         fields: [...form.fields].map(([name, f]) => ({ name, nameSpan: f.t === 'record' ? f.span : f.expr.span, expr: f.t === 'record' ? toExpr(f) : f.expr })),
@@ -912,14 +1027,18 @@ export function tooManyFields(name: string, r: Extract<Resolved, { t: 'record' }
   return true;
 }
 
-/** Every numeric field of a record value, as `[prefix.path, expression]`, in written order. */
-export function fieldsOf(prefix: string, r: Extract<Resolved, { t: 'record' }>, nested?: [string, Shape][]): [string, Expr][] {
-  const out: [string, Expr][] = [];
+/**
+ * Every numeric or array field of a record value, as `[prefix.path, expression, array]`, in written
+ * order; `array` is the resolved array for an array field (CALC-NESTED milestone 4b).
+ */
+export function fieldsOf(prefix: string, r: Extract<Resolved, { t: 'record' }>, nested?: [string, Shape][]): [string, Expr, Extract<Resolved, { t: 'array' }>?][] {
+  const out: [string, Expr, Extract<Resolved, { t: 'array' }>?][] = [];
   const walk = (name: string, rec: Extract<Resolved, { t: 'record' }>): void => {
     for (const [field, type] of rec.shape) {
       const child = project(rec.form, field, type, rec.span, undefined);
       const path = `${name}.${field}`;
       if (child.t === 'record') { nested?.push([path, child.shape]); walk(path, child); }
+      else if (child.t === 'array') out.push([path, child.expr, child]);
       else out.push([path, child.expr]);
     }
   };

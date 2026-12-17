@@ -6,8 +6,10 @@ Status: **design** (#492). Milestone 1, arrays of records with numeric fields, i
 tables from computed rows, is **implemented in 0.30.0 (#517)**. Milestone 4 comes in three steps;
 step 4a, `fold` and `scan` over arrays of records, is **implemented for the next release**: the
 S&P acceptance test compares one record `fold` with the max-then-find-the-year calculation it
-replaces. Steps 4b (records holding arrays) and 4c (arrays of arrays, array equality for them)
-are design. Milestone 1 shows the "always 0" length warning only for lengths known from the text
+replaces. Step 4b, records holding arrays, is **implemented for the next release** too: the tax
+acceptance test compares four filing statuses as records holding `rates` and `starts` with the
+per-status arrays chosen by an `if` chain. Step 4c (arrays of arrays, array equality for them) is
+design. Milestone 1 shows the "always 0" length warning only for lengths known from the text
 (literals, `for` without a filter over one, and names of such arrays): the general analysis of
 possible lengths in "Lengths" is not implemented yet. The rest is design. It builds on
 [CALC-ARRAYS.md](CALC-ARRAYS.md) (arrays of numbers, phase 1), [CALC-RECORDS.md](CALC-RECORDS.md)
@@ -61,7 +63,7 @@ m = [[1, 2, 3], [4, 5, 6]]
 corner = m[1][2]                        // 6
 row_sums = for row in m do sum(row)     // [6, 15]
 
-// Milestone 4: records holding arrays, and an array of them (1e20 closes the top bracket)
+// Milestone 4b: records holding arrays, and an array of them (1e20 closes the top bracket)
 single = { rates: [10, 12, 22, 24, 32, 35, 37], starts: [0, 12400, 50400, 105700, 201775, 256225, 640600, 1e20] }
 statuses = [single, joint, head, separate]
 brackets = statuses[filing - 1]
@@ -337,8 +339,35 @@ The first three deliver the 530A → Roth path without waiting for every nested 
      with a numeric `v`. **Acceptance:** the S&P best and worst window values and years from one
      record fold equal the page's `max`/`min` followed by a second pass for the year, for every
      window length from 1 to 100, on a fixed 150-year series.
-   - **4b. Records holding arrays,** including literals, `with`, function arguments/results,
-     document-field flattening and structural equality.
+   - **4b. Records holding arrays** (implemented for the next release). A record field is a
+     number, a record, or an array of numbers or of records: `{ rates: [10, 12], starts: [0,
+     12400, 1e20] }`, read with `b.rates[i]`, `len(b.starts)`, `for r in b.rates`, `sum(b.rates)`.
+     It works in literals, `with` and `with new` (a field keeps its type: an array of numbers
+     stays one), `if` branches, block locals, destructuring, function arguments and results
+     (types inferred, so `fn tax(x, b)` takes any record with arrays `rates` and `starts`),
+     arrays of such records (`statuses[filing].starts[k]`) and `fold`/`scan` state.
+     - **Document fields:** an array field of a document record is a document array named
+       `b.rates`, so `get('b')` lists `rates` among its fields and `get('b.rates')` is an
+       `ArrayResult`; it is evaluated where it is used and memoized per pass, like any array name.
+     - **`[]` as a field** fits any array type. An `if` whose other branch, or a loop step whose
+       state, holds a typed array gives the field that type; otherwise its elements are left open.
+     - **Equality:** `==`, `!=` and `in` compare an array field as arrays compare (milestone 1):
+       lengths first, then every element. Fields whose arrays hold different element types make
+       the records different types, an error at the operator ("records of different types can't
+       be compared; "xs" is an array of numbers in one and an array of records { v } in the
+       other"). The static cost of such a comparison counts the longest possible array.
+     - **Costs and limits:** a loop state's array field is shared, never copied: one step per
+       field, as for a number (arrays are immutable). An array field is one leaf of
+       `MAX_LEAVES`; its elements are counted by steps. Host results show an array inside a
+       record as a frozen array, each element a node of `MAX_HOST_ITEMS`.
+     - **Diagnostics:** "a record field can't hold an array yet" is gone. A field whose type
+       changes in `with`, `if` or a loop step is a positioned error naming both types ("it is an
+       array of numbers, and the new value is a number"). An array of arrays in a field stays an
+       error until 4c.
+     **Acceptance:** 2026 federal income tax for four filing statuses as records holding `rates`
+     and `starts` in an array, chosen by index and folded over the brackets, equals the 530A-style
+     calculation (thresholds by an `if` chain, then bracket records) for every status and about
+     130 incomes, including every threshold ± 1.
    - **4c. Arrays of arrays,** and array equality for them, then `fold`/`scan` state and elements
      of every supported type.
 

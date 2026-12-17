@@ -1,6 +1,6 @@
 import { arrayFunction, builtin, constant } from './builtins.js';
-import { describe, distance, fieldList, unknownDerive, isRows, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
-import type { ArrayCell, Diagnostic, Expr, FieldType, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
+import { describe, distance, fieldList, unknownDerive, isRows, isArrayType, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
+import type { ArrayCell, ArraysOf, ArrayType, Diagnostic, Expr, FieldType, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
 
 /**
  * Types for user functions (#316, records phase 2): Hindley–Milner-style inference over the closed
@@ -29,7 +29,7 @@ class TooLarge extends Error {}
 const tooLarge = (): never => { throw new TooLarge(); };
 const LIMIT_MESSAGE = `records nested more than ${MAX_TYPE_DEPTH} levels deep or more than ${MAX_TYPE_PARTS} parts`;
 
-/** `arr`: an array (#406) of elements of type `of`: numbers or records (#507). Arrays of arrays are later work. */
+/** `arr`: an array (#406) of elements of type `of`: numbers, records (#507) or arrays (CALC-NESTED milestone 4c). */
 type T = { k: 'num' } | { k: 'arr'; of: T } | { k: 'rec'; fields: Map<string, T> } | { k: 'var'; id: number };
 const NUM: T = { k: 'num' };
 /** An array of numbers. */
@@ -219,17 +219,14 @@ function instantiate(store: Store, sig: Signature): { params: T[]; result: T; va
 }
 
 /**
- * What a call must still satisfy once its arguments are unified (#507): a variable that becomes an
- * array element is not an array, and one passed alone to min/max holds numbers if it is an array.
+ * What a call must still satisfy once its arguments are unified (#507): a variable passed alone to
+ * min/max holds numbers if it is an array. (A variable that becomes an array element may be an
+ * array since CALC-NESTED milestone 4c, so `sig.elements` is no longer checked.)
  * Returns a message per failure, with the argument it came from when one carries it.
  */
 function callConstraints(store: Store, fn: string, sig: Signature, inst: { params: T[]; vars: Map<number, T> }): { index?: number; message: string }[] {
   const out: { index?: number; message: string }[] = [];
   const indexOf = (t: T): number | undefined => { const p = store.prune(t); const i = inst.params.findIndex(q => store.prune(q) === p); return i >= 0 ? i : undefined; };
-  for (const id of sig.elements ?? []) {
-    const v = inst.vars.get(id);
-    if (v && store.prune(v).k === 'arr') { const index = indexOf(v); out.push({ ...(index !== undefined ? { index } : {}), message: `${fn} would put this array inside an array; ${NESTED_ARRAY}` }); }
-  }
   for (const id of sig.numbers ?? []) {
     const v = inst.vars.get(id);
     const p = v && store.prune(v);
@@ -254,12 +251,20 @@ function fromShape(store: Store, shape: Shape, memo = new Map<Shape, T>(), depth
   const fields = new Map<string, T>();
   const out: T = { k: 'rec', fields };
   memo.set(shape, out);
-  // An array field (CALC-NESTED milestone 4b) is an array of numbers, of records, or of an open type (`[]`).
-  for (const [name, t] of shape) fields.set(name, isUnknown(shape, name) ? store.unknown() : t === 'number' ? NUM : t === 'array' ? ARR : t === 'empty' ? { k: 'arr', of: store.fresh() } : isRows(t) ? { k: 'arr', of: fromShape(store, t.rows, memo, depth + 1) } : fromShape(store, t, memo, depth + 1));
+  // An array field (CALC-NESTED milestone 4b) is an array of numbers, of records, of arrays (4c), or of an open type (`[]`).
+  for (const [name, t] of shape) fields.set(name, isUnknown(shape, name) ? store.unknown() : t === 'number' ? NUM : isArrayType(t) ? fromArray(store, t, memo, depth + 1) : fromShape(store, t, memo, depth + 1));
   return out;
 }
+/** A resolver array type as a store type: `[]` (at any level) has a fresh element type. */
+function fromArray(store: Store, t: ArrayType, memo = new Map<Shape, T>(), depth = 0): T {
+  if (depth > MAX_TYPE_DEPTH) tooLarge();
+  if (t === 'array') return ARR;
+  if (t === 'empty') return { k: 'arr', of: store.fresh() };
+  if (isRows(t)) return { k: 'arr', of: fromShape(store, t.rows, memo, depth + 1) };
+  return { k: 'arr', of: fromArray(store, (t as ArraysOf).of, memo, depth + 1) };
+}
 function fromType(store: Store, t: Type): T {
-  return t === 'number' ? NUM : t === 'empty' ? { k: 'arr', of: store.fresh() } : t === 'array' ? ARR : t === 'unknown' ? store.unknown() : isRows(t) ? { k: 'arr', of: fromShape(store, t.rows) } : fromShape(store, t);
+  return t === 'number' ? NUM : t === 'unknown' ? store.unknown() : isArrayType(t) ? fromArray(store, t) : fromShape(store, t as Shape);
 }
 
 /**
@@ -288,7 +293,9 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
       }
       return { rows: shape };
     }
-    if (of.k !== 'rec') return of.k === 'arr' ? 'unknown' : of.k === 'var' ? 'empty' : 'array';
+    // An array of arrays (CALC-NESTED milestone 4c) keeps its element array type.
+    if (of.k === 'arr') { const inner = toType(store, of, memo, depth + 1); return isArrayType(inner) ? { of: inner } : 'unknown'; }
+    if (of.k !== 'rec') return of.k === 'var' ? 'empty' : 'array';
     const rows = toType(store, of, memo, depth + 1);
     return typeof rows === 'object' && rows instanceof Map ? { rows } : 'unknown';
   }
@@ -306,22 +313,6 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
 
 export type Signatures = (fn: string) => Signature | undefined;
 
-/**
- * Whether `t` holds an array of arrays (#507), which isn't supported yet (CALC-NESTED milestone
- * 4c); a record may hold arrays since milestone 4b. Shared parts are visited once.
- */
-function nestedArray(store: Store, t: T, seen = new Set<T>(), depth = 0): boolean {
-  if (depth > MAX_TYPE_DEPTH) tooLarge();
-  const p = store.prune(t);
-  if (seen.has(p)) return false;
-  seen.add(p);
-  if (p.k === 'arr') return store.prune(p.of).k === 'arr' || nestedArray(store, p.of, seen, depth + 1);
-  if (p.k !== 'rec') return false;
-  for (const f of p.fields.values()) if (nestedArray(store, f, seen, depth + 1)) return true;
-  return false;
-}
-const NESTED_ARRAY = 'an array can\'t hold arrays yet';
-const GIVES_NESTED = (fn: string): string => `${fn} would give an array of arrays here; ${NESTED_ARRAY}`;
 /** The column hint for a reduction of an array of records (#507). */
 const columnHint = (fn: string, at: Expr, of: Extract<T, { k: 'rec' }>): string => {
   const d = describe(at);
@@ -346,7 +337,6 @@ export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { 
       if (why) problems.push({ index: i, message: `argument ${i + 1} of ${fn} ${why}` });
     });
     if (!problems.length) problems.push(...callConstraints(store, fn, sig, inst));
-    if (!problems.length && nestedArray(store, result)) problems.push({ message: GIVES_NESTED(fn) });
     return { result: problems.length ? 'unknown' : toType(store, result), problems };
   } catch (e) {
     if (!(e instanceof TooLarge)) throw e;
@@ -420,12 +410,9 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     if (why) fail(at.span, `the elements of ${what(at)} must be numbers here: an element ${why}`);
     return a.e;
   };
-  /** Arrays made in the body (literals, for, scan), checked once types are known: none may hold arrays (#507). */
-  const made: { t: T; span: Span; items?: { t: T; span: Span }[] }[] = [];
-  /** The states of fold/scan loops (#482), checked once types are known: a number or a record, never an array. */
-  const states: { t: T; span: Span; message: string; node: Extract<Expr, { kind: 'loop' }> }[] = [];
-  /** Types that become array elements through calls, and arguments of min/max of one value whose type is open (#507). */
-  const elementTypes: { t: T; span: Span }[] = [];
+  /** The states of fold/scan loops (#482), whose copying cost is known once types are. */
+  const states: { t: T; node: Extract<Expr, { kind: 'loop' }> }[] = [];
+  /** Arguments of min/max of one value whose type is open (#507). */
   const minMax: { t: T; at: Expr; fn: string; call?: true }[] = [];
   const calls: { fn: string; sig: Signature; inst: ReturnType<typeof instantiate>; span: Span; args: Expr[] }[] = [];
   const lookup = (n: string): T | null | undefined => {
@@ -446,7 +433,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         if (local) return { t: local, e };
         if (local === null) return { t: store.unknown(), e };
         const t = doc(e.name);
-        if (t === 'array' || t === 'empty' || isRows(t)) {
+        if (isArrayType(t)) {
           // A document array is read in document scope, as at the top level (#376, #406).
           const cell = arrays?.(e.name);
           return { t: fromType(store, t), e: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e };
@@ -493,11 +480,11 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         return { t: result ?? NUM, e: { ...e, args } };
       }
       // A document array in a function body (#406); its type comes from the reference that made it.
-      case 'arrayRef': return { t: doc(e.name) === 'empty' ? fromType(store, 'empty') : ARR, e };
+      case 'arrayRef': { const t = doc(e.name); return { t: isArrayType(t) ? fromType(store, t) : ARR, e }; }
       // A left-out element fits the other branches of its if, whatever their type (#396, #507).
       case 'skip': return { t: store.fresh(), e };
       case 'array': {
-        // Every element has the same type: numbers or records of one shape (#507).
+        // Every element has the same type: numbers, records of one shape (#507) or arrays of one type (milestone 4c).
         const of = store.fresh();
         const typed: { t: T; span: Span }[] = [];
         const items = e.items.map((item, i) => {
@@ -508,43 +495,37 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           return w.e;
         });
         const t: T = { k: 'arr', of };
-        made.push({ t, span: e.span, items: typed });
         return { t, e: { ...e, items } };
       }
       case 'for': {
         const source = array(walk(e.source), e.source, 'for needs an array after "in", such as [1, 2, 3] or range(1, 10)');
-        // The name is an element of the source: a number or a record (#507).
+        // The name is an element of the source: a number, a record (#507) or an array (milestone 4c).
         scopes.push(new Map([[e.name, source.of]]));
         const filter = e.filter ? number(walk(e.filter), e.filter) : undefined;
         const body = walk(e.body);
         scopes.pop();
         const t: T = { k: 'arr', of: body.t };
-        made.push({ t, span: e.body.span });
         return { t, e: { ...e, source: source.e, ...(filter ? { filter } : {}), body: body.e } };
       }
       case 'loop': {
-        // fold/scan (#451): the state is a number, or a record of the same type at every step
-        // (CALC-NESTED milestone 2, #482). It is never an array; that is checked once types are known.
-        const stateArray = `the state of ${e.mode} is a number or a record; this is an array`;
+        // fold/scan (#451): the state is a number, a record (CALC-NESTED milestone 2, #482) or an
+        // array (milestone 4c), of the same type at every step.
         const init = walk(e.init);
         const over = array(walk(e.over), e.over, `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10)`);
-        // The element is a number or a record (CALC-NESTED milestone 4a), as for `for`.
+        // The element is a number, a record (CALC-NESTED milestone 4a) or an array (4c), as for `for`.
         scopes.push(new Map([[e.state, init.t], [e.name, over.of]]));
         const body = walk(e.body);
         scopes.pop();
-        // An array initial value is reported once, below, with the other states.
-        if (store.prune(init.t).k !== 'arr') {
-          const step = `each step of ${e.mode} gives the next state, ${show(store, init.t)} like the initial value`;
-          const why = store.prune(body.t).k === 'arr' ? undefined : unify(store, init.t, body.t);
-          if (store.prune(body.t).k === 'arr') fail(e.body.span, `${step}; this is an array`);
-          else if (why) fail(e.body.span, `${step}; this step ${why}`);
-        }
+        const step = `each step of ${e.mode} gives the next state, ${show(store, init.t)} like the initial value`;
+        const arrayStep = store.prune(body.t).k === 'arr' && store.prune(init.t).k !== 'arr' && store.prune(init.t).k !== 'var';
+        const why = unify(store, init.t, body.t);
+        if (why) fail(e.body.span, arrayStep ? `${step}; this is an array` : `${step}; this step ${why}`);
         const node: Extract<Expr, { kind: 'loop' }> = { ...e, init: init.e, over: over.e, body: body.e };
-        states.push({ t: init.t, span: e.init.span, message: stateArray, node });
+        states.push({ t: init.t, node });
         return { t: e.mode === 'scan' ? { k: 'arr', of: init.t } : init.t, e: node };
       }
       case 'index': {
-        // An element of the array (#406): a number or a record (#507).
+        // An element of the array (#406): a number, a record (#507) or an array (milestone 4c).
         const of = array(walk(e.of), e.of, 'only an array can be indexed, such as xs[0]');
         return { t: of.of, e: { ...e, of: of.e, index: number(walk(e.index), e.index) } };
       }
@@ -577,9 +558,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           const why = unify(store, p, walked[i]!.t);
           if (why) fail(e.args[i]!.span, `argument ${i + 1} of ${e.fn} ${why}`);
         });
-        if (nestedArray(store, inst.result)) fail(e.span, GIVES_NESTED(e.fn));
         calls.push({ fn: e.fn, sig, inst, span: e.span, args: e.args });
-        for (const id of sig.elements ?? []) { const v = inst.vars.get(id); if (v) elementTypes.push({ t: v, span: e.span }); }
         for (const id of sig.numbers ?? []) { const v = inst.vars.get(id); if (v) minMax.push({ t: v, at: e, fn: e.fn, call: true }); }
         return { t: inst.result, e: { ...e, args: walked.map(w => w.e) } };
       }
@@ -689,31 +668,18 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   };
   try {
     const w = walk(body);
-    // Once types are known: the left side of `in` has the element type (#423, #507), and no array
-    // holds arrays (#507; a record field may hold one since CALC-NESTED milestone 4b).
+    // Once types are known: the left side of `in` has the element type (#423, #507), an array for
+    // an array of arrays (CALC-NESTED milestone 4c).
     for (const m of memberships) {
       const l = store.prune(m.t), of = store.prune(m.of);
-      const elements = of.k === 'rec' ? `records { ${[...of.fields.keys()].join(', ')} }` : of.k === 'num' ? 'numbers' : 'its elements';
-      if (l.k === 'arr') { fail(m.e.span, `"in" compares ${show(store, l)} with an array of ${elements}; ${of.k === 'num' || of.k === 'rec' ? 'the types can never be equal' : 'arrays of arrays aren\'t supported yet'}`); continue; }
+      const elements = of.k === 'rec' ? `records { ${[...of.fields.keys()].join(', ')} }` : of.k === 'num' ? 'numbers' : of.k === 'arr' ? 'arrays' : 'its elements';
       const why = unify(store, m.of, m.t);
       if (why) {
         fail(l.k === 'var' && !store.needs.get(l.id)?.size ? m.e.left.span : m.e.span, `"in" compares ${show(store, l)} with an array of ${elements}; the types can never be equal`);
       } else comparisons.push(m);
     }
-    for (const st of states) {
-      if (store.prune(st.t).k === 'arr') fail(st.span, st.message);
-      else elementTypes.push({ t: st.t, span: st.span });
-    }
-    for (const m of made) {
-      if (nestedArray(store, m.t)) fail((m.items?.find(i => store.prune(i.t).k === 'arr') ?? m).span, NESTED_ARRAY);
-      else elementTypes.push({ t: (m.t as Extract<T, { k: 'arr' }>).of, span: m.span });
-    }
-    // Through calls: an argument that would become an array element, or min/max of an array of records.
-    const elementVars = new Set<number>(), numberVars = new Set<number>();
-    for (const x of elementTypes) {
-      const p = store.prune(x.t);
-      if (p.k === 'var') elementVars.add(p.id);
-    }
+    // Through calls: min/max of an array of records.
+    const numberVars = new Set<number>();
     for (const c of calls) for (const p of callConstraints(store, c.fn, c.sig, c.inst)) fail(p.index !== undefined ? c.args[p.index]!.span : c.span, p.message);
     for (const m of minMax) {
       const p = store.prune(m.t);
@@ -729,7 +695,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     const counted = new Map<T, number>();
     const fieldsOf = (t: T, depth = 0): number => {
       const p = store.prune(t);
-      if (p.k === 'num') return 0;
+      // An array state is shared, never copied (CALC-NESTED milestone 4c).
+      if (p.k === 'num' || (p.k === 'arr' && depth === 0)) return 0;
       if (p.k !== 'rec' || depth > MAX_TYPE_DEPTH) return Infinity;
       let n = counted.get(p);
       if (n === undefined) {
@@ -759,8 +726,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     const result = toSig(store, w.t, sigIds, memo);
     // Only variables the signature shows can be constrained at a call.
     const ids = (vars: Set<number>): number[] => [...vars].flatMap(v => (sigIds.has(v) ? [sigIds.get(v)!] : []));
-    const elements = ids(elementVars), numbered = ids(numberVars);
-    return { signature: { params, result, ...(elements.length ? { elements } : {}), ...(numbered.length ? { numbers: numbered } : {}) }, body: w.e, problems };
+    const numbered = ids(numberVars);
+    return { signature: { params, result, ...(numbered.length ? { numbers: numbered } : {}) }, body: w.e, problems };
   } catch (e) {
     if (!(e instanceof TooLarge)) throw e;
     return { body, problems: [{ severity: 'error', span: at, message: `the types in ${name} are too large (${LIMIT_MESSAGE})` }] };

@@ -82,7 +82,14 @@ export type RecordField = { name: string; nameSpan: Span; expr: Expr };
  */
 export type Shape = ReadonlyMap<string, FieldType>;
 /** The type of one record field (see `Shape`). */
-export type FieldType = 'number' | 'array' | 'empty' | Shape | RowsOf;
+export type FieldType = 'number' | Shape | ArrayType;
+/**
+ * An array's type: of numbers (`'array'`), of records (`{ rows }`), of arrays (`{ of }`, CALC-NESTED
+ * milestone 4c), or `'empty'` for `[]`, whose element type is still open.
+ */
+export type ArrayType = 'array' | 'empty' | RowsOf | ArraysOf;
+/** The type of an array of arrays (milestone 4c): every element is an array of type `of`. Lengths may differ. */
+export type ArraysOf = { readonly of: ArrayType };
 
 /** The type of an array of records (#507): every element has the shape `rows`. */
 export type RowsOf = { readonly rows: Shape };
@@ -103,15 +110,15 @@ export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: 
  */
 export type SigType =
   | { k: 'num' }
-  /** An array (#406) of elements of type `of`: numbers, or records (CALC-NESTED milestone 1, #507). */
+  /** An array (#406) of elements of type `of`: numbers, records (CALC-NESTED milestone 1, #507) or arrays (milestone 4c). */
   | { k: 'arr'; of: SigType }
   | { k: 'rec'; fields: ReadonlyMap<string, SigType> }
   | { k: 'var'; id: number; needs: ReadonlyMap<string, SigType> };
 
 /** A function's inferred signature (#316): checked at every call with fresh copies of its vars. */
 /**
- * `elements`: ids of variables that become elements of an array the body makes, so they can't be
- * arrays (#507: arrays of arrays come later). `numbers`: ids of variables passed alone to `min` or
+ * `elements`: no longer produced (arrays of arrays exist since CALC-NESTED milestone 4c); kept so
+ * signatures stay readable. `numbers`: ids of variables passed alone to `min` or
  * `max`: a number, or an array that holds numbers.
  */
 export type Signature = { params: readonly SigType[]; result: SigType; elements?: readonly number[]; numbers?: readonly number[] };
@@ -182,6 +189,8 @@ export type Program = {
   arrays?: ReadonlyMap<string, Expr>;
   /** The element shape of each array name in `arrays` that holds records (#507). */
   rowShapes?: ReadonlyMap<string, Shape>;
+  /** Array names whose elements are arrays (CALC-NESTED milestone 4c), with the elements' type. */
+  nestedArrays?: ReadonlyMap<string, ArrayType>;
   /** Array names whose element type remains unconstrained, rather than numeric (#512). */
   emptyArrays?: ReadonlySet<string>;
   /**
@@ -210,14 +219,20 @@ export type RecordResult = { readonly kind: 'record'; readonly fields: readonly 
  * An array-valued document name, as a host sees it (#406): its elements, evaluated when asked for,
  * frozen. A name whose array can't be computed gets an error result instead.
  */
-export type ArrayResult = { readonly kind: 'array'; readonly element?: undefined; readonly items: readonly number[] } | RecordArrayResult;
+export type ArrayResult = { readonly kind: 'array'; readonly element?: undefined; readonly items: readonly number[] } | RecordArrayResult | NestedArrayResult;
+/**
+ * An array of arrays (milestone 4c), as a host sees it: each element a frozen array of numbers,
+ * of records (frozen plain objects) or of arrays, nested as deep as the value.
+ */
+export type NestedArrayResult = { readonly kind: 'array'; readonly element: 'array'; readonly items: readonly HostArray[] };
+export type HostArray = readonly number[] | readonly HostRecord[] | readonly HostArray[];
 /**
  * An array of records (#507), as a host sees it: every record evaluated in full, as a frozen plain
  * object of its fields in written order (a nested record is another such object).
  */
 export type RecordArrayResult = { readonly kind: 'array'; readonly element: 'record'; readonly items: readonly HostRecord[] };
 /** A field is a number, a record, or (milestone 4b) a frozen array of numbers or of records. */
-export type HostRecord = { readonly [field: string]: number | HostRecord | readonly number[] | readonly HostRecord[] };
+export type HostRecord = { readonly [field: string]: number | HostRecord | HostArray };
 /** At most this many nodes (numbers, arrays, records and fields) in one `session.get` result (#507). */
 export const MAX_HOST_ITEMS = 100_000;
 /** What `session.get` returns for a name: a value, an error, a record or an array. */

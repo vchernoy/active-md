@@ -168,7 +168,8 @@ describe('arrays: the empty literal [] (#388)', () => {
   it('keeps the errors for malformed or nested literals', () => {
     expect(onlyError('v = len([,])')).toEqual({ message: 'unexpected ","', line: 1, column: 10 });
     expect(onlyError('v = len([')).toMatchObject({ line: 1 });
-    expect(onlyError('v = len([[]])')).toMatchObject({ message: 'an array can\'t hold arrays yet' });
+    // Arrays of arrays are supported since CALC-NESTED milestone 4c (nested-arrays.test.ts).
+    expect(v('len([[]])')).toEqual(num(1));
     expect(onlyError('xs = []\nv = xs + 1')).toMatchObject({ message: expect.stringMatching(/^"xs" is an array; use sum\(xs\)/), line: 2, column: 5 });
   });
 });
@@ -330,7 +331,7 @@ describe('arrays: in functions (#406)', () => {
     expect(onlyError('fn f(xs) xs.a\nv = f([1])')).toMatchObject({ message: 'argument 1 of f is an array, but a record with "a" is needed' });
     expect(onlyError('fn pick(c, a, b) if c then a else b\nv = pick(1, [1, 2], 3)')).toMatchObject({ message: 'argument 3 of pick is a number, but an array is needed', line: 2, column: 21 });
     expect(onlyError('fn bad(x) [1, 2] + x')).toMatchObject({ message: 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it', line: 1, column: 11 });
-    expect(onlyError('fn nest(x) [[x]]')).toEqual({ message: 'an array can\'t hold arrays yet', line: 1, column: 13 });
+    expect(program('fn nest(x) [[x]]').diagnostics).toEqual([]);
     expect(onlyError('fn f(xs) xs[0] + len(xs.a)')).toMatchObject({ message: '"xs" is an array, not a record, so it has no field "a"' });
     expect(onlyError('fn f(x) len(x) + x')).toMatchObject({ message: expect.stringContaining('"x"') });
     expect(program('fn eq(xs) xs == [1]').diagnostics).toEqual([]);
@@ -405,12 +406,10 @@ describe('arrays: errors at the author, with positions', () => {
   });
 
   it('reports what phase 1 leaves out', () => {
-    expect(onlyError('v = len([[]])')).toEqual({ message: 'an array can\'t hold arrays yet', line: 1, column: 10 });
-    expect(onlyError('v = sum([[1], 2])')).toEqual({ message: 'an array can\'t hold arrays yet', line: 1, column: 10 });
+    // Arrays of arrays are supported since CALC-NESTED milestone 4c; their elements have one type.
+    expect(onlyError('v = len([[1], 2])')).toEqual({ message: 'every element of an array has the same type: element 1 is an array of numbers, element 2 is a number', line: 1, column: 15 });
     expect(onlyError('v = sum([{ a: 1 }])')).toEqual({ message: 'sum needs an array of numbers; this is an array of records { a }: use a column, such as sum(for r in … do r.a)', line: 1, column: 9 });
-    expect(onlyError('v = sum(for x in [1] do [x])')).toMatchObject({ message: 'for … do can\'t give an array of arrays yet; this body is an array', line: 1, column: 25 });
-    // A record may hold an array since CALC-NESTED milestone 4b, but not an array of arrays (4c).
-    expect(onlyError('r = { a: [[1], [2]] }')).toEqual({ message: 'an array can\'t hold arrays yet', line: 1, column: 11 });
+    expect(onlyError('v = sum(for x in [1] do [x])')).toEqual({ message: 'sum needs an array of numbers; this is an array of arrays of numbers: reduce each element first, such as sum(for row in … do sum(row))', line: 1, column: 9 });
     expect(onlyError('xs = [1, 2]\nv = xs.a')).toEqual({ message: '"xs" is an array, not a record, so it has no field "a"', line: 2, column: 5 });
     expect(onlyError('xs = [1, 2]\nv = sum(xs with { a: 1 })')).toMatchObject({ message: 'with works on records; this is an array', line: 2, column: 9 });
     expect(onlyError('v = sum(if 1 then [1] else 2)')).toMatchObject({ message: 'the branches of if must all be arrays, all numbers, or all records with the same fields' });
@@ -421,7 +420,7 @@ describe('arrays: errors at the author, with positions', () => {
     expect(p.diagnostics).toEqual([]);
     const s = createSession(p);
     expect([s.get('v'), s.get('w')]).toEqual([{ kind: 'value', value: 2 }, { kind: 'value', value: 3 }]);
-    expect(onlyError('fn g(x) { a: [[x]] }')).toMatchObject({ message: 'an array can\'t hold arrays yet', line: 1, column: 15 });
+    expect(program('fn g(x) { a: [[x]] }\nv = g(2).a[0][0]').diagnostics).toEqual([]);
   });
 
   it('reports malformed syntax', () => {

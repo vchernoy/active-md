@@ -1,6 +1,6 @@
 # Calc loops: `fold` and `scan` as syntax
 
-Status: **implemented** (#451): the first slice below, with a number state; a record state since #482 (CALC-NESTED milestone 2). This note records a decision on how calc gets accumulation (reduce /
+Status: **implemented** (#451): the first slice below, with a number state; a record state since #482 (CALC-NESTED milestone 2); an array state since CALC-NESTED milestone 4c. This note records a decision on how calc gets accumulation (reduce /
 fold, and Python's `itertools.accumulate`) **without functions as values**, and specifies the first
 slice to implement.
 
@@ -99,14 +99,15 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
   records: a run-time record with lazy fields, as a `for` element. The initial value, the state
   and the body are numbers, or, since
   #482 (CALC-NESTED milestone 2), records with the same fields: the body must give the initial
-  value's type, and an array state is a positioned error. A record state is strict: every field of
+  value's type. Since CALC-NESTED milestone 4c the state can also be an array of one type at
+  every step, shared rather than copied (a `[]` in it takes the type a step gives it). A record state is strict: every field of
   each state is evaluated before the next step and kept as a plain record of values, so a long
   loop never builds a chain of pending fields or of `with` wrappers, and an error in any field is
   the loop's error. The state can be a record of the source's element type, so
   `fold b = rows[0] for r in rows do if r.v > b.v then r else b` is the first row with the largest
   `v`; an element that becomes the state is evaluated in full, like any record state.
-- The source is an array of numbers or of records, as for `for`.
-- `fold` is a number or a record, `scan` an array of numbers or of records. Both work wherever a number or an array works
+- The source is an array of numbers, of records or of arrays, as for `for`.
+- `fold` is a number, a record or an array, `scan` an array of numbers, of records or of arrays. Both work wherever a number or an array works
   today: document definitions, block locals, function bodies, `if` branches, `:value`, charts.
 
 ### Limits

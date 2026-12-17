@@ -8,8 +8,10 @@ step 4a, `fold` and `scan` over arrays of records, is **implemented for the next
 S&P acceptance test compares one record `fold` with the max-then-find-the-year calculation it
 replaces. Step 4b, records holding arrays, is **implemented for the next release** too: the tax
 acceptance test compares four filing statuses as records holding `rates` and `starts` with the
-per-status arrays chosen by an `if` chain. Step 4c (arrays of arrays, array equality for them) is
-design. Milestone 1 shows the "always 0" length warning only for lengths known from the text
+per-status arrays chosen by an `if` chain. Step 4c, arrays of arrays, is **implemented for the
+next release** as well, so milestone 4 is implemented: ragged literals, `m[i][j]`, `for` bodies
+that give arrays, `fold`/`scan` with an array state, functions, `==` and `in` on them, and host
+results (`element: 'array'`). Milestone 1 shows the "always 0" length warning only for lengths known from the text
 (literals, `for` without a filter over one, and names of such arrays): the general analysis of
 possible lengths in "Lengths" is not implemented yet. The rest is design. It builds on
 [CALC-ARRAYS.md](CALC-ARRAYS.md) (arrays of numbers, phase 1), [CALC-RECORDS.md](CALC-RECORDS.md)
@@ -368,8 +370,36 @@ The first three deliver the 530A → Roth path without waiting for every nested 
      and `starts` in an array, chosen by index and folded over the brackets, equals the 530A-style
      calculation (thresholds by an `if` chain, then bracket records) for every status and about
      130 incomes, including every threshold ± 1.
-   - **4c. Arrays of arrays,** and array equality for them, then `fold`/`scan` state and elements
-     of every supported type.
+   - **4c. Arrays of arrays** (implemented for the next release). An element is a number, a
+     record or an array, at any level up to `MAX_TYPE_DEPTH`: `[[1, 2], [3]]` (ragged allowed),
+     read with `m[i][j]`, `len(m[i])`, `for row in m do sum(row)`; a `for` body may give an array
+     (`for i in range(1, n) do range(1, i)`); records go inside arrays of arrays and arrays of
+     arrays inside records (`b.m[1][0]`, document name `b.m`).
+     - **`fold`/`scan`:** the source's element may be an array, and the state may be an array
+       of the same type at every step. An array state is shared, never copied. A `[]` in the
+       initial value takes the type a step gives it, and the body is checked again with that
+       type, so `[]` in a state type still means an empty array; a state that would hold itself
+       (`fold y = [] for i in xs do [y]`) has no single type and is an error at the step.
+     - **Functions** take and return arrays of arrays; a parameter that becomes an array element
+       may be an array (the signature's `elements` constraint is gone).
+     - **Equality and `in`** follow "Operations": lengths first, then elements in order; the
+       "always 0" warning for `in` is given when the left side's length and every right element's
+       length are known from the text and none is equal ("every element of the array has 1",
+       or "no element of the array has 2"); `not in` says "always 1". No warning when only some
+       lengths differ. A closed comparison of arrays of arrays is folded on a trial budget, as a
+       comparison of records in a function is (#327), so it is charged the steps it took.
+     - **Host results:** `{ kind: 'array', element: 'array', items }`, every node counted toward
+       `MAX_HOST_ITEMS` (empty arrays included) and costing a step.
+     - **Diagnostics:** "an array can't hold arrays yet" and "for … do can't give an array of
+       arrays yet" are gone. `sum`, `mean`, `min` and `max` of an array of arrays are errors at
+       the argument with a hint (`sum(for row in m do sum(row))`); using one as a number suggests
+       `len` or a reduction; a table's `rows=` refuses it ("give each row a number or a record").
+       Element, branch, `with` and step types that differ are positioned errors naming both
+       types. Types deeper than 64 levels are an error at the literal or `for`.
+     **Acceptance:** a 2-D rate table read as `rates[row][col]` with inputs, and its row and
+     column sums, equal plain JS on the same table; a triangular `for`; the equality and `in`
+     cases listed in "Operations"; and `for i in range(1, 10000) do range(1, 10000)` stops at
+     the step limit.
 
    These pieces can proceed independently of the first table once their own dependencies land.
    Full arbitrary-state loops still need the corresponding type support. The static cost bound

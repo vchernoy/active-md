@@ -114,11 +114,11 @@ describe('record arrays: errors at the author, with positions', () => {
     expect(onlyError(`${ROWS}\nv = rows[0].x`)).toEqual({ message: '"rows[…]" has no field "x"; It has age, bal', line: 2, column: 13 });
   });
 
-  it('leaves arrays of arrays to a later milestone', () => {
+  it('works with the later milestones', () => {
     // fold and scan over an array of records work since milestone 4a (loop-record-sources.test.ts).
     expect(v('fold t = 0 for r in rows do t + r.bal', ROWS)).toEqual(num(331));
-    expect(onlyError('v = len([[1], [2]])')).toEqual({ message: 'an array can\'t hold arrays yet', line: 1, column: 10 });
-    // Records hold arrays since milestone 4b (record-fields-arrays.test.ts); arrays of arrays stay for 4c.
+    // Arrays of arrays since milestone 4c (nested-arrays.test.ts), records holding arrays since 4b (record-fields-arrays.test.ts).
+    expect(v('len([[1], [2]])')).toEqual(num(2));
     expect(v('r.a[0]', 'r = { a: [1] }')).toEqual(num(1));
   });
 });
@@ -162,12 +162,13 @@ describe('record arrays: constraints that flow through calls', () => {
     expect(onlyError(`rows = [{ a: 1 }]\n${minOf}\nfn g(ys) f(ys)\nm = g(rows)`)).toMatchObject({ message: expect.stringContaining('g takes min or max of this array'), line: 4, column: 7 });
   });
 
-  it('keeps arrays of arrays out, also through a function', () => {
-    expect(onlyError('fn g(a) len([a, a])\nz = g([1, 2])')).toEqual({ message: 'g would put this array inside an array; an array can\'t hold arrays yet', line: 2, column: 7 });
+  it('lets arrays become array elements through a function (milestone 4c)', () => {
+    expect(v('g([1, 2])', 'fn g(a) len([a, a])')).toEqual(num(2));
     expect(v('g(3)', 'fn g(a) len([a, a])')).toEqual(num(2));
-    expect(onlyError('fn eq(a, b) [a] == [b]\nz = eq([1], [1, 2])')).toMatchObject({ message: expect.stringContaining('an array can\'t hold arrays yet') });
-    expect(onlyError('fn has(a, b) a in [b]\nz = has([1], [1])')).toMatchObject({ message: expect.stringContaining('an array can\'t hold arrays yet') });
-    expect(onlyError('fn g(a) len([a, a])\nfn h(b) g(b)\nz = h([1])')).toMatchObject({ message: 'h would put this array inside an array; an array can\'t hold arrays yet', line: 3, column: 7 });
+    expect(v('eq([1], [1, 2])', 'fn eq(a, b) [a] == [b]')).toEqual(num(0));
+    expect(v('eq([1, 2], [1, 2])', 'fn eq(a, b) [a] == [b]')).toEqual(num(1));
+    expect(v('has([1], [1])', 'fn has(a, b) a in [b]')).toEqual(num(1));
+    expect(v('h([1])', 'fn g(a) len([a, a])\nfn h(b) g(b)')).toEqual(num(2));
   });
 
   it('lets [] fit records in for and in a generic result', () => {

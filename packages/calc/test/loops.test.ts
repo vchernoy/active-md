@@ -110,7 +110,8 @@ describe('loops: scope', () => {
 
 describe('loops: types', () => {
   it('needs a number initial value and step, and an array source', () => {
-    expect(onlyError('v = fold s = [1] for x in [1] do s')).toEqual({ message: 'the state of fold is a number or a record; this is an array', line: 1, column: 14 });
+    // An array state is supported since CALC-NESTED milestone 4c (nested-arrays.test.ts); its step must give the same type.
+    expect(onlyError('v = len(fold s = [1] for x in [1] do 2)')).toEqual({ message: 'each step of fold gives the next state, an array of numbers like the initial value; this is a number', line: 1, column: 38 });
     // A record state is supported since #482; its step must give the same record (loop-records.test.ts).
     expect(onlyError('v = fold s = { a: 1 } for x in [1] do 1')).toEqual({ message: 'each step of fold gives the next state, a record { a } like the initial value; this is a number', line: 1, column: 39 });
     expect(onlyError('v = len(scan s = 0 for x in [1] do [x])')).toEqual({ message: 'each step of scan gives the next state, a number; this is an array', line: 1, column: 36 });
@@ -122,7 +123,8 @@ describe('loops: types', () => {
   });
 
   it('checks types in function bodies too', () => {
-    expect(errors(program('fn f(xs) fold s = [1] for x in xs do s')).map(d => d.message)).toEqual(['the state of fold is a number or a record; this is an array']);
+    expect(errors(program('fn f(xs) fold s = [1] for x in xs do s'))).toEqual([]);
+    expect(errors(program('fn f(xs) fold s = [1] for x in xs do 2')).map(d => d.message)).toEqual([expect.stringMatching(/^each step of fold gives the next state, an array like the initial value; this step is a number/)]);
     expect(errors(program('fn f(xs) fold s = 0 for x in xs do [s]')).map(d => d.message)).toEqual(['each step of fold gives the next state, a number like the initial value; this is an array']);
     expect(errors(program('fn f(n) fold s = 0 for x in n do s + x\nv = f(3)')).length).toBeGreaterThan(0);
   });

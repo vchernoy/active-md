@@ -376,6 +376,26 @@ container.innerHTML = renderActive(markdown).html; // sanitized, default values 
 mount(container);                                   // make it live
 ```
 
+### Check a document locally
+
+From the repository root, run `npm ci` and `npm run build` once. Rebuild after changing the renderer.
+The check uses the built renderer offline, with the Playground's quiz checks and a fixed en-US locale.
+It validates the default render. Test other reader inputs and the underlying model separately.
+
+```sh
+npm run check -- examples/compound-interest.md
+printf ':::note\n:value[amount]\n:::\n' | npm run --silent check -- --json -
+```
+
+The second command deliberately fails. Replace `:value[amount]` with `:value[2 + 3]`
+and run it again. Use `-` for stdin or supply one file. With `--json`, use npm's
+`--silent` flag as above to keep its banner off stdout.
+
+- Exit 0 means no errors. Exit 1 means the document has errors. Both return
+  `{"messages":[...]}` in JSON mode. Messages include `severity`, `message` and
+  available `line` and `column`. Warnings alone pass.
+- Exit 2 means a usage, read or tool failure. JSON mode returns `{"error":"..."}`.
+
 ### Releasing
 
 All packages share one version. Set it in each `packages/*/package.json` (and the internal dependencies), update `CHANGELOG.md`, run `npm run build && npm run release:check` and merge. Then start the `release` workflow: **Actions → release → Run workflow** on `main` with the version (for example `0.1.2`), or push a tag yourself (`git tag v0.1.2 && git push origin v0.1.2`). The workflow tests, checks and publishes to npm with provenance; a run started from Actions then tags the published commit.

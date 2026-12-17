@@ -685,7 +685,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         if (r.t === 'unknown') return r.expr;
         if (!first) { first = { r, index }; if (r.t === 'record') refined = r.shape; }
         else {
-          const why = first.r.t !== r.t ? '' : r.t === 'record' ? sameShape((first.r as RecordResolved).shape, r.shape) : undefined;
+          // Records are checked against the shape so far, refined by earlier elements (#527 review).
+          const why = first.r.t !== r.t ? '' : r.t === 'record' ? sameShape(refined!, r.shape) : undefined;
           if (why !== undefined) {
             cx.problems.push({ severity: 'error', span: item.span, message: `every element of an array has the same type: element ${first.index + 1} is ${typeName(first.r)}, element ${index + 1} is ${typeName(r)}${why ? `; ${why}` : ''}` });
             return placeholder;

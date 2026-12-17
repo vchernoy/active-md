@@ -63,6 +63,9 @@ describe('records holding arrays: making and reading them', () => {
       expect(s.get('r'), text).toEqual({ kind: 'record', fields: ['a'] });
       expect(s.get('v'), text).toEqual(num(7));
     }
+    // A later element is checked against the type the earlier ones gave.
+    expect(errorsAt('rs = [{ xs: [] }, { xs: [1] }, { xs: [{ a: 7 }] }]')).toEqual([{ message: 'every element of an array has the same type: element 1 is a record { xs }, element 3 is a record { xs }; "xs" is an array of numbers in one and an array of records { a } in the other', line: 1, column: 32 }]);
+    expect(errorsAt('input c = 0 in 0..1\nrs = if c then [{ xs: [] }] else if c > 0 then [{ xs: [1] }] else [{ xs: [{ a: 7 }] }]')).toHaveLength(1);
   });
 
   it('works in blocks, with destructuring, and in bindings', () => {

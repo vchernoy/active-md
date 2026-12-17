@@ -11,9 +11,10 @@ Resolution_5K_5120_2880 = 4
 Resolution_6K_6016_3384 = 5
 Resolution_8K_7680_4320 = 6
 Ultrawide_3440_1440 = 7
-SuperUltrawide_5120_1440 = 8
+Ultrawide_5K2K_5120_2160 = 8
+SuperUltrawide_5120_1440 = 9
 
-input preset = 3 in 1..8
+input preset = 3 in 1..9
 input diagonal = 27 in 10..65
 input refresh = 60 in 24..500
 input depth = 8 in 8..10
@@ -26,6 +27,7 @@ screen = if(    // pixels across and down
     preset == Resolution_6K_6016_3384, { width: 6016, height: 3384 },
     preset == Resolution_8K_7680_4320, { width: 7680, height: 4320 },
     preset == Ultrawide_3440_1440, { width: 3440, height: 1440 },
+    preset == Ultrawide_5K2K_5120_2160, { width: 5120, height: 2160 },
     { width: 5120, height: 1440 }
 )
 pixelsDiagonal = sqrt(screen.width^2 + screen.height^2)
@@ -51,7 +53,8 @@ uhbr20 = 77.37
 ::option[5K — 5120 × 2880 (16:9)]{value=Resolution_5K_5120_2880}
 ::option[6K — 6016 × 3384 (16:9)]{value=Resolution_6K_6016_3384}
 ::option[8K — 7680 × 4320 (16:9)]{value=Resolution_8K_7680_4320}
-::option[Ultrawide — 3440 × 1440 (43:18)]{value=Ultrawide_3440_1440}
+::option[Ultrawide 1440p — 3440 × 1440 (21:9)]{value=Ultrawide_3440_1440}
+::option[Ultrawide 5K2K — 5120 × 2160 (21:9)]{value=Ultrawide_5K2K_5120_2160}
 ::option[Super ultrawide — 5120 × 1440 (32:9)]{value=SuperUltrawide_5120_1440}
 :::
 

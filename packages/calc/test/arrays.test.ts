@@ -409,15 +409,19 @@ describe('arrays: errors at the author, with positions', () => {
     expect(onlyError('v = sum([[1], 2])')).toEqual({ message: 'an array can\'t hold arrays yet', line: 1, column: 10 });
     expect(onlyError('v = sum([{ a: 1 }])')).toEqual({ message: 'sum needs an array of numbers; this is an array of records { a }: use a column, such as sum(for r in … do r.a)', line: 1, column: 9 });
     expect(onlyError('v = sum(for x in [1] do [x])')).toMatchObject({ message: 'for … do can\'t give an array of arrays yet; this body is an array', line: 1, column: 25 });
-    expect(onlyError('r = { a: [1, 2] }')).toEqual({ message: 'a record field can\'t hold an array yet; "a" could hold sum(…), len(…), mean(…), min(…) or max(…) of it', line: 1, column: 10 });
+    // A record may hold an array since CALC-NESTED milestone 4b, but not an array of arrays (4c).
+    expect(onlyError('r = { a: [[1], [2]] }')).toEqual({ message: 'an array can\'t hold arrays yet', line: 1, column: 11 });
     expect(onlyError('xs = [1, 2]\nv = xs.a')).toEqual({ message: '"xs" is an array, not a record, so it has no field "a"', line: 2, column: 5 });
     expect(onlyError('xs = [1, 2]\nv = sum(xs with { a: 1 })')).toMatchObject({ message: 'with works on records; this is an array', line: 2, column: 9 });
     expect(onlyError('v = sum(if 1 then [1] else 2)')).toMatchObject({ message: 'the branches of if must all be arrays, all numbers, or all records with the same fields' });
   });
 
-  it('keeps records from holding arrays, also through a function (#406)', () => {
-    expect(onlyError('fn rec(xs) { a: xs }\nv = len(rec([1, 2]).a)')).toEqual({ message: 'rec would give a record that holds an array here; records can\'t hold arrays yet', line: 2, column: 9 });
-    expect(onlyError('fn f(x) { a: [x] }')).toMatchObject({ message: 'a record field can\'t hold an array yet; "a" could hold sum(…), len(…), mean(…), min(…) or max(…) of it', line: 1, column: 14 });
+  it('lets records hold arrays, also through a function (CALC-NESTED milestone 4b; more in record-fields-arrays.test.ts)', () => {
+    const p = parse([{ id: 'b', text: 'fn rec(xs) { a: xs }\nv = len(rec([1, 2]).a)\nfn f(x) { a: [x] }\nw = f(3).a[0]' }]);
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    expect([s.get('v'), s.get('w')]).toEqual([{ kind: 'value', value: 2 }, { kind: 'value', value: 3 }]);
+    expect(onlyError('fn g(x) { a: [[x]] }')).toMatchObject({ message: 'an array can\'t hold arrays yet', line: 1, column: 15 });
   });
 
   it('reports malformed syntax', () => {

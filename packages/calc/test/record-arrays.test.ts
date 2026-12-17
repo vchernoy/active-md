@@ -114,11 +114,12 @@ describe('record arrays: errors at the author, with positions', () => {
     expect(onlyError(`${ROWS}\nv = rows[0].x`)).toEqual({ message: '"rows[…]" has no field "x"; It has age, bal', line: 2, column: 13 });
   });
 
-  it('leaves arrays of arrays and records holding arrays to later milestones', () => {
+  it('leaves arrays of arrays to a later milestone', () => {
     // fold and scan over an array of records work since milestone 4a (loop-record-sources.test.ts).
     expect(v('fold t = 0 for r in rows do t + r.bal', ROWS)).toEqual(num(331));
     expect(onlyError('v = len([[1], [2]])')).toEqual({ message: 'an array can\'t hold arrays yet', line: 1, column: 10 });
-    expect(onlyError('r = { a: [1] }')).toMatchObject({ message: expect.stringContaining('a record field can\'t hold an array yet') });
+    // Records hold arrays since milestone 4b (record-fields-arrays.test.ts); arrays of arrays stay for 4c.
+    expect(v('r.a[0]', 'r = { a: [1] }')).toEqual(num(1));
   });
 });
 

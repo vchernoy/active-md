@@ -4,6 +4,9 @@ Status: **implemented.** Design decided (R1–R10), implemented in phases. Phase
 field access, was released in 0.21.0 (#298). Phases 2 to 5 were released in 0.22.0: records in
 user functions (#316), `with` and `with new` (#323), structural `==` and `!=` (#327; hashing is
 deferred until sets or dictionaries) and the host result kind (#333). The overview of all Calc design work is #315.
+Since CALC-NESTED milestone 4b (next release), a field can also hold an array of numbers or of
+records, flattened at document level into an array name such as `b.rates`; see
+[CALC-NESTED.md](CALC-NESTED.md).
 
 This note builds on Calc blocks ([CALC-BLOCKS.md](CALC-BLOCKS.md), which reserved the brace
 spelling) and functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), whose type
@@ -428,7 +431,8 @@ positioned diagnostics and tests.
 
 ## Out of scope
 
-Optional or missing fields, `None`/`Option`, mutable fields, methods, arrays and lists, loops,
+Optional or missing fields, `None`/`Option`, mutable fields, methods, arrays and lists (now in
+[CALC-NESTED.md](CALC-NESTED.md)), loops,
 recursion, record inputs, dynamic field names, and ordering on records.
 
 ## Test plan

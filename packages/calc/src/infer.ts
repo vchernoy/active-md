@@ -1,6 +1,6 @@
 import { arrayFunction, builtin, constant } from './builtins.js';
 import { describe, distance, fieldList, unknownDerive, isRows, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
-import type { ArrayCell, Diagnostic, Expr, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
+import type { ArrayCell, Diagnostic, Expr, FieldType, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
 
 /**
  * Types for user functions (#316, records phase 2): Hindley–Milner-style inference over the closed
@@ -254,7 +254,8 @@ function fromShape(store: Store, shape: Shape, memo = new Map<Shape, T>(), depth
   const fields = new Map<string, T>();
   const out: T = { k: 'rec', fields };
   memo.set(shape, out);
-  for (const [name, t] of shape) fields.set(name, isUnknown(shape, name) ? store.unknown() : typeof t === 'string' ? NUM : fromShape(store, t, memo, depth + 1));
+  // An array field (CALC-NESTED milestone 4b) is an array of numbers, of records, or of an open type (`[]`).
+  for (const [name, t] of shape) fields.set(name, isUnknown(shape, name) ? store.unknown() : t === 'number' ? NUM : t === 'array' ? ARR : t === 'empty' ? { k: 'arr', of: store.fresh() } : isRows(t) ? { k: 'arr', of: fromShape(store, t.rows, memo, depth + 1) } : fromShape(store, t, memo, depth + 1));
   return out;
 }
 function fromType(store: Store, t: Type): T {
@@ -279,10 +280,10 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
     // An open element that needs fields (from `[]`) is a record whose shape the call doesn't fix: an
     // array of records with those fields, each marked unknown, so reading one reports nothing more.
     if (of.k === 'var' && store.needs.get(of.id)?.size) {
-      const shape = new Map<string, 'number' | Shape>();
+      const shape = new Map<string, FieldType>();
       for (const [name, need] of store.needs.get(of.id)!) {
         const ft = toType(store, need, memo, depth + 1);
-        if (ft instanceof Map) shape.set(name, ft);
+        if (ft !== 'number' && ft !== 'unknown') shape.set(name, ft);
         else { shape.set(name, 'number'); markUnknown(shape, name); }
       }
       return { rows: shape };
@@ -292,11 +293,12 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
     return typeof rows === 'object' && rows instanceof Map ? { rows } : 'unknown';
   }
   if (t.k === 'var') return 'unknown';
-  const fields = new Map<string, 'number' | Shape>();
+  const fields = new Map<string, FieldType>();
   memo.set(t, fields);
   for (const [name, f] of t.fields) {
+    // A field may hold an array (CALC-NESTED milestone 4b); one still open is unknown.
     const ft = toType(store, f, memo, depth + 1);
-    if (ft === 'unknown' || ft === 'array' || ft === 'empty' || isRows(ft)) { fields.set(name, 'number'); markUnknown(fields, name); }
+    if (ft === 'unknown') { fields.set(name, 'number'); markUnknown(fields, name); }
     else fields.set(name, ft);
   }
   return fields;
@@ -305,32 +307,26 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
 export type Signatures = (fn: string) => Signature | undefined;
 
 /**
- * What `t` holds that isn't supported yet: a record field that is an array (#406), or an array of
- * arrays (#507). Shared parts are visited once.
+ * Whether `t` holds an array of arrays (#507), which isn't supported yet (CALC-NESTED milestone
+ * 4c); a record may hold arrays since milestone 4b. Shared parts are visited once.
  */
-function unsupported(store: Store, t: T, seen = new Set<T>(), depth = 0): 'field' | 'nested' | undefined {
+function nestedArray(store: Store, t: T, seen = new Set<T>(), depth = 0): boolean {
   if (depth > MAX_TYPE_DEPTH) tooLarge();
   const p = store.prune(t);
-  if (seen.has(p)) return undefined;
+  if (seen.has(p)) return false;
   seen.add(p);
-  if (p.k === 'arr') return store.prune(p.of).k === 'arr' ? 'nested' : unsupported(store, p.of, seen, depth + 1);
-  if (p.k !== 'rec') return undefined;
-  for (const f of p.fields.values()) {
-    if (store.prune(f).k === 'arr') return 'field';
-    const inner = unsupported(store, f, seen, depth + 1);
-    if (inner) return inner;
-  }
-  return undefined;
+  if (p.k === 'arr') return store.prune(p.of).k === 'arr' || nestedArray(store, p.of, seen, depth + 1);
+  if (p.k !== 'rec') return false;
+  for (const f of p.fields.values()) if (nestedArray(store, f, seen, depth + 1)) return true;
+  return false;
 }
 const NESTED_ARRAY = 'an array can\'t hold arrays yet';
-const RECORD_OF_ARRAYS = (fn: string, kind: 'field' | 'nested'): string => kind === 'nested' ? `${fn} would give an array of arrays here; ${NESTED_ARRAY}` : `${fn} would give a record that holds an array here; records can't hold arrays yet`;
+const GIVES_NESTED = (fn: string): string => `${fn} would give an array of arrays here; ${NESTED_ARRAY}`;
 /** The column hint for a reduction of an array of records (#507). */
 const columnHint = (fn: string, at: Expr, of: Extract<T, { k: 'rec' }>): string => {
   const d = describe(at);
   return `${fn} needs an array of numbers; ${d ? `"${d}"` : 'this'} is an array of records { ${[...of.fields.keys()].join(', ')} }: use a column, such as ${fn}(for r in ${d ?? '…'} do r.${of.fields.keys().next().value as string})`;
 };
-/** A record can't hold an array yet (#406); records of arrays are later work. */
-const fieldHoldsArray = (name: string): string => `a record field can't hold an array yet; "${name}" could hold sum(…), len(…), mean(…), min(…) or max(…) of it`;
 
 /**
  * Check a call to a function with a known signature, given its arguments' resolver types. Returns
@@ -350,8 +346,7 @@ export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { 
       if (why) problems.push({ index: i, message: `argument ${i + 1} of ${fn} ${why}` });
     });
     if (!problems.length) problems.push(...callConstraints(store, fn, sig, inst));
-    const held = problems.length ? undefined : unsupported(store, result);
-    if (held) problems.push({ message: RECORD_OF_ARRAYS(fn, held) });
+    if (!problems.length && nestedArray(store, result)) problems.push({ message: GIVES_NESTED(fn) });
     return { result: problems.length ? 'unknown' : toType(store, result), problems };
   } catch (e) {
     if (!(e instanceof TooLarge)) throw e;
@@ -363,10 +358,19 @@ export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { 
 const built = new WeakSet<Expr>();
 
 /** A record value built from a document record's numeric fields (`acct.balance`, …), for use at run time. */
-export function recordFromFields(name: string, shape: Shape, span: Span): Expr {
+/**
+ * `arrays`: the cells of document arrays, for a document record: an array field (`b.rates`,
+ * CALC-NESTED milestone 4b) is read as that document array. A block local's array field is a local.
+ */
+export function recordFromFields(name: string, shape: Shape, span: Span, arrays?: (name: string) => ArrayCell | undefined): Expr {
+  const fieldExpr = (path: string, t: FieldType): Expr => {
+    if (t instanceof Map) return recordFromFields(path, t, span, arrays);
+    const cell = t === 'number' ? undefined : arrays?.(path);
+    return cell ? { kind: 'arrayRef', name: path, cell, span } : { kind: 'ref', name: path, span };
+  };
   const e: Expr = {
     kind: 'record', span,
-    fields: [...shape].map(([field, t]) => ({ name: field, nameSpan: span, expr: typeof t === 'string' ? { kind: 'ref', name: `${name}.${field}`, span } : recordFromFields(`${name}.${field}`, t, span) })),
+    fields: [...shape].map(([field, t]) => ({ name: field, nameSpan: span, expr: fieldExpr(`${name}.${field}`, t) })),
   };
   built.add(e);
   return e;
@@ -424,8 +428,6 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   const elementTypes: { t: T; span: Span }[] = [];
   const minMax: { t: T; at: Expr; fn: string; call?: true }[] = [];
   const calls: { fn: string; sig: Signature; inst: ReturnType<typeof instantiate>; span: Span; args: Expr[] }[] = [];
-  /** Record fields typed in the body, checked once types are known: none may hold an array (#406). */
-  const fieldTypes: { name: string; t: T; span: Span }[] = [];
   const lookup = (n: string): T | null | undefined => {
     for (let i = scopes.length - 1; i >= 0; i--) { const t = scopes[i]!.get(n); if (t !== undefined) return t; }
     return undefined;
@@ -449,7 +451,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           const cell = arrays?.(e.name);
           return { t: fromType(store, t), e: cell ? { kind: 'arrayRef', name: e.name, cell, span: e.span } : e };
         }
-        if (t !== undefined && typeof t !== 'string') return { t: fromShape(store, t), e: recordFromFields(e.name, t, e.span) };
+        if (t !== undefined && typeof t !== 'string') return { t: fromShape(store, t), e: recordFromFields(e.name, t, e.span, arrays) };
         if (t === 'number' || (t === undefined && constant(e.name) !== undefined)) return { t: NUM, e };
         // A name with an error, or one not defined yet: other checks report it.
         return { t: store.unknown(), e };
@@ -575,8 +577,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           const why = unify(store, p, walked[i]!.t);
           if (why) fail(e.args[i]!.span, `argument ${i + 1} of ${e.fn} ${why}`);
         });
-        const held = unsupported(store, inst.result);
-        if (held) fail(e.span, RECORD_OF_ARRAYS(e.fn, held));
+        if (nestedArray(store, inst.result)) fail(e.span, GIVES_NESTED(e.fn));
         calls.push({ fn: e.fn, sig, inst, span: e.span, args: e.args });
         for (const id of sig.elements ?? []) { const v = inst.vars.get(id); if (v) elementTypes.push({ t: v, span: e.span }); }
         for (const id of sig.numbers ?? []) { const v = inst.vars.get(id); if (v) minMax.push({ t: v, at: e, fn: e.fn, call: true }); }
@@ -597,7 +598,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
       }
       case 'record': {
         const fields = new Map<string, T>();
-        const exprs = e.fields.map(f => { const w = walk(f.expr); fields.set(f.name, w.t); fieldTypes.push({ name: f.name, t: w.t, span: f.expr.span }); return { ...f, expr: w.e }; });
+        const exprs = e.fields.map(f => { const w = walk(f.expr); fields.set(f.name, w.t); return { ...f, expr: w.e }; });
         return { t: { k: 'rec', fields }, e: { ...e, fields: exprs } };
       }
       case 'with': {
@@ -619,7 +620,6 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         derives.push({ e: out, base: b });
         const label = describe(e.base) ? `"${describe(e.base)}"` : 'the record';
         const at = (name: string): Span => (e.rec.kind === 'record' ? e.rec.fields.find(f => f.name === name)?.nameSpan ?? e.rec.span : e.rec.span);
-        for (const [n, ft] of r.fields) fieldTypes.push({ name: n, t: ft, span: at(n) });
         if (e.add) {
           if (b.k === 'var') {
             fail(e.base.span, `with new needs all the fields of ${what(e.base)} to be known here; it is a parameter, or comes from one, whose other fields depend on the call`);
@@ -689,8 +689,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   };
   try {
     const w = walk(body);
-    // Once types are known: the left side of `in` has the element type (#423, #507), no record
-    // field holds an array (#406), and no array holds arrays (#507).
+    // Once types are known: the left side of `in` has the element type (#423, #507), and no array
+    // holds arrays (#507; a record field may hold one since CALC-NESTED milestone 4b).
     for (const m of memberships) {
       const l = store.prune(m.t), of = store.prune(m.of);
       const elements = of.k === 'rec' ? `records { ${[...of.fields.keys()].join(', ')} }` : of.k === 'num' ? 'numbers' : 'its elements';
@@ -700,13 +700,12 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         fail(l.k === 'var' && !store.needs.get(l.id)?.size ? m.e.left.span : m.e.span, `"in" compares ${show(store, l)} with an array of ${elements}; the types can never be equal`);
       } else comparisons.push(m);
     }
-    for (const f of fieldTypes) if (store.prune(f.t).k === 'arr') fail(f.span, fieldHoldsArray(f.name));
     for (const st of states) {
       if (store.prune(st.t).k === 'arr') fail(st.span, st.message);
       else elementTypes.push({ t: st.t, span: st.span });
     }
     for (const m of made) {
-      if (unsupported(store, m.t) === 'nested') fail((m.items?.find(i => store.prune(i.t).k === 'arr') ?? m).span, NESTED_ARRAY);
+      if (nestedArray(store, m.t)) fail((m.items?.find(i => store.prune(i.t).k === 'arr') ?? m).span, NESTED_ARRAY);
       else elementTypes.push({ t: (m.t as Extract<T, { k: 'arr' }>).of, span: m.span });
     }
     // Through calls: an argument that would become an array element, or min/max of an array of records.
@@ -735,7 +734,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
       let n = counted.get(p);
       if (n === undefined) {
         n = 0;
-        for (const f of p.fields.values()) n += 1 + fieldsOf(f, depth + 1);
+        // An array field is shared, not copied: one step (CALC-NESTED milestone 4b).
+        for (const f of p.fields.values()) n += 1 + (store.prune(f).k === 'arr' ? 0 : fieldsOf(f, depth + 1));
         if (n > Number.MAX_SAFE_INTEGER) n = Infinity;
         counted.set(p, n);
       }

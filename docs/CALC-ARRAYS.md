@@ -368,7 +368,7 @@ and preserves following statements (#425).
 The nested-data proposal is developed in [CALC-NESTED.md](CALC-NESTED.md) (#492), with
 implementation phases and open questions for review. Arrays of records (0.28.0), record state
 for `fold`/`scan` (0.29.0) and `fold`/`scan` over arrays of records (milestone 4a) are
-implemented; arrays of arrays and records holding arrays are not yet.
+implemented, and so are records holding arrays (milestone 4b); arrays of arrays are not yet.
 
 Proposed in [the #216 follow-up](https://github.com/vchernoy/active-md/issues/216#issuecomment-7609225131), as a smaller start than the union model:
 

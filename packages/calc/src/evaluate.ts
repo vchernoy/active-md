@@ -503,8 +503,8 @@ export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DE
     const count = { n: 1 };
     const items = value.items.map((x, i) => {
       const item = hostValue(x, `${name}[${i}]`, expr, lookup, budget, count);
-      if (typeof item === 'number') throw new EvalError({ kind: 'error', message: 'the elements of an array have one type', span: expr.span });
-      return item;
+      if (typeof item === 'number' || Array.isArray(item)) throw new EvalError({ kind: 'error', message: 'the elements of an array have one type', span: expr.span });
+      return item as HostRecord;
     });
     return Object.freeze({ kind: 'array' as const, element: 'record' as const, items: Object.freeze(items) });
   } catch (e) {
@@ -514,16 +514,23 @@ export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DE
 }
 
 /**
- * A value as a host sees it (#507): a number, or a frozen plain object of a record's fields in
- * written order, every field evaluated. Each node written (a number, a record, a field) costs a step
+ * A value as a host sees it (#507): a number, a frozen plain object of a record's fields in
+ * written order, every field evaluated, or a frozen array (a record field that holds one, milestone
+ * 4b). Each node written (a number, an array, a record, a field) costs a step
  * and counts toward MAX_HOST_ITEMS; a shared part is written, and counted, each time it occurs. An
  * error in a field is the result, naming where it is (`rows[3].bal: …`).
  */
-function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: Budget, count: { n: number }): number | HostRecord {
+type HostValue = number | HostRecord | readonly number[] | readonly HostRecord[];
+function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: Budget, count: { n: number }): HostValue {
   if (++count.n > MAX_HOST_ITEMS) throw new EvalError({ kind: 'error', message: `the array is too large to show: more than ${MAX_HOST_ITEMS} numbers, records and fields`, span: expr.span });
   budget.step();
   if (typeof v === 'number') return v;
-  if (isArray(v)) throw new EvalError({ kind: 'error', message: `${place} is an array; arrays of arrays aren't supported yet`, span: expr.span });
+  // An array in a record field (CALC-NESTED milestone 4b): a frozen array, each element a node of its own.
+  if (isArray(v)) {
+    budget.enter();
+    try { return Object.freeze(v.items.map((x, i) => hostValue(x, `${place}[${i}]`, expr, lookup, budget, count))) as readonly number[] | readonly HostRecord[]; }
+    finally { budget.leave(); }
+  }
   const out = {};
   budget.enter();
   try {

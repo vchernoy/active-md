@@ -43,7 +43,7 @@ describe('1. document', () => {
     const shapes = 'a = { x: 1 }\nb = a == a with new { tax: 1 }';
     expect(onlyError(shapes)).toMatchObject({ name: 'b', message: 'records with different fields can\'t be compared: { x } and { x, tax }; only one has "tax"', span: { start: at(shapes, 'a =='), end: shapes.length } });
     const nested = 'a = { x: { y: 1 } }\nb = a != { x: { z: 1 } }';
-    expect(onlyError(nested).message).toBe('records with different fields can\'t be compared: { x } and { x }; in "x", only one has "y"');
+    expect(onlyError(nested).message).toBe('records of different types can\'t be compared; in "x", only one has "y"');
     const number = 'a = { x: 1 }\nb = a == 1';
     expect(onlyError(number)).toMatchObject({ message: '"a" { x } can\'t be compared with a number', span: { start: at(number, 'a ==') } });
     expect(onlyError('a = { x: 1 }\nb = 2 != a').message).toBe('"a" { x } can\'t be compared with a number');

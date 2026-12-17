@@ -19,7 +19,8 @@ type Raw =
   /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
   | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
   /** An array-valued name (#376): not a definition; every use reads `expr` in place. */
-  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape; empty?: true }
+  /** `record`: an array field of that document record (CALC-NESTED milestone 4b), named `record.field`. */
+  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape; empty?: true; record?: string }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true };
 
@@ -1217,7 +1218,16 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
     if (problems.length) { failed(r, problems); continue; }
     types.set(r.name, result.shape);
     out.push({ kind: 'record', name: r.name, nameSpan: r.nameSpan, span: r.span, shape: result.shape, nested });
-    for (const [name, expr] of fields) out.push({ kind: 'value', name, nameSpan: r.nameSpan, expr, span: r.span, record: r.name });
+    for (const [name, expr, array] of fields) {
+      if (!array) { out.push({ kind: 'value', name, nameSpan: r.nameSpan, expr, span: r.span, record: r.name }); continue; }
+      // An array field is a document array named `record.field` (CALC-NESTED milestone 4b), read where it is used.
+      const cell: ArrayCell = {};
+      cells.set(name, cell);
+      types.set(name, arrayType(array));
+      const length = literalLength(expr, lengths);
+      if (length !== undefined) knownLengths.set(name, length);
+      out.push({ kind: 'array', name, nameSpan: r.nameSpan, span: r.span, expr, cell, ...(array.rows ? { rows: array.rows } : arrayType(array) === 'empty' ? { empty: true } : {}), record: r.name });
+    }
   }
   return out;
 }
@@ -1316,7 +1326,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       }
       names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
       // Nothing can be added to an array later (single assignment), so `xs = []` stays empty (#388).
-      if (r.expr.kind === 'array' && !r.expr.items.length)
+      if (r.expr.kind === 'array' && !r.expr.items.length && !r.record)
         diagnostics.push({ severity: 'warning', name: r.name, span: r.span, message: `"${r.name}" is always an empty array; [] is useful as a branch, such as if c then xs else []` });
       if (problems.length) { for (const d of problems) diagnostics.push({ ...d, name: r.name }); broken.set(r.name, { ...problems[0]!, name: r.name }); }
       else {

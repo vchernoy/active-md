@@ -75,8 +75,14 @@ export type ArrayCell = { expr?: Expr };
 
 export type RecordField = { name: string; nameSpan: Span; expr: Expr };
 
-/** A record's shape: its fields in written order, each a number or a nested record (#298). */
-export type Shape = ReadonlyMap<string, 'number' | Shape>;
+/**
+ * A record's shape: its fields in written order, each a number, a nested record (#298), or an
+ * array (CALC-NESTED milestone 4b): `'array'` of numbers, `{ rows }` of records, or `'empty'` for
+ * `[]`, whose element type is still open.
+ */
+export type Shape = ReadonlyMap<string, FieldType>;
+/** The type of one record field (see `Shape`). */
+export type FieldType = 'number' | 'array' | 'empty' | Shape | RowsOf;
 
 /** The type of an array of records (#507): every element has the shape `rows`. */
 export type RowsOf = { readonly rows: Shape };
@@ -210,7 +216,8 @@ export type ArrayResult = { readonly kind: 'array'; readonly element?: undefined
  * object of its fields in written order (a nested record is another such object).
  */
 export type RecordArrayResult = { readonly kind: 'array'; readonly element: 'record'; readonly items: readonly HostRecord[] };
-export type HostRecord = { readonly [field: string]: number | HostRecord };
+/** A field is a number, a record, or (milestone 4b) a frozen array of numbers or of records. */
+export type HostRecord = { readonly [field: string]: number | HostRecord | readonly number[] | readonly HostRecord[] };
 /** At most this many nodes (numbers, arrays, records and fields) in one `session.get` result (#507). */
 export const MAX_HOST_ITEMS = 100_000;
 /** What `session.get` returns for a name: a value, an error, a record or an array. */

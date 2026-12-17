@@ -24,6 +24,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [What fees cost over time](fees-over-time.md) | Starting balance, monthly saving, growth, fees and years; a generated line chart follows the balance with and without fees and what was paid in, year by year, and hides the no-fee line when fees are 0 | 0.24.0 (line chart) |
 | [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart | 0.20.0 (`fn`) |
 | [Loan schedule](loan-schedule.md) | Amount, rate, term and an extra monthly payment; an amortisation table and stacked bars of interest and principal, one row per year until the loan is paid off, so extra payments remove rows | 0.23.0 (generated rows); 0.29.0 (record-state fold) |
+| [Income tax by bracket](tax-brackets.md) | Filing status and income; each status is a record holding arrays of bracket rates and starts, the four statuses are one array, a table with one row per bracket (`rows=`), the tax, the effective rate and the top bracket reached (a `fold` over rows) | 0.31.0 (records holding arrays, #526) |
 | [Loan decision flow](loan-flow.md) | Credit score and income; a flowchart highlights the path the applicant takes | 0.18.2 (`format=int` box) |
 | [Portfolio pie](portfolio-pie.md) | Amounts of three holdings; pie charts show their shares, normalized automatically | 0.18.2 (`format=int` box) |
 

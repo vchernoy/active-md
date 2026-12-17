@@ -1,0 +1,46 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { createSession, parse } from '@vchernoy/calc';
+
+// "Income tax by bracket": records holding arrays (CALC-NESTED milestone 4b, #526) give the same
+// tax as the brackets worked out by hand, for every filing status.
+const md = readFileSync(new URL('../../../examples/tax-brackets.md', import.meta.url), 'utf8');
+const calc = [...md.matchAll(/```calc\n([\s\S]*?)\n```/g)].map(m => m[1]).join('\n');
+const rates = [10, 12, 22, 24, 32, 35, 37];
+const statuses = [
+  { deduction: 16100, starts: [0, 12400, 50400, 105700, 201775, 256225, 640600] },
+  { deduction: 32200, starts: [0, 24800, 100800, 211400, 403550, 512450, 768700] },
+  { deduction: 24150, starts: [0, 17700, 67450, 105700, 201750, 256200, 640600] },
+  { deduction: 16100, starts: [0, 12400, 50400, 105700, 201775, 256225, 384350] },
+];
+
+function byHand(status: (typeof statuses)[number], income: number) {
+  const taxable = Math.max(0, income - status.deduction);
+  const ends = [...status.starts.slice(1), Infinity];
+  const parts = status.starts.map((start, i) => Math.max(0, Math.min(taxable, ends[i]!) - start));
+  const tax = parts.reduce((t, part, i) => t + part * rates[i]! / 100, 0);
+  const last = parts.reduce((top, part, i) => (part > 0 ? i : top), 0);
+  return { taxable, tax, top: rates[last]! };
+}
+
+it('matches the brackets worked out by hand for every filing status', () => {
+  const program = parse([{ id: 'c', text: calc }]);
+  expect(program.diagnostics).toEqual([]);
+  const s = createSession(program);
+  const value = (name: string) => {
+    const r = s.get(name);
+    if (r?.kind !== 'value') throw new Error(`${name}: ${JSON.stringify(r)}`);
+    return r.value;
+  };
+  for (let filing = 1; filing <= 4; filing++) {
+    expect(s.set('filing', filing)).toBeUndefined();
+    for (const income of [0, 10000, 16100, 50000, 90000, 250000, 500000, 700000, 2000000]) {
+      expect(s.set('income', income)).toBeUndefined();
+      const expected = byHand(statuses[filing - 1]!, income);
+      expect(value('taxable')).toBe(expected.taxable);
+      expect(value('owed')).toBeCloseTo(expected.tax, 6);
+      expect(value('top.rate')).toBe(expected.top);
+      expect(s.get('b.starts')).toEqual({ kind: 'array', items: [...statuses[filing - 1]!.starts, 1e20] });
+    }
+  }
+});

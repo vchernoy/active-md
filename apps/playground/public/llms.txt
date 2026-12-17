@@ -1,0 +1,20 @@
+# ActiveMD
+
+> ActiveMD adds live calculations, reader controls, charts and quizzes to Markdown and LaTeX. Use this index to write a document for the [Playground](https://vchernoy.xyz/active-md/). The linked sources track the main branch.
+
+Write ordinary Markdown with fenced `calc` blocks. Define each name once, before use. Declare reader-adjustable values with `input`. Place controls and displayed results outside the fence. Give each control a meaningful label in brackets and visible wording in the prose. Use Calc and documented directives only. Omit JavaScript, JSX and raw HTML.
+
+Paste the document into Edit, switch to View and check the defaults, boundaries and any zero cases. Verify the numbers independently. For a specific release, check the minimum versions in the example catalog. Design notes may include proposals.
+
+## Authoring references
+
+- [ActiveMD overview](https://raw.githubusercontent.com/vchernoy/active-md/main/README.md) covers Calc expressions, functions, records, arrays and Markdown syntax.
+- [Controls and directives](https://raw.githubusercontent.com/vchernoy/active-md/main/docs/CONTROLS.md) lists accepted attributes, formatting options and chart syntax.
+- [Example catalog](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/README.md) maps worked examples to features and minimum versions.
+
+## Example documents
+
+- [Readable controls](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/readable-controls.md) pairs a slider and a number field and handles zero interest.
+- [API throughput](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/api-throughput.md) models a rate limit and changing concurrency.
+- [Savings by year](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/savings-years.md) generates a table from a starting balance and recurring contributions.
+- [Percentage quiz](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/percent-quiz.md) demonstrates graded practice questions.

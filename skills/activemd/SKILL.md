@@ -1,0 +1,61 @@
+---
+name: activemd
+description: Author, revise, or validate ActiveMD interactive Markdown documents with Calc formulas, live controls, and computed results. Use when a user asks for ActiveMD, a Markdown calculator, or help fixing an ActiveMD document.
+---
+
+# Author an ActiveMD document
+
+To reuse this skill, copy the whole `activemd/` directory into a skill location supported by your agent. No bundled scripts or credentials are required.
+
+Deliver a standalone Markdown file unless the user requests a different host format. Preserve existing document conventions and the reader's language.
+
+1. Identify the question a reader wants to answer. State units, assumptions, and what the model leaves out. Choose a small case with a known answer.
+2. Put editable quantities in a fenced `calc` block as `input` declarations with realistic defaults and ranges. Define names once, before use. Keep formulas in Calc. Do not add scripts, JSX, or raw HTML.
+3. Bind controls to input names. Inline bracket labels provide accessible names, so include visible units and context in the sentence. Show the slider's current value with `:value`. Explain the result in words.
+4. Guard domain errors such as division by zero with `if … then … else …`. Both branches need compatible types. When a result is undefined, explain why and avoid presenting zero as an observed value.
+5. Check the document and report what you verified. Keep private data local. Share or upload only when requested.
+
+## Worked example
+
+Copy the contents of the outer fence into `example.md`, including the inner Calc fence.
+
+````markdown
+# How long will the download take?
+
+Assume a constant speed, decimal megabytes and no protocol overhead.
+
+```calc
+input size = 300 in 1..10000
+input speed = 8 in 1..100
+seconds = size * 8 / speed
+```
+
+File size: :edit[File size in MB]{input=size} MB.
+
+Speed: :slider[Speed in Mbps]{input=speed step=1} :value[speed] Mbps.
+
+The download takes **:value[seconds]{format=fixed:1} seconds**.
+Each megabyte contains eight megabits. Doubling the speed halves the time.
+````
+
+## Check the result
+
+Use the host's installed ActiveMD version. From a project with `@vchernoy/remark-active` available (including a built active-md checkout), run this local check with the path to the document. It prints diagnostic locations without logging document text or reader values.
+
+```sh
+node --input-type=module - example.md <<'JS'
+import { readFileSync } from 'node:fs';
+import { renderActive } from '@vchernoy/remark-active';
+const { messages } = renderActive(readFileSync(process.argv[2], 'utf8'));
+for (const { severity, line, column } of messages) {
+  console.error(severity, line ?? '?', column ?? '?');
+  if (severity === 'error') process.exitCode = 1;
+}
+JS
+```
+
+Inspect the flagged locations locally, correct errors, review warnings and rerun. In the host preview, change a control and check a boundary against an independent calculation. For this example, 300 MB at 8 Mbps takes 300 seconds, at 16 Mbps takes 150 seconds, and at the lower limit of 1 Mbps takes 2,400 seconds. Verify that the visible speed and result both change.
+
+If the renderer or preview is unavailable, check names, ranges, bindings and sample arithmetic manually. Say which checks remain unverified.
+
+For more syntax, see the [controls reference](https://github.com/vchernoy/active-md/blob/main/docs/CONTROLS.md) and [working documents](https://github.com/vchernoy/active-md/tree/main/examples). Check support in the target version before using newer features.

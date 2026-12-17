@@ -325,7 +325,7 @@ total = sum(top)                       // 42
 
 ## Membership: `e in xs`
 
-Implemented for the next release (#423).
+Implemented in 0.27.0 (#423).
 
 ```calc
 input extras = [10] in 0..100

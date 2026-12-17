@@ -145,9 +145,13 @@ test('monitor: the resolution select picks one record of width and height', asyn
   const height = doc.locator('output[data-active-value="screen.height"]');
   await expect(width).toHaveText('3,840');
   await expect(height).toHaveText('2,160');
-  await doc.getByRole('combobox', { name: 'Resolution' }).selectOption({ label: 'Ultrawide — 3440 × 1440 (43:18)' });
+  const resolution = doc.getByRole('combobox', { name: 'Resolution' });
+  await resolution.selectOption({ label: 'Ultrawide 1440p — 3440 × 1440 (21:9)' });
   await expect(width).toHaveText('3,440');
   await expect(height).toHaveText('1,440');
+  await resolution.selectOption({ label: 'Ultrawide 5K2K — 5120 × 2160 (21:9)' });
+  await expect(width).toHaveText('5,120');
+  await expect(height).toHaveText('2,160');
 });
 
 test('savings: the generated table and columns follow the inputs, with a live number of years', async ({ page }) => {

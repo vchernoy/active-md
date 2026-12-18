@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.32.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.33.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://vchernoy.xyz/active-md/llms.txt). It links to the syntax reference and complete example documents.
 
@@ -64,6 +64,34 @@ Existing `:input[principal]` and `:input[rate]{widget=slider}` remain supported
 with identical behavior, including the legacy visible `label` attribute. No
 migration or source rewriting is required. See [the readable controls example](examples/readable-controls.md).
 
+## Independent checkboxes (0.33.0, #558)
+
+Use one numeric input for each on/off setting. A checked box contributes 1 and an unchecked box
+contributes 0. In this example the total starts at $35. Check “Gift wrap” to add $3.
+
+````markdown
+```calc
+input wrap = 0
+input shipping = 1 in 0..1
+input insurance = 0
+total = 30 + 3 * wrap + 5 * shipping + 2 * insurance
+```
+
+:checkbox[Gift wrap]{input=wrap}
+
+:::checkboxes[Delivery]
+::checkbox[Ship to my address]{input=shipping}
+::checkbox[Insure the order]{input=insurance}
+:::
+
+Total in dollars: :value[total]
+````
+
+Use a default of 0 or 1 and a range that allows both if you declare one. The plural
+`:::checkboxes` groups independent inputs under a visible heading. Keep using the singular
+`:::checkbox` with `::option` for a single array of selected values.
+See [checkbox controls](docs/CONTROLS.md#independent-numeric-checkboxes-558).
+
 ## Pie charts (0.14.0, #143)
 
 ````markdown
@@ -99,7 +127,7 @@ plain text, so screen readers read the numbers; the SVG is drawn from numbers on
 [the budget example](examples/budget-bars.md).
 
 `direction=up` draws vertical columns instead. A stacked bar is a `::bar` line followed by its `::segment` lines
-(not yet released, #364):
+(0.23.0, #364):
 
 ````markdown
 :::bars[Where the money comes from]{direction=up format=int}
@@ -142,7 +170,7 @@ Rows come and go as inputs change.
 A table can also show rows that are already computed, such as a `scan` (0.30.0, #517): `rows=` is the
 array, and an optional `from` is a row before it. `until`, `limit` and `every` work as with `next`; when the
 array runs out first, the table ends there, with no note. Generated bar charts (plain or stacked) and line
-charts take `rows=` too (unreleased), so a table and a chart can show the same computed records; an empty
+charts take `rows=` too (0.32.0), so a table and a chart can show the same computed records; an empty
 array is an empty chart. A render warning says when `rows` is always empty, or when (without `until`) it can
 have more rows than `limit` shows.
 
@@ -157,7 +185,7 @@ have more rows than `limit` shows.
 :::
 ```
 
-A line chart draws one line per `::series` over the same kind of rows (not yet released):
+A line chart draws one line per `::series` over the same kind of rows (0.24.0):
 
 ```markdown
 :::line[Balance with and without fees]{from=y0 next="year(row)" until="row.year >= years" limit=51 x=row.year xlabel=Year format=int}

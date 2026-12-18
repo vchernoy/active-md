@@ -126,6 +126,36 @@ attributes are plain text. Give the box a bracket label even when it has units.
 - Inside an option label, `{{value}}` is that option's own number.
 - Radios and selects that share an input must offer the same values.
 
+### List boxes (#566)
+
+Add `size=3` to a select to request three visible rows. A single select still
+edits one number. For an array input, add the bare `multiple` flag.
+
+````markdown
+```calc
+input delivery = 10
+input extras = [5, 20]
+```
+
+:::select[Delivery]{input=delivery size=2}
+::option[Standard]{value=10}
+::option[Express]{value=25}
+:::
+
+:::select[Extras]{input=extras multiple size=3}
+::option[Tracking]{value=20}
+::option[Insurance]{value=10}
+::option[Gift wrap]{value=5}
+:::
+
+Total: :value[delivery + sum(extras)]
+````
+
+- `size` is optional and accepts a decimal integer from 1 to 256. With one row or no size, a single select is a dropdown. Without a size, a multiple select uses the browser's default height.
+- Multiple selects follow the checkbox group rules below. The selected values form a sorted array, possibly empty. A checkbox group and multiple select can edit the same array if they offer identical values.
+- Native selection gestures vary by device. On desktop, try Shift for a range or Ctrl (Command on macOS) to select separate options. Prefer checkbox groups for short lists, particularly on touchscreens.
+- Use matching renderer and runtime versions with #566 support. These attributes are unavailable in 0.33.0.
+
 ## Independent numeric checkboxes (#558)
 
 Use one checkbox per on/off setting. Group related settings under a visible legend if useful.
@@ -166,7 +196,7 @@ Fees enabled (0 or 1): :value[fees]
 - 1–256 options. Values are unique constants within the input's range, and include every member of its calc default; those start checked. Defaults belong in calc, not on the group or an option.
 - Option values are identities, not just prices: if two options can cost the same, give them distinct values (such as 1, 2, 3) and look the prices up in calc, for example `sum(for x in extras do if x == 1 then 6 else if x == 2 then 3 else 0)`.
 - Several groups may share an input, in any order; they must offer the same values and stay in sync. While the document is mounted, only offered values are accepted, including from `session.set` and restored state.
-- Numeric controls (`:edit`, `:slider`, `:input`, radio, select) can't edit an array input, and a checkbox group can't edit a number input.
+- Numeric controls (`:edit`, `:slider`, `:input`, radio, single select) can't edit an array input, and a checkbox group can't edit a number input.
 
 ## Conditions
 

@@ -190,3 +190,38 @@ it('shows and hides a :::when that tests membership as boxes toggle (#423)', () 
   expect([shown(), outputs(root)]).toEqual([[false, true], ['0']]);
   live.destroy();
 });
+
+const mixed = source.replace(reversed, reversed.replace(':::checkbox', ':::select').replace('input=extras', 'input=extras multiple size=3'));
+it('synchronizes a multiple select with checkbox peers, setters and reset in either display order', () => {
+  const root = fixture(mixed);
+  const list = root.querySelector('select')!;
+  const selection = () => [...list.options].filter(o => o.selected).map(o => Number(o.value));
+  const live = mount(root, { initialInputs: new Map([['extras', [99]]]) });
+  expect(selection()).toEqual([10]);
+  expect(live.session.set('extras', [99])).toContain('available');
+  for (const option of list.options) option.selected = option.value !== '10';
+  list.dispatchEvent(new Event('change'));
+  expect(live.session.allInputValues().get('extras')).toEqual([5, 20]);
+  expect(checked(root)).toEqual([[5, 20]]);
+  expect(outputs(root)).toEqual(['75', '0']);
+  box(root, 0, 10).click();
+  expect(selection()).toEqual([20, 5, 10]);
+  live.session.set('extras', []);
+  expect(selection()).toEqual([]);
+  live.resetInputs();
+  expect(selection()).toEqual([10]);
+  live.destroy();
+  expect(list.hasAttribute('aria-describedby')).toBe(false);
+});
+
+it('adopts browser-restored list selections unless a valid host snapshot takes precedence', () => {
+  for (const hosted of [true, false]) {
+    const root = fixture(mixed);
+    const list = root.querySelector('select')!;
+    list.options[0]!.selected = true;
+    const live = mount(root, hosted ? { initialInputs: new Map([['extras', [5]]]) } : {});
+    expect(checked(root)).toEqual([hosted ? [5] : [10, 20]]);
+    expect([...list.options].map(o => o.selected)).toEqual([!hosted, hosted, !hosted]);
+    live.destroy();
+  }
+});

@@ -384,8 +384,8 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   expressions, table-column values, bar/segment `value=`/`show=` and line-series values/`x=` use the same dependency check with their local `row` scope.
   A chain dependency is reported once at the container; otherwise array-dependent cells are reported at their column/bar/segment/series (`x=` at its line container). The runtime leaves any group whose questions read
   array inputs inert.
-- **Controls.** Numeric controls (`:edit`, `:slider`, `:input`, radio, select) bound to an array input are
-  positioned errors; its control is the checkbox group (§6, "Checkbox groups").
+- **Controls.** Numeric controls (`:edit`, `:slider`, `:input`, radio, single select) bound to an array input are
+  positioned errors; use a multiple select (#566) or a checkbox group (§6, "Checkbox groups").
 
 ### 4.9 Built-in functions
 
@@ -660,6 +660,19 @@ A mounted checkbox constrains the shared numeric input to 0 or 1, including writ
 before ordinary browser restoration. Reset restores Calc defaults across peers. The pure
 Calc session retains its declared range. Neither the language nor the numeric snapshot format
 changes. Incompatible controls are diagnosed at the later control in document order.
+
+### Native list boxes (#566)
+
+`:::select[Label]{input=name size=3}` requests three visible rows for the existing
+numeric select. Optional `size` accepts 1–256 in decimal digits without a leading zero.
+The default single select and size 1 retain dropdown behavior.
+
+`:::select[Label]{input=extras multiple size=3}` requires an array input. The bare
+`multiple` flag selects the checkbox group semantics below, including shared option
+domains across both controls, quiz restrictions, restoration and mounted validation.
+Without `size` the browser chooses the row count. The renderer emits the same labeled
+`select[data-active-input]` with native `multiple` and each default member selected.
+A change reads all selected options. Empty selection is valid. No Calc syntax changes.
 
 ### Checkbox groups (#86)
 
@@ -1816,7 +1829,7 @@ response parsing, quiz UI, persistence or host snapshot protocol.
 visible accessible label, unlike edit/slider's optional accessible-only labels.
 Option labels are safe flattened text; values are finite numeric literals, with
 zero/negative/decimal values allowed and numeric duplicates (including ±0) rejected.
-Only `input` on the group and `value` on an option are accepted. Empty groups,
+The single-select group accepts `input` and optional `size` (#566). Options accept only `value`. Empty groups,
 non-option children, out-of-model-range values and a missing calc default are
 positioned errors. Defaults/reset belong in calc; no first-option inference or
 mount-time default writes. Native single-select HTML works before runtime mount.

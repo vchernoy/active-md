@@ -34,3 +34,35 @@ test('native select supports keyboard, numeric peers, reset, restore, independen
   await expect(first.getByText('Express selected', { exact: true })).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test.describe('native list boxes', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
+  test('exposes named list boxes, supports keyboard selection and synchronizes taps on a checkbox peer', async ({ page }) => {
+    await page.goto(url);
+    await page.evaluate(async paths => {
+      const { renderActive } = await import(paths.remark) as typeof import('../packages/remark/src/index.js');
+      const { mount } = await import(paths.runtime) as typeof import('../packages/runtime/src/index.js');
+      const options = '\n::option[First]{value=1}\n::option[Second]{value=2}\n::option[Third]{value=3}\n:::\n\n';
+      const source = '```calc\ninput x = 1\ninput xs = [1]\n```\n\n'
+        + ':::select[Single]{input=x size=3}' + options
+        + ':::select[Many]{input=xs size=3 multiple}' + options
+        + ':::checkbox[Alternatives]{input=xs}' + options + ':value[x + sum(xs)]';
+      const root = document.createElement('div');
+      root.innerHTML = renderActive(source).html;
+      document.body.replaceChildren(root);
+      mount(root);
+    }, { remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
+      runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname });
+    const single = page.getByRole('listbox', { name: 'Single' });
+    const many = page.getByRole('listbox', { name: 'Many' });
+    await single.press('ArrowDown');
+    await expect(single).toHaveValue('2');
+    await expect(page.locator('output')).toHaveText('3');
+    await many.selectOption(['1', '3']);
+    await expect(page.getByRole('checkbox', { name: 'Third' })).toBeChecked();
+    await page.getByRole('checkbox', { name: 'Second' }).tap();
+    await expect(many).toHaveValues(['1', '2', '3']);
+    await expect(page.locator('output')).toHaveText('8');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+});

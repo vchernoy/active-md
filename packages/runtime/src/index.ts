@@ -121,8 +121,8 @@ function announceBox(input: HTMLInputElement, value: number, box: BoxFormat): vo
   input.setAttribute('aria-valuetext', showExact(value, box));
   const stepper = steppers.get(input);
   if (stepper) {
-    stepper.up.disabled = input.max !== '' && value >= Number(input.max);
-    stepper.down.disabled = input.min !== '' && value <= Number(input.min);
+    stepper.up.disabled = input.disabled || (input.max !== '' && value >= Number(input.max));
+    stepper.down.disabled = input.disabled || (input.min !== '' && value <= Number(input.min));
   }
 }
 
@@ -391,8 +391,9 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       return true;
     };
     const event = isSelect(input) || isRadioGroup(input) || input.type === 'checkbox' ? 'change' : 'input';
-    input.addEventListener(event, apply);
-    cleanups.push(() => input.removeEventListener(event, apply));
+    const onEdit = () => { if (!input.disabled) apply(); };
+    input.addEventListener(event, onEdit);
+    cleanups.push(() => input.removeEventListener(event, onEdit));
     if (box && !isSelect(input) && !isRadioGroup(input)) {
       // On commit, show an accepted value formatted again, unless that would hide digits the reader typed.
       const commit = (): void => {
@@ -401,6 +402,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       };
       // Step like a number box, from the typed value or else the last accepted one.
       const stepBy = (direction: 1 | -1): void => {
+        if (input.disabled) return;
         const typed = parseBox(input.value, box.locale);
         const current = session.get(name);
         const from = !Number.isNaN(typed) ? typed : current?.kind === 'value' ? current.value : NaN;
@@ -481,6 +483,38 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // If no peer was accepted, retain the edit and explain the unchanged model.
   for (const { name, input, apply } of restorable) {
     if (!initialAccepted.has(name) && !adopted.has(name) && Number.isNaN(controlValue(input))) apply();
+  }
+
+  // Bind after both host and browser restoration. A disabled control remains a normal model input.
+  for (const { input, name } of restorable) {
+    if (isSelect(input) || isRadioGroup(input) || input.dataset.activeDisabled === undefined) continue;
+    const compiled = session.compile(input.dataset.activeDisabled, 'disabled');
+    const error = input.closest('label')?.querySelector<HTMLElement>('[data-active-disabled-error]');
+    const initialError = error?.textContent ?? '';
+    const initiallyDisabled = input.disabled;
+    const hostDisabled = initiallyDisabled && input.dataset.activeDisabledDefault !== 'true';
+    const update = () => {
+      const result = compiled.evaluate();
+      input.disabled = hostDisabled || result.kind !== 'value' || result.value !== 0;
+      const box = boxes.get(input);
+      const value = session.get(name);
+      if (box && value?.kind === 'value') announceBox(input, value.value, box);
+      if (error) {
+        error.classList.toggle('active-error', result.kind === 'error');
+        error.hidden = result.kind !== 'error';
+        error.textContent = result.kind === 'error' ? `disabled: ${result.message}` : '';
+      }
+    };
+    update();
+    cleanups.push(session.subscribe(changed => { if (intersects(compiled.deps, changed)) update(); }));
+    cleanups.push(() => {
+      input.disabled = initiallyDisabled;
+      if (error) {
+        error.classList.toggle('active-error', !!initialError);
+        error.hidden = !initialError;
+        error.textContent = initialError;
+      }
+    });
   }
 
   const quizzes = plan ? mountQuizzes(plan, {

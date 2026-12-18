@@ -66,6 +66,37 @@ $$ … {{expr | fmt?}} … $$
 - Several controls may edit one input; they stay in sync and must agree on the range.
 - Legacy, still supported: `:input[inputname]{widget=number|slider? min=constexpr? max=constexpr? step=constexpr? label=text? format=fmt?}`. `format` formats a slider's readout, as on `:slider` (#144); on a number box it is an error (use `:edit{format=…}`).
 
+### Disabling a numeric control
+
+Use `disabled` on an inline or standalone edit or slider. The Calc expression
+disables that control when it returns a nonzero number. Zero enables it again.
+
+````md
+```calc
+input hasMortgage = 0 in 0..1
+input balance = 100000 in 0..500000
+debt = if hasMortgage then balance else 0
+```
+
+:checkbox[Include mortgage]{input=hasMortgage}
+
+::edit[Outstanding balance]{input=balance format=int disabled="not hasMortgage"}
+::slider[Adjust balance]{input=balance step=1000 disabled="not hasMortgage"}
+
+Debt included: :value[debt]
+````
+
+Unchecking the box keeps the balance for next time. The formula above explicitly
+excludes it from the total. Another control for the same input can still edit it
+unless you give that control a condition too. Host updates, saved values and reset
+continue to work while a control is disabled.
+
+Keep the switch accessible. A condition that reads its own input, even through a
+definition, is an authoring error. Active Markdown warns about some cycles between
+controls, but cannot guarantee a way to enable them all. If evaluation fails, the
+control stays disabled and shows the error until the expression can be evaluated.
+A document can have up to 256 controls with `disabled`.
+
 ## Choice controls
 
 ```markdown

@@ -1,6 +1,6 @@
 import { DEFAULT_LIMITS, type Program } from '@vchernoy/calc';
 
-export type WhenCheck = { expression: string; deps: ReadonlySet<string> };
+export type WhenCheck = { expression: string; disabledInput?: string; deps: ReadonlySet<string> };
 export type ControlCheck = { name: string; ancestors: readonly number[] };
 export type WhenProblem = { index: number; severity: 'error' | 'warning'; message: string };
 
@@ -25,7 +25,7 @@ export function checkWhenControls(program: Program, blocks: readonly WhenCheck[]
       for (const id of control.ancestors) { step(); if (!prior || prior.has(id)) gates.add(id); }
       blockers.set(control.name, gates);
     }
-    if (![...blockers.values()].some(gates => gates.size)) return [];
+    if (![...blockers.values()].some(gates => gates.size) && !blocks.some(block => block.disabledInput)) return [];
     // Definitions are in topological order. Reuse each closure instead of walking
     // the same chain separately for every condition in an untrusted document.
     const closures = new Map<string, Set<string>>();
@@ -58,7 +58,8 @@ export function checkWhenControls(program: Program, blocks: readonly WhenCheck[]
       for (const name of deps) {
         step();
         const gates = blockers.get(name);
-        if (gates?.has(index)) problems.push({ index, severity: 'error', message: `${name} can hide its own only control: :::when[${block.expression}] depends on ${name} (including dependencies through definitions)` });
+        if (block.disabledInput === name) problems.push({ index, severity: 'error', message: `disabled condition for ${name} depends on its own input (including dependencies through definitions)` });
+        else if (gates?.has(index)) problems.push({ index, severity: 'error', message: `${name} can hide its own only control: :::when[${block.expression}] depends on ${name} (including dependencies through definitions)` });
         for (const gate of gates ?? []) { step(); if (gate !== index) edges.add(gate); }
       }
       graph.push(edges);
@@ -76,7 +77,7 @@ export function checkWhenControls(program: Program, blocks: readonly WhenCheck[]
         index = top.index;
         const next = top.edges.next();
         if (next.done) { color[top.index] = 2; stack.pop(); continue; }
-        if (color[next.value] === 1) problems.push({ index, severity: 'warning', message: 'cycle between :::when blocks and their controlling inputs; visibility may leave no accessible control' });
+        if (color[next.value] === 1) problems.push({ index, severity: 'warning', message: 'cycle between control conditions and their inputs; some controls may become inaccessible' });
         else if (!color[next.value]) {
           color[next.value] = 1;
           stack.push({ index: next.value, edges: graph[next.value]!.values() });

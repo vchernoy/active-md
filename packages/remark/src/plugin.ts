@@ -178,7 +178,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (!questionContent.has(node)) return undefined;
       // Unknown containers restore their entire source rather than rendering title/body children.
       if (node.type === 'containerDirective' && !Object.hasOwn(CALLOUTS, node.name)
-        && !['question', 'when', 'pie', 'bars', 'table', 'line', 'flow', 'numberline', 'checkbox', 'checkboxes', 'radio', 'select', 'details'].includes(node.name)) return index + 1;
+        && !['question', 'when', 'pie', 'bars', 'table', 'line', 'flow', 'numberline', 'checkbox', 'checkboxes', 'controls', 'radio', 'select', 'details'].includes(node.name)) return index + 1;
       // Unknown inline directives restore their entire source rather than rendering children.
       if (node.type === 'textDirective' && !['input', 'edit', 'slider', 'value', 'mark', 'meter', 'answer'].includes(node.name)) return index + 1;
       if ((node.type === 'textDirective' || node.type === 'leafDirective')
@@ -232,7 +232,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         && ['pie', 'line', 'bars'].includes((parent as ContainerDirective).name)) {
         if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;
       } else if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
-        && ['table', 'numberline', 'flow', 'radio', 'select', 'checkboxes'].includes((parent as ContainerDirective).name)) {
+        && ['table', 'numberline', 'flow', 'radio', 'select', 'checkboxes', 'controls'].includes((parent as ContainerDirective).name)) {
         // These titles use constant-label rendering, not child math/directives.
         return index + 1;
       } else if (node.type === 'leafDirective' && node.name === 'col'
@@ -504,9 +504,9 @@ export function remarkActive(options: ActiveOptions = {}) {
       if ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter') { meter(node); return undefined; }
       if (node.type === 'leafDirective' && node.name === 'grid') { grid(node); return undefined; }
       if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) { shape(node, node.name as ShapeKind); return undefined; }
-      if (node.type === 'containerDirective' && node.name === 'checkboxes') { toggles(node); return undefined; }
+      if (node.type === 'containerDirective' && (node.name === 'checkboxes' || node.name === 'controls')) { controlGroup(node); return undefined; }
       if (node.type !== 'containerDirective' && node.name === 'checkbox') {
-        const grouped = node.type === 'leafDirective' && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'checkboxes';
+        const grouped = node.type === 'leafDirective' && parent.type === 'containerDirective' && ['checkboxes', 'controls'].includes((parent as ContainerDirective).name);
         if (!grouped && arrayInputNames.has(controlName(node))) {
           report({ message: 'checkbox controls need the :::checkbox container form with ::option children', severity: 'warning' }, at(node));
           return restoreSource(node, parent, index);
@@ -577,21 +577,39 @@ export function remarkActive(options: ActiveOptions = {}) {
       return index + 1;
     }
 
-    // The plural container supplies only a legend. Keep its children in the walk so each
+    // Keep each group’s rows in the walk so every
     // binding has its own source position and participates in the :::when control checks.
-    function toggles(node: ContainerDirective): void {
+    function controlGroup(node: ContainerDirective): void {
+      const toggles = node.name === 'checkboxes';
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(node.attributes ?? {}).length) return fail('checkboxes takes no attributes; put input= on each ::checkbox');
+      if (Object.keys(node.attributes ?? {}).length) return fail(toggles ? 'checkboxes takes no attributes; put input= on each ::checkbox' : 'controls takes no attributes');
       const label = node.children[0];
-      if (label?.type !== 'paragraph' || !label.data?.directiveLabel) return fail('checkboxes needs a nonempty bracket label');
+      const missing = `${node.name} needs a nonempty bracket label`;
+      if (label?.type !== 'paragraph' || !label.data?.directiveLabel) return fail(missing);
       const title = controlLabel(label).trim();
-      if (!title) return fail('checkboxes needs a nonempty bracket label');
+      if (!title) return fail(missing);
       const children = node.children.slice(1);
-      if (!children.length || children.length > 256 || children.some(child => child.type !== 'leafDirective' || child.name !== 'checkbox'))
-        return fail('checkboxes needs 1 to 256 ::checkbox[label]{input=name} children');
+      if (toggles) {
+        if (!children.length || children.length > 256 || children.some(child => child.type !== 'leafDirective' || child.name !== 'checkbox'))
+          return fail('checkboxes needs 1 to 256 ::checkbox[label]{input=name} children');
+      } else {
+        if (!children.length || children.length > 256) return fail('controls needs 1 to 256 rows');
+        for (const child of children) {
+          if (child.type === 'leafDirective' && ['edit', 'slider', 'checkbox'].includes(child.name)) continue;
+          // A native output is labelable. Keep its ordinary :value binding and source position.
+          if (child.type === 'paragraph' && child.children.length === 2) {
+            const [text, result] = child.children;
+            if (text?.type === 'text' && text.value.trim() && result?.type === 'textDirective' && result.name === 'value') {
+              child.data = { hName: 'label', hProperties: { className: ['active-control', 'active-result'] } };
+              continue;
+            }
+          }
+          return fail('controls rows must be ::edit, ::slider, ::checkbox or a plain label followed by :value[expression]');
+        }
+      }
       label.children = [];
       label.data = { hName: 'legend', hChildren: [{ type: 'text', value: title }] };
-      node.data = { hName: 'fieldset', hProperties: { className: ['active-input-toggles'] } };
+      node.data = { hName: 'fieldset', hProperties: { className: [toggles ? 'active-input-toggles' : 'active-controls'] } };
     }
 
     function binaryDomain(domain: Set<number>): boolean {
@@ -2481,7 +2499,7 @@ function sourceOf(node: Directive, file: VFile): string {
 const isStandaloneControl = (node: RootContent): boolean => {
   const data = (node as { data?: { hName?: string; hProperties?: { className?: unknown } } }).data;
   const className = data?.hProperties?.className;
-  return data?.hName === 'p' && Array.isArray(className) && className.includes('active-control');
+  return (data?.hName === 'p' || data?.hName === 'label') && Array.isArray(className) && className.includes('active-control');
 };
 
 /**

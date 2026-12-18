@@ -646,6 +646,14 @@ independent scalar controls, inventories current numeric API/host constraints an
 proposes bounded typed-selection semantics and a staged plan. Its model part is now
 implemented as array inputs (§4.8, "Array inputs"); the checkbox control follows.
 
+### Labelled calculator groups (#571)
+
+[`:::controls[Title]`](CONTROLS.md#labelled-calculator-groups-571) groups 1–256 standalone
+edit, slider, numeric checkbox and labelled read-only `:value` rows in a native fieldset.
+Its legend uses the same constant text rules as `:::checkboxes`. The group adds no bindings.
+Each output row uses a wrapping label and participates in the standalone control layout.
+Nested containers and attributes on the group are errors.
+
 ### Independent numeric checkboxes (#558)
 
 See [authoring examples and peer rules](CONTROLS.md#independent-numeric-checkboxes-558).

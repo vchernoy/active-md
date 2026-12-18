@@ -176,6 +176,24 @@
 .active-doc .active-mark-purple { color: var(--active-mark-purple); }
 .active-doc .active-mark-gray { color: var(--active-mark-gray); }
 
+/* Explicit calculator groups share the standalone control grid. Results are text, with
+   no input chrome. The native label names the output even without this stylesheet. */
+.active-doc .active-controls {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 1em 0;
+  padding: 0.5em 1em 0.875em;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 0.5em;
+  overflow-wrap: anywhere;
+}
+.active-doc .active-controls > legend { max-inline-size: 100%; padding-inline: 0.35em; font-weight: 600; }
+.active-doc .active-controls > :is(.active-control-group, .active-control, .active-toggle) { margin-block: 0.5em; }
+.active-doc .active-controls > .active-toggle { display: flex; }
+.active-doc .active-controls .active-result { display: block; }
+.active-doc .active-result > output { display: block; font-weight: 700; font-variant-numeric: tabular-nums; }
+
 /* Runs of standalone controls (#189): one grid per run. Labels share a column (long ones wrap), boxes start
    at the same x, slider readouts follow their range. Without subgrid, controls keep the stacked layout. */
 /* Narrow pages (and browsers without subgrid): each label sits above its box, so every box starts at the same x
@@ -201,6 +219,7 @@
     column-gap: normal;
     margin-block: 0.25em;
   }
+  .active-doc .active-control-group:has(.active-edit-prefix) > .active-result { display: block; }
   .active-doc .active-control-group:has(.active-edit-prefix) :is(.active-input-label, .active-edit-help, .active-input-problem) { grid-column: 1 / -1; }
   .active-doc .active-control-group:has(.active-edit-prefix) .active-input > :is(input, select, .active-stepped) { grid-column: 2; justify-self: start; }
 }}
@@ -228,6 +247,7 @@
   .active-doc .active-control-group:has(.active-edit-prefix) {
     grid-template-columns: fit-content(40%) fit-content(15%) minmax(0, max-content) minmax(0, 1fr);
   }
+  .active-doc .active-control-group .active-result > output { grid-column: -3 / -1; }
   .active-doc .active-control-group .active-input > .active-input-label { grid-column: 1; }
   .active-doc .active-control-group .active-input > .active-edit-prefix { grid-column: 2; justify-self: end; }
   .active-doc .active-control-group .active-input > .active-edit-help { grid-column: -3 / -1; grid-row: 2; }

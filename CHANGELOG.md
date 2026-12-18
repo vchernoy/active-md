@@ -2,7 +2,9 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.32.0
+
+**Charts from arrays.** Generated bar and line charts take `rows=` like tables, and calc bounds the length of `rows` to warn about arrays that are always empty or longer than `limit=`.
 
 - Charts: generated bar charts (plain and stacked) and line charts take `rows=`, an array computed in calc, after an optional `from=`, as tables do since 0.30.0 (#517): `:::bars[Balance]{rows=path limit=40}` with `::bar[Year {{row.year}}]{value=row.balance}`. `row` is each element; `until`, `limit`, `every`, `format` (also with `labels=none`), the text for screen readers and the budgets work as with `next=`, and the messages are the tables' ("a generated bars chart takes next= or rows=, not both …"); arrays of arrays are refused. An empty array is an empty chart ("Nothing to show."; a line chart with no rows now says so too). The runtime rebuilds the chart as the array's length changes, to the server's HTML. Pies have no generated form, so no `rows=`.
 - Calc and charts: the part of the length analysis (CALC-NESTED "Lengths") that `rows=` needs. `CompiledRows.rowsLength()` gives the smallest and largest length of `rows` over the inputs' declared ranges (literals, `range` with ends from constants and input ranges, `for`, `scan`, `if`, blocks, array names; `possibleLength` and `LengthRange` are exported). A table or chart whose `rows` is always empty gets a render warning, and so does one without `until=` whose `rows` can have more rows than `limit=` shows (those rows were cut without a note). Function results, elements, fields, array inputs and inputs without a range are not followed and give no warning.

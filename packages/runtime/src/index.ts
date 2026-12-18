@@ -106,6 +106,7 @@ const boxes = new WeakMap<HTMLInputElement, BoxFormat>();
 function controlValue(input: Control): number {
   if (isRadioGroup(input)) return Number(radioOptions(input).find(option => option.checked)?.value ?? NaN);
   if (isSelect(input)) return input.value === '' ? NaN : Number(input.value);
+  if (input.type === 'checkbox') return input.checked ? 1 : 0;
   const box = boxes.get(input);
   if (box) return parseBox(input.value, box.locale);
   return input.valueAsNumber;
@@ -128,6 +129,7 @@ function announceBox(input: HTMLInputElement, value: number, box: BoxFormat): vo
 function differsFromDefault(input: Control): boolean {
   if (isRadioGroup(input)) return radioOptions(input).some(option => option.checked !== option.defaultChecked);
   if (isSelect(input)) return input.value !== ([...input.options].find(option => option.defaultSelected)?.value ?? '');
+  if (input.type === 'checkbox') return input.checked !== input.defaultChecked;
   return input.value !== input.defaultValue;
 }
 
@@ -135,6 +137,7 @@ function writeControl(input: Control, value: number): void {
   if (isRadioGroup(input)) {
     for (const option of radioOptions(input)) option.checked = Number(option.value) === value;
   } else {
+    if (!isSelect(input) && input.type === 'checkbox') { input.checked = value === 1; return; }
     const box = boxes.get(input as HTMLInputElement);
     if (box) {
       // Values from peers, the session or initialInputs may have more decimals than the format; never round them.
@@ -225,7 +228,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       if (problem) return problem;
     }
     if (typeof value === 'number') for (const input of controls.get(name) ?? []) {
-      if (isSelect(input) || isRadioGroup(input)) {
+      if (isSelect(input) || isRadioGroup(input) || input.type === 'checkbox') {
         const problem = outsideControl(input, value);
         if (problem) return problem;
       }
@@ -387,7 +390,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       syncPeers(name, input);
       return true;
     };
-    const event = isSelect(input) || isRadioGroup(input) ? 'change' : 'input';
+    const event = isSelect(input) || isRadioGroup(input) || input.type === 'checkbox' ? 'change' : 'input';
     input.addEventListener(event, apply);
     cleanups.push(() => input.removeEventListener(event, apply));
     if (box && !isSelect(input) && !isRadioGroup(input)) {
@@ -573,6 +576,7 @@ function watchScrollers(doc: HTMLElement): () => void {
 function outsideControl(input: Control, value: number): string | undefined {
   if (isRadioGroup(input)) return radioOptions(input).some(option => Number(option.value) === value) ? undefined : 'choose an available option';
   if (isSelect(input)) return [...input.options].some(option => Number(option.value) === value) ? undefined : 'choose an available option';
+  if (input.type === 'checkbox') return value === 0 || value === 1 ? undefined : 'a checkbox accepts only 0 or 1';
   const min = input.min === '' ? -Infinity : Number(input.min);
   const max = input.max === '' ? Infinity : Number(input.max);
   if (value >= min && value <= max) return undefined;

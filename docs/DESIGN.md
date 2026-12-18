@@ -646,13 +646,28 @@ independent scalar controls, inventories current numeric API/host constraints an
 proposes bounded typed-selection semantics and a staged plan. Its model part is now
 implemented as array inputs (§4.8, "Array inputs"); the checkbox control follows.
 
+### Independent numeric checkboxes (#558)
+
+See [authoring examples and peer rules](CONTROLS.md#independent-numeric-checkboxes-558).
+An inline `:checkbox[Label]{input=x}` or a `::checkbox` directly inside `:::checkboxes[Legend]`
+renders a native labeled checkbox with `data-active-input` on the input itself. The plural fieldset
+supplies a legend only. Each child participates independently in the usual quiz seed and
+`:::when` checks, so a setting cannot hide its only control. No `disabled=` attribute is
+accepted. Visibility follows the enclosing condition, and hosts can disable a native fieldset.
+
+A mounted checkbox constrains the shared numeric input to 0 or 1, including writes via
+`session.set`. Invalid writes leave the model unchanged. Invalid saved values are skipped
+before ordinary browser restoration. Reset restores Calc defaults across peers. The pure
+Calc session retains its declared range. Neither the language nor the numeric snapshot format
+changes. Incompatible controls are diagnosed at the later control in document order.
+
 ### Checkbox groups (#86)
 
 **Implemented (0.26.0).** `:::checkbox[Group label]{input=extras}` with `::option[Label]{value=N}` children
 edits an array input (§4.8, "Array inputs"). Syntax follows radio and select: visible group and option labels
 in brackets (#85/#87, not the accessible-only bracket names of `:edit`/`:slider` from #89), the binding in
-`input=`, option values as constants, and `{{value}}` in an option label. Unsupported `:checkbox` and
-`::checkbox` forms stay literal text and receive a positioned warning pointing to the container form (#412).
+`input=`, option values as constants, and `{{value}}` in an option label. Array-bound `:checkbox` and
+`::checkbox` outside the plural container stay literal text and receive a positioned warning pointing to the container form (#412).
 Their literal labels do not run nested value directives or math bindings, including inside quiz questions.
 
 - **Markup.** `fieldset.active-input-checkbox[data-active-input]` with a `legend` and, per option, a `label` that

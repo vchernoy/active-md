@@ -79,6 +79,33 @@ $$ … {{expr | fmt?}} … $$
 - Inside an option label, `{{value}}` is that option's own number.
 - Radios and selects that share an input must offer the same values.
 
+## Independent numeric checkboxes (#558)
+
+Use one checkbox per on/off setting. Group related settings under a visible legend if useful.
+
+````markdown
+```calc
+input inflation = 1
+input dividends = 1 in 0..1
+input fees = 0
+```
+
+:checkbox[Adjust for inflation]{input=inflation}
+
+:::checkboxes[Settings]
+::checkbox[Include dividends]{input=dividends}
+::checkbox[Include fees]{input=fees}
+:::
+
+Fees enabled (0 or 1): :value[fees]
+````
+
+- Each control accepts only `input=`. Checked means 1, unchecked means 0. The declared default must be 0 or 1, and any declared range must allow both. For example, `input fees = 0.5` produces “checkbox default must be 0 or 1”.
+- Use nonempty, visible bracket labels. Labels and legends support fixed `{{constant}}` expressions just like radio controls. Tab moves between boxes and Space toggles the focused box. Clicking the label works too.
+- `:::checkboxes` accepts a legend and 1–256 direct `::checkbox` children, with no attributes on the container. A misplaced leaf stays literal with a warning. For one array input use the singular container below.
+- Bind the same input more than once to keep the boxes synchronized. A radio or select peer must offer exactly 0 and 1. An edit box or slider must have range 0..1 and step 1, e.g. `:slider[Include fees]{input=fees min=0 max=1 step=1}`. Other settings remain independent.
+- Use matching renderer and runtime versions that support #558. Through 0.32.0 inline checkboxes were literal with a warning. Upgrade both packages before sharing new documents. Existing `:::checkbox` array groups keep their meaning.
+
 ## Checkbox groups
 
 ```markdown

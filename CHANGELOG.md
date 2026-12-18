@@ -2,6 +2,13 @@
 
 All three packages share one version.
 
+## 0.33.0
+
+**Independent numeric checkboxes** (#558, #560). Use `:checkbox[Include fees]{input=fees}` for one setting or group several `::checkbox` controls under a `:::checkboxes[Settings]` legend. Each checkbox writes 1 when checked and 0 when unchecked. The default must be 0 or 1 and any declared range must allow both.
+
+- Controls bound to the same input stay in sync through edits, reset and restore. The mounted runtime rejects host writes outside the two allowed values and skips invalid saved values.
+- Upgrade the renderer and runtime together. Earlier versions display the inline syntax literally with a warning. The existing singular `:::checkbox` with `::option` still edits an array. Calc syntax and the snapshot format are unchanged.
+
 ## 0.32.0
 
 **Charts from arrays.** Generated bar and line charts take `rows=` like tables, and calc bounds the length of `rows` to warn about arrays that are always empty or longer than `limit=`.

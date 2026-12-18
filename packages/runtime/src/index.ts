@@ -343,11 +343,24 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     message.setAttribute('aria-atomic', 'true');
     (input.closest('label') ?? input).insertAdjacentElement('afterend', message);
     const describedBy = input.getAttribute('aria-describedby');
-    input.setAttribute('aria-describedby', [describedBy, message.id].filter(Boolean).join(' '));
+    // aria-describedby supersedes the static aria-description. Include the visible units
+    // and hint alongside the live error, with unique IDs even for repeated SSR fragments.
+    const descriptions = input.hasAttribute('aria-description')
+      ? Array.from(input.closest('label')?.querySelectorAll<HTMLElement>(':scope > :is(.active-edit-prefix, .active-edit-suffix, .active-edit-help)') ?? [])
+      : [];
+    const generated = descriptions.filter(el => !el.id);
+    for (const el of generated) {
+      let id: string;
+      do { id = `active-edit-note-${++nextProblemId}`; } while (input.ownerDocument.getElementById(id));
+      el.id = id;
+    }
+    const added = [...descriptions.map(el => el.id), message.id];
+    input.setAttribute('aria-describedby', [describedBy, ...added].filter(Boolean).join(' '));
     problems.set(input, message);
     cleanups.push(() => {
       clearProblem(input);
-      const ids = (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(id => id && id !== message.id);
+      const ids = (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(id => id && !added.includes(id));
+      for (const el of generated) el.removeAttribute('id');
       if (ids.length) input.setAttribute('aria-describedby', ids.join(' '));
       else input.removeAttribute('aria-describedby');
       message.remove();

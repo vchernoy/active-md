@@ -55,7 +55,7 @@ $$ … {{expr | fmt?}} … $$
 ## Numeric controls
 
 ```markdown
-:edit[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  format=int|fixed:N?}
+:edit[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  format=int|fixed:N? prefix=text? suffix=text? help=text?}
 :slider[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  output=none?  format=fmt?}
 ```
 
@@ -96,6 +96,19 @@ definition, is an authoring error. Active Markdown warns about some cycles betwe
 controls, but cannot guarantee a way to enable them all. If evaluation fails, the
 control stays disabled and shows the error until the expression can be evaluated.
 A document can have up to 256 controls with `disabled`.
+
+### Units and help on edit boxes
+
+```markdown
+:edit[Annual expenses]{input=cost prefix="$" suffix=" per year" help="Include recurring fees."}
+
+::edit[Rate]{input=rate suffix="%" format=fixed:2 help="Enter 5 for five percent."}
+```
+
+`prefix` and `suffix` appear outside the editable number. A percent sign leaves
+the value unchanged, so if the reader enters 5, Calc receives 5. Use `rate / 100`
+in your formula when you need a fraction. `help` is always visible. All three
+attributes are plain text. Give the box a bracket label even when it has units.
 
 ## Choice controls
 

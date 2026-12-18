@@ -11,7 +11,7 @@ test('disabled edits, steppers and sliders skip tab order and preserve the last 
   const source = [
     '```calc', 'input enabled = 0 in 0..1', 'input amount = 5 in 0..10', '```', '',
     ':checkbox[Use amount]{input=enabled}', '',
-    ':edit[Amount]{input=amount format=int disabled="not enabled"}', '',
+    ':edit[Amount]{input=amount format=int prefix="$" help="Enter a whole amount." disabled="not enabled"}', '',
     '::slider[Slide]{input=amount step=1 disabled="not enabled"}',
   ].join('\n');
   const paths = {
@@ -32,12 +32,14 @@ test('disabled edits, steppers and sliders skip tab order and preserve the last 
   const edit = root.getByRole('spinbutton');
   const slider = root.getByRole('slider');
   await expect(edit).toBeDisabled();
+  await expect(edit).toHaveAccessibleDescription("$ Enter a whole amount.");
   await expect(slider).toBeDisabled();
   await checkbox.focus();
   await page.keyboard.press('Tab');
   await expect(root.getByText('Continue')).toBeFocused();
   await checkbox.press('Space');
   await expect(edit).toBeEnabled();
+  await expect(edit).toHaveAccessibleDescription("$ Enter a whole amount.");
   await expect(slider).toBeEnabled();
   await edit.press('ArrowUp');
   await expect(slider).toHaveValue('6');

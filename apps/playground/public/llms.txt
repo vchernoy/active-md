@@ -15,6 +15,8 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 ## Example documents
 
 - [Readable controls](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/readable-controls.md) pairs a slider and a number field and handles zero interest.
+- [Bike rental](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/numeric-checkboxes.md) uses separate 0/1 inputs for an inline `:checkbox` and grouped `::checkbox` controls inside `:::checkboxes` (renderer and runtime 0.33.0+).
+- [Order extras](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/order-extras.md) uses `:::checkbox` with `::option` children to select distinct values in one array input.
 - [API throughput](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/api-throughput.md) models a rate limit and changing concurrency.
 - [Savings by year](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/savings-years.md) generates a table from a starting balance and recurring contributions.
 - [Percentage quiz](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/percent-quiz.md) demonstrates graded practice questions.

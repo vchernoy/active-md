@@ -141,6 +141,33 @@ A record derive whose operand has an earlier author error propagates that depend
 
 ### 4.2 Definitions and inputs
 
+#### Record inputs (#580, #578)
+
+A record literal with constant numeric leaves declares a single immutable input.
+Nested records infer their shape from the default. Record fields count toward the
+same definition budget as fields of computed records. A numeric range applies to
+a numeric or numeric-array input. Per-field constraints and array fields in inputs
+remain future work.
+
+````markdown
+```calc
+input point = {x: 1, y: 2}
+distance = sqrt(point.x^2 + point.y^2)
+```
+
+::button[Swap coordinates]{apply="{point: {x: point.y, y: point.x}}"}
+````
+
+Use `{point: point with {x: 10}}` to preserve the other fields. A record write
+replaces the whole value. The key set must match at every level, in any order.
+The session validates the complete value and publishes changed leaves and the
+input name together. Hosts can read `point.x` but only write `point`.
+Use `session.allInputValues()` for deeply frozen snapshots and
+`mount(root, {initialInputs})` to restore them. Numeric-only quiz snapshots
+cannot carry record inputs, so quiz expressions that read one are rejected.
+
+#### Original proposals for typed inputs
+
 ```calc
 input people: int = 2 in 1..10      // type, default, range
 input rate: number = 5.5 in 0..100  // percent
@@ -341,14 +368,13 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
 - **Broken declarations.** An input default known to be an array retains kind `array` in
   `Program.names` even when rejected, with index `-1`. It stays absent from `Program.arrayInputs`;
   readers retain the dependency error.
-- **Host contract.** `inputValues()` stays `ReadonlyMap<string, number>` and **never includes array inputs**, so a
-  host that saves and restores it keeps working, without the array input. The typed opt-in is
-  `allInputValues(): ReadonlyMap<string, InputValue>` (`InputValue = number | readonly number[]`): numeric inputs
-  first, then array inputs as frozen canonical arrays. `mount(…, { initialInputs })` accepts either map. An entry of
-  the wrong type (a number saved for what is now an array input), an invalid array, or an unknown name is skipped,
-  and that input keeps its default; the other entries are restored. Hosts that persist or share numeric-only
-  snapshots (such as numeric sidecars and share links) need a versioned typed format before they carry array
-  inputs; until then they persist nothing for them, and readers get the authored default.
+- **Host contract.** `inputValues()` exposes numeric inputs only, preserving existing scalar snapshots.
+  `allInputValues(): ReadonlyMap<string, InputValue>` returns numeric inputs first, frozen arrays next,
+  and deeply frozen records last. Each group retains declaration order.
+  `InputValue` is `number | readonly number[] | InputRecord`.
+  `mount(…, { initialInputs })` accepts either map. Unknown names and invalid entries retain the
+  corresponding defaults. A malformed record is skipped as a whole. Other valid entries are restored.
+  Hosts persisting only numeric snapshots need a versioned format to share arrays and records (#559).
 
   `inputValues()` therefore **drops array inputs without saying so**. That deviates from
   [CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md), which recommends that typed programs fail clearly on a
@@ -535,9 +561,10 @@ evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string
 createSession(program: Program, limits?: Limits): Session
 session.get(name): NameResult | undefined   // Result, RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)
 session.inputValues(): ReadonlyMap<string, number>      // numeric inputs only; never array inputs (#86)
-session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = number | readonly number[] (#86)
+session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = number | readonly number[] | InputRecord (#86, #580)
 session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined
 session.reset()                                         // every input back to its default
+structuredInputsRead(program, names): string[]          // array and record inputs read through definitions
 arrayInputsRead(program, names): string[]               // array inputs that names read, through definitions (#86)
 canonicalArrayInputs(program, values, accept?): Map<string, readonly number[]>   // a snapshot's array values, checked as a whole (#86)
 session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void   // returns unsubscribe
@@ -729,7 +756,7 @@ bindings are allowed per document. Functions and records provide reusable logic 
 control IDs, imperative assignment or a change to the Calc grammar.
 
 `session.apply(expression, edit?, validate?)` returns an error string on rejection or
-undefined on success. An edit supplies a tentative input name and value. Only the action expression has a scoped `event.value` for the proposed number or array.
+undefined on success. An edit supplies a tentative input name and value. Only the action expression has a scoped `event.value` for the proposed number, array or record.
 Input names and calculated definitions read the last accepted state throughout the action,
 including in any called functions. A button has no source edit. Evaluate the complete returned record under one step budget.
 Its fields must name inputs. The source edit is included implicitly unless the result
@@ -1320,8 +1347,8 @@ container and awaits `settled()` before revealing asynchronous math or starting 
 subscriptions. `resetInputs()` uses the original authored defaults in one model reset and
 clears stale control validation. No startup initializer/event API or input storage is
 implemented; any future initializer contract must preserve accepted restored inputs.
-Since #86 the map's values are `number | readonly number[]`: an array input takes an array
-(canonicalized), and an entry of the wrong type is skipped like any invalid one (§4.8, "Array inputs").
+The initial input map accepts numbers, arrays and whole records (#86, #580).
+Invalid entries keep their authored defaults. See the host contract in §4.8.
 
 **Rendering details:**
 

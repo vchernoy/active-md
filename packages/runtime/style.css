@@ -25,6 +25,9 @@
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
+.active-doc .active-input:has(> :is(.active-edit-prefix, .active-edit-suffix, .active-edit-help)) { max-width: 100%; }
+.active-doc :is(.active-edit-prefix, .active-edit-suffix, .active-edit-help) { min-width: 0; overflow-wrap: anywhere; }
+.active-doc .active-edit-help { flex-basis: 100%; font-size: 0.9em; }
 /* Formatted boxes are text inputs, which browsers draw without step arrows; the runtime adds its own (#197). */
 .active-doc .active-stepped { position: relative; display: inline-flex; max-width: 100%; vertical-align: middle; }
 /* The arrows sit over the box's end, so the text must stop before them whatever padding a style or host sets. */
@@ -183,6 +186,24 @@
 .active-doc .active-control-group > .active-control > .active-input > .active-input-label { flex-basis: 100%; }
 .active-doc .active-control-group .active-input > input[type="range"] { margin-inline: 0; }
 .active-doc .active-control-group .active-input > output { min-width: 0; overflow-wrap: anywhere; }
+/* On phones a group with prefixes still aligns its boxes under the stacked labels. */
+@supports (grid-template-columns: subgrid) { @media (width < 36em) {
+  .active-doc .active-control-group:has(.active-edit-prefix) {
+    display: grid;
+    grid-template-columns: fit-content(15%) minmax(0, max-content) minmax(0, 1fr);
+    column-gap: 0.35em;
+  }
+  .active-doc .active-control-group:has(.active-edit-prefix) > .active-control,
+  .active-doc .active-control-group:has(.active-edit-prefix) > .active-control > .active-input {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    column-gap: normal;
+    margin-block: 0.25em;
+  }
+  .active-doc .active-control-group:has(.active-edit-prefix) :is(.active-input-label, .active-edit-help, .active-input-problem) { grid-column: 1 / -1; }
+  .active-doc .active-control-group:has(.active-edit-prefix) .active-input > :is(input, select, .active-stepped) { grid-column: 2; justify-self: start; }
+}}
 /* Wide enough for three columns: labels, boxes and readouts each line up in a shared grid. */
 @supports (grid-template-columns: subgrid) { @media (min-width: 36em) {
   .active-doc .active-control-group {
@@ -203,11 +224,17 @@
     max-width: none;
     margin: 0;
   }
+  /* A prefix adds a shared track. Count the control and readout from the end in both layouts. */
+  .active-doc .active-control-group:has(.active-edit-prefix) {
+    grid-template-columns: fit-content(40%) fit-content(15%) minmax(0, max-content) minmax(0, 1fr);
+  }
   .active-doc .active-control-group .active-input > .active-input-label { grid-column: 1; }
-  .active-doc .active-control-group .active-input > :is(input, select, .active-stepped) { grid-column: 2; justify-self: start; }
-  .active-doc .active-control-group .active-input > output { grid-column: 3; }
+  .active-doc .active-control-group .active-input > .active-edit-prefix { grid-column: 2; justify-self: end; }
+  .active-doc .active-control-group .active-input > .active-edit-help { grid-column: -3 / -1; grid-row: 2; }
+  .active-doc .active-control-group .active-input > :is(input, select, .active-stepped) { grid-column: -3; justify-self: start; }
+  .active-doc .active-control-group .active-input > :is(output, .active-edit-suffix) { grid-column: -2; }
   .active-doc .active-control-group .active-input > input[type="range"] { width: min(200px, 100%); margin-inline: 0; }
-  .active-doc .active-control-group > .active-control > .active-input-problem { grid-column: 2 / -1; }
+  .active-doc .active-control-group > .active-control > .active-input-problem { grid-column: -3 / -1; }
 }}
 
 .active-doc .active-input-select { max-width: 100%; }

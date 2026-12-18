@@ -55,7 +55,7 @@ $$ … {{expr | fmt?}} … $$
 ## Numeric controls
 
 ```markdown
-:edit[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  format=int|fixed:N?}
+:edit[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  format=int|fixed:N? prefix=text? suffix=text? help=text?}
 :slider[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  output=none?  format=fmt?}
 ```
 
@@ -65,6 +65,19 @@ $$ … {{expr | fmt?}} … $$
 - Slider: `output=none` hides its own number; `format` formats it. `format` with `output=none` is an error.
 - Several controls may edit one input; they stay in sync and must agree on the range.
 - Legacy, still supported: `:input[inputname]{widget=number|slider? min=constexpr? max=constexpr? step=constexpr? label=text? format=fmt?}`. `format` formats a slider's readout, as on `:slider` (#144); on a number box it is an error (use `:edit{format=…}`).
+
+### Units and help on edit boxes
+
+```markdown
+:edit[Annual expenses]{input=cost prefix="$" suffix=" per year" help="Include recurring fees."}
+
+::edit[Rate]{input=rate suffix="%" format=fixed:2 help="Enter 5 for five percent."}
+```
+
+`prefix` and `suffix` appear outside the editable number. A percent sign leaves
+the value unchanged, so if the reader enters 5, Calc receives 5. Use `rate / 100`
+in your formula when you need a fraction. `help` is always visible. All three
+attributes are plain text. Give the box a bracket label even when it has units.
 
 ## Choice controls
 

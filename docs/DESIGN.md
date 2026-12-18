@@ -712,7 +712,7 @@ binding name for accessibility. A slider output is excluded from its accessible
 name. Directive kind, not viewport wrapping, determines visibility. For example:
 
 ```markdown
-Investment: :edit{input=investment}
+Investment: :edit{input=investment prefix="$" help="Enter the starting balance."}
 
 ::edit[Investment]{input=investment}
 
@@ -720,6 +720,13 @@ Investment: :edit{input=investment}
 ```
 
 `input=` must name a declared calc input. Label expression interpolation is separate (#128).
+
+On inline and standalone edits, optional `prefix`, `suffix` and `help` (#561)
+are visible literal text, with no expression interpolation or unit conversion.
+They describe the box separately from its accessible name. Static HTML uses
+`aria-description`. On mount, `aria-describedby` references the visible text
+alongside the validation message using IDs scoped to each rendered instance.
+A run with prefixes shares a prefix column to keep the numeric boxes aligned.
 
 Both forms accept `input`, `min`, `max`, `step` and `format`; a slider also accepts `output=none` (see below). They share the existing
 range narrowing, matching-control range, default/step alignment and slider-range

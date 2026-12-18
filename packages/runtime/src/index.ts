@@ -281,6 +281,10 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     if ((controls.get(name) ?? []).some(input => outsideControl(input, value))) continue;
     if (!session.set(name, value)) initialAccepted.add(name);
   }
+  for (const { name } of program.recordInputs ?? []) {
+    const value = options.initialInputs?.get(name);
+    if (value !== undefined && !session.set(name, value)) initialAccepted.add(name);
+  }
   // Array inputs (#86): the snapshot is checked as a whole, so the document cap applies to its final state.
   // Shrinking selections are applied before growing ones, so no step on the way exceeds the cap either.
   if (options.initialInputs && program.arrayInputs?.length) {
@@ -381,7 +385,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   const syncSelections = (name: string, except?: ArrayControl): void => {
     const groups = arrayControls.get(name);
     const value = groups && session.allInputValues().get(name);
-    if (!groups || typeof value !== 'object') return;
+    if (!groups || !Array.isArray(value)) return;
     for (const group of groups) {
       if (group !== except) writeSelection(group, value);
       const message = problems.get(group);

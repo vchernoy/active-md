@@ -1,5 +1,6 @@
+import { checkedRecord, writeFields } from './record-input.js';
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type InputRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
@@ -575,7 +576,14 @@ export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit
   try {
     let frame: Frame | undefined;
     if (edit !== undefined) {
-      const cell: Cell = { expr, frame: undefined, value: typeof edit === 'number' ? edit : { items: edit } };
+      const recordValue = (value: InputRecord): RecordValue => {
+        const cells = new Map<string, Cell>();
+        for (const [field, item] of Object.entries(value))
+          cells.set(field, { expr, frame: undefined, value: typeof item === 'number' ? item : recordValue(item) });
+        return { names: () => [...cells.keys()], cell: field => cells.get(field) };
+      };
+      const cell: Cell = { expr, frame: undefined, value: typeof edit === 'number' ? edit
+        : Array.isArray(edit) ? { items: edit } : recordValue(edit as InputRecord) };
       const event: RecordValue = { names: () => ['value'], cell: name => name === 'value' ? cell : undefined };
       frame = { defs: new Map([['event', expr]]), values: new Map([['event', event]]) };
     }
@@ -595,9 +603,14 @@ export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit
 export function checkInputValue(program: Program, name: string, value: InputValue): string | undefined {
   const list = program.arrayInputs?.find(d => d.name === name);
   if (list) { const r = canonicalInputArray(list, value); return typeof r === 'string' ? r : undefined; }
+  const record = program.recordInputs?.find(d => d.name === name);
+  if (record) {
+    const next = checkedRecord(name, record.shape, value);
+    return typeof next === 'string' ? next : undefined;
+  }
   const def = program.inputs.find(d => d.name === name);
   if (!def) return `"${name}" is not an input`;
-  if (typeof value !== 'number') return `"${name}" takes a number, not an array`;
+  if (typeof value !== 'number') return `"${name}" takes a number, not ${Array.isArray(value) ? 'an array' : 'a record'}`;
   if (!Number.isFinite(value)) return 'enter a number';
   if (def.range && (value < def.range.min || value > def.range.max)) return `enter a number from ${def.range.min} to ${def.range.max}`;
   return undefined;
@@ -688,7 +701,12 @@ export function evaluate(program: Program, values: ReadonlyMap<string, InputValu
   // without an accepted override has its default.
   const accepted = canonicalArrayInputs(program, values);
   const arrays = new Map<string, readonly number[]>((program.arrayInputs ?? []).map(input => [input.name, accepted.get(input.name) ?? input.default]));
-  for (const def of program.definitions) results.set(def.name, evaluateDefinition(program, def.name, results, values, budget, arrays));
+  const fields = new Map<string, number>();
+  for (const input of program.recordInputs ?? []) {
+    const value = checkedRecord(input.name, input.shape, values.get(input.name));
+    if (typeof value !== 'string') writeFields(input.name, value, fields);
+  }
+  for (const def of program.definitions) results.set(def.name, evaluateDefinition(program, def.name, results, values, budget, arrays, fields));
   return results;
 }
 
@@ -704,11 +722,12 @@ export function withArrays(results: ReadonlyMap<string, Result>, arrays: Readonl
 }
 
 /** @internal Evaluate one definition given the results so far. */
-export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, Result>, values: ReadonlyMap<string, InputValue>, budget: Budget, arrays: ReadonlyMap<string, readonly number[]> = new Map()): Result {
+export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, Result>, values: ReadonlyMap<string, InputValue>, budget: Budget, arrays: ReadonlyMap<string, readonly number[]> = new Map(), fields?: ReadonlyMap<string, number>): Result {
   const index = program.names.get(name)?.index ?? -1;
   const def = index >= 0 ? program.definitions[index] : undefined;
   if (!def) return results.get(name) ?? { kind: 'error', message: `unknown name "${name}"` };
   if (def.kind === 'input') {
+    if (def.record) return { kind: 'value', value: fields?.get(name) ?? def.default };
     const v = values.get(name);
     return { kind: 'value', value: typeof v === 'number' && checkInputValue(program, name, v) === undefined ? v : def.default };
   }

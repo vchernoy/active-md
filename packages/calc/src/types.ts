@@ -139,7 +139,7 @@ export type UserFunction = {
 export type Range = { min: number; max: number };
 
 export type Definition =
-  | { kind: 'input'; name: string; default: number; range?: Range; span: Span; deps: ReadonlySet<string> }
+  | { kind: 'input'; name: string; record?: string; default: number; range?: Range; span: Span; deps: ReadonlySet<string> }
   | { kind: 'value'; name: string; expr: Expr; span: Span; deps: ReadonlySet<string> };
 
 /**
@@ -150,8 +150,10 @@ export type Definition =
  */
 export type ArrayInput = { name: string; default: readonly number[]; range?: Range; span: Span };
 
-/** An input's value as typed hosts see it (#86): a number, or the canonical array of an array input. */
-export type InputValue = number | readonly number[];
+/** Record input defaults have a fixed shape with finite numeric leaves (#578). */
+export type InputRecord = { readonly [field: string]: number | InputRecord };
+export type RecordInput = { name: string; default: InputRecord; shape: Shape; span: Span };
+export type InputValue = number | readonly number[] | InputRecord;
 
 /** The most members an array input's value can have (#86). */
 export const MAX_ARRAY_INPUT_LENGTH = 256;
@@ -198,6 +200,8 @@ export type Program = {
    * input's current value) and in `names` with kind `'array'`; it is never in `inputs` or `definitions`.
    */
   arrayInputs?: readonly ArrayInput[];
+  /** Whole record inputs (#578). Their lowered fields are private input definitions. */
+  recordInputs?: readonly RecordInput[];
   names: ReadonlyMap<string, NameInfo>;
   /** Names whose definition has an error; their value is that error. */
   broken: ReadonlyMap<string, Diagnostic>;

@@ -62,3 +62,11 @@ it('uses the current session compiler depth limit', () => {
   const session = createSession(parse([]), { ...DEFAULT_LIMITS, maxDepth: 2 });
   expect(compileQuizManifest(manifest, session)).toMatchObject({ kind: 'invalid', reason: 'expression', questionId: 'question-1' });
 });
+
+it('refuses a quiz that depends on a record omitted from numeric snapshots', () => {
+  const { manifest } = fixture();
+  const session = createSession(parse([{ id: 'p', text: 'input seed = 1\ninput topic = 0\ninput p = {x: 7}\nanswer = p.x * 2' }]));
+  expect(compileQuizManifest(manifest, session)).toMatchObject({ kind: 'invalid', reason: 'expression', message: 'quizzes can\'t read the record input "p" yet' });
+  const doc = renderActive(source.replace('answer = seed * 2', 'input p = {x: 7}\nanswer = p.x * 2'));
+  expect(doc.messages.some(m => m.message.includes('record input "p"'))).toBe(true);
+});

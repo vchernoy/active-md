@@ -126,8 +126,9 @@ real. Types are inferred; nothing is annotated.
 
   This covers `:value[…]`, math `{{…}}`, `when` conditions, chart values, control attributes,
   arithmetic, ordering and `if` conditions.
-- **No record inputs.** `input` stays numeric. A record can hold inputs:
-  `person = { age: age, income: income }`.
+- **Record inputs (#580).** `input person = {age: 25, income: 100000}` has a fixed
+  shape and accepts whole-record updates. Nested records with numeric leaves
+  are supported. See [DESIGN §4.2](DESIGN.md#42-definitions-and-inputs).
 
 ## Where records can appear
 
@@ -433,7 +434,7 @@ positioned diagnostics and tests.
 
 Optional or missing fields, `None`/`Option`, mutable fields, methods, arrays and lists (now in
 [CALC-NESTED.md](CALC-NESTED.md)), loops,
-recursion, record inputs, dynamic field names, and ordering on records.
+recursion, array-valued fields in record inputs, dynamic field names, and ordering on records.
 
 ## Test plan
 

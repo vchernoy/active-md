@@ -146,3 +146,15 @@ it('applies the proposed list selection, using the previous list in a second fie
   expect(live.session.inputValues().get('delta')).toBe(3);
   live.destroy();
 });
+
+it('restores, replaces and resets a record as a single input with live fields', () => {
+  const root = fixture('input p = {x:1, y:2}', '::button[Swap]{apply="{p:{x:p.y,y:p.x}}"}\n\n:value[p.x] / :value[p.y]');
+  const live = mount(root, { initialInputs: new Map([['p', { x: 5, y: 7 }]]) });
+  const visible = () => [...root.querySelectorAll('output')].map(el => el.textContent);
+  expect(visible()).toEqual(['5', '7']);
+  root.querySelector('button')!.click();
+  expect(visible()).toEqual(['7', '5']);
+  live.session.reset();
+  expect(visible()).toEqual(['1', '2']);
+  live.destroy();
+});

@@ -121,3 +121,28 @@ it('protects quiz seeds even when a host invokes an action directly', () => {
   expect(live.session.inputValues().get('x')).toBe(0);
   live.destroy();
 });
+
+it('announces the accepted replacement and updates the stepper bounds', () => {
+  const root = fixture('input x = 2 in 0..10', '::edit[X]{input=x format=int step=1 apply="{x: 0}"}');
+  const live = mount(root);
+  const x = root.querySelector('input')!;
+  x.value = '10';
+  x.dispatchEvent(new Event('input'));
+  expect(x.value).toBe('0');
+  expect(x.getAttribute('aria-valuenow')).toBe('0');
+  expect(root.querySelector<HTMLButtonElement>('.active-step-up')!.disabled).toBe(false);
+  expect(root.querySelector<HTMLButtonElement>('.active-step-down')!.disabled).toBe(true);
+  live.destroy();
+});
+
+it('applies the proposed list selection, using the previous list in a second field', () => {
+  const root = fixture('input picks = [1]\ninput delta = 0',
+    ':::select[Items]{input=picks multiple size=2 apply="{delta: sum(event.value) - sum(picks)}"}' + options);
+  const live = mount(root);
+  const select = root.querySelector('select')!;
+  select.options[1]!.selected = true;
+  select.dispatchEvent(new Event('change'));
+  expect(live.session.allInputValues().get('picks')).toEqual([1, 3]);
+  expect(live.session.inputValues().get('delta')).toBe(3);
+  live.destroy();
+});

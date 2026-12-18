@@ -27,6 +27,8 @@ For a subset of distinct values in one array, use [the singular group](https://g
 
 Use a button to change several declared inputs on a click. For example, `::button[Swap]{apply="{a: b, b: a}"}` exchanges two inputs atomically. On a linked control, use `event.value` for the proposed value and the input name for its old value. Pass the proposed value explicitly to named functions. Programmatic changes do not trigger further actions. Keep shared logic in a pure Calc function. Check every target name and its domain, and test a rejected edit as well as a successful action. Use `:value` for a calculated result and `prefix`, `suffix` and `help` on numeric edits for units and short instructions. See [Compare two fund fees](https://github.com/vchernoy/active-md/blob/main/examples/compare-fees.md).
 
+Use a labelled `:::controls[Title]` group for related standalone controls and results. Give each result its own paragraph, e.g. `Total (USD): :value[total]`. For a visible list use `:::select[Title]{input=choice size=4}`. With `multiple`, bind an array of distinct numeric choices. Prefer checkbox groups for short multi-select lists on touch screens. The [portfolio example](https://github.com/vchernoy/active-md/blob/main/examples/linked-allocation.md) demonstrates linked sliders and conditional editing.
+
 ## Worked example
 
 Copy the contents of the outer fence into `example.md`, including the inner Calc fence.

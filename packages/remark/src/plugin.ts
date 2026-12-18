@@ -178,12 +178,12 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (!questionContent.has(node)) return undefined;
       // Unknown containers restore their entire source rather than rendering title/body children.
       if (node.type === 'containerDirective' && !Object.hasOwn(CALLOUTS, node.name)
-        && !['question', 'when', 'pie', 'bars', 'table', 'line', 'flow', 'numberline', 'checkbox', 'checkboxes', 'radio', 'select', 'details'].includes(node.name)) return index + 1;
+        && !['question', 'when', 'pie', 'bars', 'table', 'line', 'flow', 'numberline', 'checkbox', 'checkboxes', 'controls', 'radio', 'select', 'details'].includes(node.name)) return index + 1;
       // Unknown inline directives restore their entire source rather than rendering children.
       if (node.type === 'textDirective' && !['input', 'edit', 'slider', 'value', 'mark', 'meter', 'answer'].includes(node.name)) return index + 1;
       if ((node.type === 'textDirective' || node.type === 'leafDirective')
         && ['radio', 'checkbox', 'select'].includes(node.name)) return index + 1;
-      if (node.type === 'containerDirective' && node.name === 'checkbox') {
+      if (node.type === 'containerDirective' && (node.name === 'checkbox' || (node.name === 'select' && node.attributes?.multiple !== undefined))) {
         const name = controlName(node);
         if (arrayInputNames.has(name)) checkQuizDisplay(node, new Set([name]));
         // The control reads its selection; its labels use constant rendering.
@@ -232,7 +232,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         && ['pie', 'line', 'bars'].includes((parent as ContainerDirective).name)) {
         if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;
       } else if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
-        && ['table', 'numberline', 'flow', 'radio', 'select', 'checkboxes'].includes((parent as ContainerDirective).name)) {
+        && ['table', 'numberline', 'flow', 'radio', 'select', 'checkboxes', 'controls'].includes((parent as ContainerDirective).name)) {
         // These titles use constant-label rendering, not child math/directives.
         return index + 1;
       } else if (node.type === 'leafDirective' && node.name === 'col'
@@ -541,9 +541,9 @@ export function remarkActive(options: ActiveOptions = {}) {
       if ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter') { meter(node); return undefined; }
       if (node.type === 'leafDirective' && node.name === 'grid') { grid(node); return undefined; }
       if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) { shape(node, node.name as ShapeKind); return undefined; }
-      if (node.type === 'containerDirective' && node.name === 'checkboxes') { toggles(node); return undefined; }
+      if (node.type === 'containerDirective' && (node.name === 'checkboxes' || node.name === 'controls')) { controlGroup(node); return undefined; }
       if (node.type !== 'containerDirective' && node.name === 'checkbox') {
-        const grouped = node.type === 'leafDirective' && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'checkboxes';
+        const grouped = node.type === 'leafDirective' && parent.type === 'containerDirective' && ['checkboxes', 'controls'].includes((parent as ContainerDirective).name);
         if (!grouped && arrayInputNames.has(controlName(node))) {
           report({ message: 'checkbox controls need the :::checkbox container form with ::option children', severity: 'warning' }, at(node));
           return restoreSource(node, parent, index);
@@ -559,7 +559,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         toggle(node);
         return undefined;
       }
-      if (node.type === 'containerDirective' && node.name === 'checkbox') { checkbox(node); return undefined; }
+      if (node.type === 'containerDirective' && node.name === 'checkbox') { arrayChoice(node); return undefined; }
       if (node.type === 'containerDirective' && isChoice(node)) { choice(node); return undefined; }
       if (node.type === 'textDirective' && node.name === 'input') {
         // Legacy :input (#144): format= formats a slider's readout, as on :slider; a number box keeps its plain field.
@@ -614,21 +614,39 @@ export function remarkActive(options: ActiveOptions = {}) {
       return index + 1;
     }
 
-    // The plural container supplies only a legend. Keep its children in the walk so each
+    // Keep each group’s rows in the walk so every
     // binding has its own source position and participates in the :::when control checks.
-    function toggles(node: ContainerDirective): void {
+    function controlGroup(node: ContainerDirective): void {
+      const toggles = node.name === 'checkboxes';
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(node.attributes ?? {}).length) return fail('checkboxes takes no attributes; put input= on each ::checkbox');
+      if (Object.keys(node.attributes ?? {}).length) return fail(toggles ? 'checkboxes takes no attributes; put input= on each ::checkbox' : 'controls takes no attributes');
       const label = node.children[0];
-      if (label?.type !== 'paragraph' || !label.data?.directiveLabel) return fail('checkboxes needs a nonempty bracket label');
+      const missing = `${node.name} needs a nonempty bracket label`;
+      if (label?.type !== 'paragraph' || !label.data?.directiveLabel) return fail(missing);
       const title = controlLabel(label).trim();
-      if (!title) return fail('checkboxes needs a nonempty bracket label');
+      if (!title) return fail(missing);
       const children = node.children.slice(1);
-      if (!children.length || children.length > 256 || children.some(child => child.type !== 'leafDirective' || child.name !== 'checkbox'))
-        return fail('checkboxes needs 1 to 256 ::checkbox[label]{input=name} children');
+      if (toggles) {
+        if (!children.length || children.length > 256 || children.some(child => child.type !== 'leafDirective' || child.name !== 'checkbox'))
+          return fail('checkboxes needs 1 to 256 ::checkbox[label]{input=name} children');
+      } else {
+        if (!children.length || children.length > 256) return fail('controls needs 1 to 256 rows');
+        for (const child of children) {
+          if (child.type === 'leafDirective' && ['edit', 'slider', 'checkbox'].includes(child.name)) continue;
+          // A native output is labelable. Keep its ordinary :value binding and source position.
+          if (child.type === 'paragraph' && child.children.length === 2) {
+            const [text, result] = child.children;
+            if (text?.type === 'text' && text.value.trim() && result?.type === 'textDirective' && result.name === 'value') {
+              child.data = { hName: 'label', hProperties: { className: ['active-control', 'active-result'] } };
+              continue;
+            }
+          }
+          return fail('controls rows must be ::edit, ::slider, ::checkbox or a plain label followed by :value[expression]');
+        }
+      }
       label.children = [];
       label.data = { hName: 'legend', hChildren: [{ type: 'text', value: title }] };
-      node.data = { hName: 'fieldset', hProperties: { className: ['active-input-toggles'] } };
+      node.data = { hName: 'fieldset', hProperties: { className: [toggles ? 'active-input-toggles' : 'active-controls'] } };
     }
 
     function binaryDomain(domain: Set<number>): boolean {
@@ -660,7 +678,15 @@ export function remarkActive(options: ActiveOptions = {}) {
       const attrs = node.attributes ?? {};
       const name = controlName(node);
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(attrs).some(key => key !== 'input' && key !== 'apply')) return fail(`${node.name} accepts only input= and apply=; defaults belong in calc`);
+      const allowed = node.name === 'select' ? ['input', 'size', 'multiple', 'apply'] : ['input', 'apply'];
+      if (Object.keys(attrs).some(key => !allowed.includes(key))) return fail(`${node.name} accepts only ${allowed.join(', ')}; defaults belong in calc`);
+      if (attrs.size !== undefined && (!/^[1-9][0-9]{0,2}$/.test(attrs.size ?? '') || Number(attrs.size) > 256)) {
+        return fail('select size must be an integer from 1 to 256');
+      }
+      if (attrs.multiple !== undefined) {
+        if (attrs.multiple !== '') return fail('use multiple without a value for an array input');
+        return arrayChoice(node);
+      }
       const def = program.inputs.find(input => input.name === name);
       if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; a ${node.name} edits one number, so use :::checkbox` : `${node.name} input= must name a declared calc input`);
       const label = node.children[0];
@@ -703,23 +729,25 @@ export function remarkActive(options: ActiveOptions = {}) {
         ] };
         return;
       }
+      renderSelect(node, name, title, children);
+    }
+
+    function renderSelect(node: ContainerDirective, name: string, title: string, children: ElementContent[]): void {
+      const { size, multiple } = node.attributes ?? {};
       setControl(node, { type: 'element', tagName: 'label', properties: { className: ['active-input', 'active-input-select'] }, children: [
         { type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: title }] },
-        { type: 'element', tagName: 'select', properties: { dataActiveInput: name, ...applyProps(node), ariaLabel: title }, children },
+        { type: 'element', tagName: 'select', properties: { dataActiveInput: name, ...applyProps(node), ariaLabel: title, ...(size ? { size: Number(size) } : {}), multiple: multiple !== undefined }, children },
       ] });
     }
 
-    /**
-     * :::checkbox[Label]{input=name} with ::option[Label]{value=N} children (#86): a native fieldset of
-     * checkboxes bound to an array input. The options are unique constants within the input's range and
-     * include every member of its calc default, which is what starts checked. Groups sharing an input
-     * offer the same values.
-     */
-    function checkbox(node: ContainerDirective): void {
+    /** Checkbox groups and multiple selects share the same domain, defaults and validation. */
+    function arrayChoice(node: ContainerDirective): void {
+      const list = node.name === 'select';
+      const kind = list ? 'multiple select' : 'checkbox';
       const attrs = node.attributes ?? {};
       const name = controlName(node);
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(attrs).some(key => key !== 'input' && key !== 'apply')) return fail('checkbox accepts only input= and apply=; defaults belong in calc');
+      if (!list && Object.keys(attrs).some(key => key !== 'input' && key !== 'apply')) return fail('checkbox accepts only input= and apply=; defaults belong in calc');
       const def = program.arrayInputs?.find(input => input.name === name);
       if (!def && program.broken.has(name) && program.names.get(name)?.kind === 'array') {
         // An array input whose declaration failed: its own error is already reported; don't add a second, misleading one.
@@ -727,38 +755,44 @@ export function remarkActive(options: ActiveOptions = {}) {
         node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ "${name}" has an error` }] };
         return;
       }
-      if (!def) return fail(inputNames.has(name) ? `"${name}" is a number input; a checkbox group needs an array input, such as input ${name} = []`
-        : 'checkbox input= must name a calc array input, such as input extras = []');
+      if (!def) return fail(inputNames.has(name) ? `"${name}" is a number input; a ${list ? kind : 'checkbox group'} needs an array input, such as input ${name} = []`
+        : `${kind} input= must name a calc array input, such as input extras = []`);
       const label = node.children[0];
       const hasLabel = label?.type === 'paragraph' && label.data?.directiveLabel;
       const title = hasLabel ? controlLabel(label).trim() : '';
-      if (!title) return fail('checkbox needs a nonempty bracket label');
+      if (!title) return fail(`${kind} needs a nonempty bracket label`);
       const options = node.children.slice(1);
-      if (!options.length || options.length > MAX_ARRAY_INPUT_LENGTH) return fail(`checkbox needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`);
+      if (!options.length || options.length > MAX_ARRAY_INPUT_LENGTH) return fail(`${kind} needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`);
       const domain = new Set<number>();
       const selected = new Set(def.default);
       const children: ElementContent[] = [];
       for (const option of options) {
-        if (option.type !== 'leafDirective' || option.name !== 'option') return fail('checkbox children must be ::option[label]{value=number}');
+        if (option.type !== 'leafDirective' || option.name !== 'option') return fail(`${kind} children must be ::option[label]{value=number}`);
         const raw = option.attributes?.value;
         if (!raw?.trim() || Object.keys(option.attributes ?? {}).some(key => key !== 'value') || !labelText(option, file).trim()) return fail('each option needs a nonempty label and finite numeric value only');
         const found = constantControlValue(raw, 'option value');
         if (typeof found === 'string') return fail(found);
         const value = found === 0 ? 0 : found;
-        if (domain.has(value)) return fail('checkbox option values must be unique');
-        if (def.range && (value < def.range.min || value > def.range.max)) return fail('checkbox option is outside the calc input range');
+        if (domain.has(value)) return fail(`${kind} option values must be unique`);
+        if (def.range && (value < def.range.min || value > def.range.max)) return fail(`${kind} option is outside the calc input range`);
         domain.add(value);
+        const text = { type: 'text' as const, value: controlLabel(option, value) };
+        if (list) {
+          children.push({ type: 'element', tagName: 'option', properties: { value: String(value), selected: selected.has(value) }, children: [text] });
+          continue;
+        }
         children.push({ type: 'element', tagName: 'label', properties: {}, children: [
           { type: 'element', tagName: 'input', properties: { type: 'checkbox', value: String(value), checked: selected.has(value) }, children: [] },
-          { type: 'text', value: controlLabel(option, value) },
+          text,
         ] });
       }
       const missing = def.default.find(value => !domain.has(value));
-      if (missing !== undefined) return fail(`checkbox options must include every member of the calc default; ${missing} is missing`);
+      if (missing !== undefined) return fail(`${kind} options must include every member of the calc default; ${missing} is missing`);
       const previous = choiceDomains.get(name);
-      if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail('checkbox groups sharing an input must have the same option values');
+      if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail(`${kind} groups sharing an input must have the same option values`);
       choiceDomains.set(name, domain);
       node.children = [];
+      if (list) return renderSelect(node, name, title, children);
       node.data = { hName: 'fieldset', hProperties: { className: ['active-input-checkbox'], dataActiveInput: name, ...applyProps(node) }, hChildren: [
         { type: 'element', tagName: 'legend', properties: {}, children: [{ type: 'text', value: title }] },
         ...children,
@@ -2518,7 +2552,7 @@ function sourceOf(node: Directive, file: VFile): string {
 const isStandaloneControl = (node: RootContent): boolean => {
   const data = (node as { data?: { hName?: string; hProperties?: { className?: unknown } } }).data;
   const className = data?.hProperties?.className;
-  return data?.hName === 'p' && Array.isArray(className) && className.includes('active-control');
+  return (data?.hName === 'p' || data?.hName === 'label') && Array.isArray(className) && className.includes('active-control');
 };
 
 /**

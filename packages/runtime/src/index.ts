@@ -74,19 +74,26 @@ const isSelect = (input: Control): input is HTMLSelectElement => input.tagName =
 /** A checkbox group (#86) is a fieldset too, but edits an array input; it is never a numeric control. */
 const isCheckboxGroup = (el: Element): el is HTMLFieldSetElement => el.tagName === 'FIELDSET' && el.classList.contains('active-input-checkbox');
 const isRadioGroup = (input: Control): input is HTMLFieldSetElement => input.tagName === 'FIELDSET' && !isCheckboxGroup(input);
-const checkboxOptions = (group: HTMLFieldSetElement) => [...group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-/** The values a checkbox group has checked, in its display order; the session sorts them. */
-const checkedValues = (group: HTMLFieldSetElement): number[] => checkboxOptions(group).filter(option => option.checked).map(option => Number(option.value));
-function writeCheckboxes(group: HTMLFieldSetElement, members: readonly number[]): void {
-  for (const option of checkboxOptions(group)) option.checked = members.includes(Number(option.value));
+type ArrayControl = HTMLFieldSetElement | HTMLSelectElement;
+const arrayOptions = (group: ArrayControl) => isSelect(group)
+  ? [...group.options] : [...group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+/** Read in display order. The session sorts the selection. */
+const selectedValues = (group: ArrayControl): number[] => arrayOptions(group)
+  .filter(option => 'selected' in option ? option.selected : option.checked).map(option => Number(option.value));
+function writeSelection(group: ArrayControl, members: readonly number[]): void {
+  for (const option of arrayOptions(group)) {
+    const chosen = members.includes(Number(option.value));
+    if ('selected' in option) option.selected = chosen;
+    else option.checked = chosen;
+  }
 }
 /**
- * A value a checkbox group can't show: a member that is not one of its options. Only a well-formed array
+ * A value an array control can't show: a member that is not one of its options. Only a well-formed array
  * is checked here (by index, never through its methods); anything else is left to the session to reject.
  */
-function outsideCheckboxes(group: HTMLFieldSetElement, value: unknown): string | undefined {
+function outsideOptions(group: ArrayControl, value: unknown): string | undefined {
   if (!Array.isArray(value)) return undefined;
-  const offered = new Set(checkboxOptions(group).map(option => Number(option.value)));
+  const offered = new Set(arrayOptions(group).map(option => Number(option.value)));
   // A Proxy can throw from any read; the session then rejects the value as malformed.
   try {
     const length: unknown = value.length;
@@ -200,12 +207,12 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
 
   const inputNames = new Set(program.inputs.map(input => input.name));
   const arrayInputNames = new Set((program.arrayInputs ?? []).map(input => input.name));
-  /** Checkbox groups (#86) of each array input; several groups of one input stay in sync. */
-  const checkboxes = new Map<string, HTMLFieldSetElement[]>();
+  /** Checkbox groups and multiple selects sharing an array input stay in sync. */
+  const arrayControls = new Map<string, ArrayControl[]>();
   for (const input of doc.querySelectorAll<Control>('input[data-active-input], select[data-active-input], fieldset[data-active-input]')) {
     const name = input.dataset.activeInput ?? '';
-    if (isCheckboxGroup(input)) {
-      if (arrayInputNames.has(name)) checkboxes.set(name, [...(checkboxes.get(name) ?? []), input]);
+    if (isCheckboxGroup(input) || (isSelect(input) && input.multiple)) {
+      if (arrayInputNames.has(name)) arrayControls.set(name, [...(arrayControls.get(name) ?? []), input]);
       continue;
     }
     if (!inputNames.has(name)) continue;
@@ -223,8 +230,8 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   const setInput = session.set.bind(session);
   const domainProblem = (name: string, value: InputValue, checkBounds = false): string | undefined => {
     // Checkbox options are the domain of an array input in this mounted session (#86).
-    for (const group of typeof value === 'number' ? [] : checkboxes.get(name) ?? []) {
-      const problem = outsideCheckboxes(group, value);
+    for (const group of typeof value === 'number' ? [] : arrayControls.get(name) ?? []) {
+      const problem = outsideOptions(group, value);
       if (problem) return problem;
     }
     if (typeof value === 'number') for (const input of controls.get(name) ?? []) {
@@ -251,7 +258,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     // matches the preset. Such a field is absent from the change notification.
     if (problem === undefined) for (const name of targets) {
       syncPeers(name);
-      syncCheckboxes(name);
+      syncSelections(name);
     }
     return problem;
   };
@@ -277,8 +284,8 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // Array inputs (#86): the snapshot is checked as a whole, so the document cap applies to its final state.
   // Shrinking selections are applied before growing ones, so no step on the way exceeds the cap either.
   if (options.initialInputs && program.arrayInputs?.length) {
-    // A value a checkbox group can't show is left out before the cap is checked, so it can't crowd out others.
-    const accepted = canonicalArrayInputs(program, options.initialInputs, (name, value) => !(checkboxes.get(name) ?? []).some(group => outsideCheckboxes(group, value)));
+    // A value an array control can't show is left out before the cap is checked, so it can't crowd out others.
+    const accepted = canonicalArrayInputs(program, options.initialInputs, (name, value) => !(arrayControls.get(name) ?? []).some(group => outsideOptions(group, value)));
     const defaults = new Map(program.arrayInputs.map(input => [input.name, input.default.length]));
     const order = [...accepted].sort(([a, x], [b, y]) => (x.length - defaults.get(a)!) - (y.length - defaults.get(b)!));
     for (const [name, value] of order) if (!session.set(name, value)) initialAccepted.add(name);
@@ -349,7 +356,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     refresh(changed);
     // Public session setters/reset must update controls too. Preserve the active edit's
     // text/caret; peers and programmatic changes show the accepted model value.
-    for (const name of changed) { syncPeers(name, editing); syncCheckboxes(name, editingGroup); }
+    for (const name of changed) { syncPeers(name, editing); syncSelections(name, editingGroup); }
   });
   cleanups.push(unsubscribe);
 
@@ -368,15 +375,15 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     }
   };
 
-  /** The checkbox group the reader just changed (#86); its boxes already show the new value. */
-  let editingGroup: HTMLFieldSetElement | undefined;
-  /** Show an array input's value in every checkbox group of it, except the one being edited, and clear stale messages. */
-  const syncCheckboxes = (name: string, except?: HTMLFieldSetElement): void => {
-    const groups = checkboxes.get(name);
+  /** The array control being edited already shows the new value. */
+  let editingGroup: ArrayControl | undefined;
+  /** Show an array input's value in every peer, except the one being edited, and clear stale messages. */
+  const syncSelections = (name: string, except?: ArrayControl): void => {
+    const groups = arrayControls.get(name);
     const value = groups && session.allInputValues().get(name);
     if (!groups || typeof value !== 'object') return;
     for (const group of groups) {
-      if (group !== except) writeCheckboxes(group, value);
+      if (group !== except) writeSelection(group, value);
       const message = problems.get(group);
       if (message) message.textContent = '';
     }
@@ -489,7 +496,10 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         return false;
       }
       clearProblem(input);
-      if (box) announceBox(input as HTMLInputElement, value, box);
+      if (box) {
+        const accepted = session.get(name);
+        if (accepted?.kind === 'value') announceBox(input as HTMLInputElement, accepted.value, box);
+      }
       // An explicit source field may override the proposed value, even on a no-op commit.
       // syncPeers preserves text/caret when the number already matches.
       syncPeers(name, reader && input.dataset.activeApply !== undefined ? undefined : input);
@@ -530,27 +540,28 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     restorable.push({ name, input, apply });
   }
 
-  // Checkbox groups (#86): each toggle sets the whole selection; the session sorts it and checks it.
+  // Each array control sets the whole selection; the session sorts it and checks it.
   const restoredGroups: { name: string; apply: () => boolean }[] = [];
-  for (const [name, groups] of checkboxes) for (const group of groups) {
+  for (const [name, groups] of arrayControls) for (const group of groups) {
     const message = problemMessage(group);
     const describedBy = group.getAttribute('aria-describedby');
     group.setAttribute('aria-describedby', [describedBy, message.id].filter(Boolean).join(' '));
     problems.set(group, message);
     // Differences from the rendered state are decided before anything is written: a browser-restored selection.
-    const restored = checkboxOptions(group).some(option => option.checked !== option.defaultChecked);
+    const restored = arrayOptions(group).some(option => 'selected' in option
+      ? option.selected !== option.defaultSelected : option.checked !== option.defaultChecked);
     const apply = (reader = false): boolean => {
       let problem: string | undefined;
       editingGroup = group;
-      try { problem = submit(group, name, checkedValues(group), reader); }
+      try { problem = submit(group, name, selectedValues(group), reader); }
       finally { editingGroup = undefined; }
       if (problem) {
-        // The boxes go back to the accepted value, and the reason is announced.
-        syncCheckboxes(name);
+        // The controls go back to the accepted value, and the reason is announced.
+        syncSelections(name);
         message.textContent = `${problem}. Results use the last accepted choice.`;
         return false;
       }
-      syncCheckboxes(name, reader && group.dataset.activeApply !== undefined ? undefined : group);
+      syncSelections(name, reader && group.dataset.activeApply !== undefined ? undefined : group);
       return true;
     };
     const onEdit = () => { if (!group.disabled) apply(true); };
@@ -563,7 +574,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       message.remove();
       problems.delete(group);
     });
-    if (initialAccepted.has(name)) syncCheckboxes(name);
+    if (initialAccepted.has(name)) syncSelections(name);
     else if (restored) restoredGroups.push({ name, apply });
   }
   const adoptedGroups = new Set<string>();
@@ -608,7 +619,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       // Even if the model already equals defaults, invalid unfinished control text
       // and its browser validity state must be reset explicitly.
       for (const name of controls.keys()) syncPeers(name);
-      for (const name of checkboxes.keys()) syncCheckboxes(name);
+      for (const name of arrayControls.keys()) syncSelections(name);
       for (const message of buttonMessages) message.textContent = '';
       // Every quiz group returns to Not started (#301).
       quizzes?.reset();

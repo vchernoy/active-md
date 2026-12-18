@@ -79,3 +79,10 @@ it('bounds combined button and edit actions per document', () => {
   expect(result.messages).toEqual([expect.objectContaining({ severity: 'error', message: expect.stringContaining('limit 256') })]);
   expect(result.html.match(/data-active-apply=/g)).toHaveLength(256);
 });
+
+it('keeps apply on the multiple select itself', () => {
+  const result = renderActive(calc + ':::select[Extras]{input=extras size=3 multiple apply="{y: sum(event.value)}"}\n::option[A]{value=1}\n:::');
+  expect(result.messages).toEqual([]);
+  const doc = new JSDOM(result.html).window.document;
+  expect(doc.querySelector('select[multiple][size="3"]')?.getAttribute('data-active-apply')).toBe('{y: sum(event.value)}');
+});

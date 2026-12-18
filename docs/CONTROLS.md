@@ -113,6 +113,36 @@ the value unchanged, so if the reader enters 5, Calc receives 5. Use `rate / 100
 in your formula when you need a fraction. `help` is always visible. All three
 attributes are plain text. Give the box a bracket label even when it has units.
 
+## Labelled calculator groups (#571)
+
+Use `:::controls[Title]` to put related fields and results in one native fieldset.
+For example, change the rental period or add a lock and the total updates.
+
+````markdown
+```calc
+input price = 20
+input days = 2 in 1..7
+input lock = 0
+total = (price + lock * 2) * days
+```
+
+:::controls[Bike rental]
+::checkbox[Add a lock for 2 USD per day]{input=lock}
+::edit[Daily rate (USD)]{input=price}
+::slider[Days]{input=days step=1}
+
+Total (USD): :value[total]{format=fixed:2}
+:::
+````
+
+- Supply a nonempty legend and 1–256 rows. No container attributes or nested containers.
+- Use standalone `::edit`, `::slider` or numeric `::checkbox` rows with visible labels.
+- Put each result in its own paragraph, separated by blank lines. Write a plain text label
+  (including any units) followed by one `:value[expression]`. Its native output has a
+  label and displays the default calculation even before mounting. It cannot be edited.
+- Load the matching runtime `style.css` for the border and responsive alignment.
+  Keep longer explanations and other Markdown outside the group.
+
 ## Choice controls
 
 ```markdown
@@ -125,6 +155,36 @@ attributes are plain text. Give the box a bracket label even when it has units.
 - 1–256 options. Values are unique, lie in the input's range, and include its calc default.
 - Inside an option label, `{{value}}` is that option's own number.
 - Radios and selects that share an input must offer the same values.
+
+### List boxes (#566)
+
+Add `size=3` to a select to request three visible rows. A single select still
+edits one number. For an array input, add the bare `multiple` flag.
+
+````markdown
+```calc
+input delivery = 10
+input extras = [5, 20]
+```
+
+:::select[Delivery]{input=delivery size=2}
+::option[Standard]{value=10}
+::option[Express]{value=25}
+:::
+
+:::select[Extras]{input=extras multiple size=3}
+::option[Tracking]{value=20}
+::option[Insurance]{value=10}
+::option[Gift wrap]{value=5}
+:::
+
+Total: :value[delivery + sum(extras)]
+````
+
+- `size` is optional and accepts a decimal integer from 1 to 256. With one row or no size, a single select is a dropdown. Without a size, a multiple select uses the browser's default height.
+- Multiple selects follow the checkbox group rules below. The selected values form a sorted array, possibly empty. A checkbox group and multiple select can edit the same array if they offer identical values.
+- Native selection gestures vary by device. On desktop, try Shift for a range or Ctrl (Command on macOS) to select separate options. Prefer checkbox groups for short lists, particularly on touchscreens.
+- Use matching renderer and runtime versions with #566 support. These attributes are unavailable in 0.33.0.
 
 ## Independent numeric checkboxes (#558)
 
@@ -147,7 +207,7 @@ input fees = 0
 Fees enabled (0 or 1): :value[fees]
 ````
 
-- Each control accepts only `input=`. Checked means 1, unchecked means 0. The declared default must be 0 or 1, and any declared range must allow both. For example, `input fees = 0.5` produces “checkbox default must be 0 or 1”.
+- Each control accepts `input=` and optional `apply=`. Checked means 1, unchecked means 0. The declared default must be 0 or 1, and any declared range must allow both. For example, `input fees = 0.5` produces “checkbox default must be 0 or 1”.
 - Use nonempty, visible bracket labels. Labels and legends support fixed `{{constant}}` expressions just like radio controls. Tab moves between boxes and Space toggles the focused box. Clicking the label works too.
 - `:::checkboxes` accepts a legend and 1–256 direct `::checkbox` children, with no attributes on the container. A misplaced leaf stays literal with a warning. For one array input use the singular container below.
 - Bind the same input more than once to keep the boxes synchronized. A radio or select peer must offer exactly 0 and 1. An edit box or slider must have range 0..1 and step 1, e.g. `:slider[Include fees]{input=fees min=0 max=1 step=1}`. Other settings remain independent.
@@ -166,9 +226,11 @@ Fees enabled (0 or 1): :value[fees]
 - 1–256 options. Values are unique constants within the input's range, and include every member of its calc default; those start checked. Defaults belong in calc, not on the group or an option.
 - Option values are identities, not just prices: if two options can cost the same, give them distinct values (such as 1, 2, 3) and look the prices up in calc, for example `sum(for x in extras do if x == 1 then 6 else if x == 2 then 3 else 0)`.
 - Several groups may share an input, in any order; they must offer the same values and stay in sync. While the document is mounted, only offered values are accepted, including from `session.set` and restored state.
-- Numeric controls (`:edit`, `:slider`, `:input`, radio, select) can't edit an array input, and a checkbox group can't edit a number input.
+- Numeric controls (`:edit`, `:slider`, `:input`, radio, single select) can't edit an array input, and a checkbox group can't edit a number input.
 
 ## Presets and linked controls (#563)
+
+Use matching 0.34.0+ packages. Put one `apply` on a button, an edit, a slider, a numeric checkbox or the parent of a radio, select or array checkbox group. An individual `::option` cannot have its own action.
 
 A button applies one Calc expression that returns a record. Its field names must be declared inputs in this document. The fields may hold numbers or numeric arrays, as required by the target inputs. Ordinary definitions and misspelled names are errors. Any invalid field rejects the whole change.
 
@@ -189,10 +251,28 @@ fn allocation(s) { {stocks: s, bonds: 100 - s} }
 The two sliders are independent inputs. Moving Stocks to 75 sets Bonds to 25. That update does not fire the Bonds action. Swap reads both original values before writing either.
 
 - Use one `apply` per control. To share logic, define a Calc function and call it from each control. Use `with` to replace existing fields and `with new` for disjoint additions. Neither operator changes its arguments.
-- A button reads the current state. On an edit, slider, radio, select or checkbox, all input names and formulas still refer to the last accepted state. Read the proposed number or array as `event.value`. Pass it explicitly to a function, e.g. `apply="allocation(event.value)"`. The triggering input receives the proposed value unless the record explicitly supplies a replacement for it. Buttons have no proposed value. A rejected action leaves the prior values in place.
+- A button reads the current state. On an edit, slider, radio, select or checkbox, all input names and formulas still refer to the last accepted state. Read the proposed number or array as `event.value`. Pass it explicitly to a function, e.g. `apply="allocation(event.value)"`. The triggering input receives the proposed value unless the record explicitly supplies a replacement for it. Buttons have no proposed value. A rejected action leaves the prior model values in place. A number being typed may remain visible with an error until corrected. Avoid a document name `event` if using the local event binding.
 - For a checkbox array, put the action on the whole group. A button can select or clear several options at once, for example `::button[Clear extras]{apply="{extras: []}"}`. Supply distinct allowed option values.
 - Loading a document, restoring a snapshot, resetting, changing an input through the host and receiving a change from another action do not fire actions. Disablement controls editing of a widget. Its underlying input can still be set by a preset.
 - Use an ordinary definition instead of an action for results that should always follow another value. A preset leaves its targets editable.
+
+In this example, selecting an item updates a second input with the difference in the number of selected items. The function sees the previous selection. The proposed array is passed explicitly.
+
+````markdown
+```calc
+input regions = [1]
+input change = 0
+fn countChange(next) { {change: len(next) - len(regions)} }
+```
+
+:::select[Regions]{input=regions multiple size=3 apply="countChange(event.value)"}
+::option[Americas]{value=1}
+::option[Europe]{value=2}
+::option[Asia]{value=3}
+:::
+
+Change in selection count: :value[change]
+````
 
 ## Conditions
 

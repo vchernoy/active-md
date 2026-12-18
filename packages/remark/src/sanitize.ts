@@ -46,7 +46,7 @@ export const activeSchema: Schema = {
     ul: [...(defaultSchema.attributes?.['ul'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), ['className', 'contains-task-list', 'active-chart-legend', 'active-bars-list', 'active-bars-key', 'active-line-key', 'active-marks-list', 'active-flow-steps', 'active-visually-hidden']],
     li: [['className', 'task-list-item', 'active-chart-item', 'active-flow-step', 'active-flow-on'], 'dataActiveSlice', 'dataActiveBar', 'dataActiveBarColor', 'dataActiveShow', 'dataActiveFlowOn', 'dataActivePoint', 'dataActiveFrom', 'dataActiveTo', 'dataActiveColor'],
     meter: ['min', 'max', 'low', 'high', 'optimum', 'value'],
-    select: [],
+    select: ['multiple', 'size'],
     option: ['value', 'selected'],
     input: [['disabled', true], ['type', 'checkbox', 'number', 'range', 'radio', 'text'], 'checked', 'value', 'min', 'max', 'step', 'inputMode', 'role', 'ariaValueNow', 'ariaValueMin', 'ariaValueMax', 'ariaValueText', 'aria-description', 'autoComplete', 'dataActiveFormat'],
     // Quiz Check (#48) and apply buttons (#563): plain buttons, disabled until the runtime mounts.

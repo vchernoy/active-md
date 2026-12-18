@@ -97,3 +97,30 @@ it('treats any nonzero result as disabled and limits the number of conditions', 
   const excessive = fixture(':edit{input=amount disabled=enabled} '.repeat(257));
   expect(excessive.messages.at(-1)?.message).toContain('too many disabled conditions');
 });
+
+it.each([':edit', '::slider'])('defers %s conditions while hidden and refreshes on reveal alone', kind => {
+  const { root, messages } = fixture([
+    '```calc', 'input divisor = 0 in 0..2', '```', '',
+    ':::when[enabled]', '', kind + '[Amount]{input=amount disabled="1 / divisor - 1"}', '', ':::',
+  ].join('\n'));
+  expect(messages).toEqual([]);
+  const input = root.querySelector('input')!;
+  const error = root.querySelector<HTMLElement>('[data-active-disabled-error]')!;
+  const live = mount(root);
+  expect(error.textContent).toBe('');
+  live.session.set('divisor', 1);
+  expect(input.disabled).toBe(true);
+  live.session.set('divisor', 0);
+  expect(error.textContent).toBe('');
+  live.session.set('enabled', 1);
+  expect(error.textContent).toContain('division by zero');
+  live.session.set('divisor', 1);
+  expect(input.disabled).toBe(false);
+  expect(error.textContent).toBe('');
+  live.session.set('enabled', 0);
+  live.session.set('divisor', 2);
+  expect(input.disabled).toBe(false);
+  live.session.set('enabled', 1);
+  expect(input.disabled).toBe(true);
+  live.destroy();
+});

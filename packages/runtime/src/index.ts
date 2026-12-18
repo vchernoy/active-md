@@ -284,7 +284,39 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     },
     conditionErrors: new Map([...doc.querySelectorAll<HTMLElement>('[data-active-when-error]')].map(el => [el.dataset.activeWhenError, el])),
   };
-  const documentScope = buildScope([doc], session, ctx, outsideQuizzes);
+  // Disabled state is a view. Keep hidden branches dormant until their enclosing conditions allow a reveal.
+  const controlViews: View[] = [];
+  for (const [name, inputs] of controls) for (const input of inputs) {
+    if (isSelect(input) || isRadioGroup(input) || input.dataset.activeDisabled === undefined) continue;
+    const compiled = session.compile(input.dataset.activeDisabled, 'disabled');
+    const error = input.closest('label')?.querySelector<HTMLElement>('[data-active-disabled-error]');
+    const initialError = error?.textContent ?? '';
+    const initiallyDisabled = input.disabled;
+    const hostDisabled = initiallyDisabled && input.dataset.activeDisabledDefault !== 'true';
+    const update = () => {
+      const result = compiled.evaluate();
+      input.disabled = hostDisabled || result.kind !== 'value' || result.value !== 0;
+      const box = boxes.get(input);
+      const value = session.get(name);
+      if (box && value?.kind === 'value') announceBox(input, value.value, box);
+      if (error) {
+        error.classList.toggle('active-error', result.kind === 'error');
+        error.hidden = result.kind !== 'error';
+        error.textContent = result.kind === 'error' ? `disabled: ${result.message}` : '';
+      }
+    };
+    controlViews.push({ el: input, deps: compiled.deps, update });
+    cleanups.push(() => {
+      input.disabled = initiallyDisabled;
+      if (error) {
+        error.classList.toggle('active-error', !!initialError);
+        error.hidden = !initialError;
+        error.textContent = initialError;
+      }
+    });
+  }
+
+  const documentScope = buildScope([doc], session, ctx, outsideQuizzes, controlViews);
   /** Quiz group scopes: their own sessions drive them, but document conditions can hide or show them. */
   const groupScopes: Scope[] = [];
   const refresh = (changed: ReadonlySet<string>, initial = false): void => {
@@ -496,38 +528,6 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // If no peer was accepted, retain the edit and explain the unchanged model.
   for (const { name, input, apply } of restorable) {
     if (!initialAccepted.has(name) && !adopted.has(name) && Number.isNaN(controlValue(input))) apply();
-  }
-
-  // Bind after both host and browser restoration. A disabled control remains a normal model input.
-  for (const { input, name } of restorable) {
-    if (isSelect(input) || isRadioGroup(input) || input.dataset.activeDisabled === undefined) continue;
-    const compiled = session.compile(input.dataset.activeDisabled, 'disabled');
-    const error = input.closest('label')?.querySelector<HTMLElement>('[data-active-disabled-error]');
-    const initialError = error?.textContent ?? '';
-    const initiallyDisabled = input.disabled;
-    const hostDisabled = initiallyDisabled && input.dataset.activeDisabledDefault !== 'true';
-    const update = () => {
-      const result = compiled.evaluate();
-      input.disabled = hostDisabled || result.kind !== 'value' || result.value !== 0;
-      const box = boxes.get(input);
-      const value = session.get(name);
-      if (box && value?.kind === 'value') announceBox(input, value.value, box);
-      if (error) {
-        error.classList.toggle('active-error', result.kind === 'error');
-        error.hidden = result.kind !== 'error';
-        error.textContent = result.kind === 'error' ? `disabled: ${result.message}` : '';
-      }
-    };
-    update();
-    cleanups.push(session.subscribe(changed => { if (intersects(compiled.deps, changed)) update(); }));
-    cleanups.push(() => {
-      input.disabled = initiallyDisabled;
-      if (error) {
-        error.classList.toggle('active-error', !!initialError);
-        error.hidden = !initialError;
-        error.textContent = initialError;
-      }
-    });
   }
 
   const quizzes = plan ? mountQuizzes(plan, {
@@ -844,7 +844,7 @@ type Scope = {
  * Build the views and conditions found under `roots` (elements for which `include` holds), bound to `session`.
  * The document scope excludes elements inside mounted quiz questions; each quiz group builds its own.
  */
-function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeContext, include: (el: HTMLElement) => boolean): Scope {
+function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeContext, include: (el: HTMLElement) => boolean, controlViews: View[] = []): Scope {
   const all = <T extends HTMLElement>(selector: string): T[] => roots.flatMap(root => [...root.querySelectorAll<T>(selector)]).filter(include);
   const views: View[] = [];
   // Views: <output data-active-value="expr" data-active-format="…" data-active-good="cond" data-active-bad="cond">
@@ -1294,6 +1294,8 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
   const conditions = all<HTMLElement>('[data-active-when]').map(el => ({ el, compiled: session.compile(el.dataset.activeWhen ?? '', 'when') }));
   const wasVisible = new WeakMap<HTMLElement, boolean>();
   for (const v of views) wasVisible.set(v.el, !v.el.closest('[data-active-when][hidden]'));
+  // Always initialize a control's live disabled state on first visibility, including at mount.
+  views.push(...controlViews);
   const refresh = (changed: ReadonlySet<string>, initial = false): void => {
     for (const { el, compiled } of conditions) {
       const parent = el.parentElement?.closest('[data-active-when]');

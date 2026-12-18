@@ -66,6 +66,9 @@ $$ … {{expr | fmt?}} … $$
 - Several controls may edit one input; they stay in sync and must agree on the range.
 - Legacy, still supported: `:input[inputname]{widget=number|slider? min=constexpr? max=constexpr? step=constexpr? label=text? format=fmt?}`. `format` formats a slider's readout, as on `:slider` (#144); on a number box it is an error (use `:edit{format=…}`).
 
+> The `disabled`, `prefix`, `suffix` and `help` attributes landed on `main` after
+> 0.33.0. The npm packages at 0.33.0 do not support them.
+
 ### Disabling a numeric control
 
 Use `disabled` on an inline or standalone edit or slider. The Calc expression

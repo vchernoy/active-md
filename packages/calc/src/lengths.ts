@@ -555,6 +555,17 @@ export class LengthAnalysis {
     return { ...cx, env: new Map(cx.env).set(key, known(narrowed)) };
   }
 
+  /** For `xs[len(xs) - k]` with a whole constant k ≥ 1 and the same array name on both sides: k. */
+  private fromEnd(e: Extract<Expr, { kind: 'index' }>, cx: Cx): number | undefined {
+    const i = e.index;
+    if (i.kind !== 'bin' || i.op !== '-' || i.left.kind !== 'call' || i.left.target || i.left.fn !== 'len' || i.left.args.length !== 1) return undefined;
+    const arg = i.left.args[0]!;
+    const named = (x: Expr) => (x.kind === 'ref' || x.kind === 'arrayRef') && !x.name.startsWith('#');
+    if (!named(arg) || !named(e.of) || (arg as { name: string }).name !== (e.of as { name: string }).name) return undefined;
+    const k = this.av(i.right, cx);
+    return isPoint(k) && Number.isInteger(k.lo) && k.lo >= 1 ? k.lo : undefined;
+  }
+
   /** CALC-NESTED "Checks" for `xs[i]`: an error when it is always outside, a warning when it can be. Returns whether it is always inside. */
   private checkIndex(e: Extract<Expr, { kind: 'index' }>, len: Len, i: Num, cx: Cx): boolean {
     const inside = i.lo >= 0 && i.hi <= len.min - 1;
@@ -567,6 +578,13 @@ export class LengthAnalysis {
     else if (i.hi < 0 || i.lo > len.max - 1) {
       message = len.max === 0 ? `${at} is always outside ${name}, which is always empty`
         : `${at} is always outside ${name}: the index is ${rangeText(i.lo, i.hi)}, and ${name} has ${lenText(len)}`;
+    } else if (!inside && len.exact && this.fromEnd(e, cx) !== undefined) {
+      // `xs[len(xs) - k]`: the index follows the length, so it is outside exactly when xs has fewer than k elements.
+      const k = this.fromEnd(e, cx)!;
+      if (len.min < k && disjoint(union(len.deps, namesIn(e.of)), cx.guards)) {
+        severity = 'warning';
+        message = `${at} can be outside ${name}: ${name} has ${lenText(len)}, so ${k === 1 ? `the index is -1 when ${name} is empty` : `the index is negative when ${name} has fewer than ${k} elements`}`;
+      }
     } else if (!inside && i.exact && len.exact && disjoint(i.deps, len.deps)) {
       const touched = union(union(i.deps, len.deps), union(namesIn(e.index), namesIn(e.of)));
       if (disjoint(touched, cx.guards)) {

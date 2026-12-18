@@ -208,3 +208,69 @@ describe('index checks', () => {
     expect(messages('input picks = [1] in 1..9\nv = picks[0]\nw = picks[300]')).toEqual([]);
   });
 });
+
+describe('len folding never changes a result', () => {
+  it('keeps the index check of a record read through its field (review P1)', () => {
+    const p = program('input d = 1 in 0..2\nrows = [{ a: [d] }]\nn = len(rows[2].a)');
+    expect(p.diagnostics.map(d => d.message)).toEqual(['rows[2] is always outside rows: the index is 2, and rows has 1 element (indexes 0 to 0)']);
+    expect(createSession(p).get('n')).toMatchObject({ kind: 'error', message: 'index 2 is outside the array: it has 1 element, indexes 0 to 0' });
+  });
+
+  it('does not decide a condition by cancelling floating-point arithmetic (review P1)', () => {
+    const s = createSession(program('input a = 0.2 in 0..1\nxs = if a + 0.1 - a == 0.1 then [a] else [a, a]\nn = len(xs)'));
+    expect(s.get('n')).toEqual({ kind: 'value', value: 2 });
+    // range ends related through an input are not cancelled for folding either; rows= still sees 5.
+    const r = createSession(program('input n = 5 in 1..200\nxs = range(n, n + 4)\nk = len(xs)'));
+    expect(r.lengthOf('xs')).toEqual({ min: 5, max: 5 });
+    r.set('n', 2.5);
+    expect(r.get('k')).toMatchObject({ kind: 'error', message: 'range needs whole numbers, got 2.5 and 6.5' });
+  });
+
+  it('agrees with an unfolded count on random programs and inputs', () => {
+    let seed = 12345;
+    const rand = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    const pick = <T,>(xs: readonly T[]): T => xs[rand(xs.length)]!;
+    const numberExpr = (depth: number): string => depth <= 0 ? pick(['a', 'd', '1', '0.1', '2'])
+      : pick([() => 'a + 0.1 - a', () => '1 / d', () => `${numberExpr(depth - 1)} * 2`, () => `len(${arrayExpr(depth - 1)})`, () => numberExpr(0), () => `${numberExpr(depth - 1)} + ${numberExpr(depth - 1)}`])();
+    const arrayExpr = (depth: number): string => depth <= 0 ? pick(['[a, 1]', '[d]', 'range(0, a)', 'range(1, 3)', '[]', 'pair(d)'])
+      : pick([
+        () => `[${numberExpr(depth - 1)}, ${numberExpr(depth - 1)}]`,
+        () => `for x in ${arrayExpr(depth - 1)} do x + ${numberExpr(depth - 1)}`,
+        () => `for x in ${arrayExpr(depth - 1)} if x > ${numberExpr(depth - 1)} then x`,
+        () => `if ${numberExpr(depth - 1)} > 1 then ${arrayExpr(depth - 1)} else ${arrayExpr(depth - 1)}`,
+        () => `if a + 0.1 - a == 0.1 then [a] else [a, a]`,
+        () => `[{ v: ${arrayExpr(depth - 1)} }, { v: ${arrayExpr(depth - 1)} }][${pick(['0', '1', '2', 'a'])}].v`,
+        () => `{ t = ${arrayExpr(depth - 1)}; t }`,
+        () => `pair(${numberExpr(depth - 1)})`,
+        () => `range(0, len(${arrayExpr(depth - 1)}))`,
+      ])();
+    let checked = 0;
+    for (let n = 0; n < 300; n++) {
+      const xs = arrayExpr(2 + rand(2));
+      const p = program(`input a = 1 in 0..3\ninput d = 1 in 0..2\nfn pair(x) [x, x + 1]\nxs = ${xs}\nn = len(xs)\nm = sum(for z in xs do 1)`);
+      if (p.diagnostics.some(d => d.severity === 'error' && !/outside|whole number/.test(d.message))) continue;
+      const s = createSession(p);
+      for (const [a, d] of [[1, 1], [0, 0], [3, 2], [0.5, 0.2], [2.5, 1], [0.2, 0]] as const) {
+        s.set('a', a);
+        s.set('d', d);
+        const folded = s.get('n'), counted = s.get('m');
+        expect(folded?.kind, `${xs} at a=${a}, d=${d}`).toBe(counted?.kind);
+        if (folded?.kind === 'value' && counted?.kind === 'value') expect(folded.value, `${xs} at a=${a}, d=${d}`).toBe(counted.value);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(600);
+  });
+});
+
+describe('open items', () => {
+  it('warns about xs[len(xs) - 1] when xs can be empty', () => {
+    expect(messages('input n = 3 in 0..5\nxs = range(1, n)\nv = xs[len(xs) - 1]')).toEqual([['warning', 'xs[len(xs) - 1] can be outside xs: xs has 0 to 5 elements, so the index is -1 when xs is empty']]);
+    expect(messages('input n = 3 in 0..5\nxs = range(1, n)\nv = if len(xs) > 0 then xs[len(xs) - 1] else 0')).toEqual([]);
+    expect(messages('input n = 3 in 1..5\nxs = range(1, n)\nv = xs[len(xs) - 1]')).toEqual([]);
+  });
+
+  it('says nothing yet about mean, min or max of an array that can be empty (a planned "can be empty" warning)', () => {
+    expect(messages('input a = 1 in 0..5\nstarts = range(a, 3)\nm = mean(starts) + min(starts) + max(starts)')).toEqual([]);
+  });
+});

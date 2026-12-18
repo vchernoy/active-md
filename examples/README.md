@@ -60,6 +60,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Readable edit and slider controls](readable-controls.md) | Accessible names, inline and standalone controls, and the legacy `:input` spelling | 0.18.2 (`format=fixed:2` box) |
 | [Delivery select](select-control.md) | A numeric select list synchronized with a number box | 0.10.0 (option labels) |
 | [Delivery radio](radio-control.md) | Radio options with named constants and `{{value}}` labels | 0.10.0 (option labels) |
+| [Bike rental with independent checkboxes](numeric-checkboxes.md) | One inline discount and two grouped extras, each with its own 0/1 input | 0.33.0 (numeric checkboxes) |
 | [Extras for an order](order-extras.md) | A checkbox group bound to one array input; the count, sum, a membership test and the most expensive extra follow the chosen boxes | Unreleased (checkbox groups) |
 | [Portfolio split](portfolio-split.md) | A slider without its own number (`output=none`); the author formats the values, and a pie of the whole portfolio | 0.16.0 (`pct`, `share=`) |
 | [Generous container fences](generous-fences.md) | Conditions combined with `and`, and a callout inside a longer outer fence | 0.6.0 |

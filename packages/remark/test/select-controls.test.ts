@@ -106,7 +106,7 @@ it('enforces explicit array binding, shared domains and defaults', () => {
 });
 
 it('applies array quiz restrictions before pruning hidden multiple selects', () => {
-  const question = ':::::when[0]\n::::question{type=number}\n' + list + '\n:answer[1]\n::::\n:::::\n\n::quiz-submit[Check]\n';
+  const question = ':::::when[0]\n::::question{type=number}\n' + list + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n:::::\n';
   const result = renderActive(arrays + question, { quizManifest: true });
   expect(result.messages[0]).toMatchObject({ line: 7, column: 1, message: expect.stringContaining('quiz question:') });
   expect(result.quiz).toBeUndefined();

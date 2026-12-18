@@ -22,13 +22,13 @@ export type Session = {
   inputValues(): ReadonlyMap<string, number>;
   /**
    * Current value of every input: the numeric inputs in declaration order, then the array inputs (#86) in
-   * declaration order, each as its canonical value, a frozen array of distinct numbers in ascending order.
+   * declaration order, each as a frozen array preserving order and repetitions unless the host binds it.
    * Whole record inputs follow the arrays as deeply frozen snapshots. A new map each call.
    */
   allInputValues(): ReadonlyMap<string, InputValue>;
   /**
    * Set an input. Returns an error message (and changes nothing) if the value is rejected. An array
-   * input (#86) takes an array of distinct finite numbers in any order and stores its canonical form;
+   * input (#86) takes an ordered array of finite numbers, including repeats;
    * a number for an array input, or an array for a numeric one, is rejected. Supply all
    * fields of a record input together. Individual dotted writes are rejected.
    */
@@ -342,7 +342,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         const next = canonicalInputArray(input, value);
         if (typeof next === 'string') return next;
         const current = arrays.get(name)!;
-        // The same members in another order are no change (#86).
+        // Reordering a sequence is a change (#578).
         if (sameMembers(current, next)) return undefined;
         if (arrayMembers - current.length + next.length > MAX_ARRAY_INPUT_TOTAL) return `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} values in one document`;
         arrayMembers += next.length - current.length;

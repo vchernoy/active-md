@@ -4,7 +4,7 @@ import { checkLengths } from './lengths.js';
 import { Budget, evaluateExpr } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayType, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { arrayExtras, arrayType, asNumber, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
@@ -926,23 +926,23 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
   }
 }
 
-/**
- * The canonical default of an array input (#86): its members sorted ascending, -0 as 0, frozen.
- * A repeated member or one outside the range is an error at that member. `values` are the resolved
- * members, undefined where one isn't a constant (already reported).
- */
-function arrayInputDefault(members: readonly Expr[], values: readonly (number | undefined)[], range: { min: number; max: number } | undefined, problems: Diagnostic[]): readonly number[] | undefined {
-  const seen = new Set<number>();
+/** Preserve member order and repetitions unless the host explicitly binds this input. */
+function arrayInputDefault(members: readonly Expr[], values: readonly (number | undefined)[], range: { min: number; max: number } | undefined, problems: Diagnostic[], normalize?: ArrayNormalizer): readonly number[] | undefined {
+  const out: number[] = [];
   members.forEach((member, i) => {
     const v = values[i];
     if (v === undefined) return;
     const value = v === 0 ? 0 : v;
-    if (seen.has(value)) problems.push({ severity: 'error', span: member.span, message: `the default has ${value} more than once; an array input holds distinct values` });
-    else if (range && (value < range.min || value > range.max)) problems.push({ severity: 'error', span: member.span, message: `the default member ${value} is outside ${range.min}..${range.max}` });
-    seen.add(value);
+    if (range && (value < range.min || value > range.max)) problems.push({ severity: 'error', span: member.span, message: `the default member ${value} is outside ${range.min}..${range.max}` });
+    out.push(value);
   });
-  if (problems.length || values.some(v => v === undefined)) return undefined;
-  return Object.freeze([...seen].sort((a, b) => a - b));
+  if (problems.length || out.length !== members.length) return undefined;
+  const problem = normalize?.(out);
+  if (problem) {
+    problems.push({ severity: 'error', span: members[problem.index]!.span, message: problem.message });
+    return undefined;
+  }
+  return Object.freeze(out);
 }
 
 /**
@@ -1265,7 +1265,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
  * `line` (optional): the document line where a block's text starts, so an error inside a function
  * names the document line of its call (#286). Without it, lines count from 1 in each block.
  */
-export function parse(blocks: readonly { id: string; text: string; line?: number }[], limits: Limits = DEFAULT_LIMITS): Program {
+export function parse(blocks: readonly { id: string; text: string; line?: number }[], limits: Limits = DEFAULT_LIMITS, bindings?: ReadonlyMap<string, ArrayNormalizer>): Program {
   const diagnostics: Diagnostic[] = [];
   // A source block can occur in several flattened field definitions. Uses in any copy count,
   // including scope-only copies that retain discarded fields for validation (#325).
@@ -1455,7 +1455,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       const range = r.range && lo !== undefined && hi !== undefined ? { min: lo, max: hi } : undefined;
       if (range && range.min > range.max) problems.push({ severity: 'error', span: r.range!.min.span, message: `the range ${range.min}..${range.max} is empty` });
       if (members && r.cell) {
-        const chosen = problems.length ? undefined : arrayInputDefault(members, values.slice(0, members.length), range, problems);
+        const normalize = bindings?.get(r.name);
+        const chosen = problems.length ? undefined : arrayInputDefault(members, values.slice(0, members.length), range, problems, normalize);
         if (chosen && arrayInputMembers + chosen.length > MAX_ARRAY_INPUT_TOTAL)
           problems.push({ severity: 'error', span: r.default.span, message: `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} members in one document` });
         names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
@@ -1470,7 +1471,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         const read: Expr = { kind: 'ref', name: r.name, span: r.nameSpan };
         arrays.set(r.name, read);
         r.cell.expr = read;
-        arrayInputs.push({ name: r.name, default: chosen, ...(range ? { range } : {}), span: r.span });
+        arrayInputs.push({ name: r.name, default: chosen, ...(normalize ? { normalize } : {}), ...(range ? { range } : {}), span: r.span });
         continue;
       }
       if (def !== undefined && range && (def < range.min || def > range.max)) problems.push({ severity: 'error', span: r.nameSpan, message: `the default ${def} is outside ${range.min}..${range.max}` });

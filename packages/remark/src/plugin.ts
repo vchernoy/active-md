@@ -1,3 +1,4 @@
+import { normalizeSelection } from './selection.js';
 import { captureQuizManifest, type QuizManifest } from './quiz-manifest.js';
 import { validateQuizGroups } from './quiz-groups.js';
 import { renderQuizNode } from './quiz-render.js';
@@ -36,7 +37,7 @@ export type ActiveOptions = {
 export type CalcBlock = { id: string; text: string; line?: number };
 
 /** What the plugin leaves on `file.data.active`. */
-export type ActiveData = { blocks: CalcBlock[]; program: Program; quiz?: QuizManifest };
+export type ActiveData = { blocks: CalcBlock[]; program: Program; quiz?: QuizManifest; selections?: readonly string[] };
 
 declare module 'vfile' {
   interface DataMap { active: ActiveData }
@@ -120,9 +121,18 @@ export function remarkActive(options: ActiveOptions = {}) {
       return index;
     });
 
-    const program = parse(blocks, options.limits);
+    // A selection binding applies before the first formula, even if its control occurs later.
+    const bindings = new Map<string, typeof normalizeSelection>();
+    for (const node of controlNodes) {
+      if (node.type === 'containerDirective' && (node.name === 'checkbox' || (node.name === 'select' && node.attributes?.multiple !== undefined))) {
+        bindings.set(controlName(node), normalizeSelection);
+      }
+    }
+    const program = parse(blocks, options.limits, bindings);
     const session = createSession(program, options.limits);
-    file.data.active = { blocks, program };
+    // Keep invalid selection defaults invalid on mount even when no control was rendered.
+    const selections = [...bindings.keys()].filter(name => program.names.get(name)?.kind === 'array');
+    file.data.active = { blocks, program, ...(selections.length ? { selections } : {}) };
     const report = (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => {
       const m = file.message(d.message, place ? { place } : undefined);
       m.source = 'active-md';

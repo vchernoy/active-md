@@ -618,9 +618,9 @@ export function checkInputValue(program: Program, name: string, value: InputValu
 
 /**
  * @internal The canonical value of an array input (#86) for an untrusted host value: a new frozen array
- * of its members in ascending order, with -0 as 0, or why it is rejected. Only `Array.isArray`, `length`
+ * in supplied order unless a host binding says otherwise, with -0 as 0, or why it is rejected. Only `Array.isArray`, `length`
  * and indexing are used, never the value's own methods, and the length is checked before any member is
- * read. A member that is not a finite number (a hole included), a repeated member, one outside the
+ * read. A member that is not a finite number (a hole included), one outside the
  * range, or too many members rejects the whole value; nothing is silently dropped.
  */
 export function canonicalInputArray(input: ArrayInput, value: unknown): readonly number[] | string {
@@ -639,8 +639,8 @@ export function canonicalInputArray(input: ArrayInput, value: unknown): readonly
   } catch {
     return malformed;
   }
-  out.sort((a, b) => a - b);
-  for (let i = 1; i < out.length; i++) if (out[i] === out[i - 1]) return `${out[i]} is chosen more than once`;
+  const problem = input.normalize?.(out);
+  if (problem) return problem.message;
   const range = input.range;
   if (range) for (const v of out) if (v < range.min || v > range.max) return `choose values from ${range.min} to ${range.max}`;
   return Object.freeze(out);
@@ -674,7 +674,7 @@ export function canonicalArrayInputs(program: Program, values: ReadonlyMap<strin
   return accepted;
 }
 
-/** Whether two canonical arrays have the same members. */
+/** Whether two arrays have the same values in the same order. */
 export function sameMembers(a: readonly number[], b: readonly number[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;

@@ -144,11 +144,18 @@ export type Definition =
 
 /**
  * An input whose value is an array of numbers (#86), declared `input extras = [10] in 0..100`. Its value is
- * always canonical: distinct finite numbers in ascending order, -0 written as 0, frozen. `range`, when
+ * an ordered sequence of finite numbers with repeats allowed, -0 written as 0, frozen. `range`, when
  * given, bounds every member. It is not a `Definition`: `Program.inputs` and `session.inputValues()`
  * stay numeric; session.get returns an ArrayResult (#406).
  */
-export type ArrayInput = { name: string; default: readonly number[]; range?: Range; span: Span };
+export type ArrayInput = { name: string; default: readonly number[]; range?: Range; span: Span; normalize?: ArrayNormalizer };
+
+/**
+ * Optional host binding rule (#578). Receives a private, bounded copy of finite members.
+ * A trusted rule may only reorder them or report the original index of an invalid member.
+ * The rule must be pure and deterministic. Documents cannot supply code.
+ */
+export type ArrayNormalizer = (items: number[]) => { index: number; message: string } | undefined;
 
 /** Record input defaults have a fixed shape with finite numeric leaves (#578). */
 export type InputRecord = { readonly [field: string]: number | InputRecord };

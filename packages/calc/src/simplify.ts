@@ -1,5 +1,6 @@
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { Budget, evaluateExpr } from './evaluate.js';
+import { LengthAnalysis, type World } from './lengths.js';
 import { DEFAULT_LIMITS, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 type Fact = { value?: number; range?: Range };
@@ -251,6 +252,16 @@ function fieldsRead(e: Expr, name: string): Set<string> | undefined {
   return walk(e) ? out : undefined;
 }
 
+/** What the length analysis knows of document names while simplifying: proven constants and input ranges. */
+function lengthWorld(known: ReadonlyMap<string, Fact>, names: Program['names']): World {
+  return {
+    input: name => { const f = known.get(name); return f?.range && f.value === undefined ? { range: f.range } : undefined; },
+    value: name => known.get(name)?.value,
+    array: () => undefined,
+    arrayInput: name => (names.get(name)?.kind === 'array' ? {} : undefined),
+  };
+}
+
 /** Block locals in scope: a proven value, or null for a live local. */
 type Locals = ReadonlyMap<string, number | null>;
 
@@ -378,7 +389,15 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       // A call with free names, or whose cost isn't known yet (a comparison that may be of records, #327),
       // gets a copy of the function with its constant arguments put in.
       if (references(next).size || !Number.isFinite(cost(next))) next = specialise(e, fn, args) ?? next;
-    } else if (e.kind === 'call') next = { ...e, args: e.args.map(a => visit(a, scope)) };
+    } else if (e.kind === 'call') {
+      next = { ...e, args: e.args.map(a => visit(a, scope)) };
+      // len(xs) of an array whose length is known and whose making can't fail is that number (CALC-NESTED
+      // "Lengths"), even when its elements read inputs; a closed one folds below anyway.
+      if (e.fn === 'len' && next.kind === 'call' && next.args.length === 1 && references(next).size) {
+        const n = new LengthAnalysis(lengthWorld(known, names), { budget: 2_000, opaque: scope.keys() }).constantLength(next.args[0]!);
+        if (n !== undefined) return literal(next, n);
+      }
+    }
     // A record value (#316) is never folded: only numbers are.
     else if (e.kind === 'record') return { ...e, fields: e.fields.map(f => ({ ...f, expr: visit(f.expr, scope) })) };
     else if (e.kind === 'with') return { ...e, base: visit(e.base, scope), rec: visit(e.rec, scope) };

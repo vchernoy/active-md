@@ -11,9 +11,9 @@ const num = (value: number) => ({ kind: 'value', value });
 const get = (p: Program, name: string) => createSession(p).get(name);
 const errors = (p: Program) => p.diagnostics.filter(d => d.severity === 'error');
 /** Evaluate `v = <text>` after `prelude`, expecting no diagnostics. */
-function v(text: string, prelude = ''): unknown {
+function v(text: string, prelude = '', messages: readonly string[] = []): unknown {
   const p = program(`${prelude}${prelude ? '\n' : ''}v = ${text}`);
-  expect(p.diagnostics, text).toEqual([]);
+  expect(p.diagnostics.map(d => d.message), text).toEqual(messages);
   return get(p, 'v');
 }
 /** The error of `text` and its position. */
@@ -274,13 +274,15 @@ describe('arrays: indexing from 0 (#406)', () => {
 
   it('follows an input index, and reports one out of range or not whole where it is', () => {
     const p = program(`input k = 1 in 0..5\n${prices}\nv = prices[k]`);
-    expect(p.diagnostics).toEqual([]);
+    // The length analysis (CALC-NESTED "Checks") warns before anything runs.
+    expect(p.diagnostics.map(d => [d.severity, d.message])).toEqual([['warning', 'prices[k] can be outside prices: the index is 0 to 5, and prices has 3 elements (indexes 0 to 2)']]);
     const s = createSession(p);
     expect(s.get('v')).toEqual(num(30));
     s.set('k', 3);
     expect(s.get('v')).toEqual({ kind: 'error', message: 'index 3 is outside the array: it has 3 elements, indexes 0 to 2', span: expect.objectContaining({ line: 3, column: 12 }) });
-    expect(v('[1, 2][1.5]')).toMatchObject({ kind: 'error', message: 'an index must be a whole number, got 1.5', span: { line: 1, column: 12 } });
-    expect(v('[1][-1]')).toMatchObject({ kind: 'error', message: 'index -1 is outside the array: it has 1 element, indexes 0 to 0' });
+    expect(program('v = [1, 2][1.5]').diagnostics.map(d => d.message)).toEqual(['the index 1.5 never reads an element: an index must be a whole number']);
+    expect(v('[1, 2][1.5]', '', ['the index 1.5 never reads an element: an index must be a whole number'])).toMatchObject({ kind: 'error', message: 'an index must be a whole number, got 1.5', span: { line: 1, column: 12 } });
+    expect(v('[1][-1]', '', ['this index is always outside the array: the index is -1, and the array has 1 element (indexes 0 to 0)'])).toMatchObject({ kind: 'error', message: 'index -1 is outside the array: it has 1 element, indexes 0 to 0' });
     expect(v('(for x in [1] if x > 5 then x)[0]')).toMatchObject({ kind: 'error', message: 'index 0 is outside the array: it is empty' });
   });
 

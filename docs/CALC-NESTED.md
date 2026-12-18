@@ -145,12 +145,67 @@ The analysis carries, beside each array's type, the set of lengths it can have:
 Sets are kept as a short list of values or as an interval; past 16 values a list becomes its
 interval, so the analysis stays cheap.
 
-### What is built: lengths for `rows=` (unreleased)
+### What is built (unreleased)
 
-Only the part `rows=` needs is built (`CompiledRows.rowsLength()` in calc, `packages/calc/src/lengths.ts`):
-the smallest and largest length of a table's or chart's `rows` array, as one interval (no lists of
-values), over every input in its declared range. It is used for two render warnings at the control,
-and for nothing else:
+The analysis is in `packages/calc/src/lengths.ts`. It evaluates a program abstractly, before
+anything runs: a number is an interval (with its exact affine form in the inputs when it has one,
+so `range(n, n + 4)` always has 5 elements), an array is the interval of its lengths (as one
+interval: no lists of values) and the union of its elements, and a record holds its fields, lazy
+as in evaluation. Every array-valued expression in a program gets a length, not only `rows=`.
+
+What it follows:
+
+- literals (their element count, and each element's own length for arrays of arrays);
+  `range(a, b)` whose ends are constants, inputs with a declared range, or sums, differences,
+  constant multiples, `min`/`max`/`floor`/`ceil`/`round` of those;
+- `for` over a bounded source: the source's lengths, or from 0 with a filter or a left-out element;
+  `scan` over a bounded source; the `for` name is an element of the source (`for i in range(0, 4)`
+  gives `i` from 0 to 4);
+- `if`: a condition the analysis decides (constants, comparisons whose intervals don't overlap,
+  even through names) picks its branch; otherwise the union of the branches;
+- blocks and their locals, document names, record fields (`b.rates`, `rows[i].a`, a field of a
+  function result), array elements (`g[1]` of an array of arrays), and **function results**: the
+  body is analysed at each call with the arguments' values, lazily as evaluation reads them (calc
+  has no recursion; a guard stops it anyway, and the analysis has a step budget);
+- array inputs: from 0 to `MAX_ARRAY_INPUT_LENGTH` (256) members. Their options are a checkbox
+  group's, which calc doesn't see, so this bound is used only for checks that can't be wrong
+  with it, not for warnings.
+
+`Session.lengthOf(name)` gives the interval of any array name (a document array, a record's
+array field such as `b.rates`, an array input), with `element` for the elements of an array of
+arrays: `g = [[1, 2], range(1, k)]` with `input k = 4 in 2..4` has `{ min: 2, max: 2, element: { min: 2,
+max: 4 } }`. `CompiledRows.rowsLength()` and `possibleLength` use the same analysis; for
+`rows=` an array input still gives no bound.
+
+**`len(xs)` folds** to a constant when the length is known (smallest = largest) and making `xs`
+can't fail (its elements are numbers the analysis proves finite, inputs, constants, records,
+whose fields are lazy, or such arrays). `xs = [a, a + 1, 3]` makes `len(xs)` 3 even with an
+input `a`, so `range(0, len(xs))` is bounded and an option `value=` or a `limit=` of `len(xs)` is
+a constant. `len([1 / d])` doesn't fold: with `d = 0` it is the division error, as before.
+
+**Index checks** (positioned diagnostics, see "Checks"): for `xs[i]` with a known length,
+
+- an index outside every possible length is an **error**: `xs[1] is always outside xs: the index is
+  1, and xs has 1 element (indexes 0 to 0)`; an index that is never whole: `xs[0.5] never reads an
+  element: an index must be a whole number`; inside a function, at the call that causes it: `in
+  at(…): a[i] is always outside a: the index is 5, and a has 2 elements (indexes 0 to 1)`;
+- an index that is outside for some inputs is a **warning** (a render warning in documents): `xs[1]
+  can be outside xs: the index is 1, and xs has 1 to 2 elements`. It is given only when both ends
+  of the index and of the length are reached for some inputs, the index and the length don't depend
+  on the same input (`xs[n - 1]` with `xs = range(1, n)` is never warned about), and no condition
+  the index is under reads what the index or the array reads. So a guarded index is never warned
+  about, whatever the guard;
+- evaluation is unchanged: such an index is still an error value at run time, for the inputs
+  where it is outside.
+
+**Narrowing:** `len(xs)` compared with a constant (`>`, `>=`, `<`, `<=`, `==`, `!=`, either side),
+`not`, and `and`/`or` of such tests narrow the length in the branch they guard, in the right side
+of `and`/`or`, and in a `for` body after its filter. `if len(xs) > 2 then xs[2] else 0` gives
+nothing; a branch the tests rule out is not analysed (`if len(xs) > 5 then xs[5]` with at most 3
+elements is no error). Other guards (`if i < len(xs) then xs[i]`) don't narrow; they only silence
+the warning, as above.
+
+It is still used for the two `rows=` render warnings at the control:
 
 - **`rows` is always empty** (largest length 0): "rows is always an empty array, so nothing is
   shown" (or "so only the from row is shown").
@@ -160,24 +215,14 @@ and for nothing else:
   earlier, so nothing is said before render; at render, rows cut at `limit` with `until` still
   false give the note and the warning, as with `next`.
 
-What it follows:
-
-- literals (their element count); `range(a, b)` whose ends are constants, inputs with a declared
-  range, or sums, differences, constant multiples, `min`/`max`/`floor`/`ceil`/`round` of those;
-  ends that are affine in the same inputs are subtracted exactly, so `range(n, n + 4)` always has 5
-  elements;
-- `for` over a bounded source: the source's lengths, or from 0 with a filter or a left-out element;
-  `scan` over a bounded source;
-- `if`: a condition that folds (constants and comparisons of constants, even through names) picks
-  its branch; otherwise the union of the branches;
-- blocks (their result), and array names (their definition).
-
-What is **not** built: lengths through function results, array elements, record fields and array
-inputs (whose members are the options of a checkbox group, which calc doesn't see); inputs without
-a range; `/`, `^` and other operators in a range end (all give no bound, so no warning); lists of
-possible values; narrowing by guards; the index checks of "Checks" (errors and warnings for
-`xs[i]`); folding `len(xs)` of a known length; and the evaluation shortcuts (index checks skipped,
-arrays made at their final size, cost estimates from the largest length).
+What is **not** built: inputs without a range; `/`, `^`, `%` and other operators in a range end
+or an index (no bound, so no check); lists of possible values (only intervals, so an element of a
+ragged literal has the union of the lengths: `[[1, 2], [3]][1][1]` is not found); the option count
+of a checkbox group (the remark side knows it, calc doesn't); the "when" of a warning (which input
+values make it fail); `fold` and `scan` states (unknown inside the body); index checks in host
+expressions (`:value`, `{{…}}`, `rows=`), which are compiled apart from the program; the length
+warnings for `==`/`in` beyond what they did before; and the evaluation shortcuts (index checks
+skipped, arrays made at their final size, cost estimates from the largest length).
 
 ### Checks
 

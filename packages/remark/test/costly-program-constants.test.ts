@@ -8,7 +8,7 @@ import { renderActive } from '../src/index.js';
 // definition must still resolve to it.
 const model = `\`\`\`calc
 Single = 1
-input filing = 1 in 1..4
+input filing = 1 in 1..2
 input income = 90000 in 0..2000000
 single = { deduction: 16100, rates: [10, 12, 22, 24, 32, 35, 37], starts: [0, 12400, 50400, 105700, 201775, 256225, 640600, 1e20] }
 joint = { deduction: 32200, rates: [10, 12, 22, 24, 32, 35, 37], starts: [0, 24800, 100800, 211400, 403550, 512450, 768700, 1e20] }

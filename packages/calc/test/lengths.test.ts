@@ -60,8 +60,6 @@ describe('rowsLength', () => {
   });
 
   it('gives no bound where it cannot follow the value', () => {
-    expect(lengthOf(DOC, 'f(1)')).toBeUndefined();
-    expect(lengthOf(DOC, '{ a = n; range(1, a) }')).toBeUndefined();
     expect(lengthOf('input q = 3\nxs = range(1, q)', 'xs')).toBeUndefined();
     expect(lengthOf(DOC, 'range(1, n / 2)')).toBeUndefined();
   });
@@ -70,5 +68,117 @@ describe('rowsLength', () => {
     const session = createSession(parse([{ id: 'calc', text: DOC }]));
     expect(session.compileRows({ from: '0', next: 'row + 1', cells: ['row'] }).rowsLength()).toBeUndefined();
     expect(session.compileRows({ rows: 'n', cells: ['row'] }).rowsLength()).toBeUndefined();
+  });
+});
+
+/** The general length analysis (CALC-NESTED "Lengths"): Session.lengthOf, folding len, and the index checks. */
+const program = (source: string) => parse([{ id: 'calc', text: source }]);
+const messages = (source: string) => program(source).diagnostics.map(d => [d.severity, d.message]);
+const length = (source: string, name: string) => createSession(program(source)).lengthOf(name);
+
+describe('lengthOf', () => {
+  it('knows the length of every array name', () => {
+    const doc = `input n = 5 in 1..200
+input picks = [1] in 1..9
+fn pair(x) [x, x]
+fn grid(k) [[1, 2], range(1, k)]
+three = [1, 2, 3]
+twice = pair(n)
+g = grid(4)
+row = g[1]
+b = { rates: [1, 2, 3], n: 2 }
+kept = for x in three if x > 1 then x
+local = { a = n; range(1, a) }
+rows = [{ a: [1, 2] }, { a: [3] }]
+firsts = for r in rows do r.a
+x = 1`;
+    expect(length(doc, 'three')).toEqual({ min: 3, max: 3 });
+    expect(length(doc, 'twice')).toEqual({ min: 2, max: 2 });
+    expect(length(doc, 'g')).toEqual({ min: 2, max: 2, element: { min: 2, max: 4 } });
+    expect(length(doc, 'row')).toEqual({ min: 2, max: 4 });
+    expect(length(doc, 'b.rates')).toEqual({ min: 3, max: 3 });
+    expect(length(doc, 'kept')).toEqual({ min: 0, max: 3 });
+    expect(length(doc, 'local')).toEqual({ min: 1, max: 200 });
+    expect(length(doc, 'firsts')).toEqual({ min: 2, max: 2, element: { min: 1, max: 2 } });
+    // An array input holds the options a checkbox group offers, which calc doesn't see: up to MAX_ARRAY_INPUT_LENGTH.
+    expect(length(doc, 'picks')).toEqual({ min: 0, max: 256 });
+    expect(length(doc, 'x')).toBeUndefined();
+    expect(length(doc, 'missing')).toBeUndefined();
+  });
+
+  it('follows function results in rows= too', () => {
+    expect(lengthOf(DOC, 'f(1)')).toEqual({ min: 2, max: 2 });
+    expect(lengthOf(DOC, '{ a = n; range(1, a) }')).toEqual({ min: 1, max: 200 });
+  });
+});
+
+describe('len of a known length', () => {
+  it('folds to a constant even when the elements read inputs', () => {
+    const p = program('input a = 1 in 0..9\nxs = [a, a + 1, 3]\nn = len(xs)\nr = range(0, len(xs))\nm = len(r)\nys = [{ v: 1 / a }]\nk = len(ys)');
+    expect(p.diagnostics).toEqual([]);
+    const value = (name: string) => { const d = p.definitions.find(x => x.name === name); return d?.kind === 'value' && d.expr.kind === 'num' ? d.expr.value : undefined; };
+    expect(value('n')).toBe(3);
+    expect(value('m')).toBe(4);
+    // A record's fields are lazy, so making the array can't fail.
+    expect(value('k')).toBe(1);
+    expect(createSession(p).lengthOf('r')).toEqual({ min: 4, max: 4 });
+    expect(createSession(p).compile('len(xs) * 2').constant).toBe(6);
+  });
+
+  it('does not fold when making the array can fail, so evaluation is unchanged', () => {
+    const p = program('input d = 1 in 0..2\nxs = [1 / d]\nn = len(xs)');
+    expect(p.definitions.find(x => x.name === 'n')!.kind === 'value' && (p.definitions.find(x => x.name === 'n') as { expr: { kind: string } }).expr.kind).toBe('call');
+    const s = createSession(p);
+    expect(s.get('n')).toEqual({ kind: 'value', value: 1 });
+    s.set('d', 0);
+    expect(s.get('n')).toMatchObject({ kind: 'error' });
+  });
+});
+
+describe('index checks', () => {
+  it('is an error when the index is outside every possible length', () => {
+    expect(messages('flag = 1\nxs = if flag then [1] else [1, 2]\ny = xs[1]')).toEqual([['error', 'xs[1] is always outside xs: the index is 1, and xs has 1 element (indexes 0 to 0)']]);
+    expect(messages('b = { rates: [1, 2, 3], n: 2 }\nz = b.rates[5]')).toEqual([['error', 'b.rates[5] is always outside b.rates: the index is 5, and b.rates has 3 elements (indexes 0 to 2)']]);
+    expect(messages('input k = 4 in 3..6\nxs = [1, 2, 3]\nz = xs[k]')).toEqual([['error', 'xs[k] is always outside xs: the index is 3 to 6, and xs has 3 elements (indexes 0 to 2)']]);
+    expect(messages('xs = [1, 2]\nz = xs[0.5]')).toEqual([['error', 'xs[0.5] never reads an element: an index must be a whole number']]);
+  });
+
+  it('reports a problem a call causes at the call, naming the function', () => {
+    const p = program('fn at(a, i) a[i]\nv = at([1, 2], 5)\nw = at([1, 2, 3], 1)');
+    expect(p.diagnostics.map(d => [d.severity, d.message, d.span.line])).toEqual([['error', 'in at(…): a[i] is always outside a: the index is 5, and a has 2 elements (indexes 0 to 1)', 2]]);
+  });
+
+  it('warns when the index can be outside for some inputs, and leaves evaluation as it was', () => {
+    const p = program('input flag = 0 in 0..1\nxs = if flag then [1] else [1, 2]\ny = xs[1]');
+    expect(p.diagnostics.map(d => [d.severity, d.message])).toEqual([['warning', 'xs[1] can be outside xs: the index is 1, and xs has 1 to 2 elements']]);
+    const s = createSession(p);
+    expect(s.get('y')).toEqual({ kind: 'value', value: 2 });
+    s.set('flag', 1);
+    expect(s.get('y')).toMatchObject({ kind: 'error', message: 'index 1 is outside the array: it has 1 element, indexes 0 to 0' });
+    expect(messages('input i = 0 in 0..10\nxs = [1, 2, 3]\nz = xs[i]')).toEqual([['warning', 'xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)']]);
+    expect(messages('input n = 3 in 0..10\nxs = range(1, n)\nq = xs[0]')).toEqual([['warning', 'xs[0] can be outside xs: the index is 0, and xs has 0 to 10 elements']]);
+  });
+
+  it('says nothing when the index and the length depend on the same input', () => {
+    expect(messages('input n = 3 in 1..10\nxs = range(1, n)\nw = xs[n - 1]\nk = sum(for i in range(0, len(xs) - 1) do xs[i])')).toEqual([]);
+  });
+
+  it('narrows lengths by len(xs) tests, and is silent on indexes under other guards', () => {
+    const doc = 'input n = 2 in 1..3\ninput i = 0 in 0..10\nxs = range(1, n)\n';
+    expect(messages(`${doc}y = if len(xs) > 2 then xs[2] else 0`)).toEqual([]);
+    // A branch the test rules out is never analysed: no error for xs[5] here.
+    expect(messages(`${doc}y = if len(xs) > 5 then xs[5] else 0`)).toEqual([]);
+    expect(messages(`${doc}y = if len(xs) <= 1 then 0 else xs[1]`)).toEqual([]);
+    expect(messages(`${doc}y = if len(xs) >= 2 and xs[1] > 0 then 1 else 0`)).toEqual([]);
+    expect(messages(`${doc}y = len(xs) < 2 or xs[1] > 0`)).toEqual([]);
+    expect(messages(`${doc}y = for k in range(0, 4) if k < len(xs) then xs[k]`)).toEqual([]);
+    expect(messages(`${doc}y = if i < len(xs) then xs[i] else 0`)).toEqual([]);
+    expect(messages(`${doc}fn at(a, k) if k < len(a) then a[k] else 0\ny = at(xs, i)`)).toEqual([]);
+    // Ruled out entirely: the guarded index is always outside.
+    expect(messages(`${doc}y = if len(xs) < 2 then xs[3] else 0`)).toEqual([['error', 'xs[3] is always outside xs: the index is 3, and xs has 1 element (indexes 0 to 0)']]);
+  });
+
+  it('gives array inputs no warnings: their members are the options of a checkbox group', () => {
+    expect(messages('input picks = [1] in 1..9\nv = picks[0]\nw = picks[300]')).toEqual([]);
   });
 });

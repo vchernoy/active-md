@@ -3,7 +3,8 @@
 Status: **design** (#492). Milestone 1, arrays of records with numeric fields, is **implemented in
 0.28.0 (#507)**. Milestone 2, record state for `fold` and `scan`, is **implemented in 0.29.0
 (#482)**: the 530A acceptance test compares one `scan` with the 39 names it replaces. Milestone 3,
-tables from computed rows, is **implemented in 0.30.0 (#517)**. Milestone 4 comes in three steps;
+tables from computed rows, is **implemented in 0.30.0 (#517)**, and extended to generated bar and
+line charts (**unreleased**). Milestone 4 comes in three steps;
 step 4a, `fold` and `scan` over arrays of records, is **implemented in 0.31.0**: the
 S&P acceptance test compares one record `fold` with the max-then-find-the-year calculation it
 replaces. Step 4b, records holding arrays, is **implemented in 0.31.0** too: the tax
@@ -12,8 +13,10 @@ per-status arrays chosen by an `if` chain. Step 4c, arrays of arrays, is **imple
 0.31.0** as well, so milestone 4 is implemented: ragged literals, `m[i][j]`, `for` bodies
 that give arrays, `fold`/`scan` with an array state, functions, `==` and `in` on them, and host
 results (`element: 'array'`). Milestone 1 shows the "always 0" length warning only for lengths known from the text
-(literals, `for` without a filter over one, and names of such arrays): the general analysis of
-possible lengths in "Lengths" is not implemented yet. The rest is design. It builds on
+(literals, `for` without a filter over one, and names of such arrays). The part of the analysis of
+possible lengths in "Lengths" that `rows=` needs is implemented (unreleased; see "What is built"
+there); the general analysis, with its index checks, narrowing and evaluation shortcuts, is not
+implemented yet. The rest is design. It builds on
 [CALC-ARRAYS.md](CALC-ARRAYS.md) (arrays of numbers, phase 1), [CALC-RECORDS.md](CALC-RECORDS.md)
 (records, phases 1–5) and [CALC-LOOPS.md](CALC-LOOPS.md) (`fold`/`scan` as syntax, no functions as
 values). It turns CALC-ARRAYS' "A first slice" into a specification and organizes it into
@@ -141,6 +144,40 @@ The analysis carries, beside each array's type, the set of lengths it can have:
 
 Sets are kept as a short list of values or as an interval; past 16 values a list becomes its
 interval, so the analysis stays cheap.
+
+### What is built: lengths for `rows=` (unreleased)
+
+Only the part `rows=` needs is built (`CompiledRows.rowsLength()` in calc, `packages/calc/src/lengths.ts`):
+the smallest and largest length of a table's or chart's `rows` array, as one interval (no lists of
+values), over every input in its declared range. It is used for two render warnings at the control,
+and for nothing else:
+
+- **`rows` is always empty** (largest length 0): "rows is always an empty array, so nothing is
+  shown" (or "so only the from row is shown").
+- **Without `until`, `rows` can be longer than `limit` allows** (largest length, plus 1 for `from`,
+  above `limit`): "rows can have up to N elements, more than limit=L shows; the rows past the limit
+  are cut without a note (raise limit to N, or add until=)". With `until`, the array may stop
+  earlier, so nothing is said before render; at render, rows cut at `limit` with `until` still
+  false give the note and the warning, as with `next`.
+
+What it follows:
+
+- literals (their element count); `range(a, b)` whose ends are constants, inputs with a declared
+  range, or sums, differences, constant multiples, `min`/`max`/`floor`/`ceil`/`round` of those;
+  ends that are affine in the same inputs are subtracted exactly, so `range(n, n + 4)` always has 5
+  elements;
+- `for` over a bounded source: the source's lengths, or from 0 with a filter or a left-out element;
+  `scan` over a bounded source;
+- `if`: a condition that folds (constants and comparisons of constants, even through names) picks
+  its branch; otherwise the union of the branches;
+- blocks (their result), and array names (their definition).
+
+What is **not** built: lengths through function results, array elements, record fields and array
+inputs (whose members are the options of a checkbox group, which calc doesn't see); inputs without
+a range; `/`, `^` and other operators in a range end (all give no bound, so no warning); lists of
+possible values; narrowing by guards; the index checks of "Checks" (errors and warnings for
+`xs[i]`); folding `len(xs)` of a known length; and the evaluation shortcuts (index checks skipped,
+arrays made at their final size, cost estimates from the largest length).
 
 ### Checks
 
@@ -324,8 +361,19 @@ The first three deliver the 530A → Roth path without waiting for every nested 
    This cuts display, not Calc evaluation: `scan` stays strict and no concatenation, slicing, or
    recomputation is required. **Acceptance:** compare the visible rows, cells, note and summary
    with today's page: a cutoff on the prefix, a later cutoff, and no cutoff (40 rows, the limit
-   note and warning). A separate test covers `rows` shorter than `limit` (no note). Charts
-   follow separately.
+   note and warning). A separate test covers `rows` shorter than `limit` (no note).
+
+   **Extended to charts (unreleased).** Generated `:::bars` (plain and stacked, one `::bar`
+   template line) and `:::line` take `rows=` with the same rules, limits and messages as tables:
+   `row` is bound in the values, labels, `show` and `until`; `limit`, `every` and the budgets are
+   as with `next`; `next` and `rows` can't be used together; arrays of arrays are refused; an
+   empty array gives an empty chart ("Nothing to show."). The runtime rebuilds the bars and the
+   line, their accessible text and `format` (including `labels=none` with `format`) as the array's
+   length changes, to the HTML a fresh server render gives. Pies have no generated form, so they
+   have no `rows=`. **Acceptance:** each chart from `rows=path` gives the same items, values,
+   status and messages as `next="step(row)"` over the same years, with `until` on the prefix,
+   later, and at the limit, and with `every`; the loan-schedule example's table and chart read
+   one `scan` of the term and show the same rows as its former `next=` chain.
 4. **General nested types and loop state,** in three steps, each its own pull request:
    - **4a. `fold` and `scan` over arrays of records** (implemented in 0.31.0). The
      element is a run-time record with lazy fields, as a `for` element is; the state is a number
@@ -396,7 +444,7 @@ The first three deliver the 530A → Roth path without waiting for every nested 
      - **Diagnostics:** "an array can't hold arrays yet" and "for … do can't give an array of
        arrays yet" are gone. `sum`, `mean`, `min` and `max` of an array of arrays are errors at
        the argument with a hint (`sum(for row in m do sum(row))`); using one as a number suggests
-       `len` or a reduction; a table's `rows=` refuses it ("give each row a number or a record").
+       `len` or a reduction; `rows=` (on a table or a chart) refuses it ("give each row a number or a record").
        Element, branch, `with` and step types that differ are positioned errors naming both
        types. Types deeper than 64 levels are an error at the literal or `for`.
      **Acceptance:** a 2-D rate table read as `rates[row][col]` with inputs, and its row and

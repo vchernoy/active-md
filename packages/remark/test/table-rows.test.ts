@@ -73,11 +73,12 @@ describe(':::table rows=', () => {
     expect(n.messages).toEqual([]);
     expect(bodyOf(n.html).rows).toEqual([['0', '0'], ['1', '1'], ['2', '4'], ['3', '9'], ['4', '16']]);
     const without = render(calc() + '\n' + table('rows="for p in path if p.year > 9 do p.paid" limit=10', '::col[Paid]{value=row}'));
-    expect(without.messages).toEqual([]);
+    // steps goes up to 40, so the filtered path can have up to 40 rows: more than limit=10 shows (length analysis).
+    expect(without.messages.map(m => [m.severity, m.message])).toEqual([['warning', 'table "Year by year": rows can have up to 40 elements, more than limit=10 shows; the rows past the limit are cut without a note (raise limit to 40, or add until=)']]);
     expect(bodyOf(without.html).rows).toEqual([['2,000'], ['2,100'], ['2,200']]);
   });
 
-  it('refuses next= with rows=, rows= on charts, and rows that are not rows of from', () => {
+  it('refuses next= with rows=, and rows that are not rows of from', () => {
     const errors = (attrs: string, cols?: string) => messages(calc() + '\n' + table(attrs, cols)).filter(m => m[1] === 'error').map(m => m[2]);
     expect(errors('from=y0 next="step(row)" rows=path limit=10')).toEqual(['a generated table takes next= or rows=, not both: rows= already lists the rows after from=']);
     expect(errors('rows="" limit=10')).toEqual(['rows needs a calc expression that gives an array of rows, e.g. rows=years']);
@@ -91,10 +92,9 @@ describe(':::table rows=', () => {
     expect(errors('from="{ year: 0 }" rows=path limit=10')[0]).toMatch(/^table "Year by year": rows: every element of rows must be a record with the same fields as from: \{ year \} and \{ year, paid, balance \}/);
     expect(errors('rows="for i in range(1, 3) do row" limit=10')[0]).toContain('"row" is the current row; rows gives the rows, so it can\'t read row');
     expect(errors('rows=path limit=10', '::col[X]{value=row.nope}')[0]).toMatch(/^table "Year by year", column "X": /);
-    const bars = messages(calc() + '\n:::bars[B]{from=y0 rows=path limit=10}\n::bar[Y]{value=row.paid}\n:::\n').filter(m => m[1] === 'error').map(m => m[2]);
-    expect(bars).toEqual(['rows= works only on :::table for now; a generated bars chart needs from= and next=']);
-    const line = messages(calc() + '\n:::line[L]{from=y0 rows=path limit=10}\n::series[P]{value=row.paid}\n:::\n').filter(m => m[1] === 'error').map(m => m[2]);
-    expect(line).toEqual(['rows= works only on :::table for now; a generated line chart needs from= and next=']);
+    // Charts take rows= too (chart-rows.test.ts).
+    const bars = messages(calc() + '\n:::bars[B]{from=y0 rows=path until="row.year >= stop" limit=10}\n::bar[Y]{value=row.paid}\n:::\n').filter(m => m[1] === 'error');
+    expect(bars).toEqual([]);
   });
 
   it('computes the scan in full and cuts only the display', () => {

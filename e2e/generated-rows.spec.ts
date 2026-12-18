@@ -110,3 +110,29 @@ test('the runtime rebuilds generated rows to the HTML the server renders', async
   expect(same.rows).toBe(5);
   expect(same.live).toEqual(same.fresh);
 });
+
+test('the runtime rebuilds rows= charts to the HTML the server renders, as the array grows and empties', async ({ page }) => {
+  await page.goto(server.resolvedUrls!.local[0]!);
+  const source = (n: number) => `\`\`\`calc\ninput n = ${n} in 0..20\nfn step(r) r with { i: r.i + 1, v: r.v * 2 }\nr0 = { i: 0, v: 1 }\npath = scan r = r0 for k in range(1, n) do step(r)\n\`\`\`\n\n:edit[N]{input=n}\n\n:::bars[B]{direction=up rows=path limit=20 every=2 labels=none format=int}\n::bar[I{{row.i}}]\n::segment[V]{value=row.v}\n::segment[One]{value=1}\n:::\n\n:::line[L]{from=r0 rows=path limit=21 x=row.i xformat=plain format=int}\n::series[V]{value=row.v}\n:::\n`;
+  const paths = {
+    remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
+    runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname,
+  };
+  const result = await page.evaluate(async ({ paths, sources }) => {
+    const { renderActive } = await import(paths.remark) as typeof import('../packages/remark/src/index.js');
+    const { mount } = await import(paths.runtime) as typeof import('../packages/runtime/src/index.js');
+    const root = document.createElement('div');
+    root.innerHTML = renderActive(sources[0]!.md, { locale: 'en-US' }).html;
+    document.body.replaceChildren(root);
+    const mounted = mount(root, { locale: 'en-US' });
+    const parts = (el: Element) => [...el.querySelectorAll('figure.active-chart')].map(x => x.outerHTML.replace(/ xmlns="[^"]*"/g, ''));
+    return sources.slice(1).map(({ n, md }) => {
+      mounted.session.set('n', n);
+      const fresh = document.createElement('div');
+      fresh.innerHTML = renderActive(md, { locale: 'en-US' }).html;
+      return { n, live: parts(root), fresh: parts(fresh), bars: root.querySelectorAll('.active-bars-list > li').length, line: root.querySelectorAll('.active-line-data tbody tr').length };
+    });
+  }, { paths, sources: [4, 11, 0, 20, 3].map(n => ({ n, md: source(n) })) });
+  expect(result.map(r => [r.n, r.bars, r.line])).toEqual([[11, 6, 12], [0, 0, 1], [20, 11, 21], [3, 2, 4]]);
+  for (const r of result) expect(r.live, `n=${r.n}`).toEqual(r.fresh);
+});

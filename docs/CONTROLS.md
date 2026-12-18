@@ -150,7 +150,7 @@ $$ … {{expr | fmt?}} … $$
 
 ## Generated rows
 
-A `:::table`, a `:::bars` with `from` and `next`, or a `:::line` makes its rows from a first row and a step, instead of listing them.
+A `:::table`, a `:::bars` with `from` and `next` (or `rows`), or a `:::line` makes its rows from a first row and a step, or from an array computed in calc (`rows=`), instead of listing them. Pies have no generated form.
 
 ```markdown
 :::table[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?}
@@ -170,14 +170,28 @@ A `:::table`, a `:::bars` with `from` and `next`, or a `:::line` makes its rows 
 ::segment[Label {{constexpr}}]{value=expr  color=1..8?  show=expr?}
 :::
 
+:::bars[Title {{constexpr}}]{from=expr?  rows=expr  until=expr?  limit=constexpr  every=constexpr?  …bars attributes}
+::bar[Label {{expr | fmt}}]{value=expr  color=1..8?  show=expr?}
+:::
+
+:::bars[Title {{constexpr}}]{from=expr?  rows=expr  until=expr?  limit=constexpr  every=constexpr?  stack=sum|percent?  …}
+::bar[Label {{expr | fmt}}]{show=expr?}
+::segment[Label {{constexpr}}]{value=expr  color=1..8?  show=expr?}
+:::
+
 :::line[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  min=constexpr?  max=constexpr?  x=expr?  xformat=fmt?  xlabel=text?}
+::series[Label {{constexpr}}]{value=expr  color=1..8?  show=expr?}
+:::
+
+:::line[Title {{constexpr}}]{from=expr?  rows=expr  until=expr?  limit=constexpr  every=constexpr?  …line attributes}
 ::series[Label {{constexpr}}]{value=expr  color=1..8?  show=expr?}
 :::
 ```
 
 - **`row`.** Inside `next`, `until`, every `value`, `show` and the `{{…}}` of the bar label, `row` is the current row. It is not a document name: it exists only there, a block local named `row` hides it, and if the document defines its own `row`, the generator's `row` hides that one (with a warning). `from` gives the first row, so it never sees the current `row`: it reads the document's own `row` if there is one, and otherwise `row` is an error there.
 - **`from`** is the first row: a record (usually) or a number. **`next`** gives the row after `row`, of the same type, for example `step(row)` with `fn step(r) r with { year: r.year + 1, … }`.
-- **`rows`** (tables only, #517) is an array of rows that is already computed, such as `scan y = y0 for i in range(1, years) do step(y)` or `for p in plans do …`: records, or numbers. The table shows `from` (when given) and then each element, in order; `from` and the elements are the same type ("every element of rows must be a record { year, balance }, like from; its elements are numbers"). `next` can't be used with `rows`, and `rows`, like `from`, can't read `row`. The array is computed in full; `until`, `limit` and `every` only choose the rows shown, as with `next`, and `limit` counts `from`. When the array runs out before `until` holds and before `limit`, the table ends after its last element, with no note and no warning: nothing was cut.
+- **`rows`** (#517; tables, generated bars plain or stacked, and line charts) is an array of rows that is already computed, such as `scan y = y0 for i in range(1, years) do step(y)` or `for p in plans do …`: records, or numbers, not arrays ("rows needs an array of numbers or of records; this is an array of arrays: …"). The control shows `from` (when given) and then each element, in order; `from` and the elements are the same type ("every element of rows must be a record { year, balance }, like from; its elements are numbers"). `next` can't be used with `rows`, and `rows`, like `from`, can't read `row`. The array is computed in full; `until`, `limit` and `every` only choose the rows shown, as with `next`, and `limit` counts `from`. When the array runs out before `until` holds and before `limit`, the control ends after its last element, with no note and no warning: nothing was cut. An empty array (and no `from`) gives an empty table, or a chart that says "Nothing to show.". Everything else (labels, `format`, including `labels=none` with `format`, the text for screen readers, `every`, budgets) is as with `next`.
+- **Length warnings for `rows`** (render warnings, at the control): when the analysis proves that `rows` is always an empty array ("rows is always an empty array, so nothing is shown", or "so only the from row is shown"); and, when there is no `until`, when `rows` can have more elements than `limit` shows for some inputs in their declared ranges ("rows can have up to 40 elements, more than limit=10 shows; the rows past the limit are cut without a note (raise limit to 40, or add until=)"). The analysis follows literals, `range(a, b)` with ends from constants and input ranges, `for` (a filter makes the smallest length 0), `scan`, `if` (a constant condition picks its branch), blocks and array names; where it can't follow the value (a function result, an element, a field, an array input, an input without a range) it says nothing. With `until`, a cut is reported at render as with `next`.
 - **`until`** is a live stop condition over `row`. Rows are made while it is false; **the row for which it is true is the last one shown**. So `from=y0` (year 0) with `until="row.year >= years"` shows years 0 to `years`. Without `until`, there are exactly `limit` rows.
 - **`limit`** (required) is the most rows the generator may make: a whole number from 1 to 200. If `until` is still false at the limit, the rows stop there, a line under the control says so, and rendering gives a warning. Size it for the largest input: years 0..40 need `limit=41`. (It is not called `max` because `:::bars` already uses `max` for its scale.)
 - **`every`** shows every Nth row (rows 0, N, 2N, …), and **always the last row**, so the final year appears. 1 to `limit`; default 1.

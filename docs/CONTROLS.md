@@ -7,6 +7,7 @@ Every directive ActiveMD accepts, with each attribute's kind. [DESIGN.md](DESIGN
 | Kind | Meaning |
 |---|---|
 | `expr` | A **live** calc expression: recomputed when an input it depends on changes. |
+| `action` | A Calc expression returning a record of input changes, evaluated only on reader interaction. |
 | `constexpr` | A calc expression computed **once**, at render; calc must prove it constant. An input, or a definition that still depends on one after simplification, is rejected (labels reject any input reference). A plain number is a `constexpr` too. |
 | `literal` | A finite number (`0.5`, `1e-3`), not an expression. |
 | `inputname` | The name of an `input` declared in a calc block. |
@@ -55,8 +56,8 @@ $$ … {{expr | fmt?}} … $$
 ## Numeric controls
 
 ```markdown
-:edit[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  format=int|fixed:N? prefix=text? suffix=text? help=text?}
-:slider[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  output=none?  format=fmt?}
+:edit[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  format=int|fixed:N? prefix=text? suffix=text? help=text? disabled=expr? apply=action?}
+:slider[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  output=none?  format=fmt? disabled=expr? apply=action?}
 ```
 
 - Inline `:edit`/`:slider`: the bracket text is the accessible name only. Standalone `::edit`/`::slider` (its own block): it is a visible label.
@@ -66,8 +67,8 @@ $$ … {{expr | fmt?}} … $$
 - Several controls may edit one input; they stay in sync and must agree on the range.
 - Legacy, still supported: `:input[inputname]{widget=number|slider? min=constexpr? max=constexpr? step=constexpr? label=text? format=fmt?}`. `format` formats a slider's readout, as on `:slider` (#144); on a number box it is an error (use `:edit{format=…}`).
 
-> The `disabled`, `prefix`, `suffix` and `help` attributes landed on `main` after
-> 0.33.0. The npm packages at 0.33.0 do not support them.
+> Use matching renderer and runtime versions 0.34.0 or later for `disabled`, `prefix`,
+> `suffix`, `help`, calculator groups and actions.
 
 ### Disabling a numeric control
 
@@ -184,7 +185,7 @@ Total: :value[delivery + sum(extras)]
 - `size` is optional and accepts a decimal integer from 1 to 256. With one row or no size, a single select is a dropdown. Without a size, a multiple select uses the browser's default height.
 - Multiple selects follow the checkbox group rules below. The selected values form a sorted array, possibly empty. A checkbox group and multiple select can edit the same array if they offer identical values.
 - Native selection gestures vary by device. On desktop, try Shift for a range or Ctrl (Command on macOS) to select separate options. Prefer checkbox groups for short lists, particularly on touchscreens.
-- Use matching renderer and runtime versions with #566 support. These attributes are unavailable in 0.33.0.
+- Use matching renderer and runtime versions 0.34.0 or later for `size` and `multiple`.
 
 ## Independent numeric checkboxes (#558)
 
@@ -211,7 +212,7 @@ Fees enabled (0 or 1): :value[fees]
 - Use nonempty, visible bracket labels. Labels and legends support fixed `{{constant}}` expressions just like radio controls. Tab moves between boxes and Space toggles the focused box. Clicking the label works too.
 - `:::checkboxes` accepts a legend and 1–256 direct `::checkbox` children, with no attributes on the container. A misplaced leaf stays literal with a warning. For one array input use the singular container below.
 - Bind the same input more than once to keep the boxes synchronized. A radio or select peer must offer exactly 0 and 1. An edit box or slider must have range 0..1 and step 1, e.g. `:slider[Include fees]{input=fees min=0 max=1 step=1}`. Other settings remain independent.
-- Use matching renderer and runtime versions that support #558. Through 0.32.0 inline checkboxes were literal with a warning. Upgrade both packages before sharing new documents. Existing `:::checkbox` array groups keep their meaning.
+- Use matching renderer and runtime versions 0.33.0 or later. Through 0.32.0 inline checkboxes were literal with a warning. Upgrade both packages before sharing new documents. Existing `:::checkbox` array groups keep their meaning.
 
 ## Checkbox groups
 

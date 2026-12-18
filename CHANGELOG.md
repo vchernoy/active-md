@@ -2,6 +2,16 @@
 
 All three packages share one version.
 
+## 0.34.0
+
+**Presets and linked controls.** A reader can apply a preset, swap two scenarios or move a slider that adjusts another input. Upgrade Calc, the renderer and the runtime together and load the matching runtime stylesheet.
+
+- Actions (#574). A button such as `::button[Swap]{apply="{a: b, b: a}"}` applies a record of input changes together. An action on a control reads the proposed number or array as `event.value`. Input names and formulas still refer to the previous state. An invalid field rejects the entire change. Reset, restore, host writes and updates from other actions do not trigger actions.
+- Calculator groups (#572). `:::controls[Title]` groups labelled edits, sliders, numeric checkboxes and read-only results in a native fieldset.
+- List boxes (#573). Add `size=3` to `:::select` for three visible rows. Add `multiple` to edit an array of selected values. A multiple select and a checkbox group can share an array when their options have the same values.
+- Numeric controls (#568, #569). Edits support plain text `prefix`, `suffix` and `help`. A reactive `disabled` condition on an edit or slider preserves its input value while preventing edits through that control.
+- Examples and authoring tools. [Compare two fund fees](examples/compare-fees.md) and [link two portfolio sliders](examples/linked-allocation.md). [Bike rental](examples/numeric-checkboxes.md) demonstrates independent numeric checkboxes (#565). The Playground now provides a single [offline authoring reference](https://vchernoy.xyz/active-md/llms-full.txt) (#570).
+
 ## 0.33.0
 
 **Independent numeric checkboxes** (#558, #560). Use `:checkbox[Include fees]{input=fees}` for one setting or group several `::checkbox` controls under a `:::checkboxes[Settings]` legend. Each checkbox writes 1 when checked and 0 when unchecked. The default must be 0 or 1 and any declared range must allow both.

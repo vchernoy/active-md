@@ -67,3 +67,34 @@ test('checkbox groups work from the keyboard, name their boxes and stay independ
   expect(await first.evaluate(group => group.scrollWidth <= group.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test('numeric checkboxes share one setting, persist independently and reset in the Playground (#558)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.locator('#mode-edit').click();
+  await page.locator('#source').fill('```calc\ninput x = 1\ninput y = 0\n```\n\n:checkbox[Inflation]{input=x}\n\n' +
+    ':::checkboxes[Settings]\n::checkbox[Adjust prices]{input=x}\n::checkbox[Fees]{input=y}\n:::\n\n:value[x + y]');
+  await page.locator('#mode-view').click();
+  const first = page.getByRole('checkbox', { name: 'Inflation' });
+  const group = page.getByRole('group', { name: 'Settings' });
+  const peer = group.getByRole('checkbox', { name: 'Adjust prices' });
+  const fees = group.getByRole('checkbox', { name: 'Fees' });
+  await expect(first).toBeChecked();
+  await first.press('Space');
+  await expect(peer).not.toBeChecked();
+  await expect(page.locator('#doc output')).toHaveText('0');
+  await first.press('Tab');
+  await expect(peer).toBeFocused();
+  await peer.press('Tab');
+  await expect(fees).toBeFocused();
+  await fees.press('Space');
+  await expect(page.locator('#doc output')).toHaveText('1');
+  await page.reload();
+  await page.locator('#mode-view').click();
+  await expect(fees).toBeChecked();
+  await expect(first).not.toBeChecked();
+  await page.locator('#reset-values').click();
+  await expect(first).toBeChecked();
+  await expect(peer).toBeChecked();
+  await expect(fees).not.toBeChecked();
+});

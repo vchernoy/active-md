@@ -10,10 +10,10 @@ const program = (text: string, limits = DEFAULT_LIMITS) => parse([{ id: 'b', tex
 const num = (value: number) => ({ kind: 'value', value });
 const errors = (p: Program) => p.diagnostics.filter(d => d.severity === 'error');
 const warnings = (p: Program) => p.diagnostics.filter(d => d.severity === 'warning').map(d => d.message);
-/** `v = <text>` after `prelude`, expecting no diagnostics. */
-function v(text: string, prelude = ''): unknown {
+/** `v = <text>` after `prelude`, expecting no diagnostics (or exactly the messages given). */
+function v(text: string, prelude = '', messages: readonly string[] = []): unknown {
   const p = program(`${prelude}${prelude ? '\n' : ''}v = ${text}`);
-  expect(p.diagnostics, text).toEqual([]);
+  expect(p.diagnostics.map(d => d.message), text).toEqual(messages);
   return createSession(p).get('v');
 }
 /** The only error of `text`, with its position. */
@@ -74,7 +74,7 @@ describe('record arrays: making and reading them', () => {
   });
 
   it('is an error at the index when out of range, as for numbers', () => {
-    expect(v('rows[3].age', ROWS)).toEqual({ kind: 'error', message: 'index 3 is outside the array: it has 3 elements, indexes 0 to 2', span: expect.objectContaining({ line: 2, column: 10 }) });
+    expect(v('rows[3].age', ROWS, ['rows[3] is always outside rows: the index is 3, and rows has 3 elements (indexes 0 to 2)'])).toEqual({ kind: 'error', message: 'index 3 is outside the array: it has 3 elements, indexes 0 to 2', span: expect.objectContaining({ line: 2, column: 10 }) });
   });
 
   it('reads them in bindings and in table cells', () => {
@@ -174,7 +174,7 @@ describe('record arrays: constraints that flow through calls', () => {
   it('lets [] fit records in for and in a generic result', () => {
     expect(v('len(for r in [] do r.a)')).toEqual(num(0));
     const p = program('fn f(xs) for r in xs if r.bal > 0 then r\nw = f([])[0].bal');
-    expect(p.diagnostics).toEqual([]);
+    expect(p.diagnostics.map(d => d.message)).toEqual(['this index is always outside the array, which is always empty']);
     expect(createSession(p).get('w')).toMatchObject({ kind: 'error', message: 'index 0 is outside the array: it is empty' });
     // The result stays an array name.
     const q = program('fn positives(xs) for r in xs if r.a > 0 then r\nrows = positives([])\nn = len(rows)');

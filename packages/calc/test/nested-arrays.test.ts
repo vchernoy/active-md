@@ -9,10 +9,10 @@ import { createSession, DEFAULT_LIMITS, MAX_HOST_ITEMS, parse, type Program } fr
 const program = (text: string, limits = DEFAULT_LIMITS) => parse([{ id: 'b', text }], limits);
 const num = (value: number) => ({ kind: 'value', value });
 const errors = (p: Program) => p.diagnostics.filter(d => d.severity === 'error');
-/** `v = <text>` after `prelude`, expecting no diagnostics. */
-function v(text: string, prelude = ''): unknown {
+/** `v = <text>` after `prelude`, expecting no diagnostics (or exactly the messages given). */
+function v(text: string, prelude = '', messages: readonly string[] = []): unknown {
   const p = program(`${prelude}${prelude ? '\n' : ''}v = ${text}`);
-  expect(p.diagnostics, text).toEqual([]);
+  expect(p.diagnostics.map(d => d.message), text).toEqual(messages);
   return createSession(p).get('v');
 }
 /** The errors of `text`, with their positions. */
@@ -60,7 +60,7 @@ describe('arrays of arrays: making and reading them', () => {
     s.set('col', 0);
     expect(s.get('pick')).toEqual(num(RATES[2]![0]!));
     // Out of range is an error value, as for any index.
-    expect(v('rates[3][0]', TABLE)).toMatchObject({ kind: 'error' });
+    expect(v('rates[3][0]', TABLE, ['rates[3] is always outside rates: the index is 3, and rates has 3 elements (indexes 0 to 2)'])).toMatchObject({ kind: 'error' });
   });
 
   it('gives arrays from a for body: a triangle', () => {
@@ -92,7 +92,7 @@ describe('arrays of arrays: making and reading them', () => {
     expect(v('[[[]], [[{ a: 4 }]]][1][0][0].a')).toEqual(num(4));
     expect(v('len(if c then [[1]] else [])', 'c = 1')).toEqual(num(1));
     // An element of [[], []] is [], so reading one of its elements is an error value, not a type error.
-    expect(v('[[], []][0][0]')).toMatchObject({ kind: 'error' });
+    expect(v('[[], []][0][0]', '', ['this index is always outside the array, which is always empty'])).toMatchObject({ kind: 'error' });
     expect(createSession(program('e = for i in range(1, 0) do [i]')).get('e')).toEqual({ kind: 'array', element: 'array', items: [] });
   });
 });

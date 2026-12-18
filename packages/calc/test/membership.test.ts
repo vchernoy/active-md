@@ -293,7 +293,7 @@ describe('membership: steps', () => {
 describe('membership: errors in the array', () => {
   it('builds the whole array first, so an error after a match is still the result', () => {
     const p = program('v = 1 in [1, [1, 2][5]]');
-    expect(p.diagnostics).toEqual([]);
+    expect(p.diagnostics.map(d => d.message)).toEqual(['this index is always outside the array: the index is 5, and the array has 2 elements (indexes 0 to 1)']);
     expect(get(p, 'v')).toMatchObject({ kind: 'error' });
   });
 });

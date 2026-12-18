@@ -1,163 +1,604 @@
-import { MAX_ARRAY_LENGTH } from './builtins.js';
-import { type Definition, type Expr, type Program } from './types.js';
+import { constant, MAX_ARRAY_LENGTH } from './builtins.js';
+import { MAX_ARRAY_INPUT_LENGTH, type Diagnostic, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 /**
- * The lengths an array can have (CALC-NESTED "Lengths"), as far as `rows=` needs them: the smallest
- * and the largest, over every input value in the declared ranges. This is the part of the general
- * analysis built so far; it follows literals, `range(a, b)` with ends known from constants and input
- * ranges, `for` (a filter or a left-out element makes the smallest 0), `scan`, `if` (a constant
- * condition picks its branch, otherwise the union), blocks and array names. Anything else, such
- * as a function result, an array element, a record field, an array input or an input without a
- * range, has no bound: the result is then undefined.
+ * The lengths an array can have (CALC-NESTED "Lengths"): the smallest and the largest, over every
+ * input value in the declared ranges. `element` is the same for the elements of an array of arrays
+ * (the union over its elements), when it is known.
  */
-export type LengthRange = { readonly min: number; readonly max: number };
+export type LengthRange = { readonly min: number; readonly max: number; readonly element?: LengthRange };
 
-/** A number's possible values: an interval, and when it is affine in the inputs, that form (so `b - a` of related ends is exact). */
-type Values = { lo: number; hi: number; lin?: Lin };
-/** c + Σ k·input. */
-type Lin = { c: number; terms: ReadonlyMap<string, number> };
+/**
+ * The analysis is an abstract evaluation of calc expressions (CALC-NESTED "Lengths"): each
+ * expression gets an abstract value, which for a number is an interval and for an array a length
+ * interval and the abstract value of its elements (their union). Records hold their fields, which
+ * stay lazy as in evaluation. It follows literals, `range`, `for`, `scan`, `if`, blocks, names,
+ * record fields, array elements, function calls (the body, with the arguments' values; there is
+ * no recursion in calc, and a guard stops it anyway) and array inputs (from 0 to
+ * MAX_ARRAY_INPUT_LENGTH members). Anything it can't follow is unknown.
+ *
+ * Besides the intervals, each value carries what the index checks need to avoid false warnings:
+ * `exact` (both ends are reached for some inputs), `deps` (the inputs it depends on, so a length
+ * and an index that depend on the same input are never compared as if independent), `int` (a whole
+ * number) and `safe` (evaluating it can't fail, so `len(xs)` of a known length can fold).
+ */
+type Deps = ReadonlySet<string>;
+type Num = { k: 'num'; lo: number; hi: number; int: boolean; exact: boolean; deps: Deps; safe: boolean };
+type Len = { min: number; max: number; exact: boolean; deps: Deps; loose?: boolean };
+type Arr = { k: 'arr'; len?: Len; elem?: AV; safe: boolean };
+type Rec = { k: 'rec'; safe: boolean; fields: ReadonlyMap<string, Lazy> };
+type AV = Num | Arr | Rec;
+type Lazy = { force(guards: Deps): AV | undefined };
 
-const COMPARE: Partial<Record<string, (a: number, b: number) => boolean>> = {
-  '==': (a, b) => a === b, '!=': (a, b) => a !== b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b,
-  and: (a, b) => a !== 0 && b !== 0, or: (a, b) => a !== 0 || b !== 0,
+/** What the analysis knows about document names. */
+export type World = {
+  /** A numeric input, with its declared range. */
+  input(name: string): { range?: Range } | undefined;
+  /** A numeric value name: its (simplified) expression, or its proven constant. */
+  value(name: string): Expr | number | undefined;
+  /** A document array's expression; array inputs are `arrayInput`. */
+  array(name: string): Expr | undefined;
+  /** An array input (#86), with the range of its members. */
+  arrayInput(name: string): { range?: Range } | undefined;
 };
 
+type Site = { span: Span; fn: string };
+type Cx = {
+  env: ReadonlyMap<string, Lazy>;
+  /** Inputs and names read by the conditions this expression is under: an index they touch is guarded. */
+  guards: Deps;
+  depth: number;
+  /** In a function call: the outermost call in document code (where problems are reported) and the function. */
+  site?: Site;
+  fns: ReadonlySet<string>;
+  owner?: string;
+};
+
+const EMPTY: Deps = new Set();
 const MAX_DEPTH = 64;
-/** Nodes visited per question: the analysis stays cheap; past it, no bound. */
-const MAX_VISITS = 10_000;
+/** Document names analysed one inside another (each in document scope) before the chain is cut. */
+const MAX_DOC_DEPTH = 100;
+/** Arithmetic past this could overflow to a non-finite number, an evaluation error. */
+const SAFE_MAGNITUDE = 1e300;
 
-export function possibleLength(program: Program, e: Expr): LengthRange | undefined {
-  const defs = new Map<string, Definition>();
-  for (const d of program.definitions) defs.set(d.name, d);
-  const arrayInputs = new Set((program.arrayInputs ?? []).map(i => i.name));
-  let visits = 0;
-  const tick = () => ++visits <= MAX_VISITS;
+const union = (a: Deps, b: Deps): Deps => (!a.size ? b : !b.size ? a : new Set([...a, ...b]));
+const disjoint = (a: Deps, b: Deps): boolean => { for (const x of a) if (b.has(x)) return false; return true; };
+const num = (lo: number, hi: number, o: Partial<Num> = {}): Num => ({ k: 'num', lo, hi, int: false, exact: false, deps: EMPTY, safe: false, ...o });
+const point = (v: number): Num => num(v, v, { int: Number.isInteger(v), exact: true, safe: Number.isFinite(v) });
+const isPoint = (v: AV | undefined): v is Num => v?.k === 'num' && v.lo === v.hi && Number.isFinite(v.lo);
+const known = (v: AV | undefined): Lazy => ({ force: () => v });
+/** A value that has been computed: reading it again can't fail (an element of a made array, a `for` name). */
+const made = (v: AV | undefined): AV | undefined => {
+  if (v?.k === 'num') return { ...v, safe: true };
+  if (v?.k !== 'arr') return v;
+  const elem = made(v.elem);
+  return { k: 'arr', ...(v.len ? { len: v.len } : {}), ...(elem ? { elem } : {}), safe: true };
+};
+const lenText = (l: Len): string => l.min === l.max
+  ? l.max === 0 ? 'no elements' : `${l.max} element${l.max === 1 ? '' : 's'} (indexes 0 to ${l.max - 1})`
+  : `${l.min} to ${l.max} elements`;
+const rangeText = (lo: number, hi: number): string => (lo === hi ? `${lo}` : `${lo} to ${hi}`);
 
-  const rangeOf = (name: string): { lo: number; hi: number } | undefined => {
-    const d = defs.get(name);
-    return d?.kind === 'input' && d.range && Number.isFinite(d.range.min) && Number.isFinite(d.range.max) ? { lo: d.range.min, hi: d.range.max } : undefined;
-  };
-  const span = (l: Lin): { lo: number; hi: number } | undefined => {
-    let lo = l.c, hi = l.c;
-    for (const [name, k] of l.terms) {
-      const r = rangeOf(name);
-      if (!r) return undefined;
-      lo += k > 0 ? k * r.lo : k * r.hi;
-      hi += k > 0 ? k * r.hi : k * r.lo;
+/** The union of two values; `exact` only when the caller knows both ends are reached. */
+function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps = EMPTY): AV | undefined {
+  if (!a || !b) return undefined;
+  if (a.k === 'num' && b.k === 'num') {
+    const same = a.lo === b.lo && a.hi === b.hi && a.lo === a.hi;
+    return num(Math.min(a.lo, b.lo), Math.max(a.hi, b.hi), {
+      int: a.int && b.int, exact: same ? a.exact && b.exact && !deps.size : exact && a.exact && b.exact,
+      deps: union(union(a.deps, b.deps), deps), safe: a.safe && b.safe,
+    });
+  }
+  if (a.k === 'arr' && b.k === 'arr') {
+    const len = a.len && b.len ? {
+      min: Math.min(a.len.min, b.len.min), max: Math.max(a.len.max, b.len.max), exact: exact && a.len.exact && b.len.exact,
+      deps: union(union(a.len.deps, b.len.deps), deps), ...(a.len.loose || b.len.loose ? { loose: true } : {}),
+    } : undefined;
+    const elem = !a.len || a.len.max ? !b.len || b.len.max ? hull(a.elem, b.elem, false) : a.elem : b.elem;
+    return { k: 'arr', ...(len ? { len } : {}), ...(elem ? { elem } : {}), safe: a.safe && b.safe };
+  }
+  if (a.k === 'rec' && b.k === 'rec') {
+    if (a.fields.size !== b.fields.size) return undefined;
+    const fields = new Map<string, Lazy>();
+    for (const [name, x] of a.fields) {
+      const y = b.fields.get(name);
+      if (!y) return undefined;
+      fields.set(name, { force: guards => hull(x.force(guards), y.force(guards), false) });
     }
-    return Number.isFinite(lo) && Number.isFinite(hi) ? { lo, hi } : undefined;
-  };
-  const lin = (c: number, terms: ReadonlyMap<string, number>): Values | undefined => { const l = { c, terms }; const s = span(l); return s && { ...s, lin: l }; };
-  const combine = (a: Lin, b: Lin, sign: 1 | -1): Lin => {
-    const terms = new Map(a.terms);
-    for (const [name, k] of b.terms) { const v = (terms.get(name) ?? 0) + sign * k; if (v === 0) terms.delete(name); else terms.set(name, v); }
-    return { c: a.c + sign * b.c, terms };
-  };
-  const scale = (a: Lin, k: number): Lin => ({ c: a.c * k, terms: new Map([...a.terms].map(([n, v]) => [n, v * k] as [string, number]).filter(([, v]) => v !== 0)) });
-  const hull = (xs: (Values | undefined)[]): Values | undefined => (xs.every(x => x) ? { lo: Math.min(...xs.map(x => x!.lo)), hi: Math.max(...xs.map(x => x!.hi)) } : undefined);
-  /** The branches of an `if` that can be taken: a condition that is constant (it reads no input, even through names) picks one. */
-  const branches = (e: Extract<Expr, { kind: 'if' }>, locals: ReadonlySet<string>, depth: number): Expr[] => {
-    const taken: Expr[] = [];
-    for (let i = 0; i < e.args.length - 1; i += 2) {
-      const c = values(e.args[i]!, locals, depth + 1);
-      const known = c && c.lo === c.hi && (!c.lin || !c.lin.terms.size);
-      if (known && c.lo === 0) continue;
-      taken.push(e.args[i + 1]!);
-      if (known) return taken;
-    }
-    taken.push(e.args[e.args.length - 1]!);
-    return taken;
-  };
-  const withLocals = (locals: ReadonlySet<string>, names: Iterable<string>) => new Set([...locals, ...names]);
+    return { k: 'rec', fields, safe: a.safe && b.safe };
+  }
+  return undefined;
+}
 
-  const values = (e: Expr, locals: ReadonlySet<string>, depth: number): Values | undefined => {
-    if (depth > MAX_DEPTH || !tick()) return undefined;
+/** Names an expression reads (an over-approximation: locals are not told apart). */
+function namesIn(e: Expr, out: Set<string> = new Set(), depth = 0): Set<string> {
+  if (depth > MAX_DEPTH) return out;
+  if (e.kind === 'ref' || e.kind === 'arrayRef') out.add(e.name);
+  else if (e.kind === 'call' && e.fn === 'len') out.add('len()');
+  const kids: Expr[] = e.kind === 'bin' ? [e.left, e.right] : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
+    : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result] : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of]
+    : e.kind === 'index' ? [e.of, e.index] : e.kind === 'with' ? [e.base, e.rec] : e.kind === 'array' ? e.items
+    : e.kind === 'for' ? [e.source, ...(e.filter ? [e.filter] : []), e.body] : e.kind === 'loop' ? [e.init, e.over, e.body] : [];
+  for (const k of kids) namesIn(k, out, depth + 1);
+  return out;
+}
+
+/** A short text for an expression in a message: names, numbers and simple arithmetic; otherwise "…". */
+function show(e: Expr, depth = 0): string {
+  if (depth > 3) return '…';
+  switch (e.kind) {
+    case 'num': return `${e.value}`;
+    case 'ref': case 'arrayRef': return e.name.startsWith('#') ? '…' : e.name;
+    case 'neg': return `-${show(e.arg, depth + 1)}`;
+    case 'field': return `${show(e.of, depth + 1)}.${e.name}`;
+    case 'index': return `${show(e.of, depth + 1)}[${show(e.index, depth + 1)}]`;
+    case 'bin': return ['+', '-', '*', '/'].includes(e.op) ? `${show(e.left, depth + 1)} ${e.op} ${show(e.right, depth + 1)}` : '…';
+    case 'call': return `${e.fn}(${e.args.length === 1 ? show(e.args[0]!, depth + 1) : '…'})`;
+    default: return '…';
+  }
+}
+const arrayName = (e: Expr): string => { const s = show(e); return s.includes('…') ? 'the array' : s; };
+
+/** The branch a `len(xs) op k` test sets: the length interval it allows when true. */
+function lengthTest(op: string, k: number): { min: number; max: number } | undefined {
+  switch (op) {
+    case '>': return { min: Math.floor(k) + 1, max: Infinity };
+    case '>=': return { min: Math.ceil(k), max: Infinity };
+    case '<': return { min: 0, max: Math.ceil(k) - 1 };
+    case '<=': return { min: 0, max: Math.floor(k) };
+    case '==': return Number.isInteger(k) ? { min: k, max: k } : { min: 1, max: 0 };
+    default: return undefined;
+  }
+}
+const NEGATE: Record<string, string> = { '>': '<=', '>=': '<', '<': '>=', '<=': '>', '==': '!=', '!=': '==' };
+const FLIP: Record<string, string> = { '>': '<', '>=': '<=', '<': '>', '<=': '>=', '==': '==', '!=': '!=' };
+
+export type AnalysisOptions = {
+  /** Abstract evaluation steps for the whole analysis; past it, everything is unknown. */
+  budget?: number;
+  /** Collect index checks (CALC-NESTED "Checks"). */
+  check?: boolean;
+  /** Names that are block locals or parameters where the analysed expression is (unknown values). */
+  opaque?: Iterable<string>;
+};
+
+export class LengthAnalysis {
+  readonly diagnostics: Diagnostic[] = [];
+  private visits = 0;
+  private docDepth = 0;
+  private readonly budget: number;
+  private readonly check: boolean;
+  private readonly memo = new Map<string, AV | undefined | null>();
+  private readonly reported = new Set<string>();
+  /** Index positions with a problem found without call context: the same problem in a call is not repeated. */
+  private readonly plain = new Set<string>();
+  private readonly root: Cx;
+
+  constructor(private readonly world: World, options: AnalysisOptions = {}) {
+    this.budget = options.budget ?? 10_000;
+    this.check = options.check ?? false;
+    const env = new Map<string, Lazy>();
+    for (const name of options.opaque ?? []) env.set(name, known(undefined));
+    this.root = { env, guards: EMPTY, depth: 0, fns: new Set() };
+  }
+
+  /** The length of an expression in document scope, and whether it comes from an array input (whose members calc doesn't see). */
+  lengthAndSource(e: Expr): { range: LengthRange; loose: boolean } | undefined {
+    const v = this.av(e, this.root);
+    const range = toRange(v);
+    return range && v?.k === 'arr' ? { range, loose: !!v.len?.loose } : undefined;
+  }
+  /** The length of a document array name. */
+  lengthOfName(name: string): LengthRange | undefined { return toRange(this.doc(name)); }
+  /** Whether `e` (in document scope) is an array of one known length whose evaluation can't fail: then `len(e)` is that number. */
+  constantLength(e: Expr): number | undefined {
+    const v = this.av(e, this.root);
+    return v?.k === 'arr' && v.safe && v.len && v.len.min === v.len.max && !v.len.loose ? v.len.min : undefined;
+  }
+  /** Analyse a function body on its own, its parameters unknown (for the checks that don't depend on them). */
+  analyseFunction(fn: UserFunction): void {
+    const env = new Map(this.root.env);
+    for (const p of fn.params) env.set(p, known(undefined));
+    this.av(fn.body, { ...this.root, env, fns: new Set([fn.name]), owner: fn.name });
+  }
+  /** A document name: a value or an array, analysed once in document scope. */
+  doc(name: string): AV | undefined {
+    const m = this.memo.get(name);
+    if (m !== undefined) return m ?? undefined;
+    // A long chain of names not analysed yet nests one analysis in another: past a bound, unknown (not remembered).
+    if (this.docDepth >= MAX_DOC_DEPTH) return undefined;
+    this.docDepth++;
+    try { return this.docOnce(name); } finally { this.docDepth--; }
+  }
+  private docOnce(name: string): AV | undefined {
+    this.memo.set(name, null);
+    let v: AV | undefined;
+    const input = this.world.input(name);
+    const arrayInput = input ? undefined : this.world.arrayInput(name);
+    if (input) {
+      const r = input.range && Number.isFinite(input.range.min) && Number.isFinite(input.range.max) ? input.range : undefined;
+      v = num(r ? r.min : -Infinity, r ? r.max : Infinity, { exact: !!r, deps: new Set([name]), safe: true });
+    } else if (arrayInput) {
+      const r = arrayInput.range;
+      const deps = new Set([name]);
+      v = { k: 'arr', len: { min: 0, max: MAX_ARRAY_INPUT_LENGTH, exact: false, deps, loose: true }, elem: num(r ? r.min : -Infinity, r ? r.max : Infinity, { deps, safe: true }), safe: true };
+    } else {
+      const value = this.world.value(name);
+      const array = value === undefined ? this.world.array(name) : undefined;
+      const c = value === undefined && array === undefined ? constant(name) : undefined;
+      v = typeof value === 'number' ? point(value) : value ? this.av(value, { ...this.root, owner: name })
+        : array ? this.av(array, { ...this.root, owner: name }) : c !== undefined ? point(c) : undefined;
+    }
+    // An unfinished analysis (out of budget) is not remembered as a result.
+    if (v === undefined && this.visits > this.budget) this.memo.delete(name);
+    else this.memo.set(name, v ?? null);
+    return v;
+  }
+
+  av(e: Expr, cx: Cx): AV | undefined {
+    if (cx.depth > MAX_DEPTH || ++this.visits > this.budget) return undefined;
+    const deeper = { ...cx, depth: cx.depth + 1 };
     switch (e.kind) {
-      case 'num': return Number.isFinite(e.value) ? { lo: e.value, hi: e.value, lin: { c: e.value, terms: new Map() } } : undefined;
+      case 'num': return point(e.value);
+      case 'skip': return undefined;
       case 'ref': {
-        if (locals.has(e.name)) return undefined;
-        const d = defs.get(e.name);
-        if (d?.kind === 'input') return lin(0, new Map([[e.name, 1]]));
-        return d?.kind === 'value' ? values(d.expr, new Set(), depth + 1) : undefined;
+        const local = cx.env.get(e.name);
+        if (local) return local.force(cx.guards);
+        const narrowed = cx.env.get('@' + e.name);
+        if (narrowed) return narrowed.force(cx.guards);
+        return this.doc(e.name);
       }
-      case 'not': { const a = values(e.arg, locals, depth + 1); if (!a || a.lo !== a.hi || a.lin?.terms.size) return undefined; const r = a.lo === 0 ? 1 : 0; return { lo: r, hi: r, lin: { c: r, terms: new Map() } }; }
-      case 'neg': { const a = values(e.arg, locals, depth + 1); return a && (a.lin ? lin(-a.lin.c, scale(a.lin, -1).terms) : { lo: -a.hi, hi: -a.lo }); }
-      case 'bin': {
-        const a = values(e.left, locals, depth + 1), b = values(e.right, locals, depth + 1);
-        if (!a || !b) return undefined;
-        // A comparison of two constants (a condition that folds): its 0 or 1.
-        const point = (v: Values) => v.lo === v.hi && (!v.lin || !v.lin.terms.size);
-        const compare = COMPARE[e.op];
-        if (compare) { if (!point(a) || !point(b)) return undefined; const r = compare(a.lo, b.lo) ? 1 : 0; return { lo: r, hi: r, lin: { c: r, terms: new Map() } }; }
-        if (e.op !== '+' && e.op !== '-' && e.op !== '*') return undefined;
-        if (e.op !== '*') {
-          if (a.lin && b.lin) { const l = combine(a.lin, b.lin, e.op === '+' ? 1 : -1); return lin(l.c, l.terms); }
-          return e.op === '+' ? { lo: a.lo + b.lo, hi: a.hi + b.hi } : { lo: a.lo - b.hi, hi: a.hi - b.lo };
+      case 'arrayRef': {
+        const narrowed = cx.env.get('@' + e.name);
+        if (narrowed) return narrowed.force(cx.guards);
+        if (this.world.array(e.name)) return this.doc(e.name);
+        if (!e.cell.expr) return undefined;
+        if (e.cell.expr.kind === 'ref' && e.cell.expr.name === e.name) return this.doc(e.name);
+        // Only the simplifier's world has no document arrays: their expressions are in the cells.
+        const m = this.memo.get(e.name);
+        if (m !== undefined) return m ?? undefined;
+        const v = this.av(e.cell.expr, { ...this.root, owner: e.name });
+        this.memo.set(e.name, v ?? null);
+        return v;
+      }
+      case 'neg': {
+        const a = this.av(e.arg, deeper);
+        if (a?.k !== 'num') return undefined;
+        return num(-a.hi, -a.lo, { int: a.int, exact: a.exact, deps: a.deps, safe: a.safe });
+      }
+      case 'not': {
+        const a = this.av(e.arg, deeper);
+        if (a?.k !== 'num') return undefined;
+        if (a.lo > 0 || a.hi < 0) return { ...point(0), safe: a.safe, deps: a.deps };
+        if (a.lo === 0 && a.hi === 0) return { ...point(1), safe: a.safe, deps: a.deps };
+        return num(0, 1, { int: true, exact: a.exact && (a.lo === 0 || a.hi === 0), deps: a.deps, safe: a.safe });
+      }
+      case 'bin': return this.binary(e, deeper);
+      case 'call': return this.call(e, deeper);
+      case 'if': return this.conditional(e, deeper);
+      case 'block': {
+        const env = new Map(cx.env);
+        for (const d of e.defs) {
+          const inner = { ...deeper, env: new Map(env) };
+          env.set(d.name, this.lazy(d.expr, inner));
+          env.delete('@' + d.name);
         }
-        const k = a.lo === a.hi ? a.lo : b.lo === b.hi ? b.lo : undefined;
-        const other = a.lo === a.hi ? b : a;
-        if (k !== undefined && other.lin) { const l = scale(other.lin, k); return lin(l.c, l.terms); }
-        const ps = [a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi];
-        return ps.every(Number.isFinite) ? { lo: Math.min(...ps), hi: Math.max(...ps) } : undefined;
+        return this.av(e.result, { ...deeper, env });
       }
-      case 'call': {
-        if (e.target) return undefined;
-        const args = e.args.map(a => values(a, locals, depth + 1));
-        if (!args.length || args.some(a => !a)) return undefined;
-        const xs = args as Values[];
-        if ((e.fn === 'min' || e.fn === 'max') && xs.length >= 2) {
-          const pick = e.fn === 'min' ? Math.min : Math.max;
-          return { lo: pick(...xs.map(x => x.lo)), hi: pick(...xs.map(x => x.hi)) };
+      case 'record': {
+        const fields = new Map<string, Lazy>();
+        for (const f of e.fields) fields.set(f.name, this.lazy(f.expr, deeper));
+        return { k: 'rec', fields, safe: true };
+      }
+      case 'field': {
+        const of = this.av(e.of, deeper);
+        if (of?.k !== 'rec') return undefined;
+        const value = of.fields.get(e.name)?.force(cx.guards);
+        return value && { ...value, safe: of.safe && value.safe };
+      }
+      case 'with': {
+        const base = this.av(e.base, deeper), rec = this.av(e.rec, deeper);
+        if (rec?.k !== 'rec') return undefined;
+        const fields = new Map(base?.k === 'rec' ? base.fields : []);
+        for (const [n, f] of rec.fields) fields.set(n, f);
+        return { k: 'rec', fields, safe: base?.k === 'rec' && base.safe && rec.safe };
+      }
+      case 'array': {
+        const items = e.items.map(item => this.av(item, deeper));
+        let elem: AV | undefined = items[0];
+        for (let i = 1; i < items.length && elem; i++) elem = hull(elem, items[i], true);
+        const n = e.items.length;
+        return { k: 'arr', len: { min: n, max: n, exact: true, deps: EMPTY }, ...(elem ? { elem } : {}), safe: items.every(v => v?.safe) };
+      }
+      case 'for': return this.loopFor(e, deeper);
+      case 'loop': {
+        const over = this.av(e.over, deeper);
+        const init = this.av(e.init, deeper);
+        if (over?.k !== 'arr' || !over.len || over.len.max > 0) {
+          // The state is known only at the start; in the body it is a record with unknown fields, or unknown.
+          const state = init?.k === 'rec' ? { k: 'rec' as const, safe: true, fields: new Map([...init.fields.keys()].map(n => [n, known(undefined)] as [string, Lazy])) } : undefined;
+          const env = new Map(cx.env).set(e.state, known(state)).set(e.name, known(made(over?.k === 'arr' ? over.elem : undefined)));
+          env.delete('@' + e.state); env.delete('@' + e.name);
+          this.av(e.body, { ...deeper, env });
         }
-        if ((e.fn === 'floor' || e.fn === 'ceil') && xs.length === 1) { const f = Math[e.fn]; return { lo: f(xs[0]!.lo), hi: f(xs[0]!.hi) }; }
-        if (e.fn === 'round' && xs.length === 1) return { lo: Math.round(xs[0]!.lo), hi: Math.round(xs[0]!.hi) };
-        return undefined;
+        if (e.mode === 'fold' || over?.k !== 'arr') return undefined;
+        return { k: 'arr', ...(over.len ? { len: over.len } : {}), safe: false };
       }
-      case 'if': return hull(branches(e, locals, depth).map(b => values(b, locals, depth + 1)));
-      case 'block': return values(e.result, withLocals(locals, e.defs.map(d => d.name)), depth + 1);
-      default: return undefined;
+      case 'index': {
+        const of = this.av(e.of, deeper);
+        const index = this.av(e.index, deeper);
+        if (of?.k !== 'arr') return undefined;
+        let inBounds = false;
+        if (of.len && index?.k === 'num' && Number.isFinite(index.lo) && Number.isFinite(index.hi)) inBounds = this.checkIndex(e, of.len, index, cx);
+        const elem = made(of.elem);
+        return elem ? { ...elem, safe: of.safe && index?.k === 'num' && index.safe && index.int && inBounds } : elem;
+      }
     }
-  };
+  }
 
-  const length = (e: Expr, locals: ReadonlySet<string>, depth: number): LengthRange | undefined => {
-    if (depth > MAX_DEPTH || !tick()) return undefined;
-    switch (e.kind) {
-      case 'array': return { min: e.items.length, max: e.items.length };
-      case 'call': {
-        if (e.target || e.fn !== 'range' || e.args.length !== 2) return undefined;
-        const a = values(e.args[0]!, locals, depth + 1), b = values(e.args[1]!, locals, depth + 1);
-        if (!a || !b) return undefined;
-        // range(a, b) has b - a + 1 elements (none when b < a); a range past MAX_ARRAY_LENGTH is an error, not rows.
-        const d = a.lin && b.lin ? span(combine(b.lin, a.lin, -1)) : { lo: b.lo - a.hi, hi: b.hi - a.lo };
-        if (!d) return undefined;
-        const clamp = (n: number) => Math.min(MAX_ARRAY_LENGTH, Math.max(0, Math.floor(n) + 1));
-        return { min: clamp(Math.ceil(d.lo)), max: clamp(d.hi) };
-      }
-      case 'for': {
-        const source = length(e.source, locals, depth + 1);
-        if (!source) return undefined;
-        return e.filter || leavesOut(e.body) ? { min: 0, max: source.max } : source;
-      }
-      case 'loop': return e.mode === 'scan' ? length(e.over, locals, depth + 1) : undefined;
-      case 'arrayRef': return e.cell.expr ? length(e.cell.expr, new Set(), depth + 1) : undefined;
-      case 'ref': {
-        if (locals.has(e.name)) return undefined;
-        // An array input holds what its checkbox group offers, which calc doesn't see: up to MAX_ARRAY_INPUT_LENGTH
-        // members is too loose to warn about a limit, so it has no bound here.
-        if (arrayInputs.has(e.name)) return undefined;
-        const array = program.arrays?.get(e.name);
-        return array && !(array.kind === 'ref' && array.name === e.name) ? length(array, new Set(), depth + 1) : undefined;
-      }
-      case 'if': {
-        const ls = branches(e, locals, depth).map(b => length(b, locals, depth + 1));
-        return ls.every(l => l) ? { min: Math.min(...ls.map(l => l!.min)), max: Math.max(...ls.map(l => l!.max)) } : undefined;
-      }
-      case 'block': return length(e.result, withLocals(locals, e.defs.map(d => d.name)), depth + 1);
-      default: return undefined;
+  /** A lazily evaluated local or argument: evaluated once, where first read, with the guards of both places. */
+  private lazy(e: Expr, cx: Cx): Lazy {
+    let done = false;
+    let v: AV | undefined;
+    return {
+      force: guards => {
+        if (!done) { done = true; v = this.av(e, guards.size ? { ...cx, guards: union(cx.guards, guards) } : cx); }
+        return v;
+      },
+    };
+  }
+
+  private binary(e: Extract<Expr, { kind: 'bin' }>, cx: Cx): AV | undefined {
+    if (e.op === 'and' || e.op === 'or') {
+      const a = this.av(e.left, cx);
+      if (isPoint(a) && ((e.op === 'and' && a.lo === 0) || (e.op === 'or' && a.lo !== 0))) return { ...point(e.op === 'or' ? 1 : 0), safe: a.safe };
+      // The right side runs only when the left is true (and) or false (or): narrow it, and it is guarded.
+      const inner = this.narrow(e.left, e.op === 'and', { ...cx, guards: union(cx.guards, this.tokens(e.left, a)) });
+      if (!inner) return a?.k === 'num' ? { ...point(e.op === 'or' ? 1 : 0), safe: a.safe, deps: a.deps } : undefined;
+      const b = this.av(e.right, inner);
+      const deps = union(a?.k === 'num' ? a.deps : EMPTY, b?.k === 'num' ? b.deps : EMPTY);
+      const safe = a?.k === 'num' && a.safe && b?.k === 'num' && b.safe;
+      if (isPoint(b) && isPoint(a)) return { ...point(Number(b.lo !== 0)), safe, deps };
+      return num(0, 1, { int: true, deps, safe });
     }
-  };
+    const a = this.av(e.left, cx), b = this.av(e.right, cx);
+    if (e.op === 'in') return num(0, 1, { int: true });
+    if (e.op === '==' || e.op === '!=' || e.op === '<' || e.op === '<=' || e.op === '>' || e.op === '>=') {
+      if (a?.k !== 'num' || b?.k !== 'num') return num(0, 1, { int: true });
+      const deps = union(a.deps, b.deps);
+      const safe = a.safe && b.safe;
+      let decided: boolean | undefined;
+      switch (e.op) {
+        case '>': decided = a.lo > b.hi ? true : a.hi <= b.lo ? false : undefined; break;
+        case '>=': decided = a.lo >= b.hi ? true : a.hi < b.lo ? false : undefined; break;
+        case '<': decided = a.hi < b.lo ? true : a.lo >= b.hi ? false : undefined; break;
+        case '<=': decided = a.hi <= b.lo ? true : a.lo > b.hi ? false : undefined; break;
+        case '==': decided = a.hi < b.lo || a.lo > b.hi ? false : isPoint(a) && isPoint(b) && a.lo === b.lo ? true : undefined; break;
+        case '!=': decided = a.hi < b.lo || a.lo > b.hi ? true : isPoint(a) && isPoint(b) && a.lo === b.lo ? false : undefined; break;
+      }
+      if (decided !== undefined) return { ...point(Number(decided)), safe, deps };
+      // Both results are reached when the sides are independent and their ends are reached.
+      return num(0, 1, { int: true, exact: a.exact && b.exact && disjoint(a.deps, b.deps) && (e.op !== '==' && e.op !== '!='), deps, safe });
+    }
+    if (a?.k !== 'num' || b?.k !== 'num') return undefined;
+    const int = a.int && b.int;
+    const deps = union(a.deps, b.deps);
+    const independent = a.exact && b.exact && disjoint(a.deps, b.deps);
+    const bounded = (lo: number, hi: number) => Number.isFinite(lo) && Number.isFinite(hi) && Math.max(Math.abs(lo), Math.abs(hi)) < SAFE_MAGNITUDE;
+    if (e.op === '+' || e.op === '-') {
+      const sign = e.op === '+' ? 1 : -1;
+      const lo = sign > 0 ? a.lo + b.lo : a.lo - b.hi, hi = sign > 0 ? a.hi + b.hi : a.hi - b.lo;
+      return Number.isNaN(lo) || Number.isNaN(hi) ? undefined : num(lo, hi, { int, exact: independent, deps, safe: a.safe && b.safe && bounded(lo, hi) });
+    }
+    if (e.op === '*') {
+      const ps = [a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi];
+      if (ps.some(Number.isNaN)) return undefined;
+      const lo = Math.min(...ps), hi = Math.max(...ps);
+      return num(lo, hi, { int, exact: independent, deps, safe: a.safe && b.safe && bounded(lo, hi) });
+    }
+    return undefined;
+  }
 
-  return length(e, new Set(), 0);
+  private call(e: Extract<Expr, { kind: 'call' }>, cx: Cx): AV | undefined {
+    if (e.target) {
+      const fn = e.target;
+      if (cx.fns.has(fn.name)) return undefined;
+      const env = new Map<string, Lazy>();
+      fn.params.forEach((p, i) => env.set(p, this.lazy(e.args[i]!, cx)));
+      return this.av(fn.body, { env, guards: cx.guards, depth: cx.depth, site: { span: cx.site?.span ?? e.span, fn: fn.name }, fns: new Set([...cx.fns, fn.name]), ...(cx.owner ? { owner: cx.owner } : {}) });
+    }
+    if (e.fn === 'range' && e.args.length === 2) {
+      const a = this.av(e.args[0]!, cx), b = this.av(e.args[1]!, cx);
+      if (a?.k !== 'num' || b?.k !== 'num') return undefined;
+      // range(a, b) has b - a + 1 elements (none when b < a); past MAX_ARRAY_LENGTH it is an error.
+      let d: { lo: number; hi: number; exact: boolean };
+      // Only cancel a direct integer offset on the same range endpoint. Successful
+      // range endpoints are whole numbers. General affine cancellation is unsound
+      // for IEEE doubles, e.g. (x + 0.2) - x can differ from 0.2.
+      const [start, end] = e.args;
+      if (start?.kind === 'ref' && end?.kind === 'bin' && (end.op === '+' || end.op === '-')
+          && end.left.kind === 'ref' && end.left.name === start.name && end.right.kind === 'num'
+          && Number.isSafeInteger(end.right.value)
+          && Math.max(Math.abs(a.lo), Math.abs(a.hi)) + Math.abs(end.right.value) <= Number.MAX_SAFE_INTEGER) {
+        const delta = end.op === '+' ? end.right.value : -end.right.value;
+        d = { lo: delta, hi: delta, exact: true };
+      } else d = { lo: b.lo - a.hi, hi: b.hi - a.lo, exact: a.exact && b.exact && disjoint(a.deps, b.deps) };
+      if (!Number.isFinite(d.lo) || !Number.isFinite(d.hi)) return undefined;
+      const clamp = (n: number) => Math.min(MAX_ARRAY_LENGTH, Math.max(0, Math.floor(n) + 1));
+      const deps = union(a.deps, b.deps);
+      const len: Len = { min: clamp(Math.ceil(d.lo)), max: clamp(d.hi), exact: d.exact && a.exact && b.exact, deps };
+      const elem = num(a.lo, b.hi, { int: true, exact: a.exact && b.exact && len.min >= 1, deps, safe: true });
+      const safe = a.safe && b.safe && a.int && b.int && Math.max(0, Math.floor(d.hi) + 1) <= MAX_ARRAY_LENGTH;
+      return { k: 'arr', len, elem, safe };
+    }
+    const args = e.args.map(a => this.av(a, cx));
+    if (e.fn === 'len' && args.length === 1) {
+      const xs = args[0];
+      if (xs?.k !== 'arr' || !xs.len) return num(0, MAX_ARRAY_LENGTH, { int: true, safe: xs?.k === 'arr' && xs.safe });
+      const l = xs.len;
+      return num(l.min, l.max, { int: true, exact: l.exact, deps: l.deps, safe: xs.safe });
+    }
+    if (!args.length || args.some(a => a?.k !== 'num')) return undefined;
+    const xs = args as Num[];
+    const deps = xs.reduce((d, x) => union(d, x.deps), EMPTY);
+    const safe = xs.every(x => x.safe);
+    const independent = xs.every(x => x.exact) && xs.every((x, i) => xs.every((y, j) => i === j || disjoint(x.deps, y.deps)));
+    if ((e.fn === 'min' || e.fn === 'max') && xs.length >= 2) {
+      const pick = e.fn === 'min' ? Math.min : Math.max;
+      return num(pick(...xs.map(x => x.lo)), pick(...xs.map(x => x.hi)), { int: xs.every(x => x.int), exact: independent, deps, safe });
+    }
+    if ((e.fn === 'floor' || e.fn === 'ceil' || e.fn === 'round') && xs.length === 1) {
+      const f = Math[e.fn];
+      return num(f(xs[0]!.lo), f(xs[0]!.hi), { int: true, exact: xs[0]!.exact, deps, safe });
+    }
+    return undefined;
+  }
+
+  private conditional(e: Extract<Expr, { kind: 'if' }>, cx: Cx): AV | undefined {
+    let rest: Cx | null = cx;
+    const taken: { v: AV | undefined; skip: boolean }[] = [];
+    let decidedAll = true;
+    let safe = true;
+    let two: Num | undefined;
+    let condDeps: Deps = EMPTY;
+    for (let i = 0; i < e.args.length - 1 && rest; i += 2) {
+      const c = this.av(e.args[i]!, rest);
+      if (c?.k !== 'num' || !c.safe) safe = false;
+      const branch = e.args[i + 1]!;
+      if (c?.k === 'num' && c.lo === c.hi && Number.isFinite(c.lo)) {
+        if (c.lo === 0) continue;
+        taken.push({ v: this.av(branch, rest), skip: branch.kind === 'skip' });
+        rest = null;
+        break;
+      }
+      decidedAll = false;
+      if (c?.k === 'num') { condDeps = union(condDeps, c.deps); if (e.args.length === 3) two = c; }
+      const guards = union(rest.guards, this.tokens(e.args[i]!, c));
+      const yes = this.narrow(e.args[i]!, true, { ...rest, guards });
+      if (yes) taken.push({ v: this.av(branch, yes), skip: branch.kind === 'skip' });
+      rest = this.narrow(e.args[i]!, false, { ...rest, guards });
+    }
+    if (rest) { const last = e.args[e.args.length - 1]!; taken.push({ v: this.av(last, rest), skip: last.kind === 'skip' }); }
+    const values = taken.filter(t => !t.skip);
+    if (!values.length) return undefined;
+    let v = values[0]!.v;
+    if (values.length > 1 || !decidedAll) {
+      // Both branches of `if c then a else b` are reached when c can be either (its ends are 0 and not 0, both reached).
+      const twoWay = !!two && two.exact && (two.lo === 0 || two.hi === 0) && (two.lo !== 0 || two.hi !== 0) && taken.length === 2;
+      for (let i = 1; i < values.length && v; i++) v = hull(v, values[i]!.v, twoWay && disjointFrom(v, values[i]!.v, condDeps), condDeps);
+      // One branch left after a live condition: reached only for some inputs, so its ends may not be.
+      if (values.length === 1) v = hull(v, v, false, condDeps);
+    }
+    return v ? { ...v, safe: v.safe && safe } : v;
+  }
+
+  private loopFor(e: Extract<Expr, { kind: 'for' }>, cx: Cx): AV | undefined {
+    const source = this.av(e.source, cx);
+    const src = source?.k === 'arr' ? source : undefined;
+    const filtered = !!e.filter || leavesOut(e.body);
+    if (src?.len && src.len.max === 0)
+      return { k: 'arr', len: { min: 0, max: 0, exact: src.len.exact, deps: src.len.deps }, safe: src.safe && !filtered };
+    const env = new Map(cx.env).set(e.name, known(made(src?.elem)));
+    env.delete('@' + e.name);
+    let inner: Cx | null = { ...cx, env };
+    let filter: AV | undefined;
+    if (e.filter) {
+      filter = this.av(e.filter, inner);
+      const guards = union(cx.guards, this.tokens(e.filter, filter));
+      inner = this.narrow(e.filter, true, { ...inner, guards });
+    }
+    const body = inner ? this.av(e.body, inner) : undefined;
+    if (!src) return undefined;
+    const len: Len | undefined = src.len && (filtered ? { min: 0, max: src.len.max, exact: false, deps: src.len.deps, ...(src.len.loose ? { loose: true } : {}) } : src.len);
+    const elem = body && (filtered ? hull(body, body, false) : body);
+    const safe = src.safe && !filtered && !!body && body.safe;
+    return { k: 'arr', ...(len ? { len } : {}), ...(elem ? { elem } : {}), safe };
+  }
+
+  /** What a condition reads, for guards: the inputs it depends on and the names in it. */
+  private tokens(c: Expr, v: AV | undefined): Deps {
+    const out = namesIn(c);
+    if (v?.k === 'num') for (const d of v.deps) out.add(d);
+    return out;
+  }
+
+  /** The context where `c` is `truth`: lengths narrowed by `len(xs)` tests; null when that can't happen. */
+  private narrow(c: Expr, truth: boolean, cx: Cx): Cx | null {
+    if (c.kind === 'not') return this.narrow(c.arg, !truth, cx);
+    if (c.kind === 'bin' && (c.op === 'and' || c.op === 'or')) {
+      if ((c.op === 'and') !== truth) return cx;
+      const left = this.narrow(c.left, truth, cx);
+      return left && this.narrow(c.right, truth, left);
+    }
+    if (c.kind !== 'bin' || !(c.op in NEGATE)) return cx;
+    const isLen = (x: Expr): x is Extract<Expr, { kind: 'call' }> => x.kind === 'call' && !x.target && x.fn === 'len' && x.args.length === 1 && (x.args[0]!.kind === 'ref' || x.args[0]!.kind === 'arrayRef');
+    const [call, other, op] = isLen(c.left) ? [c.left, c.right, c.op] : isLen(c.right) ? [c.right, c.left, FLIP[c.op]!] : [undefined, undefined, undefined];
+    if (!call || !other || !op) return cx;
+    const k = this.av(other, cx);
+    if (!isPoint(k)) return cx;
+    const test = lengthTest(truth ? op : NEGATE[op]!, k.lo);
+    const target = call.args[0] as Extract<Expr, { kind: 'ref' | 'arrayRef' }>;
+    const xs = this.av(target, cx);
+    const current = xs?.k === 'arr' ? xs : undefined;
+    const len = current?.len ?? { min: 0, max: MAX_ARRAY_LENGTH, exact: false, deps: EMPTY };
+    let min = len.min, max = len.max;
+    if (test) { min = Math.max(min, test.min); max = Math.min(max, test.max); }
+    else { // != k
+      const ne = truth ? op === '!=' : op === '==';
+      if (!ne) return cx;
+      if (k.lo === min) min++;
+      if (k.lo === max) max--;
+    }
+    if (min > max) return null;
+    const key = target.kind === 'ref' && cx.env.has(target.name) ? target.name : '@' + target.name;
+    const narrowed: Arr = { k: 'arr', len: { min, max, exact: false, deps: len.deps, ...(len.loose ? { loose: true } : {}) }, ...(current?.elem ? { elem: current.elem } : {}), safe: current?.safe ?? false };
+    return { ...cx, env: new Map(cx.env).set(key, known(narrowed)) };
+  }
+
+  /** CALC-NESTED "Checks" for `xs[i]`: an error when it is always outside, a warning when it can be. Returns whether it is always inside. */
+  private checkIndex(e: Extract<Expr, { kind: 'index' }>, len: Len, i: Num, cx: Cx): boolean {
+    const inside = i.lo >= 0 && i.hi <= len.min - 1;
+    if (!this.check || len.loose) return inside;
+    const name = arrayName(e.of);
+    const at = name === 'the array' ? 'this index' : `${name}[${show(e.index)}]`;
+    let message: string | undefined;
+    let severity: 'error' | 'warning' = 'error';
+    if (i.lo === i.hi && !Number.isInteger(i.lo)) message = `${name === 'the array' ? `the index ${i.lo}` : at} never reads an element: an index must be a whole number${e.index.kind === 'num' || name === 'the array' ? '' : ` (it is always ${i.lo})`}`;
+    else if (i.hi < 0 || i.lo > len.max - 1) {
+      message = len.max === 0 ? `${at} is always outside ${name}, which is always empty`
+        : `${at} is always outside ${name}: the index is ${rangeText(i.lo, i.hi)}, and ${name} has ${lenText(len)}`;
+    } else if (!inside && i.exact && len.exact && disjoint(i.deps, len.deps)) {
+      const touched = union(union(i.deps, len.deps), union(namesIn(e.index), namesIn(e.of)));
+      if (disjoint(touched, cx.guards)) {
+        severity = 'warning';
+        message = `${at} can be outside ${name}: the index is ${rangeText(i.lo, i.hi)}, and ${name} has ${lenText(len)}`;
+      }
+    }
+    if (!message) return inside;
+    const indexKey = `${e.index.span.block}:${e.index.span.start}:${e.index.span.end}`;
+    if (cx.site) {
+      if (this.plain.has(indexKey)) return inside;
+      message = `in ${cx.site.fn}(…): ${message}`;
+    } else this.plain.add(indexKey);
+    const span = cx.site?.span ?? e.index.span;
+    const key = `${span.block}:${span.start}:${span.end}:${message}`;
+    if (this.reported.has(key)) return inside;
+    this.reported.add(key);
+    this.diagnostics.push({ severity, message, span, ...(cx.owner ? { name: cx.owner } : {}) });
+    return inside;
+  }
+}
+
+/** Whether two branch values depend on nothing in common with the condition (so the union's ends are reached). */
+function disjointFrom(a: AV | undefined, b: AV | undefined, deps: Deps): boolean {
+  const of = (v: AV | undefined): Deps => (v?.k === 'num' ? v.deps : v?.k === 'arr' ? v.len?.deps ?? EMPTY : EMPTY);
+  return disjoint(of(a), deps) && disjoint(of(b), deps);
+}
+
+function toRange(v: AV | undefined): LengthRange | undefined {
+  if (v?.k !== 'arr' || !v.len) return undefined;
+  const element = v.elem?.k === 'arr' ? toRange(v.elem) : undefined;
+  return { min: v.len.min, max: v.len.max, ...(element ? { element } : {}) };
 }
 
 /** Whether a `for` body can leave its element out (#396): a skip in a tail position. */
@@ -166,4 +607,73 @@ function leavesOut(e: Expr): boolean {
   if (e.kind === 'if') return e.args.some((a, i) => (i % 2 === 1 || i === e.args.length - 1) && leavesOut(a));
   if (e.kind === 'block') return leavesOut(e.result);
   return false;
+}
+
+/** The analysis's view of a parsed (and simplified) program. */
+export function programWorld(program: Program): World {
+  const defs = new Map(program.definitions.map(d => [d.name, d]));
+  const arrayInputs = new Map((program.arrayInputs ?? []).map(i => [i.name, i]));
+  return {
+    input: name => { const d = defs.get(name); return d?.kind === 'input' ? (d.range ? { range: d.range } : {}) : undefined; },
+    value: name => { const d = defs.get(name); return d?.kind === 'value' ? (d.expr.kind === 'num' ? d.expr.value : d.expr) : undefined; },
+    array: name => (arrayInputs.has(name) ? undefined : program.arrays?.get(name)),
+    arrayInput: name => { const i = arrayInputs.get(name); return i ? (i.range ? { range: i.range } : {}) : undefined; },
+  };
+}
+
+const analyses = new WeakMap<Program, LengthAnalysis>();
+/** One shared analysis per program, for `lengthOf` questions about its names. */
+function analysisOf(program: Program): LengthAnalysis {
+  let a = analyses.get(program);
+  if (!a) analyses.set(program, a = new LengthAnalysis(programWorld(program), { budget: 100_000 }));
+  return a;
+}
+
+/** The lengths a document array name can have (an array name, a record's array field such as `b.rates`, or an array input). */
+export function lengthOf(program: Program, name: string): LengthRange | undefined {
+  if (program.names.get(name)?.kind !== 'array' || program.broken.has(name)) return undefined;
+  return analysisOf(program).lengthOfName(name);
+}
+
+/**
+ * The lengths of a `rows=` expression (CALC-NESTED "Lengths"). An array input holds what its checkbox
+ * group offers, which calc doesn't see: up to MAX_ARRAY_INPUT_LENGTH members is too loose to warn
+ * about a limit, so a length that comes from one has no bound here.
+ */
+export function possibleLength(program: Program, e: Expr): LengthRange | undefined {
+  const r = new LengthAnalysis(programWorld(program)).lengthAndSource(e);
+  return r && !r.loose ? r.range : undefined;
+}
+
+/** Index checks over a whole program (CALC-NESTED "Checks"): errors for indexes always outside, warnings for ones that can be. */
+export function checkLengths(program: Program, budget = 200_000): Diagnostic[] {
+  if (!program.definitions.some(d => d.kind === 'value' && hasIndex(d.expr)) && ![...(program.arrays?.values() ?? [])].some(hasIndex)
+    && ![...(program.functions?.values() ?? [])].some(f => hasIndex(f.body))) return [];
+  const a = new LengthAnalysis(programWorld(program), { budget, check: true });
+  for (const fn of program.functions?.values() ?? []) if (hasIndex(fn.body)) a.analyseFunction(fn);
+  // In document order, so each name's analysis finds the names it reads already done.
+  for (const [name, info] of program.names) if (info.kind === 'array' || info.kind === 'value') a.doc(name);
+  for (const d of program.definitions) if (d.kind === 'value') a.doc(d.name);
+  return a.diagnostics;
+}
+
+/** Whether an expression (or a function it calls) indexes an array: only then are there checks to make. */
+const indexed = new WeakMap<object, boolean>();
+function hasIndex(e: Expr, depth = 0): boolean {
+  const cached = indexed.get(e);
+  if (cached !== undefined) return cached;
+  if (depth > 200) return true;
+  let r: boolean;
+  if (e.kind === 'index') r = true;
+  else if (e.kind === 'arrayRef') r = !!e.cell.expr && hasIndex(e.cell.expr, depth + 1);
+  else if (e.kind === 'call' && e.target && hasIndex(e.target.body, depth + 1)) r = true;
+  else {
+    const kids: Expr[] = e.kind === 'bin' ? [e.left, e.right] : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
+      : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result] : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of]
+      : e.kind === 'with' ? [e.base, e.rec] : e.kind === 'array' ? e.items
+      : e.kind === 'for' ? [e.source, ...(e.filter ? [e.filter] : []), e.body] : e.kind === 'loop' ? [e.init, e.over, e.body] : [];
+    r = kids.some(k => hasIndex(k, depth + 1));
+  }
+  indexed.set(e, r);
+  return r;
 }

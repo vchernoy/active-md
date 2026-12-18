@@ -2,6 +2,15 @@
 
 All three packages share one version.
 
+## Unreleased
+
+**Lengths everywhere** (CALC-NESTED "Lengths"). Calc knows the smallest and largest length of every array in a program, folds `len(xs)` of a known length, and checks indexes before anything runs.
+
+- Calc: the length analysis follows function results (the body at each call, with the arguments' values), record fields (`b.rates`, `rows[i].a`), elements of arrays of arrays, block locals and array inputs (0 to 256 members), besides literals, `range`, `for`, `scan`, `if` and names. `Session.lengthOf(name)` gives `{ min, max }` for any array name, with `element` for an array of arrays; `lengthOf(program, name)` is exported.
+- Calc: `len(xs)` of a known length is a constant when making `xs` can't fail, even when its elements read inputs: `len([a, a + 1, 3])` is 3, so `range(0, len(xs))` is bounded and `limit=` or an option `value=` can use it. Evaluation results are unchanged; `len([1 / d])` doesn't fold.
+- Calc: index checks. `xs[i]` whose index is outside every possible length is a positioned error ("xs[1] is always outside xs: the index is 1, and xs has 1 element (indexes 0 to 0)"; "xs[0.5] never reads an element: an index must be a whole number"; in a function, at the call: "in at(…): a[i] is always outside a: …"). One outside for some inputs in their declared ranges is a warning ("xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)"), given only when the index and the length don't depend on the same input and no condition above the index reads what it reads. `len(xs)` tests (`if len(xs) > 2 then xs[2] else 0`, also in `and`/`or` and `for` filters) narrow the length. At run time such an index is still an error value, as before.
+- Upgrading: a document whose calc indexes past an array for some inputs now gets a render warning. If a control offers fewer values than the input's calc range, declare the narrower range (`input filing = 1 in 1..2`).
+
 ## 0.34.0
 
 **Presets and linked controls.** A reader can apply a preset, swap two scenarios or move a slider that adjusts another input. Upgrade Calc, the renderer and the runtime together and load the matching runtime stylesheet.

@@ -9,10 +9,10 @@ import { createSession, DEFAULT_LIMITS, parse, type Program } from '../src/index
 const program = (text: string, limits = DEFAULT_LIMITS) => parse([{ id: 'b', text }], limits);
 const num = (value: number) => ({ kind: 'value', value });
 const errors = (p: Program) => p.diagnostics.filter(d => d.severity === 'error');
-/** `v = <text>` after `prelude`, expecting no diagnostics. */
-function v(text: string, prelude = ''): unknown {
+/** `v = <text>` after `prelude`, expecting no diagnostics (or exactly the messages given). */
+function v(text: string, prelude = '', messages: readonly string[] = []): unknown {
   const p = program(`${prelude}${prelude ? '\n' : ''}v = ${text}`);
-  expect(p.diagnostics, text).toEqual([]);
+  expect(p.diagnostics.map(d => d.message), text).toEqual(messages);
   return createSession(p).get('v');
 }
 /** The errors of `text`, with their positions. */
@@ -42,7 +42,7 @@ describe('records holding arrays: making and reading them', () => {
   it('keeps [] as a field, open until a branch or a step gives it a type', () => {
     expect(v('len(b.xs)', 'b = { xs: [] }')).toEqual(num(0));
     expect(program('b = { xs: [] }').diagnostics).toEqual([]); // no "always an empty array" warning for a field
-    expect(v('b.xs[0].a', 'input c = 0 in 0..1\nb = if c then { xs: [] } else { xs: [{ a: 7 }] }')).toEqual(num(7));
+    expect(v('b.xs[0].a', 'input c = 0 in 0..1\nb = if c then { xs: [] } else { xs: [{ a: 7 }] }', ['b.xs[0] can be outside b.xs: the index is 0, and b.xs has 0 to 1 elements'])).toEqual(num(7));
     const p = program('input c = 0 in 0..1\nb = if c then { xs: [] } else { xs: [{ a: 7 }] }');
     const s = createSession(p);
     s.set('c', 1);

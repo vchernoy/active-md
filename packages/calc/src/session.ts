@@ -1,7 +1,7 @@
 import { constant } from './builtins.js';
 import { Budget, canonicalInputArray, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, sameMembers, withArrays, type RowsResult } from './evaluate.js';
 import { parseExpression, parseRowExpression } from './parser.js';
-import { possibleLength, type LengthRange } from './lengths.js';
+import { lengthOf, possibleLength, type LengthRange } from './lengths.js';
 import { fieldList, sameShape } from './records.js';
 import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type InputValue, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
 
@@ -39,6 +39,13 @@ export type Session = {
   apply(expression: string | undefined, edit?: { name: string; value: InputValue }, validate?: (name: string, value: InputValue) => string | undefined): string | undefined;
   /** Put every input back to its default, array inputs included. */
   reset(): void;
+  /**
+   * The smallest and largest number of elements an array name can have over every input in its declared
+   * range (CALC-NESTED "Lengths"): a document array, a record's array field (`b.rates`) or an array input
+   * (0 to MAX_ARRAY_INPUT_LENGTH members). `element` is the same for the elements of an array of arrays.
+   * Undefined for other names, names with an error, and arrays the analysis can't bound. Computed when asked.
+   */
+  lengthOf(name: string): LengthRange | undefined;
   /** Called with changed names after set, apply or reset. Returns an unsubscribe function. */
   subscribe(listener: (changed: ReadonlySet<string>) => void): () => void;
   /** Compile a binding expression. Scoped constants shadow program names in this expression only. */
@@ -330,6 +337,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       }
       if (dirty.size) recompute(dirty);
     },
+    lengthOf: name => lengthOf(prepared, name),
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     compile(text, id, constants) {
       const c = parseExpression(program, text, id, limits, constants);

@@ -570,6 +570,27 @@ function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: 
   return Object.freeze(out) as HostRecord;
 }
 
+/** @internal Materialize a checked record once. All output fields must succeed before a write. */
+export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit?: InputValue): ReadonlyMap<string, InputValue> | string {
+  try {
+    let frame: Frame | undefined;
+    if (edit !== undefined) {
+      const cell: Cell = { expr, frame: undefined, value: typeof edit === 'number' ? edit : { items: edit } };
+      const event: RecordValue = { names: () => ['value'], cell: name => name === 'value' ? cell : undefined };
+      frame = { defs: new Map([['event', expr]]), values: new Map([['event', event]]) };
+    }
+    const record = evalExpr(expr, lookup, budget, frame);
+    if (typeof record === 'number' || isArray(record)) return 'apply needs a record of input values';
+    const result = hostValue(record, 'apply', expr, lookup, budget, { n: 0 });
+    // checkApply has already checked the shape. Never use a field as a property on a mutable object.
+    return new Map(Object.entries(result) as [string, InputValue][]);
+  } catch (e) {
+    if (e instanceof EvalError) return e.result.message;
+    if (e instanceof RangeError) return 'the calculation is nested too deeply';
+    throw e;
+  }
+}
+
 /** Check a reader-supplied value for an input. Returns an error message, or undefined if it's acceptable. */
 export function checkInputValue(program: Program, name: string, value: InputValue): string | undefined {
   const list = program.arrayInputs?.find(d => d.name === name);

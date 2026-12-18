@@ -319,6 +319,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if ([...def.deps].some(name => inputDependent.has(name))) inputDependent.add(def.name);
     }
     let labelExpressions = 0;
+    let applyBindings = 0;
     let gridCells = 0;
     let numberlineItems = 0;
     let barItems = 0;
@@ -467,14 +468,50 @@ export function remarkActive(options: ActiveOptions = {}) {
       return node.position ? { line: node.position.start.line, column: node.position.start.column } : undefined;
     }
 
-    function showError(node: ControlDirective, message: string): void {
-      if (isVisible(node)) report({ message, severity: 'error' }, at(node));
+    function showError(node: ControlDirective, message: string, source: ControlDirective = node): void {
+      if (isVisible(node)) report({ message, severity: 'error' }, at(source));
       node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
+    }
+
+    // Store the expression on the same element as data-active-input, never on an option
+    // or its label. Only the runtime evaluates it, in response to a reader action.
+    function applyProps(node: Directive) {
+      const expression = node.attributes?.apply?.trim();
+      return expression ? { dataActiveApply: expression } : {};
     }
 
     function directive(node: Directive, parent: Parent, index: number): number | undefined {
       if (quizNodes?.has(node)) return undefined;
       const attrs = node.attributes ?? {};
+      if (node.type === 'containerDirective' && isChoice(node)) {
+        for (const option of node.children) {
+          if (option.type === 'leafDirective' && option.name === 'option' && option.attributes?.apply !== undefined) {
+            showError(node, `put apply= on :::${node.name}, not on ::option`, option);
+            node.children = [];
+            return undefined;
+          }
+        }
+      }
+      const button = node.type === 'leafDirective' && node.name === 'button';
+      const control = isChoice(node) || (node.type !== 'containerDirective' && ['edit', 'slider', 'checkbox'].includes(node.name));
+      if (button || (attrs.apply !== undefined && (control || node.name === 'input'))) {
+        const fail = (message: string) => { showError(node, message); node.children = []; return undefined; };
+        if (node.name === 'input') return fail('apply needs :edit or :slider instead of :input');
+        if (button && Object.keys(attrs).some(key => key !== 'apply')) return fail('button accepts only apply=');
+        const expression = attrs.apply?.trim();
+        if (!expression) return fail(`${node.name} needs apply= with a Calc record expression`);
+        if (++applyBindings > 256) return fail('too many apply bindings (limit 256)');
+        const problem = session.checkApply(expression, button ? undefined : controlName(node), boundSeeds);
+        if (problem) return fail(`apply: ${problem}`);
+        if (button) {
+          const title = controlLabel(node).trim();
+          if (!title) return fail('button needs a nonempty bracket label');
+          node.children = [];
+          node.data = { hName: 'button', hProperties: { type: 'button', disabled: true, className: ['active-apply'], ...applyProps(node) },
+            hChildren: [{ type: 'text', value: title }] };
+          return undefined;
+        }
+      }
       if (node.type === 'containerDirective' && node.name === 'when') {
         const label = node.children[0];
         const expr = label?.type === 'paragraph' && label.data?.directiveLabel ? labelSource(label, file).trim() : '';
@@ -534,10 +571,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
         if (!attrs.input?.trim()) showError(node, `${node.name} needs input= naming a declared calc input`);
-        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', 'disabled', ...(node.name === 'slider' ? ['output'] : ['prefix', 'suffix', 'help'])].includes(key)))
+        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', 'disabled', 'apply', ...(node.name === 'slider' ? ['output'] : ['prefix', 'suffix', 'help'])].includes(key)))
           showError(node, node.name === 'slider'
-            ? 'slider accepts only input, min, max, step, output, format and disabled; labels go in brackets and defaults in calc'
-            : 'edit accepts only input, min, max, step, format, prefix, suffix, help and disabled; labels go in brackets and defaults in calc');
+            ? 'slider accepts only input, min, max, step, output, format, disabled and apply; labels go in brackets and defaults in calc'
+            : 'edit accepts only input, min, max, step, format, prefix, suffix, help, disabled and apply; labels go in brackets and defaults in calc');
         else if (attrs.output !== undefined && attrs.output !== 'none') showError(node, `unknown output "${attrs.output ?? ''}" (use output=none to hide the slider's number)`);
         else if (attrs.output === 'none' && attrs.format !== undefined) showError(node, 'format has no effect with output=none; show the number with :value[…]{format=…} instead');
         else if (attrs.format !== undefined && typeof parseFormat(attrs.format ?? undefined) === 'string') showError(node, parseFormat(attrs.format ?? undefined) as string);
@@ -603,7 +640,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const fail = (message: string) => { showError(node, message); node.children = []; };
       const def = program.inputs.find(input => input.name === name);
       if (!def) return fail('checkbox input= must name a declared numeric calc input');
-      if (Object.keys(node.attributes ?? {}).some(key => key !== 'input')) return fail('checkbox accepts only input=; defaults belong in calc');
+      if (Object.keys(node.attributes ?? {}).some(key => key !== 'input' && key !== 'apply')) return fail('checkbox accepts only input= and apply=; defaults belong in calc');
       const title = controlLabel(node).trim();
       if (!title) return fail('checkbox needs a nonempty bracket label');
       if (def.default !== 0 && def.default !== 1) return fail('checkbox default must be 0 or 1');
@@ -614,7 +651,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       toggleNames.add(name);
       node.children = [];
       node.data = { hName: 'label', hProperties: { className: ['active-toggle'] }, hChildren: [
-        { type: 'element', tagName: 'input', properties: { type: 'checkbox', dataActiveInput: name, checked: def.default === 1 }, children: [] },
+        { type: 'element', tagName: 'input', properties: { type: 'checkbox', dataActiveInput: name, ...applyProps(node), checked: def.default === 1 }, children: [] },
         { type: 'text', value: title },
       ] };
     }
@@ -623,7 +660,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const attrs = node.attributes ?? {};
       const name = controlName(node);
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(attrs).some(key => key !== 'input')) return fail(`${node.name} accepts only input=; defaults belong in calc`);
+      if (Object.keys(attrs).some(key => key !== 'input' && key !== 'apply')) return fail(`${node.name} accepts only input= and apply=; defaults belong in calc`);
       const def = program.inputs.find(input => input.name === name);
       if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; a ${node.name} edits one number, so use :::checkbox` : `${node.name} input= must name a declared calc input`);
       const label = node.children[0];
@@ -660,7 +697,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       choiceDomains.set(name, domain);
       node.children = [];
       if (node.name === 'radio') {
-        node.data = { hName: 'fieldset', hProperties: { className: ['active-input-radio'], dataActiveInput: name }, hChildren: [
+        node.data = { hName: 'fieldset', hProperties: { className: ['active-input-radio'], dataActiveInput: name, ...applyProps(node) }, hChildren: [
           { type: 'element', tagName: 'legend', properties: {}, children: [{ type: 'text', value: title }] },
           ...children,
         ] };
@@ -668,7 +705,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       setControl(node, { type: 'element', tagName: 'label', properties: { className: ['active-input', 'active-input-select'] }, children: [
         { type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: title }] },
-        { type: 'element', tagName: 'select', properties: { dataActiveInput: name, ariaLabel: title }, children },
+        { type: 'element', tagName: 'select', properties: { dataActiveInput: name, ...applyProps(node), ariaLabel: title }, children },
       ] });
     }
 
@@ -682,7 +719,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const attrs = node.attributes ?? {};
       const name = controlName(node);
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(attrs).some(key => key !== 'input')) return fail('checkbox accepts only input=; defaults belong in calc');
+      if (Object.keys(attrs).some(key => key !== 'input' && key !== 'apply')) return fail('checkbox accepts only input= and apply=; defaults belong in calc');
       const def = program.arrayInputs?.find(input => input.name === name);
       if (!def && program.broken.has(name) && program.names.get(name)?.kind === 'array') {
         // An array input whose declaration failed: its own error is already reported; don't add a second, misleading one.
@@ -722,7 +759,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail('checkbox groups sharing an input must have the same option values');
       choiceDomains.set(name, domain);
       node.children = [];
-      node.data = { hName: 'fieldset', hProperties: { className: ['active-input-checkbox'], dataActiveInput: name }, hChildren: [
+      node.data = { hName: 'fieldset', hProperties: { className: ['active-input-checkbox'], dataActiveInput: name, ...applyProps(node) }, hChildren: [
         { type: 'element', tagName: 'legend', properties: {}, children: [{ type: 'text', value: title }] },
         ...children,
       ] };
@@ -2223,7 +2260,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const label = visibleLabel ?? (accessibleLabel === undefined ? attrs.label ?? undefined : undefined);
       const boxText = boxFormat ? formatNumber(shown, boxFormat, options.locale) : undefined;
       const props: Record<string, string | number | boolean> = {
-        type: widget === 'slider' ? 'range' : boxFormat ? 'text' : 'number', value: boxText ?? String(shown), dataActiveInput: name,
+        type: widget === 'slider' ? 'range' : boxFormat ? 'text' : 'number', value: boxText ?? String(shown), dataActiveInput: name, ...applyProps(node),
         ...(lo !== undefined ? { min: lo } : {}), ...(hi !== undefined ? { max: hi } : {}),
         step: boxFormat && controlStep === 'any' ? 1 : controlStep,
         ...(boxFormat ? {

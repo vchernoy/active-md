@@ -1,0 +1,128 @@
+import { expect, it, vi } from 'vitest';
+import { createSession, DEFAULT_LIMITS, parse } from '../src/index.js';
+
+const source = [
+  'input a = 2 in 0..100', 'input b = 5', 'input extras = [1] in 0..9',
+  'twice = a * 2', 'total = twice + b + sum(extras)', 'ratio = 1 / (a - b)',
+  'fn scenario(n) { next = n; {a: next, b: next * 10 + 7} }',
+].join('\n');
+function session(maxSteps = DEFAULT_LIMITS.maxSteps) {
+  const program = parse([{ id: 'p', text: source }]);
+  expect(program.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+  return createSession(program, { ...DEFAULT_LIMITS, maxSteps });
+}
+
+it('swaps once against the latest values and reports only final changes', () => {
+  const s = session();
+  expect(s.checkApply('{a:b, b:a}')).toBeUndefined();
+  s.set('b', 3);
+  const snapshots: unknown[] = [];
+  s.subscribe(changed => snapshots.push([changed, s.get('ratio')]));
+  expect(s.apply('{a:b, b:a}')).toBeUndefined();
+  expect(snapshots).toEqual([[new Set(['a', 'b', 'twice', 'ratio', 'total']), { kind: 'value', value: 1 }]]);
+  expect(s.apply('scenario(5)')).toBeUndefined();
+  expect(s.inputValues()).toEqual(new Map([['a', 5], ['b', 57]]));
+  s.apply('scenario(5)');
+  expect(snapshots).toHaveLength(2);
+  expect(s.apply('{b:a}')).toBeUndefined();
+  expect(s.get('ratio')?.kind).toBe('error');
+});
+
+it('uses committed definitions and exposes the proposed edit only through event.value', () => {
+  const s = session();
+  const notify = vi.fn();
+  s.subscribe(notify);
+  expect(s.apply('{b:total + event.value, extras:[2,1]}', { name: 'a', value: 4 }, () => {
+    expect(s.inputValues().get('a')).toBe(2);
+    return undefined;
+  })).toBeUndefined();
+  expect(s.inputValues().get('b')).toBe(14);
+  expect(s.allInputValues().get('extras')).toEqual([1, 2]);
+  expect(s.apply('{b:total + sum(event.value)}', { name: 'extras', value: [5, 3] })).toBeUndefined();
+  expect(s.inputValues().get('b')).toBe(33);
+  expect(s.apply('{extras:[]}')).toBeUndefined();
+  expect(notify).toHaveBeenCalledTimes(3);
+});
+
+it.each(['1', '{unknown:1}', '{total:1}', '{a:1,a:2}', '{b:[1]}', '{extras:2}', '{extras:[{n:1}]}', '{a:{n:2}}'])('rejects %s before execution', text => {
+  const s = session();
+  expect(s.checkApply(text)).toBeTruthy();
+  expect(s.apply(text)).toBeTruthy();
+});
+
+it('rejects unbound events and protected destinations without evaluating a formula', () => {
+  const s = session();
+  expect(s.checkApply('{a:event.value}')).toContain('only for an input edit');
+  expect(s.checkApply('scenario(1)', undefined, new Set(['b']))).toContain('protected');
+  expect(s.checkApply('{a:1 / 0}')).toBeUndefined();
+});
+
+it('rolls back source, destinations and derived state when any field fails', () => {
+  const s = session();
+  const before = s.allInputValues();
+  const notify = vi.fn();
+  s.subscribe(notify);
+  const edit = { name: 'b', value: 12 };
+  for (const expr of ['{a:1, extras:[1,1]}', '{a:101}', '{a:1 / (event.value - 12)}', '{b:1 / 0}', '{a:1, extras:[10]}']) {
+    expect(s.apply(expr, edit)).toBeTruthy();
+  }
+  expect(s.apply('{a:1}', edit, name => name === 'a' ? 'choice' : undefined)).toContain('choice');
+  expect(s.apply(undefined, edit, () => 'blocked')).toBe('blocked');
+  expect(notify).not.toHaveBeenCalled();
+  expect(s.allInputValues()).toEqual(before);
+  expect(s.get('total')).toEqual({ kind: 'value', value: 10 });
+});
+
+it('keeps lazy branches dormant and enforces an action-wide budget', () => {
+  const s = session(20);
+  expect(s.apply('{b:if a > 0 then twice + event.value else 1 / 0}', { name: 'a', value: 4 })).toBeUndefined();
+  expect(s.inputValues().get('b')).toBe(8);
+  expect(s.apply('{a:3,b:sum(range(1,100))}')).toContain('too many steps');
+  expect(s.inputValues().get('a')).toBe(4);
+});
+
+it('rejects reentrant actions and performs edit-only commits once', () => {
+  const s = session();
+  const notify = vi.fn(() => expect(s.apply('{b:99}')).toContain('in progress'));
+  s.subscribe(notify);
+  expect(s.apply(undefined, { name: 'a', value: 4 })).toBeUndefined();
+  expect(notify).toHaveBeenCalledTimes(1);
+});
+
+it('checks array capacity against the final snapshot and keeps rejected selections intact', () => {
+  const s = createSession(parse([{ id: 'p', text: Array.from({ length: 9 }, (_, i) => 'input x' + i + ' = []').join('\n') }]));
+  const full = Array.from({ length: 250 }, (_, i) => i + 1);
+  for (let i = 0; i < 8; i++) expect(s.set('x' + i, full)).toBeUndefined();
+  expect(s.apply('{x8:[1]}')).toContain('2000');
+  expect(s.apply('{x8:x0, x0:[]}')).toBeUndefined();
+  expect(s.allInputValues().get('x8')).toEqual(full);
+  expect(s.allInputValues().get('x0')).toEqual([]);
+});
+
+it('passes event.value explicitly to functions and lets returned fields replace the edit', () => {
+  const s = session();
+  const notify = vi.fn();
+  s.subscribe(notify);
+  expect(s.apply('scenario(event.value + a)', { name: 'a', value: 3 })).toBeUndefined();
+  expect(s.inputValues()).toEqual(new Map([['a', 5], ['b', 57]]));
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(s.apply('{a:1}', { name: 'a', value: -1 })).toBeTruthy();
+  expect(s.apply('{a:101}', { name: 'a', value: 1 })).toBeTruthy();
+  expect(s.apply('{a:2}', { name: 'a', value: 1 }, (_, n) => n === 1 ? 'blocked' : undefined)).toBe('blocked');
+  expect(notify).toHaveBeenCalledTimes(1);
+});
+
+it('rejects ambiguous event references and never exposes the event to buttons', () => {
+  const s = createSession(parse([{ id: 'p', text: 'input a = 1\nevent = {value: 3}' }]));
+  expect(s.checkApply('{a:event.value}', 'a')).toContain('conflicts');
+  expect(s.apply('{a:event.value}')).toBeTruthy();
+  expect(s.apply('{a:a+1}', { name: 'a', value: 5 })).toBeUndefined();
+  expect(s.inputValues().get('a')).toBe(2);
+});
+
+it('passes a canonical selection and stages only its final replacement', () => {
+  const s = session();
+  expect(s.apply('{extras:[4], b:event.value[0]}', { name: 'extras', value: [3, 2] })).toBeUndefined();
+  expect(s.allInputValues().get('extras')).toEqual([4]);
+  expect(s.inputValues().get('b')).toBe(2);
+});

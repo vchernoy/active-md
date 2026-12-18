@@ -1,5 +1,5 @@
 import { constant } from './builtins.js';
-import { Budget, canonicalInputArray, checkInputValue, evaluate, evaluateArray, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, sameMembers, withArrays, type RowsResult } from './evaluate.js';
+import { Budget, canonicalInputArray, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, sameMembers, withArrays, type RowsResult } from './evaluate.js';
 import { parseExpression, parseRowExpression } from './parser.js';
 import { possibleLength, type LengthRange } from './lengths.js';
 import { fieldList, sameShape } from './records.js';
@@ -31,9 +31,15 @@ export type Session = {
    * a number for an array input, or an array for a numeric one, is rejected.
    */
   set(name: string, value: InputValue): string | undefined;
+  /** Check the record shape and writable targets without evaluating its fields. */
+  checkApply(expression: string, sourceName?: string, protectedNames?: ReadonlySet<string>): string | undefined;
+  /** Evaluate against committed values. An optional edit supplies event.value and is committed
+   * unless overridden by the returned record. Both the edit and its replacement are validated.
+   * A rejected action leaves every input unchanged. Ordinary downstream formula errors remain results. */
+  apply(expression: string | undefined, edit?: { name: string; value: InputValue }, validate?: (name: string, value: InputValue) => string | undefined): string | undefined;
   /** Put every input back to its default, array inputs included. */
   reset(): void;
-  /** Called with the names whose result changed, after each set/reset. Returns an unsubscribe function. */
+  /** Called with changed names after set, apply or reset. Returns an unsubscribe function. */
   subscribe(listener: (changed: ReadonlySet<string>) => void): () => void;
   /** Compile a binding expression. Scoped constants shadow program names in this expression only. */
   compile(text: string, id?: string, constants?: ReadonlyMap<string, number>): CompiledExpression;
@@ -196,12 +202,101 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     const broken = program.names.get(name)?.kind === 'array' ? program.broken.get(name) : undefined;
     return broken ? { kind: 'error', message: broken.message, ...(broken.span ? { span: broken.span } : {}) } : undefined;
   };
+  const check = (text: string, source?: string, protectedNames?: ReadonlySet<string>) => {
+    if (text.length > limits.maxSourceLength) return 'apply expression is too long';
+    // Like a generated row, event lives only in this expression's frame. A called function
+    // can receive event.value as an argument but cannot capture the caller's local names.
+    const type: Shape = new Map([['value', source !== undefined && arrays.has(source) ? 'array' : 'number']]);
+    const conflict = program.names.has('event') ? 'apply: "event" conflicts with a document name'
+      : source === undefined ? 'event.value is available only for an input edit' : undefined;
+    const parsed = parseRowExpression(program, text, {
+      id: 'apply', limits, record: true, scope: { name: 'event', type, ...(conflict ? { conflict } : {}) },
+    });
+    if (!parsed.expr || typeof parsed.type === 'string' || !parsed.type.size)
+      return parsed.diagnostics[0]?.message ?? 'apply needs a nonempty record of input values';
+    const target = (name: string) => protectedNames?.has(name) ? `"${name}" is a protected input`
+      : !values.has(name) && !arrays.has(name) ? `"${name}" is not an input` : undefined;
+    if (source !== undefined) {
+      const problem = target(source);
+      if (problem) return problem;
+    }
+    for (const [name, type] of parsed.type) {
+      const problem = target(name);
+      if (problem) return problem;
+      if (arrays.has(name)) {
+        if (type !== 'array' && type !== 'empty') return `"${name}" takes an array of numbers`;
+      } else if (type !== 'number') return `"${name}" takes a number`;
+    }
+    return parsed.expr;
+  };
+
+  let applying = false;
   return {
     program,
     get: name => lookup(name) ?? records.get(name) ?? arrayResult(name),
     inputValues: () => new Map(values),
     allInputValues: () => new Map<string, InputValue>([...values, ...arrays]),
+    checkApply(text, source, protectedNames) {
+      const result = check(text, source, protectedNames);
+      return typeof result === 'string' ? result : undefined;
+    },
+    apply(text, edit, validate) {
+      if (applying) return 'an action is already in progress';
+      applying = true;
+      try {
+        const pending = new Map<string, InputValue>();
+        let count = arrayMembers;
+        const stage = (name: string, value: InputValue) => {
+          const input = arrayInputs.get(name);
+          if (input) {
+            const next = canonicalInputArray(input, value);
+            if (typeof next === 'string') return next;
+            value = next;
+            // A returned array can replace the edit. Count its final size only once.
+            const prior = pending.get(name) ?? arrays.get(name)!;
+            count += next.length - (prior as readonly number[]).length;
+          } else {
+            const problem = checkInputValue(program, name, value);
+            if (problem) return problem;
+          }
+          pending.set(name, value);
+          return validate?.(name, value);
+        };
+        const source = edit?.name;
+        if (edit && source !== undefined) {
+          const problem = stage(source, edit.value);
+          if (problem !== undefined) return problem;
+        }
+        if (text !== undefined) {
+          const expr = check(text, source);
+          if (typeof expr === 'string') return expr;
+          const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+          const changes = evaluateChanges(expr, read, budget, source === undefined ? undefined : pending.get(source));
+          if (typeof changes === 'string') return changes;
+          for (const [name, value] of changes) {
+            const problem = stage(name, value);
+            if (problem !== undefined) return `${name}: ${problem}`;
+          }
+        }
+        if (count > MAX_ARRAY_INPUT_TOTAL) return `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} values in one document`;
+        const dirty = new Set<string>();
+        for (const [name, value] of pending) {
+          if (typeof value === 'number') {
+            if (Object.is(values.get(name), value)) continue;
+            values.set(name, value);
+          } else {
+            if (sameMembers(arrays.get(name)!, value)) continue;
+            arrays.set(name, value);
+          }
+          dirty.add(name);
+        }
+        arrayMembers = count;
+        if (dirty.size) recompute(dirty);
+        return undefined;
+      } finally { applying = false; }
+    },
     set(name, value) {
+      if (applying) return 'an action is already in progress';
       const input = arrayInputs.get(name);
       if (input) {
         const next = canonicalInputArray(input, value);
@@ -223,6 +318,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       return undefined;
     },
     reset() {
+      if (applying) return;
       const dirty = new Set<string>();
       for (const i of program.inputs) if (!Object.is(values.get(i.name), i.default)) { values.set(i.name, i.default); dirty.add(i.name); }
       for (const i of program.arrayInputs ?? []) {

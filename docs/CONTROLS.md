@@ -168,6 +168,32 @@ Fees enabled (0 or 1): :value[fees]
 - Several groups may share an input, in any order; they must offer the same values and stay in sync. While the document is mounted, only offered values are accepted, including from `session.set` and restored state.
 - Numeric controls (`:edit`, `:slider`, `:input`, radio, select) can't edit an array input, and a checkbox group can't edit a number input.
 
+## Presets and linked controls (#563)
+
+A button applies one Calc expression that returns a record. Its field names must be declared inputs in this document. The fields may hold numbers or numeric arrays, as required by the target inputs. Ordinary definitions and misspelled names are errors. Any invalid field rejects the whole change.
+
+````markdown
+```calc
+input stocks = 60 in 0..100
+input bonds = 40 in 0..100
+fn allocation(s) { {stocks: s, bonds: 100 - s} }
+```
+
+::button[Conservative]{apply="allocation(30)"}
+::button[Swap holdings]{apply="{stocks: bonds, bonds: stocks}"}
+
+::slider[Stocks]{input=stocks step=1 apply="{bonds: 100 - event.value}"}
+::slider[Bonds]{input=bonds step=1 apply="{stocks: 100 - event.value}"}
+````
+
+The two sliders are independent inputs. Moving Stocks to 75 sets Bonds to 25. That update does not fire the Bonds action. Swap reads both original values before writing either.
+
+- Use one `apply` per control. To share logic, define a Calc function and call it from each control. Use `with` to replace existing fields and `with new` for disjoint additions. Neither operator changes its arguments.
+- A button reads the current state. On an edit, slider, radio, select or checkbox, all input names and formulas still refer to the last accepted state. Read the proposed number or array as `event.value`. Pass it explicitly to a function, e.g. `apply="allocation(event.value)"`. The triggering input receives the proposed value unless the record explicitly supplies a replacement for it. Buttons have no proposed value. A rejected action leaves the prior values in place.
+- For a checkbox array, put the action on the whole group. A button can select or clear several options at once, for example `::button[Clear extras]{apply="{extras: []}"}`. Supply distinct allowed option values.
+- Loading a document, restoring a snapshot, resetting, changing an input through the host and receiving a change from another action do not fire actions. Disablement controls editing of a widget. Its underlying input can still be set by a preset.
+- Use an ordinary definition instead of an action for results that should always follow another value. A preset leaves its targets editable.
+
 ## Conditions
 
 ```markdown

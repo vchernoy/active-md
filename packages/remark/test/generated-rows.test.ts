@@ -210,8 +210,8 @@ describe('generated :::bars', () => {
   it.each([
     [BARS(undefined, '::segment[Paid]{value=row.paid}'), 8, 'a generated bars chart starts with one ::bar[Label {{row.…}}] line: the template of every bar'],
     [BARS(undefined, ''), 7, 'a generated bars chart starts with one ::bar[Label {{row.…}}] line: the template of every bar'],
-    [BARS(undefined, '::bar[A]{value=1}\n::bar[B]{value=2}'), 9, 'a generated bars chart has one ::bar line, the template of every bar; its rows come from from= and next='],
-    [BARS(undefined, '::bar[A]\n::bar[B]'), 9, 'a generated bars chart has one ::bar line, the template of every bar; its rows come from from= and next='],
+    [BARS(undefined, '::bar[A]{value=1}\n::bar[B]{value=2}'), 9, 'a generated bars chart has one ::bar line, the template of every bar; its rows come from from= and next=, or rows='],
+    [BARS(undefined, '::bar[A]\n::bar[B]'), 9, 'a generated bars chart has one ::bar line, the template of every bar; its rows come from from= and next=, or rows='],
     [BARS(undefined, '::bar[A]{value=1}\n::slice[B]{value=1}'), 9, 'a generated bars chart has one ::bar line, optionally followed by ::segment lines'],
     [BARS(undefined, '::bar[A]{value=1}\n::segment[S]{value=1}'), 8, 'the ::bar line has value= and ::segment lines; give one or the other'],
     [BARS(undefined, '::bar[A]{color=2}\n::segment[S]{value=1}'), 8, 'the ::bar line has segments, so it takes only show=; values and colors go on its ::segment lines'],
@@ -231,8 +231,8 @@ describe('generated :::bars', () => {
     [BARS('from=y0 next="step(row)" limit=5 stack=sum', '::bar[Y]{value=1}'), 7, 'stack needs stacked bars: ::segment lines after the ::bar line'],
     [BARS('from=y0 next="step(row)" limit=5 labels=total', '::bar[Y]{value=1}'), 7, 'labels=total needs stacked bars (::segment lines); a plain bar shows its value with labels=value'],
     [BARS('from=y0 next="step(row)" limit=5 stack=percent max=5'), 7, 'max has no effect with stack=percent: every bar fills the scale'],
-    [BARS('from=y0 next="step(row)" limit=5 label=row.year'), 7, 'a generated bars chart accepts only from, next, until, limit, every, labels, format, max, direction and stack'],
-    [BARS('from=y0 limit=5'), 7, 'a generated bars chart needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)"'],
+    [BARS('from=y0 next="step(row)" limit=5 label=row.year'), 7, 'a generated bars chart accepts only from, next, rows, until, limit, every, labels, format, max, direction and stack'],
+    [BARS('from=y0 limit=5'), 7, 'a generated bars chart needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)", or rows= (an array of rows, e.g. rows=years)'],
     [BARS('from=y0 next="step(row)"'), 7, 'a generated bars chart needs limit=, the most rows it may make (a whole number from 1 to 200)'],
   ])('reports a bad generated chart at the line that causes it (%#)', (body, line, message) => {
     expect(messages(body).map(([l, , m]) => [l, m])).toEqual([[line, message]]);
@@ -278,6 +278,22 @@ describe('examples/loan-schedule.md', () => {
       const principal = cells.reduce((sum, row) => sum + row[1]! - row[2]!, 0);
       expect(Math.abs(principal - amount) / amount, label).toBeLessThan(1e-9);
       if (extra === 0) expect(r.count, label).toBe(years);
+      // The page shows the same rows from one scan of the term (rows=schedule), cells and end included.
+      const viaScan = s.compileRows({ rows: 'schedule', until: 'row.balance <= 0', cells: ['row.year', 'row.paid', 'row.interest', 'row.balance'] });
+      expect(viaScan.problems).toEqual([]);
+      expect(viaScan.evaluate(40), label).toEqual(r);
     }
+  });
+
+  it('renders the table and the chart from rows=schedule with no messages', async () => {
+    const { readFileSync } = await import('node:fs');
+    const md = readFileSync(`${process.cwd()}/examples/loan-schedule.md`, 'utf8');
+    const { html, messages } = renderActive(md, { locale: 'en-US' });
+    expect(messages).toEqual([]);
+    expect(html.match(/data-active-row-rows="schedule"/g)).toHaveLength(2);
+    const d = document.createElement('div');
+    d.innerHTML = html;
+    expect(d.querySelectorAll('.active-table tbody tr')).toHaveLength(25);
+    expect(d.querySelectorAll('.active-bars-list > li')).toHaveLength(25);
   });
 });

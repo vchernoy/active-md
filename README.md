@@ -141,12 +141,19 @@ Rows come and go as inputs change.
 
 A table can also show rows that are already computed, such as a `scan` (0.30.0, #517): `rows=` is the
 array, and an optional `from` is a row before it. `until`, `limit` and `every` work as with `next`; when the
-array runs out first, the table ends there, with no note.
+array runs out first, the table ends there, with no note. Generated bar charts (plain or stacked) and line
+charts take `rows=` too (unreleased), so a table and a chart can show the same computed records; an empty
+array is an empty chart. A render warning says when `rows` is always empty, or when (without `until`) it can
+have more rows than `limit` shows.
 
 ```markdown
 :::table[Year by year]{from=y0 rows=path until="row.balance <= 0" limit=41 format=int}
 ::col[Year]{value=row.year}
 ::col[Balance]{value=row.balance}
+:::
+
+:::bars[Balance]{from=y0 rows=path until="row.balance <= 0" limit=41 format=int}
+::bar[Year {{row.year}}]{value=row.balance}
 :::
 ```
 

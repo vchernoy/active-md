@@ -2,8 +2,8 @@ import { formatNumber, parseFormat, type Format, type Result, type RowsEnd, type
 import { NOTHING_SHOWN, barState, barTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, type BarStack, type StackLabels, type BarLabels } from './chart.js';
 
 /**
- * Generated rows (#365): `from` / `next` / `until` / `limit` / `every` on `:::table`, `:::bars`
- * and `:::line`. Shared by the server render and the browser runtime, so both build the
+ * Generated rows (#365): `from` / `next` (or `rows`, #517) / `until` / `limit` / `every` on
+ * `:::table`, `:::bars` and `:::line`. Shared by the server render and the browser runtime, so both build the
  * same rows from the same results. Pure: results in, a neutral element tree and texts out. The
  * trees hold only fixed tag names, fixed class names, numbers and text: no document markup.
  */
@@ -574,7 +574,9 @@ export function generatedLine(t: LineTemplate, result: RowsResult, shows: readon
   const label = (s: number) => t.series[s]!.label;
   const problemText = !problem ? '' : problem.kind === 'show' ? `⚠ ${label(problem.series)}: show: ${problem.message}`
     : `⚠ ${problem.kind === 'x' ? 'x' : label(problem.series)}, row ${problem.row + 1}: ${problem.message}`;
-  const nothing = !shown.some(Boolean) ? 'Nothing to show: every series is hidden.' : result.count > 0 && !finite.length ? 'Nothing to show: no series has a value.' : '';
+  // No rows at all (an empty rows= array, #517) is an empty chart, as for bars; a failed generator says why instead.
+  const nothing = !shown.some(Boolean) ? 'Nothing to show: every series is hidden.' : result.count > 0 && !finite.length ? 'Nothing to show: no series has a value.'
+    : result.count === 0 && result.end.kind !== 'error' ? NOTHING_SHOWN : '';
   return {
     shown,
     yLabels: scale ? scaleLabels([...scale.ticks].reverse(), o.format, o.locale).map(text => ({ tag: 'span', children: [text] })) : [],

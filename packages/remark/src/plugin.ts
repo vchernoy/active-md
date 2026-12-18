@@ -192,7 +192,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         const { from, next, rows: list, until } = node.attributes ?? {};
         const filled = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
         // from= and next=, or rows= (#517) after an optional from=, as the control itself accepts them.
-        const source: RowsSource | undefined = node.name === 'table' && list !== undefined
+        const source: RowsSource | undefined = list !== undefined
           ? filled(list) && next === undefined && (from === undefined || filled(from)) ? { ...(from !== undefined ? { from } : {}), rows: list } : undefined
           : list === undefined && filled(from) && filled(next) ? { from, next } : undefined;
         if (source && (until === undefined || filled(until))) {
@@ -1018,18 +1018,17 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /**
-     * The generator attributes (#365) of a :::table or :::bars: from= and next= (live), or rows= (live, an
-     * array, #517; tables only for now) after an optional from=, until= (live, optional), limit= (a constant
+     * The generator attributes (#365) of a :::table, :::bars or :::line: from= and next= (live), or rows= (live,
+     * an array, #517; tables and charts alike) after an optional from=, until= (live, optional), limit= (a constant
      * whole number from 1 to MAX_ROWS) and every= (a constant from 1 to limit, default 1). A string is the problem.
      */
     function generatorOf(attrs: Record<string, string | null | undefined>, what: string): Generator | string {
       const from = attrs.from?.trim(), next = attrs.next?.trim(), rows = attrs.rows?.trim();
       if (attrs.rows !== undefined) {
-        if (what !== 'table') return `rows= works only on :::table for now; a generated ${what} needs from= and next=`;
         if (!rows) return 'rows needs a calc expression that gives an array of rows, e.g. rows=years';
-        if (attrs.next !== undefined) return 'a generated table takes next= or rows=, not both: rows= already lists the rows after from=';
+        if (attrs.next !== undefined) return `a generated ${what} takes next= or rows=, not both: rows= already lists the rows after from=`;
         if (attrs.from !== undefined && !from) return 'from needs a calc expression, the row before the rows, e.g. from=start';
-      } else if (!from || !next) return `a generated ${what} needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)"${what === 'table' ? ', or rows= (an array of rows, e.g. rows=years)' : ''}`;
+      } else if (!from || !next) return `a generated ${what} needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)", or rows= (an array of rows, e.g. rows=years)`;
       if (attrs.until !== undefined && !attrs.until?.trim()) return 'until needs a calc expression over row, e.g. until="row.year >= years"';
       if (attrs.limit === undefined) return `a generated ${what} needs limit=, the most rows it may make (a whole number from 1 to ${MAX_ROWS})`;
       const limit = constantControlValue((attrs.limit ?? '').trim(), 'limit');
@@ -1075,6 +1074,25 @@ export function remarkActive(options: ActiveOptions = {}) {
       const end = result.end;
       if (end.kind === 'error') report({ message: `${label}: ${end.part}${end.part === 'from' ? '' : ` (row ${end.row + 1})`}: ${end.message}`, severity: 'error' }, at(node));
       else if (end.kind === 'max' && hasUntil) report({ message: `${label}: until was not reached within limit=${limit} rows; the rows stop there`, severity: 'warning' }, at(node));
+    }
+
+    /**
+     * What the length analysis (CALC-NESTED "Lengths") proves about a rows= generator, as render warnings: rows= is
+     * always empty, or, without until=, it can have more rows than limit= shows (the rest are cut with no note).
+     */
+    function reportRowsLength(node: ContainerDirective, label: string, rows: CompiledRows, g: Generator): void {
+      if (g.rows === undefined || !isVisible(node)) return;
+      const length = rows.rowsLength();
+      if (!length) return;
+      const prefix = g.from !== undefined ? 1 : 0;
+      if (length.max === 0) {
+        report({ message: `${label}: rows is always an empty array, so ${prefix ? 'only the from row is shown' : 'nothing is shown'}`, severity: 'warning' }, at(node));
+        return;
+      }
+      const most = length.max + prefix;
+      if (g.until !== undefined || most <= g.limit) return;
+      const fix = most <= MAX_ROWS ? `raise limit to ${most}, or add until=` : `limit can be at most ${MAX_ROWS}: shorten rows, or add until=`;
+      report({ message: `${label}: rows can have up to ${length.max} elements${prefix ? ' after from' : ''}, more than limit=${g.limit} shows; the rows past the limit are cut without a note (${fix})`, severity: 'warning' }, at(node));
     }
 
     /**
@@ -1128,6 +1146,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined) : undefined;
       if (result) {
         reportRows(node, `table "${title}"`, result, gen.limit, gen.until !== undefined);
+        reportRowsLength(node, `table "${title}"`, rows, gen);
         for (const e of built!.errors) report({ message: `table "${title}", column "${columns[e.column]!.header}" (row ${e.row + 1}): ${e.message}`, severity: 'error' }, at(columns[e.column]!.node));
       }
       node.children = [];
@@ -1163,7 +1182,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
         node.children = [];
       };
-      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'labels', 'format', 'max', 'direction', 'stack'].includes(key))) return fail('a generated bars chart accepts only from, next, until, limit, every, labels, format, max, direction and stack');
+      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'labels', 'format', 'max', 'direction', 'stack'].includes(key))) return fail('a generated bars chart accepts only from, next, rows, until, limit, every, labels, format, max, direction and stack');
       const gen = generatorOf(attrs, 'bars chart');
       if (typeof gen === 'string') return fail(gen);
       const rest = node.children.slice(1);
@@ -1172,7 +1191,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         return fail('a generated bars chart starts with one ::bar[Label {{row.…}}] line: the template of every bar', template ?? node);
       const segments: LeafDirective[] = [];
       for (const row of rest.slice(1)) {
-        if (row.type === 'leafDirective' && row.name === 'bar') return fail('a generated bars chart has one ::bar line, the template of every bar; its rows come from from= and next=', row);
+        if (row.type === 'leafDirective' && row.name === 'bar') return fail('a generated bars chart has one ::bar line, the template of every bar; its rows come from from= and next=, or rows=', row);
         if (row.type !== 'leafDirective' || row.name !== 'segment') return fail('a generated bars chart has one ::bar line, optionally followed by ::segment lines', row);
         segments.push(row);
       }
@@ -1275,6 +1294,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const built = result ? generatedBars(t, result, { stack, labels, format, locale: options.locale, max, limit: gen.limit, hasUntil: gen.until !== undefined }) : undefined;
       if (result) {
         reportRows(node, `bars "${title}"`, result, gen.limit, gen.until !== undefined);
+        reportRowsLength(node, `bars "${title}"`, rows, gen);
         const p = built!.problem;
         if (p) {
           const where = p.where === 'label' ? template : p.where === 'show' ? (p.segment >= 0 ? segments[p.segment]! : template) : (p.segment >= 0 ? segments[p.segment]! : template);
@@ -1326,7 +1346,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         node.children = [];
       };
       const allowed = [...GENERATOR_KEYS, 'format', 'min', 'max', 'x', 'xformat', 'xlabel'];
-      if (Object.keys(attrs).some(key => !allowed.includes(key))) return fail('line accepts only from, next, until, limit, every, format, min, max, x, xformat and xlabel');
+      if (Object.keys(attrs).some(key => !allowed.includes(key))) return fail('line accepts only from, next, rows, until, limit, every, format, min, max, x, xformat and xlabel');
       const gen = generatorOf(attrs, 'line chart');
       if (typeof gen === 'string') return fail(gen);
       const format = formatAttribute(attrs.format);
@@ -1394,6 +1414,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const built = result ? generatedLine(t, result, shows, { draw: false, format, xformat, locale: options.locale, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), limit: gen.limit, hasUntil: gen.until !== undefined }) : undefined;
       if (result) {
         reportRows(node, `line "${title}"`, result, gen.limit, gen.until !== undefined);
+        reportRowsLength(node, `line "${title}"`, rows, gen);
         for (const p of built!.problems) {
           if (p.kind === 'x') report({ message: `line "${title}", x (row ${p.row + 1}): ${p.message}`, severity: 'error' }, at(node));
           else report({ message: `line "${title}", series "${series[p.series]!.name}"${p.kind === 'show' ? ': show' : ` (row ${p.row + 1})`}: ${p.message}`, severity: 'error' }, at(series[p.series]!.node));

@@ -40,4 +40,9 @@ it('renders the table with one row per plan', () => {
   expect(table).toContain('>45<');
   // The rows are the computed records of `rows` (#517).
   expect(html).toContain('data-active-row-rows="rows"');
+  // The chart is generated from the same records: one bar per plan, labeled from row.plan.
+  const chart = html.slice(html.indexOf('<figure'), html.indexOf('</figure>'));
+  expect(chart.match(/data-active-row-rows="rows"/g)).toHaveLength(1);
+  expect([...chart.matchAll(/class="active-chart-label">([^<]*)</g)].map(m => m[1])).toEqual(['Plan 1', 'Plan 2', 'Plan 3', 'Plan 4', 'Plan 5']);
+  expect(chart).toContain('data-active-bar-values="34,24,20,30,45"');
 });

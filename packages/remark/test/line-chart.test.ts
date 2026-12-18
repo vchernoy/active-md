@@ -380,9 +380,9 @@ describe(':::line', () => {
 
   it.each([
     ['from=y0 next="step(row)"', 'a generated line chart needs limit=, the most rows it may make (a whole number from 1 to 200)'],
-    ['next="step(row)" limit=5', 'a generated line chart needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)"'],
+    ['next="step(row)" limit=5', 'a generated line chart needs from= (the first row) and next= (the row after row), e.g. from=start next="step(row)", or rows= (an array of rows, e.g. rows=years)'],
     ['from=y0 next="step(row)" limit=5 every=9', 'every must be a whole number from 1 to limit'],
-    ['from=y0 next="step(row)" limit=5 labels=none', 'line accepts only from, next, until, limit, every, format, min, max, x, xformat and xlabel'],
+    ['from=y0 next="step(row)" limit=5 labels=none', 'line accepts only from, next, rows, until, limit, every, format, min, max, x, xformat and xlabel'],
     ['from=y0 next="step(row)" limit=5 format=nope', 'unknown format "nope" (use auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15, or 1 to 15 for compact)'],
     ['from=y0 next="step(row)" limit=5 xformat=nope', 'xformat: unknown format "nope" (use auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15, or 1 to 15 for compact)'],
     ['from=y0 next="step(row)" limit=5 max=0', 'max must be greater than 0 (the scale starts at 0 or below); give min too for a scale below 0'],

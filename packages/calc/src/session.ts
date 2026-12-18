@@ -1,6 +1,7 @@
 import { constant } from './builtins.js';
 import { Budget, canonicalInputArray, checkInputValue, evaluate, evaluateArray, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, sameMembers, withArrays, type RowsResult } from './evaluate.js';
 import { parseExpression, parseRowExpression } from './parser.js';
+import { possibleLength, type LengthRange } from './lengths.js';
 import { fieldList, sameShape } from './records.js';
 import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type InputValue, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
 
@@ -64,6 +65,12 @@ export type CompiledRows = {
    * A problem in `from`, `next` or `until` ends it with that error; one in a cell is that cell's error.
    */
   evaluate(max: number, every?: number): RowsResult;
+  /**
+   * The smallest and largest number of elements `rows` can have over every input in its declared range
+   * (CALC-NESTED "Lengths", the part `rows=` needs), or undefined when there is no `rows`, it has a
+   * problem, or the analysis can't bound it. Computed when asked.
+   */
+  rowsLength(): LengthRange | undefined;
 };
 
 /** The name bound to the current row inside a generator's expressions (#365). */
@@ -285,6 +292,12 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       return {
         deps,
         problems,
+        rowsLength() {
+          if (!list?.expr || spec.rows === undefined) return undefined;
+          // Analyse the prepared graph, where constants are folded, even when the session runs the source graph (#275).
+          const expr = program === prepared ? list.expr : parseRowExpression(prepared, spec.rows, { id: 'rows', limits, array: true }).expr;
+          return expr && possibleLength(prepared, expr);
+        },
         evaluate(max, every = 1) {
           const step = next?.expr ? { next: next.expr } : list?.expr ? { rows: list.expr } : undefined;
           if (chain || (from && !from.expr) || !step || (!from && !list) || (until && !until.expr)) {

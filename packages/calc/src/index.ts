@@ -2,6 +2,7 @@ export { parse, parseExpression } from './parser.js';
 export { evaluate, evaluateExpr, checkInputValue, canonicalArrayInputs } from './evaluate.js';
 export { arrayInputsRead, createSession, ROW, type Session, type CompiledExpression, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
 export { pickRows, type RowsResult, type RowsEnd } from './evaluate.js';
+export { possibleLength, type LengthRange } from './lengths.js';
 export { formatNumber, parseFormat, parseUserNumber, type Format } from './format.js';
 export { BUILTINS } from './builtins.js';
 export { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS } from './types.js';

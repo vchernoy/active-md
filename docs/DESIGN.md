@@ -283,11 +283,11 @@ Lambdas `(a, b) => expr` exist only as arguments to built-in functions. They can
 Before lists, a schedule (every year of a recurrence, in a table or a chart) is a **generated control** (#365, see
 "Generated rows" in §6): `from`, `next` and `until` on `:::table` and `:::bars` make the rows from a record and a step
 function, with no list value in calc. Now that arrays exist, a table also takes `rows=` (#517), an array computed in calc
-such as a `scan`, after an optional `from`; charts follow.
+such as a `scan`, after an optional `from`, and so do generated bar and line charts (unreleased).
 
 How arrays of mixed types, and lambdas applied to each element, can be type-checked without annotations is researched in [CALC-ARRAYS.md](CALC-ARRAYS.md) (#108).
 
-Arrays of records, arrays of arrays and records holding arrays, with one element type per array, are designed in [CALC-NESTED.md](CALC-NESTED.md) (#492); milestone 1, arrays of records, is implemented in 0.28.0 (#507), milestone 2, record state for `fold`/`scan`, in 0.29.0 (#482), and milestone 3, tables from computed rows (`rows=`), in 0.30.0 (#517); steps 4a, `fold`/`scan` over arrays of records, 4b, records holding arrays, and 4c, arrays of arrays, are implemented in 0.31.0, so milestone 4 is complete.
+Arrays of records, arrays of arrays and records holding arrays, with one element type per array, are designed in [CALC-NESTED.md](CALC-NESTED.md) (#492); milestone 1, arrays of records, is implemented in 0.28.0 (#507), milestone 2, record state for `fold`/`scan`, in 0.29.0 (#482), and milestone 3, tables from computed rows (`rows=`), in 0.30.0 (#517), extended to generated charts (unreleased); steps 4a, `fold`/`scan` over arrays of records, 4b, records holding arrays, and 4c, arrays of arrays, are implemented in 0.31.0, so milestone 4 is complete.
 
 #### Array inputs (#86, phase 1)
 
@@ -622,7 +622,7 @@ forward/back target handling. Released in 0.6.2.
 | `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider: `output=none`, `format` (#142); edit: `format=int|fixed:N` (#190) |
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
 | `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format`; per slice `color`, `show` (#364) |
-| `:::bars[Title]` with `::bar[Label]{value=expr}`, or `::bar[Label]` followed by `::segment[Label]{value=expr}` lines | Bars or vertical columns on one scale, plain or stacked; negatives go left of (below) zero (#160, #364); with `from`/`next`, one `::bar` line is the template of generated rows (#365) | `labels` (`value` \| `none`; stacked: `total` \| `value` \| `none`); `format`; `max` (a constant > 0); `direction` (`right` \| `up`); `stack` (`sum` \| `percent`); per item `color`, `show`; generated: `from`, `next`, `until`, `limit`, `every` |
+| `:::bars[Title]` with `::bar[Label]{value=expr}`, or `::bar[Label]` followed by `::segment[Label]{value=expr}` lines | Bars or vertical columns on one scale, plain or stacked; negatives go left of (below) zero (#160, #364); with `from`/`next` or `rows=`, one `::bar` line is the template of generated rows (#365, #517) | `labels` (`value` \| `none`; stacked: `total` \| `value` \| `none`); `format`; `max` (a constant > 0); `direction` (`right` \| `up`); `stack` (`sum` \| `percent`); per item `color`, `show`; generated: `from`, `next` or `rows`, `until`, `limit`, `every` |
 | `:::flow[Title]` with `::node[Label]{id=…}` and `::edge[Label]{from=… to=…}` | A flowchart or decision tree with a highlighted path (#162) | `direction` (`down` \| `right`); node: `id`, `shape` (`box` \| `round` \| `diamond`), `active`; edge: `from`, `to`, `active` |
 | `:::numberline[Title]` with `::point[Label]{value=expr}` / `::range[Label]{from=expr to=expr}` | Points and ranges on a constant axis (#167) | `min`, `max` (constants); `ticks` (a constant step); `format`; per mark `color` |
 | `::meter[Label]{value=expr}` / `:meter[…]` | A native `<meter>` with the value as text (#168) | `min`, `max`, `low`, `high`, `optimum` (constants); `format` |
@@ -630,7 +630,7 @@ forward/back target handling. Released in 0.6.2.
 | `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
 | `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N` \| `plain[:N]` \| `compact[:N]`); `good`/`bad` conditions for tone (#170) |
 | `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365), or are the elements of a computed array (`rows=`, #517) | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`; per column `format` |
-| `:::line[Title]{from=… next=… until=… limit=…}` with `::series[Label]{value=expr}` | A line chart over generated rows (#365): one line per series on one value axis, with a data table for screen readers that "Show data" shows on screen | `from`, `next`, `until`, `limit`, `every`, `format`, `min`, `max` (constants), `x`, `xformat`, `xlabel`; per series `color`, `show` |
+| `:::line[Title]{from=… next=… until=… limit=…}` with `::series[Label]{value=expr}` | A line chart over generated rows (#365), or over the elements of a computed array (`rows=`): one line per series on one value axis, with a data table for screen readers that "Show data" shows on screen | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`, `min`, `max` (constants), `x`, `xformat`, `xlabel`; per series `color`, `show` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
 
 Callout labels and `details` summaries preserve Markdown phrasing: emphasis, code and
@@ -952,8 +952,11 @@ first row and a step function instead, with no list value in calc (§4.8) and no
 - **Sanitizing:** `<caption>` and the `data-active-row-*`/`data-active-cell` attributes are allowed; rows contain only
   fixed tags, fixed classes, numbers and text.
 - **`rows=`** (#517): a table's rows can be the elements of an array computed in calc, after an optional `from`, under the same
-  `until`, `limit` and `every`; when the array runs out first, the table ends with no note. Charts follow.
-- **Later:** `rows=` on charts, and a `repeat(n, init, f)` built-in for a final value in prose.
+  `until`, `limit` and `every`; when the array runs out first, the table ends with no note. Generated bar charts (plain
+  and stacked) and line charts take `rows=` the same way (unreleased); an empty array is an empty chart ("Nothing to
+  show."). Pies have no generated form. The length analysis (CALC-NESTED "Lengths", the part `rows=` needs) warns at
+  render when `rows` is always empty, and, without `until`, when it can have more rows than `limit` shows.
+- **Later:** a `repeat(n, init, f)` built-in for a final value in prose.
 
 ### Generated line charts (#365)
 

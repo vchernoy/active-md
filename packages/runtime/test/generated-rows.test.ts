@@ -224,3 +224,48 @@ it('rebuilds a rows= table as inputs change, exactly as the server renders it', 
   expect(years()).toEqual(['0', '1', '2', '3', '4']);
   expect(status().hidden).toBe(true);
 });
+
+// rows= on charts: bars (plain and stacked, labels=none with format=) and line charts over the same scan follow
+// the array's length as inputs change, and stay the same HTML as a fresh server render.
+const ROWS_CHARTS = `:::bars[Plain from a scan]{from=y0 rows=path until="row.year >= years" limit=10 format=int}
+::bar[Year {{row.year}}]{value=row.balance}
+:::
+
+:::bars[Stacked from a scan]{rows=path limit=10 labels=none format=fixed:1}
+::bar[Year {{row.year}}]
+::segment[Start]{value=1000}
+::segment[Growth]{value="row.balance - 1000"}
+:::
+
+:::line[Line from a scan]{rows=path limit=10 x=row.year xformat=plain format=int}
+::series[Balance]{value=row.balance}
+:::
+`;
+
+it('rebuilds rows= bars and line charts as the array grows, shrinks and empties, exactly as the server renders them', () => {
+  const { host, set } = setup(scanCalc() + ROWS_CHARTS);
+  const figures = (root: HTMLElement) => [...root.querySelectorAll('figure.active-chart')].map(el => el.outerHTML);
+  const bars = (i: number) => [...host.querySelectorAll('figure.active-bars')[i]!.querySelectorAll('.active-bars-list > li')].map(li => li.textContent);
+  const lineRows = () => [...host.querySelectorAll('.active-line-data tbody tr')].map(tr => tr.textContent);
+  const status = (i: number) => host.querySelectorAll<HTMLElement>('figure.active-chart')[i]!.querySelector<HTMLElement>(':scope > .active-chart-status')!;
+  expect(bars(1)).toHaveLength(10);
+  for (const [y, s] of [[3, 12], [40, 4], [40, 0], [5, 2], [40, 12], [9, 9]] as const) {
+    set('years', String(y));
+    set('steps', String(s));
+    expect(figures(host), `years=${y} steps=${s}`).toEqual(figures(server(scanCalc({ years: y, steps: s }) + ROWS_CHARTS)));
+  }
+  set('years', '40'); set('steps', '2');
+  expect(bars(0)).toEqual(['Year 01,000', 'Year 11,200', 'Year 21,420']);
+  // format= reaches the hidden labels of the stacked bars and their accessible text.
+  expect(bars(1)).toEqual(['Year 1: Start 1,000.0, Growth 200.0; total 1,200.0', 'Year 2: Start 1,000.0, Growth 420.0; total 1,420.0']);
+  expect(lineRows()).toEqual(['11,200', '21,420']);
+  set('steps', '0');
+  expect([bars(1), status(1).hidden, status(1).textContent]).toEqual([[], false, 'Nothing to show.']);
+  expect([lineRows(), status(2).hidden, status(2).textContent]).toEqual([[], false, 'Nothing to show.']);
+  expect(host.querySelector('figure.active-line svg')).toBeNull();
+  set('steps', '3');
+  expect(bars(1)).toHaveLength(3);
+  expect(lineRows()).toHaveLength(3);
+  expect(status(1).hidden).toBe(true);
+  expect(host.querySelector('figure.active-line svg')).not.toBeNull();
+});

@@ -113,6 +113,32 @@ x = 1`;
 });
 
 describe('len of a known length', () => {
+  it('preserves rounding when deciding which array length a reader gets', () => {
+    const p = program('input x = 0.1 in 0..1\nxs = if (x + 0.2) - x == 0.2 then [x] else [x, x]\nn = len(xs)\nz = xs[1]');
+    expect(p.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const s = createSession(p);
+    expect(s.lengthOf('xs')).toEqual({ min: 1, max: 2 });
+    expect(s.get('n')).toEqual({ kind: 'value', value: 2 });
+    expect(s.get('z')).toEqual({ kind: 'value', value: 0.1 });
+    s.set('x', 0);
+    expect(s.get('n')).toEqual({ kind: 'value', value: 1 });
+    expect(s.get('z')).toMatchObject({ kind: 'error' });
+  });
+
+  it('retains errors from accessing a record even if its fields have fixed lengths', () => {
+    const p = program(`input i = 0 in 0..1
+rows = [{a:1, xs:[1,2]}]
+n = len(rows[i].xs)
+m = len([rows[i]])
+k = len([if 1 / i then {a:1} else {a:2}])`);
+    const s = createSession(p);
+    expect(s.get('n')).toEqual({ kind: 'value', value: 2 });
+    expect(s.get('k')).toMatchObject({ kind: 'error' });
+    s.set('i', 1);
+    for (const name of ['n', 'm']) expect(s.get(name)).toMatchObject({ kind: 'error' });
+    expect(s.get('k')).toEqual({ kind: 'value', value: 1 });
+  });
+
   it('folds to a constant even when the elements read inputs', () => {
     const p = program('input a = 1 in 0..9\nxs = [a, a + 1, 3]\nn = len(xs)\nr = range(0, len(xs))\nm = len(r)\nys = [{ v: 1 / a }]\nk = len(ys)');
     expect(p.diagnostics).toEqual([]);

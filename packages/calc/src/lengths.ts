@@ -23,12 +23,10 @@ export type LengthRange = { readonly min: number; readonly max: number; readonly
  * number) and `safe` (evaluating it can't fail, so `len(xs)` of a known length can fold).
  */
 type Deps = ReadonlySet<string>;
-/** c + Σ k·input. */
-type Lin = { c: number; terms: ReadonlyMap<string, number> };
-type Num = { k: 'num'; lo: number; hi: number; lin?: Lin; int: boolean; exact: boolean; deps: Deps; safe: boolean };
+type Num = { k: 'num'; lo: number; hi: number; int: boolean; exact: boolean; deps: Deps; safe: boolean };
 type Len = { min: number; max: number; exact: boolean; deps: Deps; loose?: boolean };
 type Arr = { k: 'arr'; len?: Len; elem?: AV; safe: boolean };
-type Rec = { k: 'rec'; fields: ReadonlyMap<string, Lazy> };
+type Rec = { k: 'rec'; safe: boolean; fields: ReadonlyMap<string, Lazy> };
 type AV = Num | Arr | Rec;
 type Lazy = { force(guards: Deps): AV | undefined };
 
@@ -66,7 +64,7 @@ const SAFE_MAGNITUDE = 1e300;
 const union = (a: Deps, b: Deps): Deps => (!a.size ? b : !b.size ? a : new Set([...a, ...b]));
 const disjoint = (a: Deps, b: Deps): boolean => { for (const x of a) if (b.has(x)) return false; return true; };
 const num = (lo: number, hi: number, o: Partial<Num> = {}): Num => ({ k: 'num', lo, hi, int: false, exact: false, deps: EMPTY, safe: false, ...o });
-const point = (v: number): Num => num(v, v, { lin: { c: v, terms: new Map() }, int: Number.isInteger(v), exact: true, safe: Number.isFinite(v) });
+const point = (v: number): Num => num(v, v, { int: Number.isInteger(v), exact: true, safe: Number.isFinite(v) });
 const isPoint = (v: AV | undefined): v is Num => v?.k === 'num' && v.lo === v.hi && Number.isFinite(v.lo);
 const known = (v: AV | undefined): Lazy => ({ force: () => v });
 /** A value that has been computed: reading it again can't fail (an element of a made array, a `for` name). */
@@ -87,7 +85,7 @@ function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps =
   if (a.k === 'num' && b.k === 'num') {
     const same = a.lo === b.lo && a.hi === b.hi && a.lo === a.hi;
     return num(Math.min(a.lo, b.lo), Math.max(a.hi, b.hi), {
-      ...(same && a.lin ? { lin: a.lin } : {}), int: a.int && b.int, exact: same ? a.exact && b.exact && !deps.size : exact && a.exact && b.exact,
+      int: a.int && b.int, exact: same ? a.exact && b.exact && !deps.size : exact && a.exact && b.exact,
       deps: union(union(a.deps, b.deps), deps), safe: a.safe && b.safe,
     });
   }
@@ -107,7 +105,7 @@ function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps =
       if (!y) return undefined;
       fields.set(name, { force: guards => hull(x.force(guards), y.force(guards), false) });
     }
-    return { k: 'rec', fields };
+    return { k: 'rec', fields, safe: a.safe && b.safe };
   }
   return undefined;
 }
@@ -219,7 +217,7 @@ export class LengthAnalysis {
     const arrayInput = input ? undefined : this.world.arrayInput(name);
     if (input) {
       const r = input.range && Number.isFinite(input.range.min) && Number.isFinite(input.range.max) ? input.range : undefined;
-      v = num(r ? r.min : -Infinity, r ? r.max : Infinity, { lin: { c: 0, terms: new Map([[name, 1]]) }, exact: !!r, deps: new Set([name]), safe: true });
+      v = num(r ? r.min : -Infinity, r ? r.max : Infinity, { exact: !!r, deps: new Set([name]), safe: true });
     } else if (arrayInput) {
       const r = arrayInput.range;
       const deps = new Set([name]);
@@ -235,23 +233,6 @@ export class LengthAnalysis {
     if (v === undefined && this.visits > this.budget) this.memo.delete(name);
     else this.memo.set(name, v ?? null);
     return v;
-  }
-
-  private span(l: Lin): { lo: number; hi: number; exact: boolean } {
-    let lo = l.c, hi = l.c, exact = true;
-    for (const [name, k] of l.terms) {
-      const r = this.world.input(name)?.range;
-      if (!r || !Number.isFinite(r.min) || !Number.isFinite(r.max)) return { lo: -Infinity, hi: Infinity, exact: false };
-      lo += k > 0 ? k * r.min : k * r.max;
-      hi += k > 0 ? k * r.max : k * r.min;
-    }
-    if (!Number.isFinite(lo) || !Number.isFinite(hi)) return { lo: -Infinity, hi: Infinity, exact: false };
-    return { lo, hi, exact };
-  }
-  private fromLin(l: Lin, int: boolean, safe: boolean): Num {
-    const s = this.span(l);
-    const deps = new Set(l.terms.keys());
-    return num(s.lo, s.hi, { lin: l, int, exact: s.exact, deps, safe: safe && Math.max(Math.abs(s.lo), Math.abs(s.hi)) < SAFE_MAGNITUDE });
   }
 
   av(e: Expr, cx: Cx): AV | undefined {
@@ -283,7 +264,6 @@ export class LengthAnalysis {
       case 'neg': {
         const a = this.av(e.arg, deeper);
         if (a?.k !== 'num') return undefined;
-        if (a.lin) return this.fromLin({ c: -a.lin.c, terms: new Map([...a.lin.terms].map(([n, k]) => [n, -k] as [string, number])) }, a.int, a.safe);
         return num(-a.hi, -a.lo, { int: a.int, exact: a.exact, deps: a.deps, safe: a.safe });
       }
       case 'not': {
@@ -308,25 +288,27 @@ export class LengthAnalysis {
       case 'record': {
         const fields = new Map<string, Lazy>();
         for (const f of e.fields) fields.set(f.name, this.lazy(f.expr, deeper));
-        return { k: 'rec', fields };
+        return { k: 'rec', fields, safe: true };
       }
       case 'field': {
         const of = this.av(e.of, deeper);
-        return of?.k === 'rec' ? of.fields.get(e.name)?.force(cx.guards) : undefined;
+        if (of?.k !== 'rec') return undefined;
+        const value = of.fields.get(e.name)?.force(cx.guards);
+        return value && { ...value, safe: of.safe && value.safe };
       }
       case 'with': {
         const base = this.av(e.base, deeper), rec = this.av(e.rec, deeper);
         if (rec?.k !== 'rec') return undefined;
         const fields = new Map(base?.k === 'rec' ? base.fields : []);
         for (const [n, f] of rec.fields) fields.set(n, f);
-        return { k: 'rec', fields };
+        return { k: 'rec', fields, safe: base?.k === 'rec' && base.safe && rec.safe };
       }
       case 'array': {
         const items = e.items.map(item => this.av(item, deeper));
         let elem: AV | undefined = items[0];
         for (let i = 1; i < items.length && elem; i++) elem = hull(elem, items[i], true);
         const n = e.items.length;
-        return { k: 'arr', len: { min: n, max: n, exact: true, deps: EMPTY }, ...(elem ? { elem } : {}), safe: items.every(v => v && (v.k === 'rec' || v.safe)) };
+        return { k: 'arr', len: { min: n, max: n, exact: true, deps: EMPTY }, ...(elem ? { elem } : {}), safe: items.every(v => v?.safe) };
       }
       case 'for': return this.loopFor(e, deeper);
       case 'loop': {
@@ -334,7 +316,7 @@ export class LengthAnalysis {
         const init = this.av(e.init, deeper);
         if (over?.k !== 'arr' || !over.len || over.len.max > 0) {
           // The state is known only at the start; in the body it is a record with unknown fields, or unknown.
-          const state = init?.k === 'rec' ? { k: 'rec' as const, fields: new Map([...init.fields.keys()].map(n => [n, known(undefined)] as [string, Lazy])) } : undefined;
+          const state = init?.k === 'rec' ? { k: 'rec' as const, safe: true, fields: new Map([...init.fields.keys()].map(n => [n, known(undefined)] as [string, Lazy])) } : undefined;
           const env = new Map(cx.env).set(e.state, known(state)).set(e.name, known(made(over?.k === 'arr' ? over.elem : undefined)));
           env.delete('@' + e.state); env.delete('@' + e.name);
           this.av(e.body, { ...deeper, env });
@@ -349,7 +331,7 @@ export class LengthAnalysis {
         let inBounds = false;
         if (of.len && index?.k === 'num' && Number.isFinite(index.lo) && Number.isFinite(index.hi)) inBounds = this.checkIndex(e, of.len, index, cx);
         const elem = made(of.elem);
-        return elem && elem.k !== 'rec' ? { ...elem, safe: of.safe && index?.k === 'num' && index.safe && index.int && inBounds } : elem;
+        return elem ? { ...elem, safe: of.safe && index?.k === 'num' && index.safe && index.int && inBounds } : elem;
       }
     }
   }
@@ -405,21 +387,10 @@ export class LengthAnalysis {
     const bounded = (lo: number, hi: number) => Number.isFinite(lo) && Number.isFinite(hi) && Math.max(Math.abs(lo), Math.abs(hi)) < SAFE_MAGNITUDE;
     if (e.op === '+' || e.op === '-') {
       const sign = e.op === '+' ? 1 : -1;
-      if (a.lin && b.lin) {
-        const terms = new Map(a.lin.terms);
-        for (const [n, k] of b.lin.terms) { const v = (terms.get(n) ?? 0) + sign * k; if (v === 0) terms.delete(n); else terms.set(n, v); }
-        return this.fromLin({ c: a.lin.c + sign * b.lin.c, terms }, int, a.safe && b.safe);
-      }
       const lo = sign > 0 ? a.lo + b.lo : a.lo - b.hi, hi = sign > 0 ? a.hi + b.hi : a.hi - b.lo;
       return Number.isNaN(lo) || Number.isNaN(hi) ? undefined : num(lo, hi, { int, exact: independent, deps, safe: a.safe && b.safe && bounded(lo, hi) });
     }
     if (e.op === '*') {
-      const k = isPoint(a) ? a.lo : isPoint(b) ? b.lo : undefined;
-      const other = isPoint(a) ? b : a;
-      if (k !== undefined && other.lin) {
-        const terms = new Map([...other.lin.terms].map(([n, v]) => [n, v * k] as [string, number]).filter(([, v]) => v !== 0));
-        return this.fromLin({ c: other.lin.c * k, terms }, int, a.safe && b.safe);
-      }
       const ps = [a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi];
       if (ps.some(Number.isNaN)) return undefined;
       const lo = Math.min(...ps), hi = Math.max(...ps);
@@ -441,10 +412,16 @@ export class LengthAnalysis {
       if (a?.k !== 'num' || b?.k !== 'num') return undefined;
       // range(a, b) has b - a + 1 elements (none when b < a); past MAX_ARRAY_LENGTH it is an error.
       let d: { lo: number; hi: number; exact: boolean };
-      if (a.lin && b.lin) {
-        const terms = new Map(b.lin.terms);
-        for (const [n, k] of a.lin.terms) { const v = (terms.get(n) ?? 0) - k; if (v === 0) terms.delete(n); else terms.set(n, v); }
-        d = this.span({ c: b.lin.c - a.lin.c, terms });
+      // Only cancel a direct integer offset on the same range endpoint. Successful
+      // range endpoints are whole numbers. General affine cancellation is unsound
+      // for IEEE doubles, e.g. (x + 0.2) - x can differ from 0.2.
+      const [start, end] = e.args;
+      if (start?.kind === 'ref' && end?.kind === 'bin' && (end.op === '+' || end.op === '-')
+          && end.left.kind === 'ref' && end.left.name === start.name && end.right.kind === 'num'
+          && Number.isSafeInteger(end.right.value)
+          && Math.max(Math.abs(a.lo), Math.abs(a.hi)) + Math.abs(end.right.value) <= Number.MAX_SAFE_INTEGER) {
+        const delta = end.op === '+' ? end.right.value : -end.right.value;
+        d = { lo: delta, hi: delta, exact: true };
       } else d = { lo: b.lo - a.hi, hi: b.hi - a.lo, exact: a.exact && b.exact && disjoint(a.deps, b.deps) };
       if (!Number.isFinite(d.lo) || !Number.isFinite(d.hi)) return undefined;
       const clamp = (n: number) => Math.min(MAX_ARRAY_LENGTH, Math.max(0, Math.floor(n) + 1));
@@ -459,7 +436,7 @@ export class LengthAnalysis {
       const xs = args[0];
       if (xs?.k !== 'arr' || !xs.len) return num(0, MAX_ARRAY_LENGTH, { int: true, safe: xs?.k === 'arr' && xs.safe });
       const l = xs.len;
-      return num(l.min, l.max, { ...(l.min === l.max ? { lin: { c: l.min, terms: new Map() } } : {}), int: true, exact: l.exact, deps: l.deps, safe: xs.safe });
+      return num(l.min, l.max, { int: true, exact: l.exact, deps: l.deps, safe: xs.safe });
     }
     if (!args.length || args.some(a => a?.k !== 'num')) return undefined;
     const xs = args as Num[];
@@ -512,7 +489,7 @@ export class LengthAnalysis {
       // One branch left after a live condition: reached only for some inputs, so its ends may not be.
       if (values.length === 1) v = hull(v, v, false, condDeps);
     }
-    return v?.k === 'num' || v?.k === 'arr' ? { ...v, safe: v.safe && safe } : v;
+    return v ? { ...v, safe: v.safe && safe } : v;
   }
 
   private loopFor(e: Extract<Expr, { kind: 'for' }>, cx: Cx): AV | undefined {
@@ -534,7 +511,7 @@ export class LengthAnalysis {
     if (!src) return undefined;
     const len: Len | undefined = src.len && (filtered ? { min: 0, max: src.len.max, exact: false, deps: src.len.deps, ...(src.len.loose ? { loose: true } : {}) } : src.len);
     const elem = body && (filtered ? hull(body, body, false) : body);
-    const safe = src.safe && !filtered && !!body && (body.k === 'rec' || body.safe);
+    const safe = src.safe && !filtered && !!body && body.safe;
     return { k: 'arr', ...(len ? { len } : {}), ...(elem ? { elem } : {}), safe };
   }
 

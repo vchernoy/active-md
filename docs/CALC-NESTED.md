@@ -148,7 +148,7 @@ interval, so the analysis stays cheap.
 ### What is built (unreleased; the `rows=` warnings since 0.32.0)
 
 The analysis is in `packages/calc/src/lengths.ts`. It evaluates a program abstractly, before
-anything runs: a number is an interval (with its exact affine form in the inputs when it has one,
+anything runs: a number is an interval (with a special case for direct safe integer offsets,
 so `range(n, n + 4)` always has 5 elements), an array is the interval of its lengths (as one
 interval: no lists of values) and the union of its elements, and a record holds its fields, lazy
 as in evaluation. Every array-valued expression in a program gets a length, not only `rows=`.

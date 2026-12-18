@@ -1,3 +1,4 @@
+import { fullReference } from './llms-full';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
@@ -21,8 +22,13 @@ export default defineConfig({
       '@vchernoy/active-runtime': src('runtime/src/index.ts'),
     },
   },
-  // Emit the same Playground shell at a directly bookmarkable Pages path, without duplicating HTML.
   plugins: [{
+    name: 'playground-llms-full',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'llms-full.txt', source: fullReference() });
+    },
+  }, {
+    // Emit the same Playground shell at a directly bookmarkable Pages path.
     name: 'playground-demo-entry',
     enforce: 'post',
     generateBundle(_, bundle) {

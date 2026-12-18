@@ -4,7 +4,7 @@ import type { Options as Schema } from 'rehype-sanitize';
 import { visit } from 'unist-util-visit';
 
 const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 'dataActiveWhenDisabled', 'dataActiveWhenError', 'dataActiveInput', 'dataActiveValue', 'dataActiveFormat', 'dataActiveTex', 'dataActiveDisplay', 'dataActiveCalc', 'dataActiveCalcLines', 'dataActiveFor', 'dataActiveWidget', 'dataActiveError',
-  'dataActiveDisabled', 'dataActiveDisabledDefault', 'dataActiveDisabledError',
+  'dataActiveApply', 'dataActiveDisabled', 'dataActiveDisabledDefault', 'dataActiveDisabledError',
   // Quiz controls (#48): identities only; answers stay in the manifest.
   // Pie charts (#143): chart kind, slice expressions and label options; the SVG is added after sanitizing.
   'dataActiveChart', 'dataActiveSlice', 'dataActivePieLabels', 'dataActivePieDigits', 'dataActivePieShare', 'dataActivePieShares', 'dataActivePieColors',
@@ -49,7 +49,7 @@ export const activeSchema: Schema = {
     select: ['multiple', 'size'],
     option: ['value', 'selected'],
     input: [['disabled', true], ['type', 'checkbox', 'number', 'range', 'radio', 'text'], 'checked', 'value', 'min', 'max', 'step', 'inputMode', 'role', 'ariaValueNow', 'ariaValueMin', 'ariaValueMax', 'ariaValueText', 'aria-description', 'autoComplete', 'dataActiveFormat'],
-    // Quiz Check buttons (#48): plain buttons, disabled until the runtime mounts.
+    // Quiz Check (#48) and apply buttons (#563): plain buttons, disabled until the runtime mounts.
     button: [['type', 'button'], ['disabled', true]],
   },
   // GitHub's schema forces every <input> to be a disabled checkbox; ours are live numeric controls.

@@ -207,7 +207,7 @@ input fees = 0
 Fees enabled (0 or 1): :value[fees]
 ````
 
-- Each control accepts only `input=`. Checked means 1, unchecked means 0. The declared default must be 0 or 1, and any declared range must allow both. For example, `input fees = 0.5` produces “checkbox default must be 0 or 1”.
+- Each control accepts `input=` and optional `apply=`. Checked means 1, unchecked means 0. The declared default must be 0 or 1, and any declared range must allow both. For example, `input fees = 0.5` produces “checkbox default must be 0 or 1”.
 - Use nonempty, visible bracket labels. Labels and legends support fixed `{{constant}}` expressions just like radio controls. Tab moves between boxes and Space toggles the focused box. Clicking the label works too.
 - `:::checkboxes` accepts a legend and 1–256 direct `::checkbox` children, with no attributes on the container. A misplaced leaf stays literal with a warning. For one array input use the singular container below.
 - Bind the same input more than once to keep the boxes synchronized. A radio or select peer must offer exactly 0 and 1. An edit box or slider must have range 0..1 and step 1, e.g. `:slider[Include fees]{input=fees min=0 max=1 step=1}`. Other settings remain independent.
@@ -227,6 +227,52 @@ Fees enabled (0 or 1): :value[fees]
 - Option values are identities, not just prices: if two options can cost the same, give them distinct values (such as 1, 2, 3) and look the prices up in calc, for example `sum(for x in extras do if x == 1 then 6 else if x == 2 then 3 else 0)`.
 - Several groups may share an input, in any order; they must offer the same values and stay in sync. While the document is mounted, only offered values are accepted, including from `session.set` and restored state.
 - Numeric controls (`:edit`, `:slider`, `:input`, radio, single select) can't edit an array input, and a checkbox group can't edit a number input.
+
+## Presets and linked controls (#563)
+
+Use matching 0.34.0+ packages. Put one `apply` on a button, an edit, a slider, a numeric checkbox or the parent of a radio, select or array checkbox group. An individual `::option` cannot have its own action.
+
+A button applies one Calc expression that returns a record. Its field names must be declared inputs in this document. The fields may hold numbers or numeric arrays, as required by the target inputs. Ordinary definitions and misspelled names are errors. Any invalid field rejects the whole change.
+
+````markdown
+```calc
+input stocks = 60 in 0..100
+input bonds = 40 in 0..100
+fn allocation(s) { {stocks: s, bonds: 100 - s} }
+```
+
+::button[Conservative]{apply="allocation(30)"}
+::button[Swap holdings]{apply="{stocks: bonds, bonds: stocks}"}
+
+::slider[Stocks]{input=stocks step=1 apply="{bonds: 100 - event.value}"}
+::slider[Bonds]{input=bonds step=1 apply="{stocks: 100 - event.value}"}
+````
+
+The two sliders are independent inputs. Moving Stocks to 75 sets Bonds to 25. That update does not fire the Bonds action. Swap reads both original values before writing either.
+
+- Use one `apply` per control. To share logic, define a Calc function and call it from each control. Use `with` to replace existing fields and `with new` for disjoint additions. Neither operator changes its arguments.
+- A button reads the current state. On an edit, slider, radio, select or checkbox, all input names and formulas still refer to the last accepted state. Read the proposed number or array as `event.value`. Pass it explicitly to a function, e.g. `apply="allocation(event.value)"`. The triggering input receives the proposed value unless the record explicitly supplies a replacement for it. Buttons have no proposed value. A rejected action leaves the prior model values in place. A number being typed may remain visible with an error until corrected. Avoid a document name `event` if using the local event binding.
+- For a checkbox array, put the action on the whole group. A button can select or clear several options at once, for example `::button[Clear extras]{apply="{extras: []}"}`. Supply distinct allowed option values.
+- Loading a document, restoring a snapshot, resetting, changing an input through the host and receiving a change from another action do not fire actions. Disablement controls editing of a widget. Its underlying input can still be set by a preset.
+- Use an ordinary definition instead of an action for results that should always follow another value. A preset leaves its targets editable.
+
+In this example, selecting an item updates a second input with the difference in the number of selected items. The function sees the previous selection. The proposed array is passed explicitly.
+
+````markdown
+```calc
+input regions = [1]
+input change = 0
+fn countChange(next) { {change: len(next) - len(regions)} }
+```
+
+:::select[Regions]{input=regions multiple size=3 apply="countChange(event.value)"}
+::option[Americas]{value=1}
+::option[Europe]{value=2}
+::option[Asia]{value=3}
+:::
+
+Change in selection count: :value[change]
+````
 
 ## Conditions
 

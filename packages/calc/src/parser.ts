@@ -1619,7 +1619,7 @@ export type RowType = 'number' | 'unknown' | Shape;
  * The expression is not simplified: it is evaluated as written, with calls bound to their
  * functions, and its dependencies are every document name it can read.
  */
-export function parseRowExpression(program: Program, text: string, options: { id?: string; limits?: Limits; scope?: { name: string; type: RowType }; record?: boolean; array?: boolean; unbound?: { name: string; message: string } } = {}):
+export function parseRowExpression(program: Program, text: string, options: { id?: string; limits?: Limits; scope?: { name: string; type: RowType; conflict?: string }; record?: boolean; array?: boolean; unbound?: { name: string; message: string } } = {}):
   { expr?: Expr; type: RowType; deps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
   const { id = 'row', limits = DEFAULT_LIMITS, scope } = options;
   const fail = (diagnostics: Diagnostic[]) => ({ type: 'unknown' as const, deps: new Set<string>(), diagnostics });
@@ -1670,7 +1670,11 @@ export function parseRowExpression(program: Program, text: string, options: { id
   const calls: Call[] = [];
   collectRefs(expr, refs, diagnostics, { locals, calls });
   // A free reference to the scoped name is the bound value, not a document name.
-  if (scope) refs.delete(scope.name);
+  if (scope) {
+    const span = refs.get(scope.name);
+    if (span && scope.conflict) diagnostics.push({ severity: 'error', message: scope.conflict, span });
+    refs.delete(scope.name);
+  }
   else if (options.unbound && refs.has(options.unbound.name) && !program.names.has(options.unbound.name))
     diagnostics.push({ severity: 'error', message: options.unbound.message, span: refs.get(options.unbound.name)! });
   for (const [ref] of refs) if (!program.names.has(ref) && constant(ref) !== undefined) refs.delete(ref);

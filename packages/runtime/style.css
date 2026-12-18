@@ -739,3 +739,20 @@
   .active-doc .active-grid-cell { forced-color-adjust: none; border-color: CanvasText; }
   .active-doc .active-grid-on { background: CanvasText; }
 }
+
+.active-doc button.active-apply {
+  max-width: 100%;
+  min-height: 2.75em;
+  padding: 0.45em 0.85em;
+  margin-block: 0.25em;
+  border: 1px solid currentColor;
+  border-radius: 0.4em;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.active-doc button.active-apply:disabled { cursor: default; opacity: 0.6; }
+.active-doc button.active-apply:enabled:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+.active-doc button.active-apply:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

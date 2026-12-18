@@ -695,7 +695,7 @@ Their literal labels do not run nested value directives or math bindings, includ
   wraps `input type=checkbox value=N` and the label text. The default's members are rendered `checked`. No
   `name` attribute is needed, so independent mounts of one document never interact. Allowed by the existing
   sanitizer schema (checkbox type and `checked`).
-- **Validation (positioned errors).** `input=` must name an array input; only `input=` is accepted; a nonempty
+- **Validation (positioned errors).** `input=` must name an array input; only `input=` and optional `apply=` are accepted; a nonempty
   bracket label; 1–256 options, each `::option` with a nonempty label and a finite constant `value` only; values
   unique (`-0` equals `0`) and within the input's range; every member of the calc default offered; groups sharing
   an input offer the same value set (display order and labels may differ). A `:::when` that depends on the input
@@ -715,6 +715,28 @@ Their literal labels do not run nested value directives or math bindings, includ
   can still coexist with numeric quizzes.
 - **Not in this part.** A `bool` toggle for one independent flag, string option values, binding-local reset and
   typed host persistence.
+
+### Atomic input actions (#563)
+
+`::button[Label]{apply="expr"}` and the optional `apply` attribute on a modern numeric or
+choice control bind one expression to a user event. See [the controls guide](CONTROLS.md).
+There are no document-defined DOM handlers. The renderer emits a disabled native button
+until mount and checks the record shape with `session.checkApply`. At most 256 action
+bindings are allowed per document. Functions and records provide reusable logic without
+control IDs, imperative assignment or a change to the Calc grammar.
+
+`session.apply(expression, edit?, validate?)` returns an error string on rejection or
+undefined on success. An edit supplies a tentative input name and value. Only the action expression has a scoped `event.value` for the proposed number or array.
+Input names and calculated definitions read the last accepted state throughout the action,
+including in any called functions. A button has no source edit. Evaluate the complete returned record under one step budget.
+Its fields must name inputs. The source edit is included implicitly unless the result
+explicitly supplies that input. Runtime checks include
+numeric bounds, allowed choices, array limits and protected quiz seeds. Reject the entire
+edit if any destination fails. Publish accepted changes together through ordinary
+incremental recomputation. An error in an unrelated downstream formula remains a formula
+result. A host write, reset, restore or action targeting another control does not fire
+that control's action. Comparison examples store selected values in ordinary inputs,
+subject to the host's existing persistence rules.
 
 ### Readable numeric control names (#89, 0.6.0)
 
@@ -1837,7 +1859,7 @@ response parsing, quiz UI, persistence or host snapshot protocol.
 visible accessible label, unlike edit/slider's optional accessible-only labels.
 Option labels are safe flattened text; values are finite numeric literals, with
 zero/negative/decimal values allowed and numeric duplicates (including ±0) rejected.
-The single-select group accepts `input` and optional `size` (#566). Options accept only `value`. Empty groups,
+The single-select group accepts `input`, optional `apply` and optional `size` (#566). Options accept only `value`. Empty groups,
 non-option children, out-of-model-range values and a missing calc default are
 positioned errors. Defaults/reset belong in calc; no first-option inference or
 mount-time default writes. Native single-select HTML works before runtime mount.

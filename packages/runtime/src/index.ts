@@ -228,22 +228,40 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // Choice domains constrain this mounted session, including host setters and numeric peers.
   // Pure calc sessions retain their model range; widgets do not alter compiler proofs.
   const setInput = session.set.bind(session);
-  session.set = (name, value) => {
-    // Array control options are the domain of an array input in this mounted session (#86).
+  const domainProblem = (name: string, value: InputValue, checkBounds = false): string | undefined => {
+    // Checkbox options are the domain of an array input in this mounted session (#86).
     for (const group of typeof value === 'number' ? [] : arrayControls.get(name) ?? []) {
       const problem = outsideOptions(group, value);
       if (problem) return problem;
     }
     if (typeof value === 'number') for (const input of controls.get(name) ?? []) {
-      if (isSelect(input) || isRadioGroup(input) || input.type === 'checkbox') {
+      if (checkBounds || isSelect(input) || isRadioGroup(input) || input.type === 'checkbox') {
         const problem = outsideControl(input, value);
         if (problem) return problem;
       }
     }
-    return setInput(name, value);
   };
+  session.set = (name, value) => domainProblem(name, value) ?? setInput(name, value);
   // Quiz groups that fit the manifest own their questions' bindings (#301): plan them before anything evaluates.
   const plan = options.quiz !== undefined ? planQuizzes(doc, options.quiz, session) : undefined;
+  // An action (including a host action) must fit every destination before publishing any change.
+  // Disabled and hidden widgets remain views of their inputs, just as on restore.
+  const applyInputs = session.apply.bind(session);
+  session.apply = (expression, edit, validate) => {
+    const targets = new Set<string>();
+    const problem = applyInputs(expression, edit, (name, value) => {
+      if (plan?.seeds.has(name)) return 'cannot update a quiz seed';
+      targets.add(name);
+      return domainProblem(name, value, true) ?? validate?.(name, value);
+    });
+    // A preset can also repair an invalid draft whose last accepted value already
+    // matches the preset. Such a field is absent from the change notification.
+    if (problem === undefined) for (const name of targets) {
+      syncPeers(name);
+      syncSelections(name);
+    }
+    return problem;
+  };
   const claimed: ReadonlySet<HTMLElement> = plan?.claimed ?? new Set();
   const outsideQuizzes = (el: HTMLElement): boolean => {
     if (!claimed.size) return true;
@@ -371,9 +389,13 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     }
   };
 
-  const restorable: { name: string; input: Control; apply: () => boolean }[] = [];
-  // Each numeric control or choice group updates one declared input.
-  for (const [name, inputs] of controls) for (const input of inputs) {
+  // Only reader events invoke apply. Browser restoration and host writes stay ordinary sets.
+  const submit = (owner: Control, name: string, value: InputValue, reader: boolean): string | undefined =>
+    reader && owner.dataset.activeApply !== undefined
+      ? session.apply(owner.dataset.activeApply, { name, value })
+      : session.set(name, value);
+
+  const problemMessage = (input: Control | HTMLButtonElement): HTMLElement => {
     const message = input.ownerDocument.createElement('span');
     do { message.id = `active-input-problem-${++nextProblemId}`; }
     while (input.ownerDocument.getElementById(message.id));
@@ -381,6 +403,34 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     message.setAttribute('aria-live', 'polite');
     message.setAttribute('aria-atomic', 'true');
     (input.closest('label') ?? input).insertAdjacentElement('afterend', message);
+    return message;
+  };
+  const buttonMessages: HTMLElement[] = [];
+  for (const button of doc.querySelectorAll<HTMLButtonElement>('button[type=button][data-active-apply]')) {
+    const message = problemMessage(button);
+    buttonMessages.push(message);
+    const describedBy = button.getAttribute('aria-describedby');
+    button.setAttribute('aria-describedby', [describedBy, message.id].filter(Boolean).join(' '));
+    const click = (): void => {
+      if (button.disabled) return;
+      const problem = session.apply(button.dataset.activeApply);
+      message.textContent = problem ? `${problem}. No changes applied.` : '';
+    };
+    button.disabled = false;
+    button.addEventListener('click', click);
+    cleanups.push(() => {
+      button.disabled = true;
+      button.removeEventListener('click', click);
+      if (describedBy === null) button.removeAttribute('aria-describedby');
+      else button.setAttribute('aria-describedby', describedBy);
+      message.remove();
+    });
+  }
+
+  const restorable: { name: string; input: Control; apply: () => boolean }[] = [];
+  // Each numeric control or choice group updates one declared input.
+  for (const [name, inputs] of controls) for (const input of inputs) {
+    const message = problemMessage(input);
     const describedBy = input.getAttribute('aria-describedby');
     // aria-describedby supersedes the static aria-description. Include the visible units
     // and hint alongside the live error, with unique IDs even for repeated SSR fragments.
@@ -420,13 +470,21 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     } else if (!isSelect(input) && !isRadioGroup(input) && input.type === 'number') input.style.setProperty('--active-input-ch', String(inputWidth(input.min, input.max, input.defaultValue, input.step)));
     const initialValue = initialValues.get(name);
     if (initialAccepted.has(name) && initialValue !== undefined) writeControl(input, initialValue);
-    const apply = () => {
+    const apply = (reader = false) => {
       const value = controlValue(input);
       let problem: string | undefined;
       editing = input;
-      try { problem = Number.isNaN(value) ? 'enter a number' : outsideControl(input, value) ?? session.set(name, value); }
+      try { problem = Number.isNaN(value) ? 'enter a number' : outsideControl(input, value) ?? submit(input, name, value, reader); }
       finally { editing = undefined; }
       if (problem) {
+        // A partial number (e.g. "2" on the way to 2027) may be outside a domain.
+        // Keep the text for correction. Discrete controls can roll back immediately.
+        if (reader && input.dataset.activeApply !== undefined &&
+            (isSelect(input) || isRadioGroup(input) || input.type === 'range' || input.type === 'checkbox')) {
+          syncPeers(name);
+          message.textContent = `${problem}. No changes applied.`;
+          return false;
+        }
         if (isRadioGroup(input)) {
           syncPeers(name);
           return false;
@@ -438,12 +496,17 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         return false;
       }
       clearProblem(input);
-      if (box) announceBox(input as HTMLInputElement, value, box);
-      syncPeers(name, input);
+      if (box) {
+        const accepted = session.get(name);
+        if (accepted?.kind === 'value') announceBox(input as HTMLInputElement, accepted.value, box);
+      }
+      // An explicit source field may override the proposed value, even on a no-op commit.
+      // syncPeers preserves text/caret when the number already matches.
+      syncPeers(name, reader && input.dataset.activeApply !== undefined ? undefined : input);
       return true;
     };
     const event = isSelect(input) || isRadioGroup(input) || input.type === 'checkbox' ? 'change' : 'input';
-    const onEdit = () => { if (!input.disabled) apply(); };
+    const onEdit = () => { if (!input.disabled) apply(true); };
     input.addEventListener(event, onEdit);
     cleanups.push(() => input.removeEventListener(event, onEdit));
     if (box && !isSelect(input) && !isRadioGroup(input)) {
@@ -460,7 +523,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         const from = !Number.isNaN(typed) ? typed : current?.kind === 'value' ? current.value : NaN;
         if (Number.isNaN(from)) return;
         input.value = showExact(stepBox(from, direction, input.step, input.min, input.max), box);
-        apply();
+        apply(true);
       };
       const step = (event: KeyboardEvent): void => {
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
@@ -480,23 +543,17 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // Each array control sets the whole selection; the session sorts it and checks it.
   const restoredGroups: { name: string; apply: () => boolean }[] = [];
   for (const [name, groups] of arrayControls) for (const group of groups) {
-    const message = group.ownerDocument.createElement('span');
-    do { message.id = `active-input-problem-${++nextProblemId}`; }
-    while (group.ownerDocument.getElementById(message.id));
-    message.className = 'active-input-problem';
-    message.setAttribute('aria-live', 'polite');
-    message.setAttribute('aria-atomic', 'true');
-    group.insertAdjacentElement('afterend', message);
+    const message = problemMessage(group);
     const describedBy = group.getAttribute('aria-describedby');
     group.setAttribute('aria-describedby', [describedBy, message.id].filter(Boolean).join(' '));
     problems.set(group, message);
     // Differences from the rendered state are decided before anything is written: a browser-restored selection.
     const restored = arrayOptions(group).some(option => 'selected' in option
       ? option.selected !== option.defaultSelected : option.checked !== option.defaultChecked);
-    const apply = (): boolean => {
+    const apply = (reader = false): boolean => {
       let problem: string | undefined;
       editingGroup = group;
-      try { problem = session.set(name, selectedValues(group)); }
+      try { problem = submit(group, name, selectedValues(group), reader); }
       finally { editingGroup = undefined; }
       if (problem) {
         // The controls go back to the accepted value, and the reason is announced.
@@ -504,12 +561,13 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         message.textContent = `${problem}. Results use the last accepted choice.`;
         return false;
       }
-      syncSelections(name, group);
+      syncSelections(name, reader && group.dataset.activeApply !== undefined ? undefined : group);
       return true;
     };
-    group.addEventListener('change', apply);
+    const onEdit = () => { if (!group.disabled) apply(true); };
+    group.addEventListener('change', onEdit);
     cleanups.push(() => {
-      group.removeEventListener('change', apply);
+      group.removeEventListener('change', onEdit);
       const ids = (group.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(id => id && id !== message.id);
       if (ids.length) group.setAttribute('aria-describedby', ids.join(' '));
       else group.removeAttribute('aria-describedby');
@@ -562,6 +620,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       // and its browser validity state must be reset explicitly.
       for (const name of controls.keys()) syncPeers(name);
       for (const name of arrayControls.keys()) syncSelections(name);
+      for (const message of buttonMessages) message.textContent = '';
       // Every quiz group returns to Not started (#301).
       quizzes?.reset();
     },

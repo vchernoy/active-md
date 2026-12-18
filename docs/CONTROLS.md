@@ -113,6 +113,36 @@ the value unchanged, so if the reader enters 5, Calc receives 5. Use `rate / 100
 in your formula when you need a fraction. `help` is always visible. All three
 attributes are plain text. Give the box a bracket label even when it has units.
 
+## Labelled calculator groups (#571)
+
+Use `:::controls[Title]` to put related fields and results in one native fieldset.
+For example, change the rental period or add a lock and the total updates.
+
+````markdown
+```calc
+input price = 20
+input days = 2 in 1..7
+input lock = 0
+total = (price + lock * 2) * days
+```
+
+:::controls[Bike rental]
+::checkbox[Add a lock for 2 USD per day]{input=lock}
+::edit[Daily rate (USD)]{input=price}
+::slider[Days]{input=days step=1}
+
+Total (USD): :value[total]{format=fixed:2}
+:::
+````
+
+- Supply a nonempty legend and 1–256 rows. No container attributes or nested containers.
+- Use standalone `::edit`, `::slider` or numeric `::checkbox` rows with visible labels.
+- Put each result in its own paragraph, separated by blank lines. Write a plain text label
+  (including any units) followed by one `:value[expression]`. Its native output has a
+  label and displays the default calculation even before mounting. It cannot be edited.
+- Load the matching runtime `style.css` for the border and responsive alignment.
+  Keep longer explanations and other Markdown outside the group.
+
 ## Choice controls
 
 ```markdown

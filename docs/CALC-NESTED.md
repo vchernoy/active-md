@@ -4,7 +4,7 @@ Status: **design** (#492). Milestone 1, arrays of records with numeric fields, i
 0.28.0 (#507)**. Milestone 2, record state for `fold` and `scan`, is **implemented in 0.29.0
 (#482)**: the 530A acceptance test compares one `scan` with the 39 names it replaces. Milestone 3,
 tables from computed rows, is **implemented in 0.30.0 (#517)**, and extended to generated bar and
-line charts (**unreleased**). Milestone 4 comes in three steps;
+line charts (**0.32.0**). Milestone 4 comes in three steps;
 step 4a, `fold` and `scan` over arrays of records, is **implemented in 0.31.0**: the
 S&P acceptance test compares one record `fold` with the max-then-find-the-year calculation it
 replaces. Step 4b, records holding arrays, is **implemented in 0.31.0** too: the tax
@@ -14,7 +14,7 @@ per-status arrays chosen by an `if` chain. Step 4c, arrays of arrays, is **imple
 that give arrays, `fold`/`scan` with an array state, functions, `==` and `in` on them, and host
 results (`element: 'array'`). Milestone 1 shows the "always 0" length warning only for lengths known from the text
 (literals, `for` without a filter over one, and names of such arrays). The part of the analysis of
-possible lengths in "Lengths" that `rows=` needs is implemented (unreleased; see "What is built"
+possible lengths in "Lengths" that `rows=` needs is implemented (0.32.0; see "What is built"
 there); the general analysis, with its index checks, narrowing and evaluation shortcuts, is not
 implemented yet. The rest is design. It builds on
 [CALC-ARRAYS.md](CALC-ARRAYS.md) (arrays of numbers, phase 1), [CALC-RECORDS.md](CALC-RECORDS.md)
@@ -145,7 +145,7 @@ The analysis carries, beside each array's type, the set of lengths it can have:
 Sets are kept as a short list of values or as an interval; past 16 values a list becomes its
 interval, so the analysis stays cheap.
 
-### What is built (unreleased)
+### What is built (unreleased; the `rows=` warnings since 0.32.0)
 
 The analysis is in `packages/calc/src/lengths.ts`. It evaluates a program abstractly, before
 anything runs: a number is an interval (with its exact affine form in the inputs when it has one,
@@ -408,7 +408,7 @@ The first three deliver the 530A → Roth path without waiting for every nested 
    with today's page: a cutoff on the prefix, a later cutoff, and no cutoff (40 rows, the limit
    note and warning). A separate test covers `rows` shorter than `limit` (no note).
 
-   **Extended to charts (unreleased).** Generated `:::bars` (plain and stacked, one `::bar`
+   **Extended to charts (0.32.0).** Generated `:::bars` (plain and stacked, one `::bar`
    template line) and `:::line` take `rows=` with the same rules, limits and messages as tables:
    `row` is bound in the values, labels, `show` and `until`; `limit`, `every` and the budgets are
    as with `next`; `next` and `rows` can't be used together; arrays of arrays are refused; an

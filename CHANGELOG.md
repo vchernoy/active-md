@@ -11,6 +11,16 @@ All three packages share one version.
 - Calc: index checks. `xs[i]` whose index is outside every possible length is a positioned error ("xs[1] is always outside xs: the index is 1, and xs has 1 element (indexes 0 to 0)"; "xs[0.5] never reads an element: an index must be a whole number"; in a function, at the call: "in at(…): a[i] is always outside a: …"). One outside for some inputs in their declared ranges is a warning ("xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)"), given only when the index and the length don't depend on the same input and no condition above the index reads what it reads. `len(xs)` tests (`if len(xs) > 2 then xs[2] else 0`, also in `and`/`or` and `for` filters) narrow the length. At run time such an index is still an error value, as before.
 - Upgrading: a document whose calc indexes past an array for some inputs now gets a render warning. If a control offers fewer values than the input's calc range, declare the narrower range (`input filing = 1 in 1..2`).
 
+## 0.34.0
+
+**Presets and linked controls.** A reader can apply a preset, swap two scenarios or move a slider that adjusts another input. Upgrade Calc, the renderer and the runtime together and load the matching runtime stylesheet.
+
+- Actions (#574). A button such as `::button[Swap]{apply="{a: b, b: a}"}` applies a record of input changes together. An action on a control reads the proposed number or array as `event.value`. Input names and formulas still refer to the previous state. An invalid field rejects the entire change. Reset, restore, host writes and updates from other actions do not trigger actions.
+- Calculator groups (#572). `:::controls[Title]` groups labelled edits, sliders, numeric checkboxes and read-only results in a native fieldset.
+- List boxes (#573). Add `size=3` to `:::select` for three visible rows. Add `multiple` to edit an array of selected values. A multiple select and a checkbox group can share an array when their options have the same values.
+- Numeric controls (#568, #569). Edits support plain text `prefix`, `suffix` and `help`. A reactive `disabled` condition on an edit or slider preserves its input value while preventing edits through that control.
+- Examples and authoring tools. [Compare two fund fees](examples/compare-fees.md) and [link two portfolio sliders](examples/linked-allocation.md). [Bike rental](examples/numeric-checkboxes.md) demonstrates independent numeric checkboxes (#565). The Playground now provides a single [offline authoring reference](https://vchernoy.xyz/active-md/llms-full.txt) (#570).
+
 ## 0.33.0
 
 **Independent numeric checkboxes** (#558, #560). Use `:checkbox[Include fees]{input=fees}` for one setting or group several `::checkbox` controls under a `:::checkboxes[Settings]` legend. Each checkbox writes 1 when checked and 0 when unchecked. The default must be 0 or 1 and any declared range must allow both.

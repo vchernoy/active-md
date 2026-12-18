@@ -26,7 +26,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Compare two fund fees](compare-fees.md) | Copy rates into A and B, swap them and compare costs on the same balance | 0.34.0 (apply) |
 | [Build a two-fund portfolio](linked-allocation.md) | Presets, linked sliders, grouped results and a fee you can switch off | 0.34.0 (apply and controls) |
 | [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart | 0.20.0 (`fn`) |
-| [Loan schedule](loan-schedule.md) | Amount, rate, term and an extra monthly payment; an amortisation table and stacked bars of interest and principal from one `scan` of the years (`rows=`), one row per year until the loan is paid off, so extra payments remove rows | Unreleased (`rows=` on charts); 0.29.0 (record-state fold) |
+| [Loan schedule](loan-schedule.md) | Amount, rate, term and an extra monthly payment; an amortisation table and stacked bars of interest and principal from one `scan` of the years (`rows=`), one row per year until the loan is paid off, so extra payments remove rows | 0.32.0 (`rows=` on charts); 0.29.0 (record-state fold) |
 | [Income tax by bracket](tax-brackets.md) | Filing status and income; each status is a record holding arrays of bracket rates and starts, the four statuses are one array, a table with one row per bracket (`rows=`), the tax, the effective rate and the rate on the next dollar (a `fold` over rows) | 0.31.0 (records holding arrays, #526) |
 | [Loan decision flow](loan-flow.md) | Credit score and income; a flowchart highlights the path the applicant takes | 0.18.2 (`format=int` box) |
 | [Portfolio pie](portfolio-pie.md) | Amounts of three holdings; pie charts show their shares, normalized automatically | 0.18.2 (`format=int` box) |
@@ -46,7 +46,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | Example | What the reader changes | Needs |
 |---|---|---|
 | [Which phone plan is cheaper?](compare-plans.md) | Monthly data use and both plans' prices; both bills in a bar chart, the verdict, and a number line with the break-even point | 0.18.0 (number line) |
-| [Five phone plans, one table](phone-plans.md) | Monthly data use; every plan's bill from one array of records, a table and a bar chart with one row per plan (`rows=`), the cheapest plan and how many plans cover the usage | Unreleased (`rows=` on charts); 0.28.0 (arrays of records), 0.30.0 (`rows=`, #517), 0.31.0 (`fold` over records) |
+| [Five phone plans, one table](phone-plans.md) | Monthly data use; every plan's bill from one array of records, a table and a bar chart with one row per plan (`rows=`), the cheapest plan and how many plans cover the usage | 0.32.0 (`rows=` on charts); 0.28.0 (arrays of records), 0.30.0 (`rows=`, #517), 0.31.0 (`fold` over records) |
 | [Split the bill](split-the-bill.md) | Bill, a tip radio with a custom amount shown only when chosen, and number of people; what rounding each share up adds to the tip | 0.9.0 (constant default) |
 | [Splitting a trip](splitting-trip.md) | Radio travel choices, a room-rate menu synchronized with a number box; lodging, total and per-person share | 0.18.2 (`format=int` box) |
 | [Pancakes for any number of people](recipe-scaler.md) | Servings; the ingredient table rescales | 0.6.0 |
@@ -63,6 +63,6 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Delivery select](select-control.md) | A numeric select list synchronized with a number box | 0.10.0 (option labels) |
 | [Delivery radio](radio-control.md) | Radio options with named constants and `{{value}}` labels | 0.10.0 (option labels) |
 | [Bike rental with independent checkboxes](numeric-checkboxes.md) | One inline discount and two grouped extras, each with its own 0/1 input | 0.33.0 (numeric checkboxes) |
-| [Extras for an order](order-extras.md) | A checkbox group bound to one array input; the count, sum, a membership test and the most expensive extra follow the chosen boxes | Unreleased (checkbox groups) |
+| [Extras for an order](order-extras.md) | A checkbox group bound to one array input; the count, sum, a membership test and the most expensive extra follow the chosen boxes | 0.26.0 (checkbox groups) |
 | [Portfolio split](portfolio-split.md) | A slider without its own number (`output=none`); the author formats the values, and a pie of the whole portfolio | 0.16.0 (`pct`, `share=`) |
 | [Generous container fences](generous-fences.md) | Conditions combined with `and`, and a callout inside a longer outer fence | 0.6.0 |

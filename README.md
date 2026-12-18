@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.33.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.34.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://vchernoy.xyz/active-md/llms.txt). For one download, use the [full reference](https://vchernoy.xyz/active-md/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 64 KiB limit.
 
@@ -63,6 +63,35 @@ the `:value` specs: `:slider{input=share format=percent:0}` (0.14.0, #142).
 Existing `:input[principal]` and `:input[rate]{widget=slider}` remain supported
 with identical behavior, including the legacy visible `label` attribute. No
 migration or source rewriting is required. See [the readable controls example](examples/readable-controls.md).
+
+## Presets and linked controls (0.34.0)
+
+Move either slider to keep the two allocations at 100% in total. Press **Swap** to exchange them.
+
+````markdown
+```calc
+input stocks = 60 in 0..100
+input bonds = 40 in 0..100
+```
+
+::button[Swap]{apply="{stocks: bonds, bonds: stocks}"}
+
+:::controls[Portfolio allocation]
+::slider[Stocks (%)]{input=stocks step=1 apply="{bonds: 100 - event.value}"}
+::slider[Bonds (%)]{input=bonds step=1 apply="{stocks: 100 - event.value}"}
+
+Total (%): :value[stocks + bonds]
+:::
+````
+
+Moving Stocks to 75 sets Bonds to 25 in the same update. In an action, `event.value` is
+the proposed value of the control. Input names read the previous values, so Swap can
+exchange both in one step. An invalid field cancels the entire change.
+
+Use matching Calc, renderer, runtime and runtime CSS versions. See the
+[controls guide](docs/CONTROLS.md#presets-and-linked-controls-563),
+[portfolio with optional fees](examples/linked-allocation.md) and
+[side-by-side fee comparison](examples/compare-fees.md).
 
 ## Independent checkboxes (0.33.0, #558)
 
@@ -494,7 +523,10 @@ input delivery = 10 in 0..25
 Delivery costs :value[delivery].
 ````
 
-Edit/slider brackets are optional accessible names, without extra visible prose.
+From 0.34.0, use `size=3` for a three-row list box. To edit an array of selected values,
+use `:::select[Extras]{input=extras multiple size=3}`. See [list boxes](docs/CONTROLS.md#list-boxes-566).
+
+Inline edit/slider brackets are optional accessible names, without extra visible prose.
 Select brackets and option brackets are visible labels. Defaults always belong in
 calc. Keep `:value[expression]` for outputs. Existing `:input[name]` and its visible
 `label` attribute remain supported; no document migration is required.

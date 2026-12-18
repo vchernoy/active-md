@@ -12,6 +12,7 @@ it('groups named controls with a labelled read-only output, before and after mou
   expect(result.messages).toEqual([]);
   const root = document.createElement('div');
   root.innerHTML = result.html;
+  document.body.replaceChildren(root);
   const group = root.querySelector('fieldset.active-controls')!;
   expect(group.firstElementChild?.tagName).toBe('LEGEND');
   expect(group.firstElementChild?.textContent).toBe('Rental & <img src=x>');

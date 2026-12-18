@@ -70,3 +70,44 @@ it('wraps a :::select in its own paragraph (#184)', () => {
   expect(blocks).toHaveLength(2);
   for (const block of blocks) expect(block.firstElementChild?.matches('label.active-input-select')).toBe(true);
 });
+
+const arrays = '```calc\ninput delivery = [10, 25] in 0..30\n```\n\n';
+const list = choices.replace('input=delivery', 'input=delivery multiple size=3');
+it('renders native list boxes with visible labels and the exact server selection', () => {
+  const single = renderActive(calc + choices.replace('input=delivery', 'input=delivery size=3'));
+  expect(single.messages).toEqual([]);
+  expect(new JSDOM(single.html).window.document.querySelector('select')).toMatchObject({ size: 3, multiple: false, value: '10' });
+  const result = renderActive(arrays + list);
+  expect(result.messages).toEqual([]);
+  const select = new JSDOM(result.html).window.document.querySelector('select')!;
+  expect(select).toMatchObject({ size: 3, multiple: true });
+  expect(select.labels[0]?.textContent).toContain('Delivery');
+  expect([...select.selectedOptions].map(option => option.value)).toEqual(['10', '25']);
+  const empty = renderActive(arrays.replace('[10, 25]', '[]') + list.replace(' size=3', ''));
+  expect(empty.messages).toEqual([]);
+  expect(new JSDOM(empty.html).window.document.querySelector('select')!.selectedOptions).toHaveLength(0);
+});
+
+it.each(['0', '-1', '2.5', '257', '2e1', '""'])('rejects invalid list size %s at the control', size => {
+  const result = renderActive(arrays + list.replace('size=3', 'size=' + size));
+  expect(result.messages[0]).toMatchObject({ line: 5, column: 1, message: expect.stringContaining('size') });
+  expect(result.html).not.toContain('<select');
+});
+
+it('enforces explicit array binding, shared domains and defaults', () => {
+  expect(renderActive(calc + list).messages[0]?.message).toContain('array input');
+  expect(renderActive(arrays + choices).messages[0]?.message).toContain('array input');
+  expect(renderActive(arrays + list.replace('multiple', 'multiple=false')).messages[0]?.message).toContain('without a value');
+  expect(renderActive(arrays + list.replace('value=25', 'value=24')).messages[0]?.message).toContain('default');
+  const boxes = choices.replace(':::select', ':::checkbox').replace('value=0', 'value=5');
+  for (const blocks of [[boxes, list], [list, boxes]]) {
+    expect(renderActive(arrays + blocks.join('\n')).messages[0]?.message).toContain('same option values');
+  }
+});
+
+it('applies array quiz restrictions before pruning hidden multiple selects', () => {
+  const question = ':::::when[0]\n::::question{type=number}\n' + list + '\n:answer[1]\n::::\n\n::quiz-submit[Check]\n:::::\n';
+  const result = renderActive(arrays + question, { quizManifest: true });
+  expect(result.messages[0]).toMatchObject({ line: 7, column: 1, message: expect.stringContaining('quiz question:') });
+  expect(result.quiz).toBeUndefined();
+});

@@ -2,6 +2,7 @@ import { ACTIVE_STYLES, activeStyle, mount, type ActiveStyle, type Mounted } fro
 import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
+import { setupAIInstructions } from './ai-instructions';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
 import { decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, QuizTooLarge, shareLink, ValuesTooLarge } from './share';
@@ -51,6 +52,10 @@ let mode: 'edit' | 'view' = 'edit';
 function say(text: string): void {
   status.textContent = text;
 }
+
+const aiFallback = $<HTMLDialogElement>('ai-fallback');
+setupAIInstructions($('copy-ai'), aiFallback, say);
+$('ai-close').addEventListener('click', () => aiFallback.close());
 
 function save(): void {
   if (isDemo) return;

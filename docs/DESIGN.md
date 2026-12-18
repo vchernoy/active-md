@@ -1707,6 +1707,11 @@ example opens at its own `?example=` address, so the regular draft
 is kept; leaving an edited named example asks first, because its edits are tab-local.
 Choosing the example already shown resets it to the authored text (after confirmation).
 
+**Copy AI instructions** copies a fixed writing prompt with the public
+`https://vchernoy.xyz/active-md/llms.txt` reference. It never reads the current document,
+reader values, answers or URL. When clipboard access fails, a dialog selects the same prompt
+for manual copying. No request is sent to a model or to the reference site.
+
 The playground shows a horizontal-scroll hint when display math exceeds its viewport.
 Overflowing formulas get keyboard focus and an associated description; narrow formulas
 do not add tab stops. Resize, live rendering and font loading refresh the cue, and

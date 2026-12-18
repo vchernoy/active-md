@@ -182,6 +182,13 @@ can't fail (its elements are numbers the analysis proves finite, inputs, constan
 whose fields are lazy, or such arrays). `xs = [a, a + 1, 3]` makes `len(xs)` 3 even with an
 input `a`, so `range(0, len(xs))` is bounded and an option `value=` or a `limit=` of `len(xs)` is
 a constant. `len([1 / d])` doesn't fold: with `d = 0` it is the division error, as before.
+Getting there must not fail either: `len(rows[2].a)` with a one-element `rows` doesn't fold (the
+read of `rows[2]` is the error). The analysis uses only what floating-point evaluation guarantees:
+intervals computed with the evaluator's own operations, never cancellation of inputs
+(`a + 0.1 - a == 0.1` is not decided, since it is 0 for `a = 0.2`); the one exception is a direct
+whole offset between range ends (`range(n, n + 4)` has 5 elements), and `len` of it still doesn't
+fold, since `n` may not be whole (with `n = 2.5` it is the range error). A property test checks
+folded `len` against an unfolded count on random programs and inputs.
 
 **Index checks** (positioned diagnostics, see "Checks"): for `xs[i]` with a known length,
 
@@ -195,6 +202,11 @@ a constant. `len([1 / d])` doesn't fold: with `d = 0` it is the division error, 
   on the same input (`xs[n - 1]` with `xs = range(1, n)` is never warned about), and no condition
   the index is under reads what the index or the array reads. So a guarded index is never warned
   about, whatever the guard;
+- `xs[len(xs) - k]` (a whole constant `k`, the same array name on both sides) follows the length,
+  so it is checked against the length alone: with `xs = range(1, n)` and `n in 0..5`, `xs[len(xs) -
+  1]` warns "xs[len(xs) - 1] can be outside xs: xs has 0 to 5 elements, so the index is -1 when xs is
+  empty"; under `if len(xs) > 0` it says nothing. Other indexes that depend on the same input as
+  the length (`xs[n - 1]`) are never warned about, even where they can fail;
 - evaluation is unchanged: such an index is still an error value at run time, for the inputs
   where it is outside.
 
@@ -215,7 +227,9 @@ It is still used for the two `rows=` render warnings at the control:
   earlier, so nothing is said before render; at render, rows cut at `limit` with `until` still
   false give the note and the warning, as with `next`.
 
-What is **not** built: inputs without a range; `/`, `^`, `%` and other operators in a range end
+What is **not** built: a **"can be empty" warning** for `mean`, `min` and `max` of an array that can be
+empty (planned: `starts = range(a, b - n)` with 0 to 155 elements gives no diagnostic today, and
+`mean(starts)` is "mean of an empty array" at run time for some inputs); inputs without a range; `/`, `^`, `%` and other operators in a range end
 or an index (no bound, so no check); lists of possible values (only intervals, so an element of a
 ragged literal has the union of the lengths: `[[1, 2], [3]][1][1]` is not found); the option count
 of a checkbox group (the remark side knows it, calc doesn't); the "when" of a warning (which input
@@ -225,6 +239,12 @@ warnings for `==`/`in` beyond what they did before; and the evaluation shortcuts
 skipped, arrays made at their final size, cost estimates from the largest length).
 
 ### Checks
+
+**This section is the target design.** What exists is in "What is built" above. Not built yet:
+warnings that name *when* they fail ("outside xs when flag is 1"; the built warning gives the index
+and length ranges instead); the message wording below (the built messages are "xs[1] is always
+outside xs: …" and "xs[1] can be outside xs: …"); the evaluation shortcuts; and narrowing beyond
+`len(xs)` compared with a constant.
 
 A use that depends on the length is checked against every possible length:
 

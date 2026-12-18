@@ -6,7 +6,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, arrayInputsRead, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, structuredInputsRead, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -132,14 +132,15 @@ export function remarkActive(options: ActiveOptions = {}) {
     const inputNames = new Set(program.inputs.map(input => input.name));
     const arrayInputNames = new Set((program.arrayInputs ?? []).map(input => input.name));
     const inputDependent = new Set([...inputNames, ...arrayInputNames]);
-    /** Quiz snapshots copy numeric inputs only, so a quiz can't read an array input yet (#86). */
-    const quizArrayProblem = (deps: ReadonlySet<string>): string | undefined => {
-      const name = arrayInputsRead(program, deps)[0];
-      return name === undefined ? undefined : `quizzes can't read the array input "${name}" yet`;
+    for (const def of program.definitions) if (def.kind === 'input' && def.record) inputDependent.add(def.name);
+    /** Quiz snapshots copy numeric inputs only (#86, #578). */
+    const quizStructuredProblem = (deps: ReadonlySet<string>): string | undefined => {
+      const name = structuredInputsRead(program, deps)[0];
+      return name === undefined ? undefined : `quizzes can't read the ${program.records?.has(name) ? 'record' : 'array'} input "${name}" yet`;
     };
     const checkQuizDisplay = (node: { position?: Root['position'] }, deps: ReadonlySet<string>): void => {
       if (!questionContent.has(node)) return;
-      const problem = quizArrayProblem(deps);
+      const problem = quizStructuredProblem(deps);
       if (problem) report({ message: `quiz question: ${problem}`, severity: 'error' }, at(node));
     };
     /** Chart labels render source placeholders around inline :value spans, not child math. */
@@ -202,7 +203,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (!rows.problems.length) {
             checkQuizDisplay(node, rows.deps);
             // An array-dependent chain is already reported at the container; don't repeat it for cells.
-            if (!quizArrayProblem(rows.deps)) {
+            if (!quizStructuredProblem(rows.deps)) {
               const checkCell = (value: unknown, where: ContainerDirective | LeafDirective): void => {
                 if (typeof value !== 'string' || !value.trim()) return;
                 const cell = session.compileRows(spec([value]));
@@ -355,7 +356,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       for (const diagnostic of compiled.diagnostics) {
         report({ message: `quiz answer: ${diagnostic.message}`, severity: diagnostic.severity }, at(node));
       }
-      const arrayProblem = quizArrayProblem(compiled.deps);
+      const arrayProblem = quizStructuredProblem(compiled.deps);
       if (arrayProblem) report({ message: `quiz answer: ${arrayProblem}`, severity: 'error' }, at(node));
     }
     const visible = new WeakMap<object, boolean>();
@@ -429,7 +430,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           for (const diagnostic of compiled.diagnostics) {
             report({ message: `quiz condition: ${diagnostic.message}`, severity: diagnostic.severity }, source);
           }
-          const arrayProblem = quizArrayProblem(compiled.deps);
+          const arrayProblem = quizStructuredProblem(compiled.deps);
           if (arrayProblem) report({ message: `quiz condition: ${arrayProblem}`, severity: 'error' }, source);
         }
         for (const group of quiz.manifest.groups) {

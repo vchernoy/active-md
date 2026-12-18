@@ -1,9 +1,10 @@
+import { recordDefault } from './record-input.js';
 import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { checkLengths } from './lengths.js';
 import { Budget, evaluateExpr } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayType, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayType, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { arrayExtras, arrayType, asNumber, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
@@ -12,7 +13,7 @@ type PatternField = { field: string; fieldSpan: Span; name: string; nameSpan: Sp
 
 type Raw =
   /** `cell`: set for an array input (#86), whose default is an array literal; its uses read the input through it. */
-  | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span; cell?: ArrayCell }
+  | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span; cell?: ArrayCell; record?: { shape: Shape; nested: [string, Shape][]; fields: [string, Expr][] } }
   /** `record`: the record-valued name this numeric field belongs to (#298). */
   | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string }
   /** `signature`: the function's inferred types (#316), set once its records check. */
@@ -1152,6 +1153,28 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       return asNumber(result, problems);
     };
     if (r.kind === 'input') {
+      if (r.default.kind === 'record') {
+        const { result, problems: found } = resolveRecords(r.default, doc, { sigs, arrays });
+        problems.push(...found);
+        if (r.range) problems.push({ severity: 'error', span: r.range.min.span, message: 'a numeric range cannot constrain a record input' });
+        if (result.t === 'record' && !problems.length && !tooManyFields(r.name, result, problems)) {
+          const nested: [string, Shape][] = [];
+          const fields: [string, Expr][] = [];
+          for (const [path, expr, array] of fieldsOf(r.name, result, nested)) {
+            if (array) problems.push({ severity: 'error', span: expr.span, message: `"${path}" in a record input must be a number or a record` });
+            fields.push([path, expr]);
+          }
+          tooLarge(r, fields.map(([, e]) => e), problems);
+          if (!problems.length) {
+            types.set(r.name, result.shape);
+            out.push({ ...r, record: { shape: result.shape, nested, fields } });
+            continue;
+          }
+        }
+        if (!problems.length) problems.push({ severity: 'error', span: r.default.span, message: 'invalid record input default' });
+        failed(r, problems);
+        continue;
+      }
       // An array literal default makes an array input (#86): each member is a number, as a scalar default is.
       const list = r.default.kind === 'array' ? r.default : undefined;
       const member = (e: Expr): Expr => {
@@ -1267,8 +1290,9 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const untyped = new Set<string>();
   const glues: Glue[] = [];
   const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues)), diagnostics, untyped);
-  if (raws.length > limits.maxDefinitions) {
-    diagnostics.push({ severity: 'error', message: `too many definitions (${raws.length}, limit ${limits.maxDefinitions})`, span: emptySpan });
+  const definitionCount = raws.reduce((n, r) => n + 1 + (r.kind === 'input' ? r.record?.fields.length ?? 0 : 0), 0);
+  if (definitionCount > limits.maxDefinitions) {
+    diagnostics.push({ severity: 'error', message: `too many definitions (${definitionCount}, limit ${limits.maxDefinitions})`, span: emptySpan });
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
   }
   // Where each name is first defined, so "used before it is defined" can say where.
@@ -1299,6 +1323,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     }
     return deps;
   };
+  const recordInputs: RecordInput[] = [];
   const arrayInputs: ArrayInput[] = [];
   let arrayInputMembers = 0;
   /** Positions in `definitions` of each record's numeric fields. */
@@ -1362,7 +1387,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       const members = r.cell && r.default.kind === 'array' ? r.default.items : undefined;
       if (members && members.length > MAX_ARRAY_INPUT_LENGTH)
         problems.push({ severity: 'error', span: r.default.span, message: `an array input can have at most ${MAX_ARRAY_INPUT_LENGTH} members; the default has ${members.length}` });
-      const expressions = problems.length ? [] : [...(members ?? [r.default]), ...(r.range ? [r.range.min, r.range.max] : [])];
+      const expressions = problems.length ? [] : [...(r.record?.fields.map(([, expr]) => expr) ?? members ?? [r.default]), ...(r.range ? [r.range.min, r.range.max] : [])];
       // Validate all source references before simplifying lazy branches. Only
       // preceding definitions are visible; an input default is never a fact.
       const warnings: Diagnostic[] = [];
@@ -1382,12 +1407,12 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       }
       for (const w of warnings) diagnostics.push({ ...w, name: r.name });
       let prepared: Program | undefined;
-      const roles = [...(members ? members.map(() => 'default member') : ['default']), 'range start', 'range end'];
+      const roles = [...(r.record ? r.record.fields.map(([path]) => `default for ${path}`) : members ? members.map(() => 'default member') : ['default']), 'range start', 'range end'];
       const resolve = (expr: Expr, index: number): number | undefined => {
         // Preserve literal metadata even under a restrictive evaluation budget.
         if (expr.kind === 'num') return expr.value;
         if (expr.kind === 'neg' && expr.arg.kind === 'num') return -expr.arg.value;
-        prepared ??= simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, names, broken, diagnostics }, metadataBudget);
+        prepared ??= simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input' && !d.record), functions, names, broken, diagnostics }, metadataBudget);
         const result = simplifyExpression(prepared, bindCalls(expr, functions), metadataBudget);
         if (result.constant !== undefined && metadataBudget.remaining() >= 0 && (result.expr.sourceDepth ?? 0) <= limits.maxDepth * 5) return result.constant;
         // A closed expression the simplifier didn't fold: a comparison of records of unknown cost
@@ -1401,6 +1426,29 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         return undefined;
       };
       const values = problems.length ? [] : expressions.map((e, i) => resolve(e, i));
+      if (r.record) {
+        names.set(r.name, { kind: 'record', span: r.nameSpan, index: -1 });
+        if (problems.length) {
+          for (const d of problems) diagnostics.push({ ...d, name: r.name });
+          const error = { ...problems[0]!, name: r.name };
+          broken.set(r.name, error);
+          for (const [path] of r.record.fields) {
+            names.set(path, { kind: 'value', span: r.nameSpan, index: -1 });
+            broken.set(path, error);
+          }
+          continue;
+        }
+        const { shape, nested, fields } = r.record;
+        records.set(r.name, shape);
+        for (const [name, child] of nested) records.set(name, child);
+        let i = 0;
+        recordInputs.push({ name: r.name, shape, default: recordDefault(shape, () => values[i++]!), span: r.span });
+        fields.forEach(([name, expr], j) => {
+          names.set(name, { kind: 'input', span: expr.span, index: definitions.length });
+          definitions.push({ kind: 'input', record: r.name, name, default: values[j]!, span: expr.span, deps: new Set() });
+        });
+        continue;
+      }
       const count = members?.length ?? 1;
       const def = values[0];
       const [lo, hi] = [values[count], values[count + 1]];
@@ -1501,7 +1549,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     reported.add(key);
     return true;
   };
-  const program = simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input'), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  const program = simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input' && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
   // Index checks from the length analysis (CALC-NESTED "Checks"): diagnostics only, evaluation is unchanged.
   (program.diagnostics as Diagnostic[]).push(...checkLengths(program));
   return program;

@@ -15,6 +15,14 @@ Deliver a standalone Markdown file unless the user requests a different host for
 4. Guard domain errors such as division by zero with `if … then … else …`. Both branches need compatible types. When a result is undefined, explain why and avoid presenting zero as an observed value.
 5. Check the document and report what you verified. Keep private data local. Share or upload only when requested.
 
+## Choosing checkboxes
+
+For independent settings, use matching renderer and runtime versions that support numeric checkboxes (0.33.0 or later). Declare each flag as a separate numeric input with a default of 0 or 1, e.g. `input member = 0 in 0..1`. Use `:checkbox[Apply member discount]{input=member}` inline.
+
+To group flags, put one `::checkbox[Label]{input=name}` per line inside `:::checkboxes[Legend]` and close with `:::`. See [bike rental](https://github.com/vchernoy/active-md/blob/main/examples/numeric-checkboxes.md).
+
+For a subset of distinct values in one array, use [the singular group](https://github.com/vchernoy/active-md/blob/main/examples/order-extras.md) with `::option` children.
+
 ## Worked example
 
 Copy the contents of the outer fence into `example.md`, including the inner Calc fence.

@@ -521,10 +521,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
         if (!attrs.input?.trim()) showError(node, `${node.name} needs input= naming a declared calc input`);
-        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', ...(node.name === 'slider' ? ['output'] : [])].includes(key)))
+        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', ...(node.name === 'slider' ? ['output'] : ['prefix', 'suffix', 'help'])].includes(key)))
           showError(node, node.name === 'slider'
             ? 'slider accepts only input, min, max, step, output and format; labels go in brackets and defaults in calc'
-            : 'edit accepts only input, min, max, step and format; labels go in brackets and defaults in calc');
+            : 'edit accepts only input, min, max, step, format, prefix, suffix and help; labels go in brackets and defaults in calc');
         else if (attrs.output !== undefined && attrs.output !== 'none') showError(node, `unknown output "${attrs.output ?? ''}" (use output=none to hide the slider's number)`);
         else if (attrs.output === 'none' && attrs.format !== undefined) showError(node, 'format has no effect with output=none; show the number with :value[…]{format=…} instead');
         else if (attrs.format !== undefined && typeof parseFormat(attrs.format ?? undefined) === 'string') showError(node, parseFormat(attrs.format ?? undefined) as string);
@@ -2224,7 +2224,17 @@ export function remarkActive(options: ActiveOptions = {}) {
       };
       const children: ElementContent[] = [];
       if (label) children.push({ type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: label }] });
+      // Literal text only. Keep descriptions out of the control's name and numeric value.
+      const describe = (part: 'prefix' | 'suffix' | 'help') => {
+        const text = node.name === 'edit' ? attrs[part] : undefined;
+        if (!text?.trim()) return;
+        children.push({ type: 'element', tagName: 'span', properties: { className: [`active-edit-${part}`] }, children: [{ type: 'text', value: text }] });
+        props['aria-description'] = [props['aria-description'], text.trim()].filter(Boolean).join(' ');
+      };
+      describe('prefix');
       children.push({ type: 'element', tagName: 'input', properties: props, children: [] });
+      describe('suffix');
+      describe('help');
       // The slider's own live number, unless the author hides it (output=none) to show it their own way.
       // :slider accepts output and format, legacy :input{widget=slider} format (#144); both are validated by the caller.
       const readable = node.name === 'slider';

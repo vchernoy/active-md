@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- **Compatibility change (#579).** Calc preserves the order and repeated members of numeric array inputs, including values restored or written by `apply`. Reordering a sequence now updates readers. Checkbox groups and multiple selects continue to store sorted selections and reject duplicates. Standalone hosts relying on selection semantics should validate and sort their own selections.
+
 **Lengths everywhere** (CALC-NESTED "Lengths"). Calc knows the smallest and largest length of every array in a program, folds `len(xs)` of a known length, and checks indexes before anything runs.
 
 - Calc: the length analysis follows function results (the body at each call, with the arguments' values), record fields (`b.rates`, `rows[i].a`), elements of arrays of arrays, block locals and array inputs (0 to 256 members), besides literals, `range`, `for`, `scan`, `if` and names. `Session.lengthOf(name)` gives `{ min, max }` for any array name, with `element` for an array of arrays; `lengthOf(program, name)` is exported.

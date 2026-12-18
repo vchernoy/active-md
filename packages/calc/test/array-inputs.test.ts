@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { arrayInputsRead, canonicalArrayInputs, checkInputValue, createSession, evaluate, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, parse } from '../src/index.js';
 
-/** Array inputs (#86): an input whose value is a canonical array of distinct numbers. */
+/** Array inputs (#86): an input whose value is an ordered sequence of finite numbers. */
 const program = (text: string) => parse([{ id: 'b', text }]);
 const errors = (text: string) => program(text).diagnostics.filter(d => d.severity === 'error').map(d => ({ message: d.message, line: d.span.line, column: d.span.column }));
 const value = (s: ReturnType<typeof createSession>, name: string) => { const r = s.get(name); return r?.kind === 'value' ? r.value : r; };
@@ -9,11 +9,11 @@ const value = (s: ReturnType<typeof createSession>, name: string) => { const r =
 const ORDER = 'base = 5\ninput extras = [20, base * 2] in 0..100\ninput qty = 2 in 1..9\ncount = len(extras)\nextrasTotal = sum(extras)\ninsured = sum(for x in extras do x == 10)\nlabels = for x in extras do x * qty\ntotal = qty * 50 + extrasTotal\nscaled = sum(labels)';
 
 describe('declaration', () => {
-  it('declares an array input with a canonical, frozen default and keeps it out of numeric lists', () => {
+  it('declares an array input with an ordered, frozen default and keeps it out of numeric lists', () => {
     const p = program('input extras = [30, -0, 10.5, 2] in -5..40\nn = len(extras)');
     expect(p.diagnostics).toEqual([]);
-    expect(p.arrayInputs).toEqual([{ name: 'extras', default: [0, 2, 10.5, 30], range: { min: -5, max: 40 }, span: expect.objectContaining({ line: 1, column: 1 }) }]);
-    expect(Object.is(p.arrayInputs![0]!.default[0], 0)).toBe(true);
+    expect(p.arrayInputs).toEqual([{ name: 'extras', default: [30, 0, 10.5, 2], range: { min: -5, max: 40 }, span: expect.objectContaining({ line: 1, column: 1 }) }]);
+    expect(Object.is(p.arrayInputs![0]!.default[1], 0)).toBe(true);
     expect(Object.isFrozen(p.arrayInputs![0]!.default)).toBe(true);
     expect(p.names.get('extras')).toMatchObject({ kind: 'array', index: -1 });
     expect(p.inputs.map(i => i.name)).toEqual([]);
@@ -33,8 +33,6 @@ describe('declaration', () => {
   });
 
   it.each([
-    ['input extras = [10, 20, 10]', 'the default has 10 more than once; an array input holds distinct values', 1, 25],
-    ['input extras = [0, -0]', 'the default has 0 more than once; an array input holds distinct values', 1, 20],
     ['input extras = [10, 200] in 0..100', 'the default member 200 is outside 0..100', 1, 21],
     ['input extras = [1] in 5..2', 'the range 5..2 is empty', 1, 23],
     ['input q = 3\ninput extras = [q]', 'the default member depends on input "q"; input metadata must be a constant', 2, 17],
@@ -62,7 +60,7 @@ describe('declaration', () => {
   });
 
   it('marks a broken array input as an error that its readers carry', () => {
-    const p = program('input extras = [1, 1]\nn = len(extras)');
+    const p = program('input extras = [1, 2] in 0..1\nn = len(extras)');
     expect(p.broken.has('extras')).toBe(true);
     expect(p.arrayInputs).toBeUndefined();
     expect(createSession(p).get('n')).toMatchObject({ kind: 'error', message: 'depends on an error in extras' });
@@ -92,6 +90,26 @@ describe('declaration', () => {
 });
 
 describe('formulas and sessions', () => {
+  it('keeps duplicate holdings aligned across reordering, actions and reset (#578)', () => {
+    const p = program([
+      'input funds = [2, 1, 2]', 'input shares = [7, 10, 4]',
+      'holdings = for i in range(0, len(funds) - 1) do {fund: funds[i], qty: shares[i]}',
+      'first = holdings[0].fund',
+    ].join('\n'));
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    expect(s.get('holdings')).toMatchObject({ items: [{ fund: 2, qty: 7 }, { fund: 1, qty: 10 }, { fund: 2, qty: 4 }] });
+    const changes: string[][] = [];
+    s.subscribe(names => changes.push([...names].sort()));
+    expect(s.set('funds', [1, 2, 2])).toBeUndefined();
+    expect(value(s, 'first')).toBe(1);
+    expect(changes).toEqual([['first', 'funds']]);
+    expect(s.apply('{funds: [3, 0, -0], shares: [9, 9, 1]}')).toBeUndefined();
+    expect([...s.allInputValues()]).toEqual([['funds', [3, 0, 0]], ['shares', [9, 9, 1]]]);
+    s.reset();
+    expect([...s.allInputValues()]).toEqual([['funds', [2, 1, 2]], ['shares', [7, 10, 4]]]);
+  });
+
   it('reads the array with len, sum, for and a membership test, and recomputes only what changed', () => {
     const p = program(ORDER);
     expect(p.diagnostics).toEqual([]);
@@ -100,28 +118,28 @@ describe('formulas and sessions', () => {
     expect(names.map(n => value(s, n))).toEqual([2, 30, 1, 130, 60]);
     const changes: string[][] = [];
     s.subscribe(changed => changes.push([...changed].sort()));
-    // Order and -0 are canonicalized; the value is new members, so it is a change.
+    // Normalize -0 but retain the order of all members.
     expect(s.set('extras', [30, 20, -0])).toBeUndefined();
-    expect(s.allInputValues().get('extras')).toEqual([0, 20, 30]);
-    expect(Object.is((s.allInputValues().get('extras') as readonly number[])[0], 0)).toBe(true);
+    expect(s.allInputValues().get('extras')).toEqual([30, 20, 0]);
+    expect(Object.is((s.allInputValues().get('extras') as readonly number[])[2], 0)).toBe(true);
     expect(names.map(n => value(s, n))).toEqual([3, 50, 0, 150, 100]);
     expect(changes).toEqual([['count', 'extras', 'extrasTotal', 'insured', 'scaled', 'total']]);
-    // The same members in another order are no change at all.
+    // The same members in another order change extras, but the sums are unchanged.
     expect(s.set('extras', [20, 30, 0])).toBeUndefined();
-    expect(changes).toHaveLength(1);
+    expect(changes[1]).toEqual(['extras']);
+    s.set('extras', [20, 30, -0]);
+    expect(changes).toHaveLength(2);
     // Changing the numeric input leaves array-only readers alone.
     s.set('qty', 3);
-    expect(changes[1]).toEqual(['qty', 'scaled', 'total']);
+    expect(changes[2]).toEqual(['qty', 'scaled', 'total']);
   });
 
-  it('rejects malformed, duplicate, out-of-range and wrongly typed values atomically', () => {
+  it('rejects malformed, out-of-range and wrongly typed values atomically', () => {
     const s = createSession(program(ORDER));
     let notified = 0;
     s.subscribe(() => notified++);
     const sparse: number[] = [10]; sparse[2] = 20;
     const cases: [unknown, string][] = [
-      [[10, 10], '10 is chosen more than once'],
-      [[0, -0], '0 is chosen more than once'],
       [[10, 101], 'choose values from 0 to 100'],
       [[10, NaN], 'each value must be a finite number'],
       [[Infinity], 'each value must be a finite number'],
@@ -136,7 +154,7 @@ describe('formulas and sessions', () => {
     for (const [v, message] of cases) expect(s.set('extras', v as number[])).toBe(message);
     expect(s.set('qty', [3] as unknown as number)).toBe('"qty" takes a number, not an array');
     expect(s.set('count', [1])).toBe('"count" is not an input');
-    expect(s.allInputValues().get('extras')).toEqual([10, 20]);
+    expect(s.allInputValues().get('extras')).toEqual([20, 10]);
     expect(s.inputValues().get('qty')).toBe(2);
     expect(notified).toBe(0);
   });
@@ -149,7 +167,7 @@ describe('formulas and sessions', () => {
     expect(s.set('extras', hostile)).toBeUndefined();
     hostile[0] = 99;
     const stored = s.allInputValues().get('extras') as number[];
-    expect(stored).toEqual([10, 30]);
+    expect(stored).toEqual([30, 10]);
     expect(Object.isFrozen(stored)).toBe(true);
     expect(() => { stored.push(1); }).toThrow();
     expect(value(s, 'extrasTotal')).toBe(40);
@@ -205,7 +223,7 @@ describe('formulas and sessions', () => {
     expect(s.set('extras', throwing('0'))).toBe('"extras" takes an array of numbers');
     expect(checkInputValue(p, 'extras', throwing('0'))).toBe('"extras" takes an array of numbers');
     expect(evaluate(p, new Map([['extras', throwing('length')]])).get('extrasTotal')).toEqual({ kind: 'value', value: 30 });
-    expect(s.allInputValues().get('extras')).toEqual([10, 20]);
+    expect(s.allInputValues().get('extras')).toEqual([20, 10]);
   });
 
   it('resets array inputs to fresh defaults, including an empty default, as one change', () => {
@@ -226,8 +244,8 @@ describe('formulas and sessions', () => {
     const p = program(ORDER);
     const s = createSession(p);
     expect([...s.inputValues()]).toEqual([['qty', 2]]);
-    expect(s.get('extras')).toEqual({ kind: 'array', items: [10, 20] });
-    expect([...s.allInputValues()]).toEqual([['qty', 2], ['extras', [10, 20]]]);
+    expect(s.get('extras')).toEqual({ kind: 'array', items: [20, 10] });
+    expect([...s.allInputValues()]).toEqual([['qty', 2], ['extras', [20, 10]]]);
     // A numeric snapshot saved before the input became an array can't change it.
     expect(checkInputValue(p, 'extras', 20)).toBe('"extras" takes an array of numbers');
     expect(checkInputValue(p, 'extras', [20, 10])).toBeUndefined();
@@ -235,7 +253,7 @@ describe('formulas and sessions', () => {
     expect(results.get('total')).toEqual({ kind: 'value', value: 80 });
     // Invalid overrides are ignored, as for numbers.
     expect(evaluate(p, new Map([['extras', 5]])).get('extrasTotal')).toEqual({ kind: 'value', value: 30 });
-    expect(evaluate(p, new Map([['extras', [5, 5]]])).get('extrasTotal')).toEqual({ kind: 'value', value: 30 });
+    expect(evaluate(p, new Map([['extras', [5, 5]]])).get('extrasTotal')).toEqual({ kind: 'value', value: 10 });
   });
 
   it('passes current array inputs through array-returning functions, indexing and host reads', () => {
@@ -243,16 +261,16 @@ describe('formulas and sessions', () => {
     expect(p.diagnostics).toEqual([]);
     const s = createSession(p);
     const before = s.get('picked');
-    expect(before).toEqual({ kind: 'array', items: [10, 30] });
+    expect(before).toEqual({ kind: 'array', items: [30, 10] });
     expect(Object.isFrozen(before)).toBe(true);
     expect(before?.kind === 'array' && Object.isFrozen(before.items)).toBe(true);
     expect(s.get('chosen')).toEqual({ kind: 'array', items: [30] });
     expect(value(s, 'first')).toBe(30);
     s.set('picked', [40, 20]);
-    expect(s.get('picked')).toEqual({ kind: 'array', items: [20, 40] });
-    expect(s.get('chosen')).toEqual({ kind: 'array', items: [20, 40] });
-    expect(value(s, 'first')).toBe(20);
-    expect(before).toEqual({ kind: 'array', items: [10, 30] });
+    expect(s.get('picked')).toEqual({ kind: 'array', items: [40, 20] });
+    expect(s.get('chosen')).toEqual({ kind: 'array', items: [40, 20] });
+    expect(value(s, 'first')).toBe(40);
+    expect(before).toEqual({ kind: 'array', items: [30, 10] });
     s.reset();
     expect(value(s, 'first')).toBe(30);
   });

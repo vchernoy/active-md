@@ -67,12 +67,14 @@ it.each([
   expect((result.html.match(/type="checkbox"/g) ?? []).length).toBe(markdown.startsWith(group + '\n') || label ? 3 : 0);
 });
 
-it('reports a broken array input once, not again at its checkbox group', () => {
-  const result = renderActive('```calc\ninput bad = [1, 1]\n```\n\n:::checkbox[Bad]{input=bad}\n::option[One]{value=1}\n:::\n');
-  expect(result.messages.map(m => m.message)).toEqual(['the default has 1 more than once; an array input holds distinct values']);
-  expect(result.html).toContain('⚠ "bad" has an error');
-  expect(result.html).not.toContain('type="checkbox"');
-});
+it.each([':::checkbox[Bad]{input=bad}', ':::select[Bad]{input=bad size=2 multiple}'])(
+  'rejects duplicate selection defaults only at the repeated element with %s', control => {
+    const result = renderActive('```calc\ninput bad = [0, -0]\n```\n\n' + control + '\n::option[Zero]{value=0}\n:::\n');
+    expect(result.messages).toEqual([expect.objectContaining({ message: '0 is chosen more than once', line: 2, column: 17 })]);
+    expect(result.html).toContain('⚠ "bad" has an error');
+    expect(result.html).not.toContain('data-active-input="bad"');
+  },
+);
 
 it('looks up prices for option identities, as CONTROLS suggests', () => {
   const source = '```calc\ninput extras = [1, 2]\ncost = sum(for x in extras do if x == 1 then 6 else if x == 2 then 3 else 0)\n```\n\n:::checkbox[Extras]{input=extras}\n::option[Insurance]{value=1}\n::option[Tracking]{value=2}\n::option[Same price as tracking]{value=3}\n:::\n\n:value[cost]\n';

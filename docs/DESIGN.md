@@ -321,9 +321,10 @@ Arrays of records, arrays of arrays and records holding arrays, with one element
 
 #### Array inputs (#86, phase 1)
 
-**Implemented (0.26.0).** An input whose default is an array literal is an **array input**: its value is a
-set of distinct numbers, kept in one canonical form, the members in ascending order. It is the model for a
-checkbox group, following [CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md).
+An input whose default is a numeric array literal is an **array input**. Its value is an ordered
+sequence. For example, `input funds = [2, 1, 2]` and `input shares = [7, 10, 4]` keep each fund
+paired with its quantity by index. Before #579 all array inputs used checkbox semantics.
+Only checkbox groups and multiple selects now request those semantics (#86).
 
 ```calc
 input extras = [10] in 0..100   // default: insurance selected; every member within 0..100
@@ -338,10 +339,14 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   pure session (no controls) still validates values against the model. Each member is a constant, proven like a
   scalar default (literals, or expressions over earlier constants). A default written another way, such as
   `range(1, 3)`, is an error that asks for a list of constants.
-- **Canonical value.** Members are sorted ascending, `-0` is `0`, and the array is frozen. The default is checked
-  at parse time: a repeated member (`[10, 10]`, `[0, -0]`) or one outside the range is an error at that member.
-  A host value is also rejected, not repaired, when it has a repeated member (the research's rule against silently
-  fixing uncertain imported state); any order is accepted and sorted.
+- **Values.** Preserve duplicates and order, represent `-0` as `0`, and freeze the private copy.
+  Range checks and size limits include every occurrence. The host may pass per-input bindings
+  to `parse` for a control that needs a canonical order. ActiveMD binds a selection rule before
+  evaluating defaults if a checkbox group or multiple select names the input. It sorts ascending,
+  rejects repeated members (including `[0, -0]`), and reports invalid defaults at the repeated member.
+  The same rule applies to direct writes, restores, action sources and destinations. The renderer
+  records selection names in `data-active-selections` so a pruned control cannot change the ordering
+  between server render and mount.
 - **Domain.** The research leaves the option domain open. Phase 1 keeps the same split as radio and select (§6,
   #85/#87): the model's range bounds members; the options of the controls bound to the input are the domain of a
   mounted session. A set-valued domain declaration (`in [10, 20, 30]`) is not added.
@@ -353,15 +358,14 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   are left out from the last declared until it fits. The runtime then applies shrinking selections first.
 - **Formulas.** An array input is read like any document array: `len`, `sum`, `mean`, `min`, `max`, a `for` source
   or an `if` branch, and a whole array where a number is needed is a positioned error. Membership is `v in extras`
-  (§4.4, #423); the older idiom `sum(for x in extras do x == v)` also works and is exactly 1 or 0, since members
-  are distinct. Two selections can be
-  compared with `==` since 0.28.0 (#507): the same members, since values are canonical.
+  (§4.4, #423). The older idiom `sum(for x in extras do x == v)` counts all occurrences, possibly
+  more than one on an unbound input. Equality compares the entire sequence in order.
 - **Program.** `Program.arrayInputs` lists them (name, canonical default, optional range, span). Each is in `names`
   with kind `'array'` and index -1, and in `arrays`, as a read of the input. It is never in `inputs` or
   `definitions`, so code that walks numeric inputs is unchanged. Readers depend on the input's name: a change
   recomputes only them, and the change set includes the input's name.
 - **Sessions.** `set(name, value)` takes a number or, for an array input, an array; a value of the other type is
-  rejected. Setting the same members in another order changes nothing and notifies no one. `reset()` restores
+  rejected. Reordering a sequence notifies readers. Reordering a selection alone has no effect. `reset()` restores
   every input, array inputs included, as one change. `get(name)` returns its frozen `{ kind: 'array', items }` result, as for
   other arrays (phase 2a, #406). Only `Array.isArray`, `length` and indexing are used on a host value, and the length is checked
   before any member is read.
@@ -730,7 +734,7 @@ Their literal labels do not run nested value directives or math bindings, includ
   unique (`-0` equals `0`) and within the input's range; every member of the calc default offered; groups sharing
   an input offer the same value set (display order and labels may differ). A `:::when` that depends on the input
   and encloses every group of it is reported, as for numeric controls.
-- **Runtime.** A toggle sets the whole selection from the group's checked boxes; the session sorts it. Peer groups
+- **Runtime.** A toggle sets the whole selection from the group's checked boxes; the selection binding sorts it. Peer groups
   and dependent views update; the group being toggled is never rewritten. Public `session.set`, `initialInputs`
   and `resetInputs()` update every group, without synthetic events. While mounted, the offered values are the
   input's domain: a value with a member that is not an option is rejected (`choose only available options`), as

@@ -37,7 +37,7 @@ it('uses committed definitions and exposes the proposed edit only through event.
     return undefined;
   })).toBeUndefined();
   expect(s.inputValues().get('b')).toBe(14);
-  expect(s.allInputValues().get('extras')).toEqual([1, 2]);
+  expect(s.allInputValues().get('extras')).toEqual([2, 1]);
   expect(s.apply('{b:total + sum(event.value)}', { name: 'extras', value: [5, 3] })).toBeUndefined();
   expect(s.inputValues().get('b')).toBe(33);
   expect(s.apply('{extras:[]}')).toBeUndefined();
@@ -63,7 +63,7 @@ it('rolls back source, destinations and derived state when any field fails', () 
   const notify = vi.fn();
   s.subscribe(notify);
   const edit = { name: 'b', value: 12 };
-  for (const expr of ['{a:1, extras:[1,1]}', '{a:101}', '{a:1 / (event.value - 12)}', '{b:1 / 0}', '{a:1, extras:[10]}']) {
+  for (const expr of ['{a:1, extras:[1,11]}', '{a:101}', '{a:1 / (event.value - 12)}', '{b:1 / 0}', '{a:1, extras:[10]}']) {
     expect(s.apply(expr, edit)).toBeTruthy();
   }
   expect(s.apply('{a:1}', edit, name => name === 'a' ? 'choice' : undefined)).toContain('choice');
@@ -120,9 +120,9 @@ it('rejects ambiguous event references and never exposes the event to buttons', 
   expect(s.inputValues().get('a')).toBe(2);
 });
 
-it('passes a canonical selection and stages only its final replacement', () => {
+it('passes the ordered edit and stages only its final replacement', () => {
   const s = session();
   expect(s.apply('{extras:[4], b:event.value[0]}', { name: 'extras', value: [3, 2] })).toBeUndefined();
   expect(s.allInputValues().get('extras')).toEqual([4]);
-  expect(s.inputValues().get('b')).toBe(2);
+  expect(s.inputValues().get('b')).toBe(3);
 });

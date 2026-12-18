@@ -222,6 +222,9 @@ Fees enabled (0 or 1): :value[fees]
 :::
 ```
 
+- An ordinary Calc array input keeps its order and repetitions. Binding a checkbox group or a multiple
+  select makes it a selection. For example, `input picks = [20, 10]` gives `picks[0] == 20` on its own
+  and `picks[0] == 10` with either control. Repeated selection values are errors.
 - `input=` names an **array input**, declared with a list of constants as its default: `input extras = [10] in 0..100`, or `input extras = []` for nothing checked. The input's value is the chosen option values, sorted, with no repeats; formulas read it with `len(extras)`, `sum(extras)`, `for x in extras …`, and test membership with `10 in extras` (or `10 not in extras`), as in `:::when[10 in extras]`. The older `sum(for x in extras do x == 10)` still works and gives the same 1 or 0.
 - Renders a native `fieldset` with the bracket label as its `legend` and one checkbox per option, inside its label. Tab moves between boxes, Space toggles one, and clicking the label text toggles its box.
 - 1–256 options. Values are unique constants within the input's range, and include every member of its calc default; those start checked. Defaults belong in calc, not on the group or an option.

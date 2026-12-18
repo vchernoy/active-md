@@ -50,10 +50,13 @@ export function rehypeActiveImages(options: ImageOptions = {}) {
 export function rehypeActiveWrap() {
   return (tree: Root, file: VFile): void => {
     const blocks = file.data.active?.blocks ?? [];
+    // Preserve bindings even when a constant-false branch loses its DOM controls.
+    const selections = file.data.active?.selections;
     const doc: Element = {
       type: 'element', tagName: 'div',
       properties: {
         className: ['active-doc'],
+        ...(selections?.length ? { dataActiveSelections: selections.join(' ') } : {}),
         ...(blocks.length ? { dataActiveCalc: JSON.stringify(blocks.map(b => b.text)), dataActiveCalcLines: JSON.stringify(blocks.map(b => b.line ?? 1)) } : {}),
       },
       children: tree.children as ElementContent[],

@@ -1,3 +1,4 @@
+import { normalizeSelection } from '@vchernoy/remark-active/selection';
 import { inputWidth } from './input-width.js';
 import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBox, type BoxFormat } from './formatted-input.js';
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
@@ -24,9 +25,9 @@ export type MountOptions = {
   limits?: Limits;
   /**
    * Validated reader values applied before the first refresh; accepted entries override browser autofill.
-   * A numeric input takes a number. An array input (#86) takes an array of distinct finite numbers, in any
-   * order; it is stored sorted. An entry of the wrong type (a number saved for what is now an array input,
-   * say), an invalid one, or one for an unknown name is skipped and that input keeps its default: a
+   * A numeric input takes a number. An array input preserves order and repetitions. Only checkbox groups and
+   * multiple selects require distinct values and store them sorted. An entry of the wrong type,
+   * an invalid one, or one for an unknown name is skipped and that input keeps its default. A
    * numeric-only snapshot from before an input became an array restores everything else unchanged.
    */
   initialInputs?: ReadonlyMap<string, InputValue>;
@@ -77,7 +78,7 @@ const isRadioGroup = (input: Control): input is HTMLFieldSetElement => input.tag
 type ArrayControl = HTMLFieldSetElement | HTMLSelectElement;
 const arrayOptions = (group: ArrayControl) => isSelect(group)
   ? [...group.options] : [...group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-/** Read in display order. The session sorts the selection. */
+/** Read in display order. The selection binding sorts the result. */
 const selectedValues = (group: ArrayControl): number[] => arrayOptions(group)
   .filter(option => 'selected' in option ? option.selected : option.checked).map(option => Number(option.value));
 function writeSelection(group: ArrayControl, members: readonly number[]): void {
@@ -193,7 +194,13 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   const doc = root.matches('.active-doc') ? root : root.querySelector<HTMLElement>('.active-doc');
   if (!doc) throw new Error('active-md: no .active-doc element to mount');
   const blocks = readBlocks(doc);
-  const program = parse(blocks, options.limits);
+  const bindings = new Map<string, typeof normalizeSelection>();
+  for (const name of doc.dataset.activeSelections?.split(' ') ?? []) bindings.set(name, normalizeSelection);
+  // Also support markup rendered before the root carried selection names.
+  for (const el of doc.querySelectorAll<HTMLElement>('fieldset.active-input-checkbox[data-active-input], select[multiple][data-active-input]')) {
+    bindings.set(el.dataset.activeInput!, normalizeSelection);
+  }
+  const program = parse(blocks, options.limits, bindings);
   const session = createSession(program, options.limits);
   const controls = new Map<string, Control[]>();
   const problems = new Map<Control, HTMLElement>();
@@ -230,7 +237,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   const setInput = session.set.bind(session);
   const domainProblem = (name: string, value: InputValue, checkBounds = false): string | undefined => {
     // Checkbox options are the domain of an array input in this mounted session (#86).
-    for (const group of typeof value === 'number' ? [] : arrayControls.get(name) ?? []) {
+    for (const group of Array.isArray(value) ? arrayControls.get(name) ?? [] : []) {
       const problem = outsideOptions(group, value);
       if (problem) return problem;
     }
@@ -544,7 +551,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     restorable.push({ name, input, apply });
   }
 
-  // Each array control sets the whole selection; the session sorts it and checks it.
+  // Each array control sets the whole selection; its binding sorts and checks it.
   const restoredGroups: { name: string; apply: () => boolean }[] = [];
   for (const [name, groups] of arrayControls) for (const group of groups) {
     const message = problemMessage(group);

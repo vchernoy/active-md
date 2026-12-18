@@ -47,6 +47,8 @@ snapshots cannot represent.
 
 ## Session compatibility for hosts and mocks
 
+Numeric array inputs preserve their order and repetitions (#579). In standalone Calc, `input xs = [3, 1, 3]` starts with 3 and has length 3. Reordering triggers recomputation. Hosts that relied on automatic sorting and uniqueness must opt into a selection binding or validate and order selections before writing them. ActiveMD checkbox groups and multiple selects do this automatically.
+
 Array inputs add a **required** member to the exported `Session` type:
 `allInputValues(): ReadonlyMap<string, InputValue>`, where `InputValue` is
 `number | readonly number[] | InputRecord` (#412, #580). `createSession()` already implements it, as does the
@@ -62,7 +64,7 @@ allInputValues: () => new Map<string, InputValue>(numericInputs)
 
 Here `numericInputs` is the mock's current `ReadonlyMap<string, number>`. This is valid only
 for numeric-only fixtures. An implementation supporting array inputs must include their
-current frozen canonical arrays too; returning `inputValues()` alone would omit them.
+current frozen arrays too; returning `inputValues()` alone would omit them.
 `inputValues()` remains numeric-only. Use `allInputValues()` to inspect all input state;
 `get(name)` returns `{ kind: 'array', items }` for an array input. Typed persistence and
 sharing require a host format that supports arrays; adding this member alone does not

@@ -8,6 +8,7 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 
 ## Authoring references
 
+- [Full reference](https://vchernoy.xyz/active-md/llms-full.txt) combines the controls reference and the example documents below in one file.
 - [ActiveMD overview](https://raw.githubusercontent.com/vchernoy/active-md/main/README.md) covers Calc expressions, functions, records, arrays and Markdown syntax.
 - [Controls and directives](https://raw.githubusercontent.com/vchernoy/active-md/main/docs/CONTROLS.md) lists accepted attributes, formatting options and chart syntax.
 - [Example catalog](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/README.md) maps worked examples to features and minimum versions.

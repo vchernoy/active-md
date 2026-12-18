@@ -1972,7 +1972,8 @@ stay unset.
 
 ### Featured examples (#540)
 
-The Playground footer links to `gallery.html`, a static page with three questions,
+The Playground footer opens `gallery.html` in a new tab so unsaved example edits
+stay in the original tab. This static page has three questions,
 worked previews and source links. Its relative links open the existing named
 examples in View under the same Pages base path. The gallery has no scripts or
 storage. Its example names, destinations and sources are checked against the

@@ -121,8 +121,8 @@ function announceBox(input: HTMLInputElement, value: number, box: BoxFormat): vo
   input.setAttribute('aria-valuetext', showExact(value, box));
   const stepper = steppers.get(input);
   if (stepper) {
-    stepper.up.disabled = input.max !== '' && value >= Number(input.max);
-    stepper.down.disabled = input.min !== '' && value <= Number(input.min);
+    stepper.up.disabled = input.disabled || (input.max !== '' && value >= Number(input.max));
+    stepper.down.disabled = input.disabled || (input.min !== '' && value <= Number(input.min));
   }
 }
 
@@ -284,7 +284,39 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     },
     conditionErrors: new Map([...doc.querySelectorAll<HTMLElement>('[data-active-when-error]')].map(el => [el.dataset.activeWhenError, el])),
   };
-  const documentScope = buildScope([doc], session, ctx, outsideQuizzes);
+  // Disabled state is a view. Keep hidden branches dormant until their enclosing conditions allow a reveal.
+  const controlViews: View[] = [];
+  for (const [name, inputs] of controls) for (const input of inputs) {
+    if (isSelect(input) || isRadioGroup(input) || input.dataset.activeDisabled === undefined) continue;
+    const compiled = session.compile(input.dataset.activeDisabled, 'disabled');
+    const error = input.closest('label')?.querySelector<HTMLElement>('[data-active-disabled-error]');
+    const initialError = error?.textContent ?? '';
+    const initiallyDisabled = input.disabled;
+    const hostDisabled = initiallyDisabled && input.dataset.activeDisabledDefault !== 'true';
+    const update = () => {
+      const result = compiled.evaluate();
+      input.disabled = hostDisabled || result.kind !== 'value' || result.value !== 0;
+      const box = boxes.get(input);
+      const value = session.get(name);
+      if (box && value?.kind === 'value') announceBox(input, value.value, box);
+      if (error) {
+        error.classList.toggle('active-error', result.kind === 'error');
+        error.hidden = result.kind !== 'error';
+        error.textContent = result.kind === 'error' ? `disabled: ${result.message}` : '';
+      }
+    };
+    controlViews.push({ el: input, deps: compiled.deps, update });
+    cleanups.push(() => {
+      input.disabled = initiallyDisabled;
+      if (error) {
+        error.classList.toggle('active-error', !!initialError);
+        error.hidden = !initialError;
+        error.textContent = initialError;
+      }
+    });
+  }
+
+  const documentScope = buildScope([doc], session, ctx, outsideQuizzes, controlViews);
   /** Quiz group scopes: their own sessions drive them, but document conditions can hide or show them. */
   const groupScopes: Scope[] = [];
   const refresh = (changed: ReadonlySet<string>, initial = false): void => {
@@ -404,8 +436,9 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       return true;
     };
     const event = isSelect(input) || isRadioGroup(input) || input.type === 'checkbox' ? 'change' : 'input';
-    input.addEventListener(event, apply);
-    cleanups.push(() => input.removeEventListener(event, apply));
+    const onEdit = () => { if (!input.disabled) apply(); };
+    input.addEventListener(event, onEdit);
+    cleanups.push(() => input.removeEventListener(event, onEdit));
     if (box && !isSelect(input) && !isRadioGroup(input)) {
       // On commit, show an accepted value formatted again, unless that would hide digits the reader typed.
       const commit = (): void => {
@@ -414,6 +447,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       };
       // Step like a number box, from the typed value or else the last accepted one.
       const stepBy = (direction: 1 | -1): void => {
+        if (input.disabled) return;
         const typed = parseBox(input.value, box.locale);
         const current = session.get(name);
         const from = !Number.isNaN(typed) ? typed : current?.kind === 'value' ? current.value : NaN;
@@ -810,7 +844,7 @@ type Scope = {
  * Build the views and conditions found under `roots` (elements for which `include` holds), bound to `session`.
  * The document scope excludes elements inside mounted quiz questions; each quiz group builds its own.
  */
-function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeContext, include: (el: HTMLElement) => boolean): Scope {
+function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeContext, include: (el: HTMLElement) => boolean, controlViews: View[] = []): Scope {
   const all = <T extends HTMLElement>(selector: string): T[] => roots.flatMap(root => [...root.querySelectorAll<T>(selector)]).filter(include);
   const views: View[] = [];
   // Views: <output data-active-value="expr" data-active-format="…" data-active-good="cond" data-active-bad="cond">
@@ -1260,6 +1294,8 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
   const conditions = all<HTMLElement>('[data-active-when]').map(el => ({ el, compiled: session.compile(el.dataset.activeWhen ?? '', 'when') }));
   const wasVisible = new WeakMap<HTMLElement, boolean>();
   for (const v of views) wasVisible.set(v.el, !v.el.closest('[data-active-when][hidden]'));
+  // Always initialize a control's live disabled state on first visibility, including at mount.
+  views.push(...controlViews);
   const refresh = (changed: ReadonlySet<string>, initial = false): void => {
     for (const { el, compiled } of conditions) {
       const parent = el.parentElement?.closest('[data-active-when]');

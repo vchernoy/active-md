@@ -764,6 +764,17 @@ inline-end padding, which keeps the text clear of the step buttons, is
 the text under the buttons; the document styles give formatted and plain boxes
 the same look (#263). Plain `:edit` is unchanged.
 
+### Reactive disabled controls (#562)
+
+A numeric [disabled condition](CONTROLS.md#disabling-a-numeric-control) on an edit
+or slider controls only its native disabled state and formatted step buttons.
+The renderer emits the initial state and the runtime re-evaluates after restoration
+and on dependency changes. Hidden controls initially render disabled.
+The runtime skips disabled conditions inside hidden `:::when` branches and refreshes
+on reveal even if only visibility changed.
+The same bounded dependency analysis handles visibility and disabled conditions.
+Disabled state is derived and never stored in input snapshots.
+
 ### Slider readout (#142)
 
 A slider shows its own live number after the range input. `output=none` removes

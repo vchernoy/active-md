@@ -3,7 +3,7 @@ import { validateQuizGroups } from './quiz-groups.js';
 import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
-import { checkWhenControls } from './when-check.js';
+import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
 import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, arrayInputsRead, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
@@ -79,6 +79,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     const questionContent = new WeakSet<object>();
     const whenNodes: ContainerDirective[] = [];
     const controlNodes: ControlDirective[] = [];
+    const disabledChecks = new Map<ControlDirective, WhenCheck>();
     const answerNodes: TextDirective[] = [];
     const submitNodes: LeafDirective[] = [];
     const structural: { message: string; node: { position?: Root['position'] } }[] = validateQuizGroups(tree);
@@ -393,14 +394,26 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     const whenIndexes = new Map(whenNodes.map((node, index) => [node, index]));
-    const checks = whenNodes.map(node => {
+    const checks: WhenCheck[] = whenNodes.map(node => {
       const expression = whenExpressions.get(node) ?? '';
       return { expression, deps: session.compile(expression, 'when-check').deps };
     });
-    const controls = controlNodes.filter(isRenderedControl).map(node => ({
-      name: controlName(node), ancestors: (ancestors.get(node) ?? []).map(a => whenIndexes.get(a)!),
-    }));
-    for (const problem of checkWhenControls(program, checks, controls, options.limits?.maxSteps)) report(problem, at(whenNodes[problem.index]!));
+    const gates: ControlDirective[] = [...whenNodes];
+    const controls = controlNodes.filter(isRenderedControl).map(node => {
+      const ids = (ancestors.get(node) ?? []).map(a => whenIndexes.get(a)!);
+      const gate = disabledChecks.get(node);
+      if (gate) {
+        ids.push(checks.length);
+        checks.push(gate);
+        gates.push(node);
+      }
+      return { name: controlName(node), ancestors: ids };
+    });
+    for (const problem of checkWhenControls(program, checks, controls, options.limits?.maxSteps)) {
+      const node = gates[problem.index]!;
+      if (problem.severity === 'error' && disabledChecks.has(node)) showError(node, problem.message);
+      else report(problem, at(node));
+    }
     for (const { parent, node, error } of conditionErrors) parent.children.splice(parent.children.indexOf(node as never), 0, error as never);
 
     if (quiz && !file.messages.some(message => message.ruleId !== 'warning')) {
@@ -521,10 +534,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
         if (!attrs.input?.trim()) showError(node, `${node.name} needs input= naming a declared calc input`);
-        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', ...(node.name === 'slider' ? ['output'] : ['prefix', 'suffix', 'help'])].includes(key)))
+        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', 'disabled', ...(node.name === 'slider' ? ['output'] : ['prefix', 'suffix', 'help'])].includes(key)))
           showError(node, node.name === 'slider'
-            ? 'slider accepts only input, min, max, step, output and format; labels go in brackets and defaults in calc'
-            : 'edit accepts only input, min, max, step, format, prefix, suffix and help; labels go in brackets and defaults in calc');
+            ? 'slider accepts only input, min, max, step, output, format and disabled; labels go in brackets and defaults in calc'
+            : 'edit accepts only input, min, max, step, format, prefix, suffix, help and disabled; labels go in brackets and defaults in calc');
         else if (attrs.output !== undefined && attrs.output !== 'none') showError(node, `unknown output "${attrs.output ?? ''}" (use output=none to hide the slider's number)`);
         else if (attrs.output === 'none' && attrs.format !== undefined) showError(node, 'format has no effect with output=none; show the number with :value[…]{format=…} instead');
         else if (attrs.format !== undefined && typeof parseFormat(attrs.format ?? undefined) === 'string') showError(node, parseFormat(attrs.format ?? undefined) as string);
@@ -2209,7 +2222,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       const label = visibleLabel ?? (accessibleLabel === undefined ? attrs.label ?? undefined : undefined);
       const boxText = boxFormat ? formatNumber(shown, boxFormat, options.locale) : undefined;
-      const props: Record<string, string | number> = {
+      const props: Record<string, string | number | boolean> = {
         type: widget === 'slider' ? 'range' : boxFormat ? 'text' : 'number', value: boxText ?? String(shown), dataActiveInput: name,
         ...(lo !== undefined ? { min: lo } : {}), ...(hi !== undefined ? { max: hi } : {}),
         step: boxFormat && controlStep === 'any' ? 1 : controlStep,
@@ -2224,6 +2237,26 @@ export function remarkActive(options: ActiveOptions = {}) {
       };
       const children: ElementContent[] = [];
       if (label) children.push({ type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: label }] });
+      if (attrs.disabled !== undefined) {
+        if (node.name === 'input') return fail('disabled needs :edit or :slider');
+        const expression = attrs.disabled?.trim() ?? '';
+        if (!expression) return fail('disabled needs a numeric condition');
+        if (disabledChecks.size >= 256) return fail('too many disabled conditions (limit 256)');
+        const compiled = session.compile(expression, 'disabled');
+        const error = compiled.diagnostics.find(d => d.severity === 'error');
+        if (error) return fail(`disabled: ${error.message}`);
+        disabledChecks.set(node, { expression, disabledInput: name, deps: compiled.deps });
+        const result = isVisible(node) ? compiled.evaluate() : undefined;
+        props.dataActiveDisabled = expression;
+        if (result?.kind !== 'value' || result.value !== 0) {
+          props.disabled = true;
+          props.dataActiveDisabledDefault = 'true';
+        }
+        const problem = result?.kind === 'error' ? `disabled: ${result.message}` : '';
+        if (problem) report({ message: problem, severity: 'error' }, at(node));
+        children.push({ type: 'element', tagName: 'span', properties: { className: problem ? ['active-error'] : [], dataActiveDisabledError: 'true', ariaLive: 'polite', hidden: !problem },
+          children: problem ? [{ type: 'text', value: problem }] : [] });
+      }
       // Literal text only. Keep descriptions out of the control's name and numeric value.
       const describe = (part: 'prefix' | 'suffix' | 'help') => {
         const text = node.name === 'edit' ? attrs[part] : undefined;

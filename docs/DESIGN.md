@@ -623,7 +623,7 @@ its cells are created consumes none of the budget. Number lines count their tick
 their points and ranges toward their own budget (#355) the same way: in source order,
 including `when` branches, and a number line refused for another reason uses none of it.
 
-**Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. User functions are in 0.20.0.
+**Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. If the JS stack runs out before the nesting limit (a small stack, or a host that raises `maxDepth`), evaluation returns the same error value, `the calculation is nested too deeply (limit N)`, instead of throwing a `RangeError` ([CALC-RECURSION](CALC-RECURSION.md#the-stack)). User functions are in 0.20.0.
 
 Quiz metadata has its own budgets (§7, normalized quiz metadata).
 

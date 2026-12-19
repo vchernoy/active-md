@@ -6,6 +6,7 @@ All three packages share one version.
 
 - Generate select, radio, list box and checkbox options from a fixed catalogue (#600). [Edit ETF positions](examples/etf-portfolio.md) or [track repeated purchases](examples/etf-lots.md).
 - Improved diagnostics for string comparisons, invalid input types, output limits and malformed conditional labels (#595).
+- Fixed: a long chain of arrays, each built from the one before, no longer overflows the JS stack. A chain of `scan`, `for`, `fold` or record arrays that reads an input gives `the calculation is nested too deeply (limit 1000)` on every path (the first evaluation, input changes, bindings, table rows); from 479 `scan` arrays on it threw a `RangeError` everywhere but in `apply`. Preparing a document no longer throws on 630 record arrays or block locals (length analysis, which now follows such chains at any length) or on 32 arrays of deeply nested expressions (simplifier). If the stack still runs out before the nesting limit, the result is that same error value, and `apply`'s message for it now names the limit.
 
 
 - String controls (#598). Bind single-line text to edits and exact strings to radio, select, checkbox groups and list boxes. See [Build a watchlist](examples/string-controls.md).

@@ -1,5 +1,5 @@
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { Budget, evaluateDisplay } from './evaluate.js';
+import { Budget, evaluateDisplay, isStackOverflow } from './evaluate.js';
 import { arrayInputDeclarations, LengthAnalysis, type World } from './lengths.js';
 import { DEFAULT_LIMITS, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
 
@@ -321,6 +321,12 @@ function lengthWorld(known: ReadonlyMap<string, Fact>, names: Program['names']):
 
 /** At most this many document arrays are simplified nested in one another; see simplifyArray. */
 const MAX_PENDING_ARRAYS = 32;
+/**
+ * A document array reached by a visit already nested this deeply is put off too. Few arrays can be
+ * that deep together: one array's expression nests up to the parser's limit (200 levels by default),
+ * so 32 of them in progress would be thousands of levels, more than the stack holds.
+ */
+const MAX_VISIT_LEVELS = 256;
 /** Puts off simplifying a document array nested too deeply in others still in progress. */
 class Defer { constructor(readonly array: Expr) {} }
 /**
@@ -330,7 +336,7 @@ class Defer { constructor(readonly array: Expr) {} }
  */
 function tryEvaluate(e: Expr, budget: Budget): ReturnType<typeof evaluateDisplay> | undefined {
   try { return evaluateDisplay(e, () => undefined, budget); }
-  catch (error) { if (error instanceof RangeError) return undefined; throw error; }
+  catch (error) { if (isStackOverflow(error)) return undefined; throw error; }
 }
 
 /** Block locals in scope: a proven value, or null for a live local. */
@@ -353,29 +359,33 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
   let specialisations = 0;
   /** Document arrays being simplified, each reached from the one before (see simplifyArray). */
   let pending = 0;
+  /** How deeply the visit in progress is nested, over all the arrays and function bodies it is in. */
+  let level = 0;
   /**
    * A document array's expression, simplified once, in document scope (#376). An array reads the one
    * before it through a reference carrying that array's whole expression, so simplifying a long chain
    * of arrays nested one visit per array and overflowed the stack. Past MAX_PENDING_ARRAYS arrays in
-   * progress, the innermost one is put off (Defer): the outermost call simplifies it first, on a fresh
+   * progress, or MAX_VISIT_LEVELS levels of visit (a few arrays of deeply nested expressions overflow
+   * as well), the innermost one is put off (Defer): the outermost call simplifies it first, on a fresh
    * stack, and then tries again the array it was simplifying, which now finds it done. Only arrays
    * that visit really reaches are simplified, so a branch it discards stays unvisited; the arrays
    * retried are visited again, which spends more of the budget only on chains that deep.
    */
   const simplifyArray = (array: Expr): Expr => {
-    if (pending >= MAX_PENDING_ARRAYS) throw new Defer(array);
+    if (pending >= MAX_PENDING_ARRAYS || (pending > 0 && level >= MAX_VISIT_LEVELS)) throw new Defer(array);
     if (pending > 0) {
       pending++;
       try { const done = visit(array); arrayBodies.set(array, done); return done; }
       finally { pending--; }
     }
     const todo = [array];
+    const base = level;
     while (todo.length) {
       const next = todo[todo.length - 1]!;
       if (arrayBodies.has(next)) { todo.pop(); continue; }
       pending = 1;
       try { arrayBodies.set(next, visit(next)); todo.pop(); }
-      catch (error) { if (!(error instanceof Defer)) throw error; todo.push(error.array); }
+      catch (error) { if (!(error instanceof Defer)) throw error; todo.push(error.array); level = base; }
       finally { pending = 0; }
     }
     return arrayBodies.get(array)!;
@@ -414,7 +424,14 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     const steps = (e.steps ?? 1) + args.reduce((n, a) => n + (scalar(a) ? cost(a) : 0), 0);
     return { ...e, args: args.map(a => (scalar(a) ? { ...a, steps: 0 } : a)), target: copy, steps };
   };
+  /** Simplifies `e`; counts the nesting for simplifyArray (an abandoned visit leaves `level` to the one that catches it). */
   const visit = (e: Expr, scope: Locals = new Map()): Expr => {
+    level++;
+    const done = walk(e, scope);
+    level--;
+    return done;
+  };
+  const walk = (e: Expr, scope: Locals): Expr => {
     budget.step();
     if (scalar(e) || e.kind === 'skip') return e;
     if (e.kind === 'ref') {
@@ -671,7 +688,7 @@ export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LI
       const { source: _s, sourceCost: _c, guards: _g, sourceDepth: _d, ...plain } = simplify(call, known, program.names, budget, prepared).expr;
       s = plain.kind === 'call' ? plain : null;
     } catch (error) {
-      if (budget.remaining() >= 0) throw error;
+      if (budget.remaining() >= 0 && !isStackOverflow(error)) throw error;
       s = null;
     }
     shared.set(callKey(call), s);
@@ -685,7 +702,7 @@ export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LI
     let next: Simplified;
     try { next = simplify(def.expr, known, program.names, budget, prepared); }
     catch (error) {
-      if (budget.remaining() >= 0) throw error;
+      if (budget.remaining() >= 0 && !isStackOverflow(error)) throw error;
       known.set(def.name, {});
       return def;
     }
@@ -715,7 +732,7 @@ export function simplifyExpression(program: Program, expr: Expr, budget = new Bu
   if (!prepared) preparedFunctions.set(program, prepared = new Map());
   try { return simplify(expr, known, program.names, budget, prepared); }
   catch (error) {
-    if (budget.remaining() >= 0) throw error;
+    if (budget.remaining() >= 0 && !isStackOverflow(error)) throw error;
     return { expr, deps: references(expr) };
   }
 }

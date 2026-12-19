@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.34.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.35.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://vchernoy.xyz/active-md/llms.txt). For one download, use the [full reference](https://vchernoy.xyz/active-md/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 64 KiB limit.
 
@@ -63,6 +63,34 @@ the `:value` specs: `:slider{input=share format=percent:0}` (0.14.0, #142).
 Existing `:input[principal]` and `:input[rate]{widget=slider}` remain supported
 with identical behavior, including the legacy visible `label` attribute. No
 migration or source rewriting is required. See [the readable controls example](examples/readable-controls.md).
+
+## Finite domains and assertions (0.35.0)
+
+List the only values an input can take, and check a constant table when the page renders.
+
+````markdown
+```calc
+terms = [3, 6, 12, 24, 60]
+rates = [4.0, 4.2, 4.1, 3.9, 3.6]
+assert len(rates) == len(terms)
+
+input term = 12 in terms
+rate = sum(for i in range(0, len(terms) - 1) do if terms[i] == term then rates[i] else 0)
+```
+
+:::radio[Term (months)]{input=term}
+::option[3]{value=3}
+::option[12]{value=12}
+::option[60]{value=60}
+:::
+````
+
+A control, button, saved state or host write can't set `term` to a value outside `terms`, and a
+radio option outside it is an error at render. Terms the radio doesn't offer (6 and 24 here) get a
+warning. An assertion that fails is a positioned error; readers never run assertions. Calc also
+bounds the length of every array, folds `len(xs)` when it is known, and reports an index that is
+always outside its array. See [DESIGN §4.2](docs/DESIGN.md#42-definitions-and-inputs),
+[CALC-NESTED "Lengths"](docs/CALC-NESTED.md) and [Which deposit term?](examples/deposit-terms.md).
 
 ## Presets and linked controls (0.34.0)
 

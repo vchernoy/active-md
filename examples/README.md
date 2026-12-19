@@ -61,7 +61,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 |---|---|---|
 | [Readable edit and slider controls](readable-controls.md) | Accessible names, inline and standalone controls, and the legacy `:input` spelling | 0.18.2 (`format=fixed:2` box) |
 | [Delivery select](select-control.md) | A numeric select list synchronized with a number box | 0.10.0 (option labels) |
-| [Which deposit term?](deposit-terms.md) | A finite input domain (`input term = 12 in terms`) bound to a radio, so only listed terms are accepted, and two assertions that check the rate table at render | Unreleased (finite domains #566, `assert` #553) |
+| [Which deposit term?](deposit-terms.md) | A finite input domain (`input term = 12 in terms`) bound to a radio, so only listed terms are accepted, and two assertions that check the rate table at render | 0.35.0 (finite domains #566, `assert` #553) |
 | [Delivery radio](radio-control.md) | Radio options with named constants and `{{value}}` labels | 0.10.0 (option labels) |
 | [Bike rental with independent checkboxes](numeric-checkboxes.md) | One inline discount and two grouped extras, each with its own 0/1 input | 0.33.0 (numeric checkboxes) |
 | [Extras for an order](order-extras.md) | A checkbox group bound to one array input; the count, sum, a membership test and the most expensive extra follow the chosen boxes | 0.26.0 (checkbox groups) |

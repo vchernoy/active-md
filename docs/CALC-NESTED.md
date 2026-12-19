@@ -147,7 +147,7 @@ The analysis carries, beside each array's type, the set of lengths it can have:
 Sets are kept as a short list of values or as an interval; past 16 values a list becomes its
 interval, so the analysis stays cheap.
 
-### What is built (unreleased; the `rows=` warnings since 0.32.0)
+### What is built (0.35.0; the `rows=` warnings since 0.32.0)
 
 The analysis is in `packages/calc/src/lengths.ts`. It evaluates a program abstractly, before
 anything runs: a number is an interval (with a special case for direct safe integer offsets,

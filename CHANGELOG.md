@@ -2,7 +2,9 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.35.0
+
+**Finite domains, assertions and array lengths.** An input can list the only values it takes, a document can check facts about its constant tables at render, and Calc knows the length of every array, checking indexes before anything runs. Upgrade Calc, the renderer and the runtime together.
 
 - **Compatibility change (#579).** Calc preserves the order and repeated members of numeric array inputs, including values restored or written by `apply`. Reordering a sequence now updates readers. Checkbox groups and multiple selects continue to store sorted selections and reject duplicates. Standalone hosts relying on selection semantics should validate and sort their own selections.
 

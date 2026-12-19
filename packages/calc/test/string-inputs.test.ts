@@ -120,3 +120,44 @@ it('identifies a scalar string used as a row source', () => {
     { part: 'rows', diagnostic: { severity: 'error', span: { line: 1, column: 1 }, message: expect.stringContaining('this is a string') } },
   ]);
 });
+
+// Look-alike domain values (#603): equal after NFC, different as stored.
+const lookAlike = (text: string) => program(text).diagnostics.map(d => ({ severity: d.severity, message: d.message, line: d.span.line, column: d.span.column }));
+const sameText = (first: number, second: number) => `domain values ${first} and ${second} are the same text after Unicode normalization (NFC) but are stored differently, so a reader can't tell them apart; keep one spelling`;
+
+it('warns about string domain values that differ only in Unicode normalization, and keeps both', () => {
+  const p = program('input t = "\\u00e9" in ["\\u00e9", "x", "e\\u0301"]');
+  expect(p.diagnostics.map(d => ({ severity: d.severity, message: d.message, name: d.name, line: d.span.line, column: d.span.column })))
+    .toEqual([{ severity: 'warning', message: sameText(1, 3), name: 't', line: 1, column: 39 }]);
+  // A warning, not an error: the input is declared and both spellings stay distinct choices.
+  expect(p.broken.has('t')).toBe(false);
+  expect(p.textInputs?.[0]?.choices).toEqual(['\u00e9', 'x', 'e\u0301']);
+  const s = createSession(p);
+  expect(s.set('t', 'e\u0301')).toBeUndefined();
+  expect(s.get('t')).toEqual({ kind: 'string', value: 'e\u0301' });
+});
+
+it('finds look-alike values in a named domain and in the domain of a string array input', () => {
+  expect(lookAlike('xs = ["e\\u0301", "\\u00e9"]\ninput t = "\\u00e9" in xs')).toEqual([{ severity: 'warning', message: sameText(1, 2), line: 2, column: 23 }]);
+  expect(lookAlike('input held = ["\\u00e9"] in ["\\u00e9", "e\\u0301"]')).toEqual([{ severity: 'warning', message: sameText(1, 2), line: 1, column: 39 }]);
+  // Raw characters in the source are compared the same way as escapes.
+  expect(lookAlike('input t = "\u00e9" in ["\u00e9", "e\u0301"]')).toEqual([{ severity: 'warning', message: sameText(1, 2), line: 1, column: 24 }]);
+});
+
+it('reports one look-alike pair per domain, in linear time', () => {
+  expect(lookAlike('input t = "a" in ["a", "\\u00e9", "e\\u0301", "\\u00f1", "n\\u0303"]')).toEqual([{ severity: 'warning', message: sameText(2, 3), line: 1, column: 34 }]);
+  const many = Array.from({ length: 254 }, (_, i) => `"v${i}"`);
+  expect(lookAlike(`input t = "v0" in [${many.join(', ')}, "\\u00e9", "e\\u0301"]`)).toEqual([expect.objectContaining({ severity: 'warning', message: sameText(255, 256) })]);
+});
+
+it('accepts domains without look-alikes and keeps exact duplicates an error', () => {
+  // Different text, case, spaces and compatibility forms (NFKC only) are not collisions.
+  expect(lookAlike('input t = "a" in ["a", "A", "a ", "\\ufb01", "fi", "\\u00e9", "e"]')).toEqual([]);
+  expect(lookAlike('input n = 1 in [1, 2]')).toEqual([]);
+  expect(lookAlike('input t = "\\u00e9" in ["\\u00e9", "\\u00e9", "e\\u0301"]')).toEqual([{ severity: 'error', message: 'duplicate domain value at position 2', line: 1, column: 34 }]);
+  // The warning is about the domain, so a default outside it doesn't hide it.
+  expect(lookAlike('input t = "z" in ["\\u00e9", "e\\u0301"]')).toEqual([
+    { severity: 'warning', message: sameText(1, 2), line: 1, column: 29 },
+    { severity: 'error', message: 'default is outside the string domain', line: 1, column: 11 },
+  ]);
+});

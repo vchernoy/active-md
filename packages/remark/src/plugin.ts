@@ -67,6 +67,8 @@ const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'labe
  */
 export function remarkActive(options: ActiveOptions = {}) {
   return (tree: Root, file: VFile): void => {
+    // Only a document with an escaped pipe can have one in a cell's directive label (#605).
+    if (String(file.value).includes('\\|')) markCellDirectives(tree);
     const quiz = options.quizManifest ? captureQuizManifest(tree, node => labelSource(node as TextDirective, file)) : undefined;
     // Quiz directives stay in the tree until validation decides between controls and source text.
     const quizNodes = quiz && 'nodes' in quiz ? quiz.nodes : undefined;
@@ -357,6 +359,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       const seed = node.attributes?.seed;
       if (seed === undefined) continue;
       if (typeof seed !== 'string' || !inputNames.has(seed)) {
+        // A seed input whose declaration failed has its own error (#603).
+        if (typeof seed === 'string' && program.broken.has(seed)) continue;
         report({ message: 'quiz seed must name a declared calc input', severity: 'error' }, at(node));
       } else if (boundSeeds.has(seed)) {
         report({ message: 'each quiz group must use its own seed input', severity: 'error' }, at(node));
@@ -522,6 +526,21 @@ export function remarkActive(options: ActiveOptions = {}) {
       node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
     }
 
+    /**
+     * A control whose input=, or whose options=, names a declaration that failed (#603): the declaration's own error
+     * is already reported, so don't add a second, misleading one. A note marks the place on the page.
+     */
+    function brokenNote(node: ControlDirective, name: string): boolean {
+      if (!program.broken.has(name)) return false;
+      node.children = [];
+      node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ "${name}" has an error` }] };
+      return true;
+    }
+    /** A checkbox switches a number between 0 and 1; a string input holds one of several texts (#603). */
+    function stringToggle(name: string): string {
+      return `${name} is a string input; use :::radio or :::select for a choice`;
+    }
+
     // Store the expression on the same element as data-active-input, never on an option
     // or its label. Only the runtime evaluates it, in response to a reader action.
     function applyGuard(node: Directive) {
@@ -605,6 +624,8 @@ export function remarkActive(options: ActiveOptions = {}) {
           return restoreSource(node, parent, index);
         }
         if (node.type === 'textDirective' && !inputNames.has(controlName(node))) {
+          if (brokenNote(node, controlName(node))) return undefined;
+          if (textInputs.has(controlName(node))) { showError(node, stringToggle(controlName(node))); node.children = []; return undefined; }
           report({ message: 'checkbox input= must name a declared numeric calc input', severity: 'warning' }, at(node));
           return restoreSource(node, parent, index);
         }
@@ -713,7 +734,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       const name = controlName(node);
       const fail = (message: string) => { showError(node, message); node.children = []; };
       const def = program.inputs.find(input => input.name === name);
-      if (!def) return fail('checkbox input= must name a declared numeric calc input');
+      if (!def && brokenNote(node, name)) return;
+      if (!def) return fail(textInputs.has(name) ? stringToggle(name) : 'checkbox input= must name a declared numeric calc input');
       if (Object.keys(node.attributes ?? {}).some(key => key !== 'input' && !actionKeys.includes(key))) return fail('checkbox accepts only input=, apply=, require= and message=; defaults belong in calc');
       const title = controlLabel(node).trim();
       if (!title) return fail('checkbox needs a nonempty bracket label');
@@ -733,7 +755,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /** String options are literal directive values, even when they look like numbers or Calc names. */
-    function readOption(option: ContainerDirective['children'][number], kind: string, strings: boolean): ChoiceOption | string {
+    function readOption(option: ContainerDirective['children'][number], kind: string, strings: boolean, choices?: ReadonlySet<string>): ChoiceOption | string {
       if (option.type !== 'leafDirective' || option.name !== 'option') return `${kind} children must be ::option[label]{value=${strings ? 'text' : 'number'}}`;
       const raw = option.attributes?.value;
       if (typeof raw !== 'string' || (!strings && !raw.trim()) || Object.keys(option.attributes ?? {}).some(key => key !== 'value') || !labelText(option, file).trim()) {
@@ -742,6 +764,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (strings) {
         // Bound literal values before interpolating them into a label.
         if (!validText(raw)) return 'option needs a valid string up to 4096 UTF-8 bytes';
+        warnLiteralName(option, raw, choices);
         const label = controlLabel(option, raw);
         if (!label.trim()) return 'each option needs a nonempty label';
         return { value: raw, label };
@@ -751,26 +774,59 @@ export function remarkActive(options: ActiveOptions = {}) {
       return { value: value === 0 ? 0 : value, label: controlLabel(option, value) };
     }
 
-    function choiceOptions(node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint): ChoiceOption[] | string {
+    /**
+     * A string option's value is literal text, while a numeric option's value=NAME is evaluated (#603). Warn when
+     * the unquoted text names a string constant with another value: the author probably meant that value.
+     */
+    function warnLiteralName(option: LeafDirective, raw: string, choices?: ReadonlySet<string>): void {
+      if (!program.strings?.has(raw) || textInputs.has(raw)) return;
+      const compiled = session.compileDisplay(raw, 'control-attribute');
+      if (compiled.diagnostics.length || compiled.deps.size) return;
+      const result = compiled.evaluate();
+      if (result.kind !== 'string' || result.value === raw) return;
+      // The input's domain lists the text and not the constant's value: the text is what was meant.
+      if (choices?.has(raw) && !choices.has(result.value)) return;
+      // value=VOO and value="VOO" are the same attribute; only the source after the label tells them apart.
+      const from = option.children.at(-1)?.position?.end.offset, to = option.position?.end.offset;
+      if (from === undefined || to === undefined || /^\s*\]\{\s*value\s*=\s*["']/.test(String(file.value).slice(from, to))) return;
+      report({ message: `option value ${raw} is the literal text "${raw}", not the Calc value ${raw} (${showChoice(result.value)}); write value="${raw}" if the text is meant`, severity: 'warning' }, at(option));
+    }
+
+    /** The options of a choice control; a string is a problem, and undefined means a note is already in place. */
+    function choiceOptions(node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint, domain?: readonly ChoiceValue[]): ChoiceOption[] | string | undefined {
       const options: ChoiceOption[] = [];
       if (node.attributes?.options !== undefined) {
+        const source = node.attributes.options?.trim() ?? '';
+        if (!program.rowShapes?.has(source) && brokenNote(node, source)) return undefined;
         const generated = generatedOptions(node, strings);
         if (typeof generated === 'string') return generated;
         options.push(...generated);
       } else {
         const children = node.children.slice(1);
         if (!children.length || children.length > MAX_ARRAY_INPUT_LENGTH) return `${kind} needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`;
+        const choices = strings && domain ? new Set(domain as readonly string[]) : undefined;
         for (const child of children) {
-          const option = readOption(child, kind, strings);
+          const option = readOption(child, kind, strings, choices);
           if (typeof option === 'string') return option;
           options.push(option);
         }
       }
-      for (const { value } of options) {
+      // Values that differ only in Unicode normalization look the same to a reader (#603): one warning per control.
+      // Exact duplicates are an error at the control.
+      const spelled = new Map<string, number>();
+      let lookAlike = false;
+      for (const [index, { value }] of options.entries()) {
         if (typeof value !== 'string') continue;
         if (!validText(value) || value.includes('\0') || /[\r\n]/.test(value)) return 'option needs a valid single-line string up to 4096 UTF-8 bytes';
         const problem = constraint && checkConstraint('option', value, constraint);
         if (problem) return problem;
+        if (lookAlike) continue;
+        const key = value.normalize('NFC'), first = spelled.get(key);
+        if (first === undefined) spelled.set(key, index);
+        else if (options[first]!.value !== value) {
+          lookAlike = true;
+          report({ message: `${kind} options ${first + 1} and ${index + 1} have values that are the same text after Unicode normalization (NFC) but are stored differently, so a reader can't tell them apart; keep one spelling`, severity: 'warning' }, at(node));
+        }
       }
       return options;
     }
@@ -790,12 +846,14 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       const textInput = textInputs.get(name);
       const def = textInput ?? program.inputs.find(input => input.name === name);
+      if (!def && brokenNote(node, name)) return;
       if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; a ${node.name} edits one ${program.stringArrays?.has(name) ? 'string' : 'number'}, so use :::checkbox` : `${node.name} input= must name a declared calc input`);
       const label = node.children[0];
       const hasLabel = label?.type === 'paragraph' && label.data?.directiveLabel;
       const title = hasLabel ? controlLabel(label).trim() : '';
       if (!title) return fail(`${node.name} needs a nonempty bracket label`);
-      const options = choiceOptions(node, node.name, !!textInput, textInput?.constraint);
+      const options = choiceOptions(node, node.name, !!textInput, textInput?.constraint, textInput?.choices);
+      if (!options) return;
       if (typeof options === 'string') return fail(options);
       const domain = new Set<ChoiceValue>();
       const children: ElementContent[] = [];
@@ -848,13 +906,9 @@ export function remarkActive(options: ActiveOptions = {}) {
       const fail = (message: string) => { showError(node, message); node.children = []; };
       if (!list && Object.keys(attrs).some(key => key !== 'input' && key !== 'options' && !actionKeys.includes(key))) return fail('checkbox accepts only input=, options=, apply=, require= and message=; defaults belong in calc');
       const def = program.arrayInputs?.find(input => input.name === name);
-      if (!def && program.broken.has(name) && program.names.get(name)?.kind === 'array') {
-        // An array input whose declaration failed: its own error is already reported; don't add a second, misleading one.
-        node.children = [];
-        node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ "${name}" has an error` }] };
-        return;
-      }
+      if (!def && brokenNote(node, name)) return;
       if (!def) return fail(inputNames.has(name) ? `"${name}" is a number input; a ${list ? kind : 'checkbox group'} needs an array input, such as input ${name} = []`
+        : textInputs.has(name) ? `"${name}" is a string input; a ${list ? kind : 'checkbox group'} needs an array input, so use :::radio or :::select for one string`
         : `${kind} input= must name a calc array input, such as input extras = []`);
       const label = node.children[0];
       const hasLabel = label?.type === 'paragraph' && label.data?.directiveLabel;
@@ -868,7 +922,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       const memberRange = def.constraint?.kind === 'array' && def.constraint.element.kind === 'number'
         ? def.constraint.element.range : def.range;
       const children: ElementContent[] = [];
-      const options = choiceOptions(node, kind, strings, def.constraint?.kind === 'array' ? def.constraint.element : undefined);
+      const options = choiceOptions(node, kind, strings, def.constraint?.kind === 'array' ? def.constraint.element : undefined, def.choices);
+      if (!options) return;
       if (typeof options === 'string') return fail(options);
       for (const { value, label } of options) {
         if (domain.has(value)) return fail(`${kind} option values must be unique`);
@@ -2387,6 +2442,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         });
         return;
       }
+      if (!def && brokenNote(node, name)) return;
       if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; this control edits one number, so use :::checkbox` : program.names.has(name) ? `"${name}" is not an input, so it can't have a control` : `unknown input "${name}"`);
       const widget = attrs.widget ?? 'number';
       if (widget !== 'number' && widget !== 'slider') return fail(`unknown widget "${widget}" (use number or slider)`);
@@ -2666,7 +2722,22 @@ function labelSource(node: ControlDirective | Paragraph, file: VFile): string {
   const first = node.children[0]?.position?.start.offset;
   const last = node.children[node.children.length - 1]?.position?.end.offset;
   if (first === undefined || last === undefined) return toString(node);
-  return String(file.value).slice(first, last);
+  const source = String(file.value).slice(first, last);
+  // In a table cell GFM reads `\|` as a pipe wherever it stands, but the source still has the backslash (#605).
+  return cellDirectives.has(node) ? source.replace(/\\([\\|])/g, (pair, next: string) => (next === '|' ? '|' : pair)) : source;
+}
+
+/**
+ * The text directives inside GFM table cells (#605). A cell can't hold a bare `|`, so `{{x \| fmt}}` in a
+ * directive label there is written with an escaped pipe; outside a cell `\|` keeps its meaning. Keyed by
+ * node, so documents never share an entry.
+ */
+const cellDirectives = new WeakSet<object>();
+function markCellDirectives(parent: Parent, inCell = false): void {
+  for (const node of parent.children) {
+    if (inCell && node.type === 'textDirective') cellDirectives.add(node);
+    if ('children' in node) markCellDirectives(node as Parent, inCell || node.type === 'tableCell');
+  }
 }
 
 /** Text directive names the compiler gives meaning to; any other ":name" is literal text. */

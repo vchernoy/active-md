@@ -160,3 +160,12 @@ it('charges the guard to the same step budget as the action', () => {
   expect(s.get('b')).toEqual({ kind: 'value', value: 5 });
   expect(s.apply(action)).toBeUndefined();
 });
+
+it('does not call a target whose declaration failed "not an input" (#603)', () => {
+  const s = createSession(parse([{ id: 'calc', text: 'input a = 0\ninput t = 7 in 1..5\nk = 1' }]));
+  // The declaration's own error is already reported; a read of t says the same.
+  expect(s.checkApply('{t: 2}')).toBe('depends on an error in t');
+  expect(s.checkApply('{t: event.value}', 'a')).toBe('depends on an error in t');
+  expect(s.checkApply('{k: 2}')).toBe('"k" is not an input');
+  expect(s.checkApply('{zz: 2}')).toBe('"zz" is not an input');
+});

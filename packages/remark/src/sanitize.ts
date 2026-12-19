@@ -14,6 +14,8 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
   'dataActiveBarDirection', 'dataActiveBarStack', 'dataActiveSegment', 'dataActiveShow',
   // Generated rows (#365): the generator's expressions and constant limits, a table column's expression, a bar label template (JSON text, checked strictly by the runtime).
   'dataActiveRowFrom', 'dataActiveRowNext', 'dataActiveRowRows', 'dataActiveRowUntil', 'dataActiveRowLimit', 'dataActiveRowEvery', 'dataActiveRowLabel', 'dataActiveRowShow', 'dataActiveCell', 'dataActiveSortBy', 'dataActiveOrder',
+  // Units on a table column (#607): literal text, written into cells as text nodes only.
+  'dataActiveCellPrefix', 'dataActiveCellSuffix',
   // Generated line charts (#365): the shown values as numbers (checked strictly before the SVG is drawn after sanitizing).
   'dataActiveLineValues',
   // Flowcharts (#162): highlight expressions, edge indexes, grid size and edge cells (numbers); the SVG is added after sanitizing.

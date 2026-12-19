@@ -376,12 +376,12 @@ Change in selection count: :value[change]
 A `:::table`, a `:::bars` with `from` and `next` (or `rows`), or a `:::line` makes its rows from a first row and a step, or from an array computed in calc (`rows=`), instead of listing them. Pies have no generated form.
 
 ```markdown
-:::table[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?}
-::col[Header {{constexpr}}]{value=expr  format=fmt?}
+:::table[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  caption=hidden?}
+::col[Header {{constexpr}}]{value=expr  format=fmt?  prefix=text?  suffix=text?}
 :::
 
-:::table[Title {{constexpr}}]{from=expr?  rows=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?}
-::col[Header {{constexpr}}]{value=expr  format=fmt?}
+:::table[Title {{constexpr}}]{from=expr?  rows=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  caption=hidden?}
+::col[Header {{constexpr}}]{value=expr  format=fmt?  prefix=text?  suffix=text?}
 :::
 
 :::bars[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  …bars attributes}

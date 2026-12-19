@@ -1204,6 +1204,60 @@ first row and a step function instead, with no list value in calc (§4.8) and no
   render when `rows` is always empty, and, without `until`, when it can have more rows than `limit` shows.
 - **Later:** a `repeat(n, init, f)` built-in for a final value in prose.
 
+#### Column units and a hidden caption (#607)
+
+```markdown
+### Surcharge by tier
+
+:::table[Surcharge by tier]{rows=tiers limit=6 caption=hidden}
+::col[Tier]{value=row.n format=int}
+::col[Income up to]{value=row.cap format=int prefix="$"}
+::col[Share of the base premium]{value=row.share format=fixed:0 suffix=" %"}
+:::
+```
+
+Two additions, so that a hand-written table of amounts under a heading can become a generated one without changing
+what the reader sees.
+
+- **`prefix` and `suffix` on `::col`** are literal text around the column's number, as on `::edit`: no Markdown, math
+  or placeholders, and written into the cell as text. An empty or whitespace-only text is absent; spaces inside a text
+  are kept (`suffix=" %"`). Each has at most 16 characters (Unicode scalar values, so an emoji is one): `column "Net":
+  prefix can have at most 16 characters`. There is no table-wide default (`format` stays the only one: the first column
+  is usually a year or a name), and `::series`, `::bar` and `:value` do not take them.
+- **Numeric columns only.** On a column whose value is a string the render fails with `prefix requires a number` or
+  `suffix requires a number`, decided from the column's type like `format requires a number`. A string column can
+  already hold any text.
+- **Cell text** is prefix + formatted number + suffix, with one exception: **a negative number keeps its sign in front
+  of the prefix**, `-$1,234`, not `$-1,234`. The sign is whatever the format writes before the same number formatted
+  without a sign, so it is found the same way for every `format` and locale: `-`, `−` (U+2212, as in fi-FI), and with
+  it the direction mark an RTL locale puts around the sign (fa-IR writes LRM `−`, ar-EG ALM `-`, ps LRM `-` LRM). That
+  whole lead moves in front of the prefix, in logical order, and the browser lays the cell out: the mark still
+  precedes the sign and the digits, so sign, prefix and number stay together in the number's direction (checked in
+  Chromium on LTR and RTL pages), where `$` glued in front of the mark would land on the far side of the number on an
+  RTL page. Where a locale writes the sign inside the number's text there is no lead to move,
+  and the text is left as the locale wrote it, between the prefix and the suffix: in the ICU data of Node 22 (2,082
+  locale tags, every format) that is only Swahili `compact` (`elfu -1.2`) and Anii `percent`/`pct` (`% -12`). A sign
+  is therefore never doubled or lost, and a value that shows no sign (`-0.004` as `0.00`, or `-0`) gets none: a cell
+  with units differs from the bare cell only by the two texts and the sign's place. A suffix alone never moves anything.
+- **A failing cell** shows `⚠ message` only, without the units.
+- **Unchanged:** `sortBy` reads values, not text; `every`, `until`, `limit` and the cell budget are as before. The
+  texts do not count toward the 256 KiB of Calc text: they are constant and bounded (32 characters × 4,000 cells).
+- **Accessibility:** the units are part of the cell's text (`<td>` or the row's `<th scope="row">`), so a screen reader
+  reads "$1,234" in the cell, as in a hand-written table. No `aria-description`.
+- **Live updates:** the texts travel as `data-active-cell-prefix` and `data-active-cell-suffix` on the column's
+  `<th scope="col">` (both allowed by the sanitize schema). The runtime reads them once at mount, drops a text the
+  renderer would refuse, and builds each cell with the same `cellText` in `generator.ts` as the server, so a rebuilt
+  row is the row a fresh render gives. **Renderer and runtime must be the same version:** a runtime older than this
+  feature ignores the two attributes and drops the units on the first update.
+- **`caption=hidden` on `:::table`** keeps the title for assistive technology only. The bracket title stays required
+  and stays the table's accessible name: the scroll region keeps its `aria-label`, and the `<caption>` stays in the DOM
+  with the `active-visually-hidden` class next to its own (a clipped 1px box out of the flow, so the header row starts
+  where the table does). The only value is `hidden` (`unknown caption "none" (use caption=hidden …)`); without the
+  attribute the title is shown. The title is constant (`{{constexpr}}` is filled in at render) and the runtime rebuilds
+  only the table body, so the caption stays hidden across updates. Use it when a heading or sentence right above the
+  table already says what it is; the renderer cannot check that. `:::table` has no hand-written form, so there is no
+  other table to cover, and chart titles (`:::bars`, `:::line`, `:::pie`) stay visible.
+
 ### Generated line charts (#365)
 
 ```markdown

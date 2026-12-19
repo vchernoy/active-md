@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Generated tables: `prefix` and `suffix` on `::col` put a unit around each number of a column, e.g. `::col[Amount]{value=row.amount format=int prefix="$"}` (#607). Literal text, up to 16 characters each, on numeric columns only. A negative number keeps its sign in front of the prefix (`-$1,234`). The units survive live updates only with matching renderer and runtime versions. See [A month's budget in one table](examples/household-budget.md).
+- Generated tables: `caption=hidden` on `:::table` keeps the required title for screen readers (the table's caption and accessible name) and does not show it, for a table under a heading that already names it (#607).
 - Fixed: a long chain of arrays, each built from the one before, no longer overflows the JS stack. A chain of `scan`, `for`, `fold` or record arrays that reads an input gives `the calculation is nested too deeply (limit 1000)` on every path (the first evaluation, input changes, bindings, table rows); from 479 `scan` arrays on it threw a `RangeError` everywhere but in `apply`. Preparing a document no longer throws on 630 record arrays or block locals (length analysis, which now follows such chains at any length) or on 32 arrays of deeply nested expressions (simplifier). If the stack still runs out before the nesting limit, the result is that same error value, and `apply`'s message for it now names the limit.
 
 ## 0.36.0

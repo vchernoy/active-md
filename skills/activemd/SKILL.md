@@ -35,6 +35,10 @@ Check the target package versions first. Give empty typed arrays a shape, e.g. `
 
 For free text use `::edit[Name]{input=name}` with a string input. For a catalogue, declare a constant array of records named funds with string ticker and name fields. Declare `tickers = for f in funds do f.ticker` and `input fund = "VOO" in tickers` if VOO is a member. Use `:::select[Fund]{input=fund options=funds}` with one `::option{value=row.ticker label=row.name}` and close with `:::`. The same template supports radio, array checkbox groups and list boxes. Avoid live catalogue dependencies. Use examples/etf-portfolio.md for unique positions and examples/etf-lots.md for repeated purchases. Test empty state, row deletion and restored inputs.
 
+## Units in generated tables (after 0.36.0)
+
+These need a renderer and runtime newer than 0.36.0; on older versions the attributes are errors, so keep the unit in the column header there. Put a unit around the numbers of a generated table column with `prefix` and `suffix` on `::col`, e.g. `::col[Amount]{value=row.amount format=int prefix="$"}` or `suffix=" %"`. Both are literal text of up to 16 characters, for numeric columns only. A negative number reads `-$1,234`. When a heading right above a generated table already names it, add `caption=hidden` to `:::table`: the bracket title is still required and stays the table's name for screen readers. See examples/household-budget.md.
+
 ## Worked example
 
 Copy the contents of the outer fence into `example.md`, including the inner Calc fence.

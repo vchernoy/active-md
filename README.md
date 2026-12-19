@@ -6,7 +6,7 @@ It's built for authors writing prose. Many interactive-document tools run the do
 
 **Status:** 0.36.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
-For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://vchernoy.xyz/active-md/llms.txt). For one download, use the [full reference](https://vchernoy.xyz/active-md/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 64 KiB limit.
+For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://vchernoy.xyz/active-md/llms.txt). For one download, use the [full reference](https://vchernoy.xyz/active-md/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit.
 
 **[Try it live: How long will it take to fetch 1 million records?](https://vchernoy.xyz/active-md/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 

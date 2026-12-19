@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
 import { renderActive } from '@vchernoy/remark-active';
-import { fullReference } from '../llms-full';
+import { MAX_KIB, fullReference } from '../llms-full';
 
 const playground = fileURLToPath(new URL('../', import.meta.url));
 const index = readFileSync(join(playground, 'public/llms.txt'), 'utf8');
@@ -17,7 +17,8 @@ it('checks the local targets of the authoring links and renders each included ex
   expect(full).toContain('@vchernoy/remark-active ' + JSON.parse(read('packages/remark/package.json')).version);
   expect(full).toContain('# Controls and directives');
   expect(full).not.toContain('Status: proposal');
-  expect(Buffer.byteLength(full)).toBeLessThanOrEqual(64 * 1024);
+  expect(MAX_KIB).toBe(96);
+  expect(Buffer.byteLength(full)).toBeLessThanOrEqual(MAX_KIB * 1024);
   const examples = [];
   for (const [, target] of (index + '\n' + full).matchAll(/\]\(([^)]+)\)/g)) {
     if (target!.startsWith(raw)) {
@@ -39,7 +40,8 @@ it('checks the local targets of the authoring links and renders each included ex
 
 it('fails on a bad example link or an oversized reference', () => {
   expect(() => fullReference(index.replace('examples/readable-controls.md', 'docs/DESIGN.md'))).toThrow(/example link/);
-  expect(() => fullReference(index + index.slice(index.indexOf('- [Readable controls]')).repeat(4))).toThrow(/64 KiB/);
+  const more = index.slice(index.indexOf('- [Readable controls]'));
+  expect(() => fullReference(index + more.repeat(8))).toThrow(/exceeds 96 KiB/);
 });
 
 it('builds both authoring files at the GitHub Pages project root', async () => {

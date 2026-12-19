@@ -74,13 +74,14 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
           const newline = raw.indexOf('\n');
           if (close > 0 && (newline < 0 || close < newline)) report(start, raw.slice(1, close), 1);
         }
-        const before = budget;
+        const seen = file.messages.length;
         scan(raw, start);
         // A `:::when[` or `:::when{` line left as paragraph text is an opener that failed to parse, so the
         // content it should guard is always shown (#595). An unbalanced `[` or `]` in a quoted literal is
         // the usual cause: it ends the directive label early, or never ends it.
         if (parent.type === 'paragraph') {
-          const attributeHint = budget !== before;
+          // Lines that already carry an attribute hint from the scan above.
+          const hinted = new Set(file.messages.slice(seen).map(m => m.line));
           const opener = /^[ \t>]*(:{3,}when[[{])/;
           let from = index === 0 || previous?.type === 'break' ? 0 : raw.indexOf('\n') + 1 || raw.length;
           while (from < raw.length && budget > 0) {
@@ -90,9 +91,9 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
               const eol = source.indexOf('\n', at);
               const line = source.slice(at, eol < 0 ? source.length : eol);
               const attributes = line.indexOf(']{');
-              // A quote in the condition points at a string literal. Otherwise an attribute hint above already says what to fix.
+              // A quote in the condition points at a string literal. Otherwise an attribute hint on this same line already says what to fix.
               const literal = colon[1]!.endsWith('[') && line.slice(0, attributes < 0 ? line.length : attributes).includes('"');
-              if (literal || !attributeHint) {
+              if (literal || !hinted.has(position(at).line)) {
                 budget--;
                 const m = file.message(literal
                   ? 'Malformed when condition. Move the string comparison to a named Calc value and use :::when[name].'

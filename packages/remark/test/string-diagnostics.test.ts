@@ -74,3 +74,9 @@ it('looks past a :value only when its label failed (#595)', () => {
   const { messages } = renderActive('```calc\nx = 1\n```\n\n' + ':value[x] '.repeat(2000) + '"]" [ "\n');
   expect(messages).toEqual([]);
 });
+
+it('an attribute hint on another line does not hide a failed when opener (#595)', () => {
+  const found = errors(':::when[x] and more\nshown\n::button[Go]{apply="{x: "a"}"}\n:::');
+  expect(found.filter(m => m.includes('Malformed when opener'))).toHaveLength(1);
+  expect(found.filter(m => m.includes('ends at the second'))).toHaveLength(1);
+});

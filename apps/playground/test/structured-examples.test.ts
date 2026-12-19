@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { mount } from '@vchernoy/active-runtime';
+import { renderActive } from '@vchernoy/remark-active';
+import { expect, onTestFinished, it } from 'vitest';
+import { findExample } from '../src/examples';
+
+function example(id: string) {
+  const { html, messages } = renderActive(findExample(id)!.text, { locale: 'en-US' });
+  expect(messages).toEqual([]);
+  expect(html).not.toContain('active-math-inline');
+  const root = document.createElement('div');
+  root.innerHTML = html;
+  const live = mount(root);
+  onTestFinished(() => live.destroy());
+  return {
+    click(label: string) {
+      [...root.querySelectorAll('button')].find(b => b.textContent === label)!.click();
+    },
+    edit(name: string, value: string) {
+      const field = root.querySelector<HTMLInputElement>(`[data-active-input="${name}"]`)!;
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+    },
+    value(name: string) {
+      const out = root.querySelector(`output[data-active-value="${name}"]`)!;
+      return Number(out.textContent!.replaceAll(',', ''));
+    },
+  };
+}
+
+it('keeps matching purchases separate and undoes the last lot down to an empty array', () => {
+  const { click, value } = example('portfolio-builder');
+  click('Add purchase');
+  click('Add purchase');
+  expect(value('len(lots)')).toBe(2);
+  expect(value('total')).toBe(2000);
+  click('Undo last purchase');
+  expect(value('total')).toBe(1000);
+  click('Undo last purchase');
+  expect(value('len(lots)')).toBe(0);
+  expect(value('total')).toBe(0);
+});
+
+it('preserves the order and repeated weights in a target allocation', () => {
+  const { click, value } = example('asset-allocation');
+  click('40 / 40 / 20');
+  expect([0, 1, 2].map(i => value(`changes[${i}]`))).toEqual([-2000, 1000, 1000]);
+});
+
+it('keeps a saved scenario independent from subsequent changes', () => {
+  const { click, edit, value } = example('investment-scenarios');
+  edit('years', '20');
+  click('Save as baseline');
+  edit('years', '5');
+  expect(value('baseline.years')).toBe(20);
+  expect(value('gap')).toBeLessThan(0);
+  click('Restore baseline');
+  expect(value('gap')).toBe(0);
+});
+
+it('rotates and projects the original point', () => {
+  const { click, value } = example('matrix-calculator');
+  const result = () => [value('result[0]'), value('result[1]'), value('det')];
+  click('Rotate 90° counterclockwise');
+  expect(result()).toEqual([-2, 3, 1]);
+  click('Project onto the x-axis');
+  expect(result()).toEqual([3, 0, 0]);
+});
+
+it('removes the effect of return order when withdrawals stop', () => {
+  const { edit, value } = example('calc-standard-library');
+  expect(value('difference')).toBe(900);
+  edit('withdrawal', '0');
+  expect(value('difference')).toBe(0);
+});

@@ -4,12 +4,12 @@ import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBo
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import { EMPTY_QUIZ_STATE, type QuizState } from './quiz-state.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
-import { MAX_ARRAY_INPUT_LENGTH, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
+import { MAX_ARRAY_INPUT_LENGTH, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type DisplayResult, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
-import { MAX_ROWS, attributeName, barsCells, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, type BarsTemplate, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
+import { StringOutput, MAX_ROWS, attributeName, barsCells, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, type BarsTemplate, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -306,7 +306,14 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   let destroyed = false;
   let katexPromise: Promise<Katex> | undefined;
   const loadKatex = () => (katexPromise ??= (options.loadKatex ?? (async () => (await import('katex')).default))());
+  // All scopes share one budget, including server-rendered strings that never need a refresh.
+  const textOutput = new StringOutput();
+  for (const el of doc.querySelectorAll<HTMLElement>('output[data-active-value][dir=auto], [data-active-chart="table"] tbody [dir=auto]')) {
+    const view = el.closest<HTMLElement>('[data-active-chart="table"]') ?? el;
+    textOutput.accept({ kind: 'string', value: el.textContent ?? '' }, view);
+  }
   const ctx: ScopeContext = {
+    textOutput,
     locale: options.locale,
     math: (el, source, display) => {
       pending = pending.then(async () => {
@@ -912,6 +919,7 @@ function drawFlow(fig: HTMLElement, grid: HTMLElement): void {
 
 /** What a scope of bindings needs from its mount. */
 type ScopeContext = {
+  textOutput: StringOutput;
   locale: string | undefined;
   /** Render math for `el` (asynchronously, through the mount's KaTeX queue). */
   math(el: HTMLElement, source: string, display: boolean): void;
@@ -935,7 +943,9 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
   const views: View[] = [];
   // Views: <output data-active-value="expr" data-active-format="…" data-active-good="cond" data-active-bad="cond">
   for (const el of all<HTMLElement>('[data-active-value]')) {
-    const compiled = session.compile(el.dataset.activeValue ?? '', 'value');
+    const expression = el.dataset.activeValue ?? '';
+    // Standalone outputs can display plain text. Chart placeholders stay numeric.
+    const compiled = el.localName === 'output' ? session.compileDisplay(expression, 'value') : session.compile(expression, 'value');
     const format = parseFormat(el.dataset.activeFormat);
     // Tone (#170): bad wins over good; an error in either condition gives no tone.
     const tones = (['bad', 'good'] as const).flatMap(key => {
@@ -945,7 +955,11 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     views.push({
       el, deps: new Set([...compiled.deps, ...tones.flatMap(t => [...t.compiled.deps])]),
       update: () => {
-        const result = typeof format === 'string' ? { kind: 'error' as const, message: format } : compiled.evaluate();
+        const raw = typeof format === 'string' ? { kind: 'error' as const, message: format } : compiled.evaluate();
+        const result = raw.kind === 'string' && el.dataset.activeFormat !== undefined
+          ? { kind: 'error' as const, message: 'format requires a number' } : ctx.textOutput.accept(raw, el);
+        if (result.kind === 'string') el.dir = 'auto';
+        else if (el.dir === 'auto') el.removeAttribute('dir');
         showResult(el, result, typeof format === 'string' ? { kind: 'auto' } : format, ctx.locale);
         const checked = tones.map(t => ({ key: t.key, r: t.compiled.evaluate() }));
         const tone = result.kind === 'error' || checked.some(c => c.r.kind === 'error') ? undefined : checked.find(c => c.r.kind === 'value' && c.r.value !== 0)?.key;
@@ -1290,11 +1304,11 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const { activeSortBy, activeOrder } = box.dataset;
     const order = activeSortBy && (activeOrder === 'asc' || activeOrder === 'desc') ? activeOrder : undefined;
     if (order && activeSortBy) cells.push(activeSortBy);
-    const rows = session.compileRows(rowsSpec(spec, cells));
+    const rows = session.compileRows({ ...rowsSpec(spec, cells), displayColumns: heads.length });
     views.push({
       el: box, deps: rows.deps,
       update: () => {
-        const built = generatedTable(rows.evaluate(spec.limit, spec.every), formats, ctx.locale, spec.limit, spec.until !== undefined, order);
+        const built = generatedTable(rows.evaluate(spec.limit, spec.every), formats, ctx.locale, spec.limit, spec.until !== undefined, order, ctx.textOutput, box);
         body.replaceChildren(...built.rows.map(row => fromPiece(body.ownerDocument, row)));
         if (status) { status.hidden = !built.status; status.textContent = built.status; }
       },
@@ -1398,11 +1412,18 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       const error = ctx.conditionErrors.get(el.dataset.activeWhenId);
       if (error) { error.hidden = !problem; error.textContent = problem ? `⚠ ${problem}` : ''; }
     }
+    // Release old text for every changed view first. Two outputs exchanging a short
+    // and a long value must fit independently of which one renders first.
+    const pending: View[] = [];
     for (const v of views) {
       const visible = !v.el.closest('[data-active-when][hidden]');
-      if (visible && (!wasVisible.get(v.el) || (!initial && intersects(v.deps, changed)))) v.update();
+      if (visible && (!wasVisible.get(v.el) || (!initial && intersects(v.deps, changed)))) {
+        ctx.textOutput.release(v.el);
+        pending.push(v);
+      }
       wasVisible.set(v.el, visible);
     }
+    for (const v of pending) v.update();
   };
   return {
     deps: new Set([...views.flatMap(v => [...v.deps]), ...conditions.flatMap(c => [...c.compiled.deps])]),
@@ -1410,8 +1431,8 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
   };
 }
 
-function showResult(el: HTMLElement, result: Result, format: Format, locale: string | undefined): void {
-  const text = result.kind === 'value' ? formatNumber(result.value, format, locale) : `⚠ ${result.message}`;
+function showResult(el: HTMLElement, result: DisplayResult, format: Format, locale: string | undefined): void {
+  const text = result.kind === 'string' ? result.value : result.kind === 'value' ? formatNumber(result.value, format, locale) : `⚠ ${result.message}`;
   if (el.textContent !== text) el.textContent = text;
   el.classList.toggle('active-error', result.kind === 'error');
 }

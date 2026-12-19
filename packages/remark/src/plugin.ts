@@ -7,7 +7,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -18,7 +18,7 @@ import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
-import { GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, type BarsTemplate, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
+import { StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, type BarsTemplate, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
 
 /** A generated control's attributes, checked (#365, #517). */
 type Generator = RowsSource & { until?: string; limit: number; every: number };
@@ -216,7 +216,7 @@ export function remarkActive(options: ActiveOptions = {}) {
             if (!quizStructuredProblem(rows.deps)) {
               const checkCell = (value: unknown, where: ContainerDirective | LeafDirective): void => {
                 if (typeof value !== 'string' || !value.trim()) return;
-                const cell = session.compileRows(spec([value]));
+                const cell = session.compileRows({ ...spec([value]), displayColumns: node.name === 'table' && where.type === 'leafDirective' ? 1 : 0 });
                 if (!cell.problems.length) checkQuizDisplay(where, cell.deps);
               };
               if (node.name === 'table') checkCell(node.attributes?.sortBy, node);
@@ -257,7 +257,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       } else if ((node.type === 'leafDirective' || node.type === 'textDirective') && (node.name === 'edit' || node.name === 'slider')) {
         return index + 1;
       } else if (node.type === 'textDirective' && node.name === 'value') {
-        checkQuizDisplay(node, session.compile(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);
+        checkQuizDisplay(node, session.compileDisplay(labelSource(node as TextDirective, file).trim(), 'quiz-display').deps);
         for (const key of ['good', 'bad'] as const) {
           const expression = node.attributes?.[key];
           if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
@@ -337,6 +337,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     let numberlineItems = 0;
     let barItems = 0;
     let tableCells = 0;
+    const textOutput = new StringOutput();
     const boundSeeds = new Set<string>();
     for (const node of submitNodes) {
       const seed = node.attributes?.seed;
@@ -1252,7 +1253,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /** A generator problem in from, next or until, as text for the control. */
-    function chainProblem(rows: CompiledRows): string | undefined {
+    function chainProblem(rows: CompiledRows<DisplayResult>): string | undefined {
       const p = rows.problems.find(problem => typeof problem.part === 'string');
       return p && `${p.part}: ${p.diagnostic.message}`;
     }
@@ -1263,7 +1264,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /** Reports a generated control's stop reason at render: an error in from/next/until, or until not reached within limit (a warning). */
-    function reportRows(node: ContainerDirective, label: string, result: RowsResult, limit: number, hasUntil: boolean): void {
+    function reportRows(node: ContainerDirective, label: string, result: RowsResult<DisplayResult>, limit: number, hasUntil: boolean): void {
       const end = result.end;
       if (end.kind === 'error') report({ message: `${label}: ${end.part}${end.part === 'from' ? '' : ` (row ${end.row + 1})`}: ${end.message}`, severity: 'error' }, at(node));
       else if (end.kind === 'max' && hasUntil) report({ message: `${label}: until was not reached within limit=${limit} rows; the rows stop there`, severity: 'warning' }, at(node));
@@ -1273,7 +1274,7 @@ export function remarkActive(options: ActiveOptions = {}) {
      * What the length analysis (CALC-NESTED "Lengths") proves about a rows= generator, as render warnings: rows= is
      * always empty, or, without until=, it can have more rows than limit= shows (the rest are cut with no note).
      */
-    function reportRowsLength(node: ContainerDirective, label: string, rows: CompiledRows, g: Generator): void {
+    function reportRowsLength(node: ContainerDirective, label: string, rows: CompiledRows<DisplayResult>, g: Generator): void {
       if (g.rows === undefined || !isVisible(node)) return;
       const length = rows.rowsLength();
       if (!length) return;
@@ -1329,13 +1330,17 @@ export function remarkActive(options: ActiveOptions = {}) {
       // A hidden final cell gives the key the same row binding, dependencies and budget as each column.
       const cells = columns.map(c => c.expression);
       if (sortBy) cells.push(sortBy);
-      const rows = session.compileRows(rowsSpec(gen, cells));
+      const rows = session.compileRows({ ...rowsSpec(gen, cells), displayColumns: columns.length });
       const chain = chainProblem(rows);
       if (chain) return fail(`table "${title}": ${chain}`);
       const cellProblem = rows.problems.find(p => typeof p.part === 'number');
       if (cellProblem) {
         const c = columns[cellProblem.part as number];
         return fail(`table "${title}", ${c ? `column "${c.header}"` : 'sortBy'}: ${cellProblem.diagnostic.message}`, c?.node ?? node);
+      }
+      for (const index of rows.stringColumns ?? []) {
+        const c = columns[index]!;
+        if (c.spec !== undefined) return fail(`table "${title}", column "${c.header}": format requires a number`, c.node);
       }
       // Charged for a table that renders, by the most cells it can show; reported even in a hidden branch.
       const cost = rowCapacity(gen.limit, gen.every) * cells.length;
@@ -1347,7 +1352,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       tableCells += cost;
       warnRowShadow(node, 'table');
       const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
-      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined, sortBy ? order : undefined) : undefined;
+      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined, sortBy ? order : undefined, textOutput) : undefined;
       if (result) {
         reportRows(node, `table "${title}"`, result, gen.limit, gen.until !== undefined);
         reportRowsLength(node, `table "${title}"`, rows, gen);
@@ -2427,10 +2432,12 @@ export function remarkActive(options: ActiveOptions = {}) {
     function value(node: TextDirective, attrs: Record<string, string | null | undefined>): void {
       const expr = labelSource(node, file).trim();
       const format = parseFormat(attrs.format ?? undefined);
-      const compiled = session.compile(expr, 'value');
-      const problem = typeof format === 'string' ? format : compiled.diagnostics[0]?.message;
+      const compiled = session.compileDisplay(expr, 'value');
+      const problem = compiled.string && attrs.format !== undefined ? 'format requires a number'
+        : typeof format === 'string' ? format : compiled.diagnostics[0]?.message;
       if (problem && isVisible(node)) return showError(node, problem);
-      const result: Result = isVisible(node) ? compiled.evaluate() : { kind: 'value', value: 0 };
+      const result: DisplayResult = isVisible(node) ? textOutput.accept(compiled.evaluate()) : { kind: 'value', value: 0 };
+      if (compiled.string && result.kind === 'error') report({ message: result.message, severity: 'error' }, at(node));
       // Tone (#170): good= and bad= conditions; bad wins. Both are checked, and an error in either is reported
       // and gives no tone, as in the runtime.
       const holds: Partial<Record<'good' | 'bad', boolean>> = {};
@@ -2449,6 +2456,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         hName: 'output',
         hProperties: {
           className: ['active-value', ...(result.kind === 'error' ? ['active-error'] : []), ...(tone && result.kind !== 'error' ? [`active-tone-${tone}`] : [])],
+          ...(result.kind === 'string' ? { dir: 'auto' } : {}),
           dataActiveValue: expr, ...(attrs.format ? { dataActiveFormat: attrs.format } : {}),
           ...(attrs.good?.trim() ? { dataActiveGood: attrs.good.trim() } : {}), ...(attrs.bad?.trim() ? { dataActiveBad: attrs.bad.trim() } : {}),
           ariaLive: 'polite',
@@ -2457,8 +2465,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       };
     }
 
-    function show(result: Result, format: Format): string {
-      return result.kind === 'value' ? formatNumber(result.value, format, options.locale) : `⚠ ${result.message}`;
+    function show(result: DisplayResult, format: Format): string {
+      return result.kind === 'string' ? result.value : result.kind === 'value' ? formatNumber(result.value, format, options.locale) : `⚠ ${result.message}`;
     }
 
     function container(node: ContainerDirective): void {

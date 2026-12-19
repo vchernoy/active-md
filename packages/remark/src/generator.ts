@@ -1,4 +1,4 @@
-import { formatNumber, parseFormat, type Format, type Result, type RowsEnd, type RowsResult } from '@vchernoy/calc';
+import { MAX_STRING_RESULT_BYTES, utf8Bytes, formatNumber, parseFormat, type DisplayResult, type Format, type Result, type RowsEnd, type RowsResult } from '@vchernoy/calc';
 import { NOTHING_SHOWN, barState, barTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, type BarStack, type StackLabels, type BarLabels } from './chart.js';
 
 /**
@@ -53,6 +53,29 @@ export function attributeName(prop: string): string {
 const span = (className: string[], text: string, extra: Record<string, string | true> = {}): Piece => ({ tag: 'span', props: { className, ...extra }, children: [text] });
 const shown = (r: Result | undefined) => r === undefined || r.kind === 'error' || r.value !== 0;
 
+/** Bound retained Calc text across the document, including repeats. Each live view replaces
+ * its previous contribution. Numeric values, error messages and author prose are separate. */
+export class StringOutput {
+  private used = 0;
+  private readonly sizes = new WeakMap<object, number>();
+
+  release(view: object): void {
+    this.used -= this.sizes.get(view) ?? 0;
+    this.sizes.delete(view);
+  }
+
+  accept(result: DisplayResult, view?: object): DisplayResult {
+    if (result.kind !== 'string') return result;
+    // HTML parsing normalises line endings and cannot represent a literal NUL.
+    const value = result.value.replace(/\r\n?/g, '\n').replace(/\0/g, '\ufffd');
+    const bytes = utf8Bytes(value);
+    if (this.used + bytes > MAX_STRING_RESULT_BYTES) return { kind: 'error', message: 'document exceeds 256 KiB of Calc text' };
+    this.used += bytes;
+    if (view) this.sizes.set(view, (this.sizes.get(view) ?? 0) + bytes);
+    return { kind: 'string', value };
+  }
+}
+
 /* Tables. */
 
 export type GeneratedTable = { rows: Piece[]; status: string; errors: { column: number; row: number; message: string }[] };
@@ -61,14 +84,15 @@ export type GeneratedTable = { rows: Piece[]; status: string; errors: { column: 
  * Build each `<tr>` with a row header first. An error cell shows `⚠ message`.
  * With order, the final cell of each result is a hidden numeric key.
  */
-export function generatedTable(result: RowsResult, formats: readonly Format[], locale: string | undefined, limit: number, hasUntil: boolean, order?: 'asc' | 'desc'): GeneratedTable {
+export function generatedTable(result: RowsResult<DisplayResult>, formats: readonly Format[], locale: string | undefined, limit: number, hasUntil: boolean, order?: 'asc' | 'desc', output = new StringOutput(), view?: object): GeneratedTable {
   const errors: GeneratedTable['errors'] = [];
   const rows = result.cells.map((cells, r): Piece => ({
     tag: 'tr',
-    children: (order ? cells.slice(0, -1) : cells).map((cell, c): Piece => {
+    children: (order ? cells.slice(0, -1) : cells).map((raw, c): Piece => {
+      const cell = output.accept(raw, view);
       if (cell.kind === 'error' && !errors.some(e => e.column === c)) errors.push({ column: c, row: result.shown[r]!, message: cell.message });
-      const text = cell.kind === 'value' ? formatNumber(cell.value, formats[c] ?? { kind: 'auto' }, locale) : `⚠ ${cell.message}`;
-      return { tag: c === 0 ? 'th' : 'td', props: { ...(c === 0 ? { scope: 'row' } : {}), ...(cell.kind === 'error' ? { className: ['active-error'] } : {}) }, children: [text] };
+      const text = cell.kind === 'string' ? cell.value : cell.kind === 'value' ? formatNumber(cell.value, formats[c] ?? { kind: 'auto' }, locale) : `⚠ ${cell.message}`;
+      return { tag: c === 0 ? 'th' : 'td', props: { ...(cell.kind === 'string' ? { dir: 'auto' } : {}), ...(c === 0 ? { scope: 'row' } : {}), ...(cell.kind === 'error' ? { className: ['active-error'] } : {}) }, children: [text] };
     }),
   }));
   const status = rowsStatus(result.end, limit, hasUntil);
@@ -78,10 +102,11 @@ export function generatedTable(result: RowsResult, formats: readonly Format[], l
   const keyed = [];
   for (const [i, cells] of result.cells.entries()) {
     const key = cells[cells.length - 1]!;
-    if (key.kind === 'error') {
+    if (key.kind !== 'value') {
       const row = result.shown[i]!;
-      errors.push({ column: cells.length - 1, row, message: key.message });
-      return { rows, status: [status, `⚠ sortBy, row ${row + 1}: ${key.message}`].filter(Boolean).join(' '), errors };
+      const message = key.kind === 'error' ? key.message : 'sortBy needs a number';
+      errors.push({ column: cells.length - 1, row, message });
+      return { rows, status: [status, `⚠ sortBy, row ${row + 1}: ${message}`].filter(Boolean).join(' '), errors };
     }
     keyed.push({ key: key.value, row: rows[i]! });
   }

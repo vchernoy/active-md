@@ -1,6 +1,6 @@
 # Track ETF purchases by lot
 
-Add two identical purchases. Each gets its own row. To correct a purchase, enter its row number, choose the replacement fund and share count, then replace that row. Row numbers follow purchase order and change after a removal.
+Add two identical purchases. Each gets its own row. To correct a purchase, select its row number with the slider, choose the replacement fund and share count, then replace that row. Row numbers follow purchase order and change after a removal.
 
 ```calc
 funds = [{ticker: "VOO", name: "VOO — US stocks"}, {ticker: "BND", name: "BND — US bonds"}]

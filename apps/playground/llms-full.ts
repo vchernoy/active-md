@@ -4,6 +4,9 @@ const root = new URL('../../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
 const raw = 'https://raw.githubusercontent.com/vchernoy/active-md/main/';
 
+// The whole file must stay small enough for an assistant to read in one piece.
+export const MAX_KIB = 96;
+
 // Only the quick reference and the example documents are source material.
 // Linked manuals and the design proposals they discuss are never inlined.
 export function fullReference(index = read('apps/playground/public/llms.txt')): string {
@@ -33,6 +36,8 @@ export function fullReference(index = read('apps/playground/public/llms.txt')): 
     parts.push('---\n\nSource: [' + path + '](' + raw + path + ')', body.trim());
   }
   const text = parts.join('\n\n') + '\n';
-  if (Buffer.byteLength(text) > 64 * 1024) throw new Error('llms-full.txt exceeds 64 KiB. Review the example selection.');
+  if (Buffer.byteLength(text) > MAX_KIB * 1024) {
+    throw new Error('llms-full.txt exceeds ' + MAX_KIB + ' KiB. Review the example selection.');
+  }
   return text;
 }

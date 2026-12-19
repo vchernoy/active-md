@@ -25,17 +25,51 @@ export class Budget {
    * record serves every field.
    */
   readonly documentCalls = new WeakMap<Expr, Value>();
+  /** Remembers a document-level call evaluated in this pass, and gives its value back. */
+  documentCall(expr: Expr, value: Value): Value { this.documentCalls.set(expr, value); return value; }
   /** Document arrays already evaluated in this pass (#376), by name: each reads only document names. */
   readonly documentArrays = new Map<string, Value>();
+  /** Remembers a document array evaluated in this pass, and gives it back. */
+  documentArray(name: string, value: Value): Value { this.documentArrays.set(name, value); return value; }
   /** Record-valued folds in document scope (#482), computed once per pass: a document record's fields each read the same fold. */
   readonly sharedLoops = new WeakMap<object, Value>();
   constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5) {}
-  enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); } }
+  enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw this.tooDeep(); } }
   leave(): void { if (this.depth > 0) this.depth--; }
+  /** The current nesting, for `overflowed`. */
+  nesting(): number { return this.depth; }
+  /**
+   * The nesting limit's error, for an evaluation that began at nesting `depth` and ran out of JS
+   * stack before the limit. The nesting returns to `depth`: an overflow can skip a `leave`.
+   */
+  overflowed(depth: number): EvalError { this.depth = depth; return this.tooDeep(); }
+  private tooDeep(): EvalError { return new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); }
   remaining(): number { return this.max - this.used; }
   /** Nesting levels still available. */
   room(): number { return this.maxNesting - this.depth; }
   step(count = 1): void { if ((this.used += count) > this.max) throw new EvalError({ kind: 'error', message: `the calculation took too many steps (limit ${this.max})` }); }
+}
+
+/**
+ * Whether an exception is the JS engine running out of stack: a RangeError in V8 and JavaScriptCore
+ * ("Maximum call stack size exceeded"), an InternalError in SpiderMonkey ("too much recursion").
+ * Any other RangeError (an invalid array length, say) is a bug, and is not this.
+ */
+export function isStackOverflow(e: unknown): boolean {
+  return e instanceof Error && (e instanceof RangeError ? /call stack/i.test(e.message) : e.name === 'InternalError' && /recursion/i.test(e.message));
+}
+
+/**
+ * The calc error an exception stands for, where an entry point catches it: its own, or the nesting
+ * limit's when the JS stack ran out before that limit (a host that raised the limit or calls from
+ * deep in its own stack, an engine with a small stack). So no evaluation throws for a document that
+ * nests too deeply, whatever the stack. `depth` is the nesting at the entry point. Anything else is
+ * a bug, and is thrown again.
+ */
+function calcError(e: unknown, budget: Budget, depth: number): EvalError {
+  if (e instanceof EvalError) return e;
+  if (isStackOverflow(e)) return budget.overflowed(depth);
+  throw e;
 }
 
 function finite(x: number, expr: Expr): number {
@@ -117,10 +151,51 @@ function array(values: Value[], e: Expr): ArrayValue {
  */
 const SKIPPED = Object.freeze({ items: [] as Value[] }) as unknown as Value;
 
+/**
+ * One level of evaluation: nesting is counted here. A level costs this frame and at most the frame
+ * of one function below, and each of those holds only what its kind of node needs. One function
+ * with every kind's locals had a frame three times larger: long chains overflowed the JS stack just
+ * before the nesting limit, where the frames are not optimized yet. Keep this one free of locals.
+ */
 function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.enter();
-  try { return evalNode(expr, lookup, budget, frame); }
-  finally { budget.leave(); }
+  try {
+    budget.step(expr.steps ?? 1);
+    switch (expr.kind) {
+      case 'str':
+      case 'num': return expr.value;
+      case 'ref': return evalRef(expr, lookup, budget, frame);
+      case 'neg': return -num(evalExpr(expr.arg, lookup, budget, frame), expr.arg);
+      case 'not': return Number(num(evalExpr(expr.arg, lookup, budget, frame), expr.arg) === 0);
+      case 'if': return evalIf(expr, lookup, budget, frame);
+      case 'bin':
+        switch (expr.op) {
+          case '==': case '!=': case 'in': return compare(expr, lookup, budget, frame);
+          case 'and': return num(evalExpr(expr.left, lookup, budget, frame), expr.left) === 0 ? 0 : Number(num(evalExpr(expr.right, lookup, budget, frame), expr.right) !== 0);
+          case 'or': return num(evalExpr(expr.left, lookup, budget, frame), expr.left) !== 0 ? 1 : Number(num(evalExpr(expr.right, lookup, budget, frame), expr.right) !== 0);
+          default: return binary(expr, num(evalExpr(expr.left, lookup, budget, frame), expr.left), num(evalExpr(expr.right, lookup, budget, frame), expr.right));
+        }
+      case 'call':
+        if (!expr.target) return builtinCall(expr, lookup, budget, frame);
+        // At document level a call reads only document names, fixed for the pass: reuse its value.
+        return frame ? call(expr, expr.target, lookup, budget, frame)
+          : budget.documentCalls.get(expr) ?? budget.documentCall(expr, call(expr, expr.target, lookup, budget, frame));
+      // A duplicate local is a parse error; keep the first, as parse() reports the second.
+      case 'block': return evalExpr(expr.result, lookup, budget, { defs: blockDefs(expr), values: new Map(), ...(frame ? { parent: frame } : {}) });
+      case 'record': return recordOf(expr, frame);
+      case 'skip': return SKIPPED;
+      case 'index': return evalIndex(expr, lookup, budget, frame);
+      case 'arrayRef':
+        if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
+        // A document array is evaluated in document scope, never in the frame of the code reading it.
+        return budget.documentArrays.get(expr.name) ?? budget.documentArray(expr.name, evalExpr(expr.cell.expr, lookup, budget));
+      case 'array': return evalArray(expr, lookup, budget, frame);
+      case 'for': return evalFor(expr, lookup, budget, frame);
+      case 'loop': return evalLoop(expr, lookup, budget, frame);
+      case 'with': return evalWith(expr, lookup, budget, frame);
+      case 'field': return evalField(expr, lookup, budget, frame);
+    }
+  } finally { budget.leave(); }
 }
 
 /**
@@ -134,7 +209,6 @@ function num(v: Value, e: Expr): number {
 
 /** fold/scan (#451); a record state since #482. */
 function evalLoop(expr: Extract<Expr, { kind: 'loop' }>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
-  const value = (e: Expr): Value => evalExpr(e, lookup, budget, frame);
   // A record fold read in document scope is the same value for every field read from it (#514 review).
   if (expr.shared && !frame) {
     let v = budget.sharedLoops.get(expr.shared);
@@ -186,9 +260,9 @@ function evalLoop(expr: Extract<Expr, { kind: 'loop' }>, lookup: Lookup, budget:
     return out;
   };
   const stateOf = (v: Value, at: Expr): Value => (typeof v !== 'object' ? v : isArray(v) ? materializeArray(v, '', at) : materialize(v, '', at));
-  let state = stateOf(value(expr.init), expr.init);
+  let state = stateOf(evalExpr(expr.init, lookup, budget, frame), expr.init);
   // Elements are numbers, records (CALC-NESTED milestone 4a) or arrays (4c); a record element's fields stay lazy, as in `for`.
-  const source = items(value(expr.over), expr.over);
+  const source = items(evalExpr(expr.over, lookup, budget, frame), expr.over);
   const out: Value[] = [];
   const defs = new Map<string, Expr>([[expr.state, expr.init], [expr.name, expr.over]]);
   for (const item of source) {
@@ -200,197 +274,179 @@ function evalLoop(expr: Extract<Expr, { kind: 'loop' }>, lookup: Lookup, budget:
   return expr.mode === 'scan' ? array(out, expr) : state;
 }
 
-function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
-  budget.step(expr.steps ?? 1);
-  const value = (e: Expr): Value => evalExpr(e, lookup, budget, frame);
-  const ev = (e: Expr): number => num(value(e), e);
-  switch (expr.kind) {
-    case 'str':
-    case 'num': return expr.value;
-    case 'ref': {
-      for (let f = frame; f; f = f.parent) {
-        const def = f.defs.get(expr.name);
-        if (!def) continue;
-        let v = f.values.get(expr.name);
-        // A local's expression sees its own block's earlier locals; parse() rejects later and self references.
-        // A parameter's argument is the caller's expression, so it is evaluated where the call was written.
-        if (v === undefined) f.values.set(expr.name, v = evalExpr(def, lookup, budget, f.call ? f.call.caller : f));
-        return v;
-      }
-      const value = constant(expr.name);
-      const r = lookup(expr.name) ?? (value === undefined ? undefined : { kind: 'value' as const, value });
-      if (!r) throw new EvalError({ kind: 'error', message: `unknown name "${expr.name}"`, span: expr.span });
-      if (r.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
-      // The parser reads a record name through its fields; only a hand-built tree gets here.
-      if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${expr.name}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
-      if (r.kind === 'array') return fromInput(r.items, expr, budget);
-      return r.value;
-    }
-    case 'neg': return -ev(expr.arg);
-    case 'not': return Number(ev(expr.arg) === 0);
-    case 'if': {
-      for (let i = 0; i < expr.args.length - 1; i += 2) {
-        if (ev(expr.args[i]!) !== 0) return value(expr.args[i + 1]!);
-      }
-      return value(expr.args[expr.args.length - 1]!);
-    }
-    case 'bin': {
-      // Records compare structurally (#327); the type checker makes both sides the same type.
-      if (expr.op === '==' || expr.op === '!=') {
-        const l = value(expr.left), r = value(expr.right);
-        if (typeof l === 'number' && typeof r === 'number') return binary(expr, l, r);
-        const same = equal(l, r, expr, lookup, budget);
-        return Number(expr.op === '==' ? same : !same);
-      }
-      // Membership (#423) is `==` against each element in turn, through the same comparison: the
-      // left side first, then the array; each element compared costs a step, and the first match
-      // ends it. An error in the left side, the array, or an element compared before a match is the result.
-      if (expr.op === 'in') {
-        const l = value(expr.left);
-        for (const x of items(value(expr.right), expr.right)) {
-          budget.step();
-          if (typeof l === 'number' && typeof x === 'number' ? l === x : equal(l, x, expr, lookup, budget)) return 1;
-        }
-        return 0;
-      }
-      const left = ev(expr.left);
-      if (expr.op === 'and') return left === 0 ? 0 : Number(ev(expr.right) !== 0);
-      if (expr.op === 'or') return left !== 0 ? 1 : Number(ev(expr.right) !== 0);
-      return binary(expr, left, ev(expr.right));
-    }
-    case 'call': {
-      if (expr.target) {
-        // At document level a call reads only document names, fixed for the pass: reuse its value.
-        if (frame) return call(expr, expr.target, lookup, budget, frame);
-        let v = budget.documentCalls.get(expr);
-        if (v === undefined) budget.documentCalls.set(expr, v = call(expr, expr.target, lookup, budget, frame));
-        return v;
-      }
-      // Arrays (#376): range makes one; sum, len, mean, and min/max of one argument, read one.
-      if (expr.fn === 'range' && expr.args.length === 2) {
-        const from = ev(expr.args[0]!), to = ev(expr.args[1]!);
-        if (!Number.isInteger(from) || !Number.isInteger(to)) throw new EvalError({ kind: 'error', message: `range needs whole numbers, got ${from} and ${to}`, span: expr.span });
-        const length = Math.max(0, to - from + 1);
-        if (length > MAX_ARRAY_LENGTH) throw new EvalError({ kind: 'error', message: `range(${from}, ${to}) would have ${length} elements (limit ${MAX_ARRAY_LENGTH})`, span: expr.span });
-        budget.step(length);
-        return array(Array.from({ length }, (_, i) => from + i), expr);
-      }
-      if ((expr.fn === 'sum' || expr.fn === 'len' || expr.fn === 'mean') && expr.args.length === 1) {
-        const all = items(value(expr.args[0]!), expr.args[0]!);
-        budget.step(all.length);
-        if (expr.fn === 'len') return all.length;
-        const xs = numbers({ items: all }, expr.args[0]!);
-        if (expr.fn === 'mean' && !xs.length) throw new EvalError({ kind: 'error', message: 'mean of an empty array', span: expr.span });
-        let total = 0;
-        for (const x of xs) total += x;
-        return finite(expr.fn === 'mean' ? total / xs.length : total, expr);
-      }
-      if ((expr.fn === 'min' || expr.fn === 'max') && expr.args.length === 1) {
-        const only = value(expr.args[0]!);
-        if (typeof only !== 'number' && isArray(only)) {
-          const xs = numbers(only, expr.args[0]!);
-          budget.step(xs.length);
-          if (!xs.length) throw new EvalError({ kind: 'error', message: `${expr.fn} of an empty array`, span: expr.span });
-          return expr.fn === 'min' ? Math.min(...xs) : Math.max(...xs);
-        }
-        return num(only, expr.args[0]!);
-      }
-      const b = builtin(expr.fn);
-      if (!b) {
-        // A call to a function whose definition has an error (#275) carries that error.
-        if (lookup(expr.fn)?.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.fn}`, span: expr.span });
-        throw new EvalError({ kind: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
-      }
-      const args = expr.args.map(ev);
-      const r = b.fn(args);
-      if (typeof r === 'string') throw new EvalError({ kind: 'error', message: r, span: expr.span });
-      return finite(r, expr);
-    }
-    case 'block': {
-      const defs = new Map<string, Expr>();
-      // A duplicate local is a parse error; keep the first, as parse() reports the second.
-      for (const d of expr.defs) if (!defs.has(d.name)) defs.set(d.name, d.expr);
-      return evalExpr(expr.result, lookup, budget, { defs, values: new Map(), ...(frame ? { parent: frame } : {}) });
-    }
-    case 'record': {
-      const fields = new Map<string, Cell>();
-      for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
-      return { cell: name => fields.get(name), names: () => [...fields.keys()] };
-    }
-    case 'skip': return SKIPPED;
-    case 'index': {
-      // Indexes run from 0 (#406); anything else is an error value at the index.
-      const list = items(value(expr.of), expr.of);
-      const i = ev(expr.index);
-      if (!Number.isInteger(i)) throw new EvalError({ kind: 'error', message: `an index must be a whole number, got ${i}`, span: expr.index.span });
-      if (i < 0 || i >= list.length)
-        throw new EvalError({ kind: 'error', message: list.length ? `index ${i} is outside the array: it has ${list.length} element${list.length === 1 ? '' : 's'}, indexes 0 to ${list.length - 1}` : `index ${i} is outside the array: it is empty`, span: expr.index.span });
-      return list[i]!;
-    }
-    case 'arrayRef': {
-      // A document array is evaluated in document scope, never in the frame of the code reading it.
-      if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
-      let v = budget.documentArrays.get(expr.name);
-      if (v === undefined) budget.documentArrays.set(expr.name, v = evalExpr(expr.cell.expr, lookup, budget));
-      return v;
-    }
-    case 'array': {
-      // Elements are numbers or records (#507); a record's fields stay lazy.
-      budget.step(expr.items.length);
-      return array(expr.items.map(value), expr);
-    }
-    case 'for': {
-      // Each element binds the name in a frame of its own; the filter and the body see it (#376).
-      const source = items(value(expr.source), expr.source);
-      const out: Value[] = [];
-      const defs = new Map<string, Expr>([[expr.name, expr.source]]);
-      for (const item of source) {
-        budget.step();
-        const each: Frame = { defs, values: new Map([[expr.name, item]]), ...(frame ? { parent: frame } : {}) };
-        if (expr.filter && num(evalExpr(expr.filter, lookup, budget, each), expr.filter) === 0) continue;
-        const v = evalExpr(expr.body, lookup, budget, each);
-        // An element is a number, a record (#507) or an array (CALC-NESTED milestone 4c).
-        if (v !== SKIPPED) out.push(v);
-      }
-      return array(out, expr);
-    }
-    // In a function of its own, so its locals don't enlarge every evalNode frame (deep chains, #224).
-    case 'loop': return evalLoop(expr, lookup, budget, frame);
-    case 'with': {
-      // Each side is evaluated only when a field it supplies is read, like every other part of a
-      // record (#323). The derived record shares the base's cells, so an unchanged field is
-      // evaluated at most once.
-      const side = (x: Expr): (() => RecordValue) => {
-        let v: RecordValue | undefined;
-        return () => {
-          if (v) return v;
-          let r: Value;
-          try { r = evalExpr(x, lookup, budget, frame); }
-          catch (e) { throw inFrame(e, frame); }
-          if (typeof r !== 'object' || isArray(r)) throw new EvalError({ kind: 'error', message: 'this is not a record', span: x.span });
-          return (v = r);
-        };
-      };
-      const base = side(expr.base), rec = side(expr.rec);
-      const names = expr.names ? new Set(expr.names) : undefined;
-      return {
-        cell: name => (names ? (names.has(name) ? rec().cell(name) : base().cell(name)) : rec().cell(name) ?? base().cell(name)),
-        // The fields are known from the types unless the base is an open parameter: then ask the base.
-        names: () => {
-          if (expr.all) return [...expr.all];
-          const all = base().names();
-          for (const n of names ?? rec().names()) if (!all.includes(n)) all.push(n);
-          return all;
-        },
-      };
-    }
-    case 'field': {
-      const of = value(expr.of);
-      const field = typeof of !== 'object' || isArray(of) ? undefined : of.cell(expr.name);
-      if (!field) throw new EvalError({ kind: 'error', message: typeof of !== 'object' ? `this is a ${typeof of}, not a record, so it has no field "${expr.name}"` : isArray(of) ? `this is an array, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
-      return force(field, lookup, budget);
-    }
+type Node<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
+
+function evalRef(expr: Node<'ref'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  for (let f = frame; f; f = f.parent) {
+    const def = f.defs.get(expr.name);
+    if (!def) continue;
+    let v = f.values.get(expr.name);
+    // A local's expression sees its own block's earlier locals; parse() rejects later and self references.
+    // A parameter's argument is the caller's expression, so it is evaluated where the call was written.
+    if (v === undefined) f.values.set(expr.name, v = evalExpr(def, lookup, budget, f.call ? f.call.caller : f));
+    return v;
   }
+  const value = constant(expr.name);
+  const r = lookup(expr.name) ?? (value === undefined ? undefined : { kind: 'value' as const, value });
+  if (!r) throw new EvalError({ kind: 'error', message: `unknown name "${expr.name}"`, span: expr.span });
+  if (r.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
+  // The parser reads a record name through its fields; only a hand-built tree gets here.
+  if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${expr.name}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
+  if (r.kind === 'array') return fromInput(r.items, expr, budget);
+  return r.value;
+}
+
+function evalIf(expr: Node<'if'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  for (let i = 0; i < expr.args.length - 1; i += 2) {
+    if (num(evalExpr(expr.args[i]!, lookup, budget, frame), expr.args[i]!) !== 0) return evalExpr(expr.args[i + 1]!, lookup, budget, frame);
+  }
+  return evalExpr(expr.args[expr.args.length - 1]!, lookup, budget, frame);
+}
+
+/** `==`, `!=` and `in`, which also take strings, records and arrays. */
+function compare(expr: Node<'bin'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): number {
+  // Records compare structurally (#327); the type checker makes both sides the same type.
+  if (expr.op === '==' || expr.op === '!=') {
+    const l = evalExpr(expr.left, lookup, budget, frame), r = evalExpr(expr.right, lookup, budget, frame);
+    if (typeof l === 'number' && typeof r === 'number') return binary(expr, l, r);
+    const same = equal(l, r, expr, lookup, budget);
+    return Number(expr.op === '==' ? same : !same);
+  }
+  // Membership (#423) is `==` against each element in turn, through the same comparison: the
+  // left side first, then the array; each element compared costs a step, and the first match
+  // ends it. An error in the left side, the array, or an element compared before a match is the result.
+  const l = evalExpr(expr.left, lookup, budget, frame);
+  for (const x of items(evalExpr(expr.right, lookup, budget, frame), expr.right)) {
+    budget.step();
+    if (typeof l === 'number' && typeof x === 'number' ? l === x : equal(l, x, expr, lookup, budget)) return 1;
+  }
+  return 0;
+}
+
+/** A call that is not to a user function: a built-in, or a name that is not a function. */
+function builtinCall(expr: Node<'call'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  // Arrays (#376): range makes one; sum, len, mean, and min/max of one argument, read one.
+  if (expr.fn === 'range' && expr.args.length === 2) {
+    const from = num(evalExpr(expr.args[0]!, lookup, budget, frame), expr.args[0]!), to = num(evalExpr(expr.args[1]!, lookup, budget, frame), expr.args[1]!);
+    if (!Number.isInteger(from) || !Number.isInteger(to)) throw new EvalError({ kind: 'error', message: `range needs whole numbers, got ${from} and ${to}`, span: expr.span });
+    const length = Math.max(0, to - from + 1);
+    if (length > MAX_ARRAY_LENGTH) throw new EvalError({ kind: 'error', message: `range(${from}, ${to}) would have ${length} elements (limit ${MAX_ARRAY_LENGTH})`, span: expr.span });
+    budget.step(length);
+    return array(Array.from({ length }, (_, i) => from + i), expr);
+  }
+  if ((expr.fn === 'sum' || expr.fn === 'len' || expr.fn === 'mean') && expr.args.length === 1) {
+    const all = items(evalExpr(expr.args[0]!, lookup, budget, frame), expr.args[0]!);
+    budget.step(all.length);
+    if (expr.fn === 'len') return all.length;
+    const xs = numbers({ items: all }, expr.args[0]!);
+    if (expr.fn === 'mean' && !xs.length) throw new EvalError({ kind: 'error', message: 'mean of an empty array', span: expr.span });
+    let total = 0;
+    for (const x of xs) total += x;
+    return finite(expr.fn === 'mean' ? total / xs.length : total, expr);
+  }
+  if ((expr.fn === 'min' || expr.fn === 'max') && expr.args.length === 1) {
+    const only = evalExpr(expr.args[0]!, lookup, budget, frame);
+    if (typeof only !== 'number' && isArray(only)) {
+      const xs = numbers(only, expr.args[0]!);
+      budget.step(xs.length);
+      if (!xs.length) throw new EvalError({ kind: 'error', message: `${expr.fn} of an empty array`, span: expr.span });
+      return expr.fn === 'min' ? Math.min(...xs) : Math.max(...xs);
+    }
+    return num(only, expr.args[0]!);
+  }
+  const b = builtin(expr.fn);
+  if (!b) {
+    // A call to a function whose definition has an error (#275) carries that error.
+    if (lookup(expr.fn)?.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.fn}`, span: expr.span });
+    throw new EvalError({ kind: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
+  }
+  const args: number[] = [];
+  for (const e of expr.args) args.push(num(evalExpr(e, lookup, budget, frame), e));
+  const r = b.fn(args);
+  if (typeof r === 'string') throw new EvalError({ kind: 'error', message: r, span: expr.span });
+  return finite(r, expr);
+}
+
+function blockDefs(expr: Node<'block'>): Map<string, Expr> {
+  const defs = new Map<string, Expr>();
+  for (const d of expr.defs) if (!defs.has(d.name)) defs.set(d.name, d.expr);
+  return defs;
+}
+
+function recordOf(expr: Node<'record'>, frame: Frame | undefined): RecordValue {
+  const fields = new Map<string, Cell>();
+  for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
+  return { cell: name => fields.get(name), names: () => [...fields.keys()] };
+}
+
+function evalIndex(expr: Node<'index'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  // Indexes run from 0 (#406); anything else is an error value at the index.
+  const list = items(evalExpr(expr.of, lookup, budget, frame), expr.of);
+  const i = num(evalExpr(expr.index, lookup, budget, frame), expr.index);
+  if (!Number.isInteger(i)) throw new EvalError({ kind: 'error', message: `an index must be a whole number, got ${i}`, span: expr.index.span });
+  if (i < 0 || i >= list.length)
+    throw new EvalError({ kind: 'error', message: list.length ? `index ${i} is outside the array: it has ${list.length} element${list.length === 1 ? '' : 's'}, indexes 0 to ${list.length - 1}` : `index ${i} is outside the array: it is empty`, span: expr.index.span });
+  return list[i]!;
+}
+
+function evalArray(expr: Node<'array'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  // Elements are numbers or records (#507); a record's fields stay lazy.
+  budget.step(expr.items.length);
+  const out: Value[] = [];
+  for (const item of expr.items) out.push(evalExpr(item, lookup, budget, frame));
+  return array(out, expr);
+}
+
+function evalFor(expr: Node<'for'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  // Each element binds the name in a frame of its own; the filter and the body see it (#376).
+  const source = items(evalExpr(expr.source, lookup, budget, frame), expr.source);
+  const out: Value[] = [];
+  const defs = new Map<string, Expr>([[expr.name, expr.source]]);
+  for (const item of source) {
+    budget.step();
+    const each: Frame = { defs, values: new Map([[expr.name, item]]), ...(frame ? { parent: frame } : {}) };
+    if (expr.filter && num(evalExpr(expr.filter, lookup, budget, each), expr.filter) === 0) continue;
+    const v = evalExpr(expr.body, lookup, budget, each);
+    // An element is a number, a record (#507) or an array (CALC-NESTED milestone 4c).
+    if (v !== SKIPPED) out.push(v);
+  }
+  return array(out, expr);
+}
+
+function evalWith(expr: Node<'with'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  // Each side is evaluated only when a field it supplies is read, like every other part of a
+  // record (#323). The derived record shares the base's cells, so an unchanged field is
+  // evaluated at most once.
+  const side = (x: Expr): (() => RecordValue) => {
+    let v: RecordValue | undefined;
+    return () => {
+      if (v) return v;
+      let r: Value;
+      try { r = evalExpr(x, lookup, budget, frame); }
+      catch (e) { throw inFrame(e, frame); }
+      if (typeof r !== 'object' || isArray(r)) throw new EvalError({ kind: 'error', message: 'this is not a record', span: x.span });
+      return (v = r);
+    };
+  };
+  const base = side(expr.base), rec = side(expr.rec);
+  const names = expr.names ? new Set(expr.names) : undefined;
+  return {
+    cell: name => (names ? (names.has(name) ? rec().cell(name) : base().cell(name)) : rec().cell(name) ?? base().cell(name)),
+    // The fields are known from the types unless the base is an open parameter: then ask the base.
+    names: () => {
+      if (expr.all) return [...expr.all];
+      const all = base().names();
+      for (const n of names ?? rec().names()) if (!all.includes(n)) all.push(n);
+      return all;
+    },
+  };
+}
+
+function evalField(expr: Node<'field'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  const of = evalExpr(expr.of, lookup, budget, frame);
+  const field = typeof of !== 'object' || isArray(of) ? undefined : of.cell(expr.name);
+  if (!field) throw new EvalError({ kind: 'error', message: typeof of !== 'object' ? `this is a ${typeof of}, not a record, so it has no field "${expr.name}"` : isArray(of) ? `this is an array, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
+  return force(field, lookup, budget);
 }
 
 const within = (span: Span | undefined, outer: Span): boolean =>
@@ -526,6 +582,7 @@ export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEF
 
 /** Evaluate a scalar binding. Strings remain opaque text and are never coerced to numbers. */
 export function evaluateDisplay(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps)): DisplayResult {
+  const depth = budget.nesting();
   try {
     // A tight budget, a nesting limit the source might reach (#275), or a failed name: evaluate the original.
     if (expr.source && (budget.remaining() < (expr.sourceCost ?? Infinity) || budget.room() < (expr.sourceDepth ?? 0) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
@@ -534,8 +591,7 @@ export function evaluateDisplay(expr: Expr, lookup: Lookup, budget = new Budget(
     if (typeof value !== 'number') return { kind: 'error', message: 'the result is a record; use one of its fields', span: expr.span };
     return { kind: 'value', value };
   } catch (e) {
-    if (e instanceof EvalError) return e.result;
-    throw e;
+    return calcError(e, budget, depth).result;
   }
 }
 
@@ -546,6 +602,7 @@ export function evaluateDisplay(expr: Expr, lookup: Lookup, budget = new Budget(
  * (or of whatever its first element is).
  */
 export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps), name = 'the array', element: boolean | 'record' | 'array' | 'string' = false): ArrayResult | Extract<Result, { kind: 'error' }> {
+  const depth = budget.nesting();
   try {
     const value = evalExpr(expr, lookup, budget);
     if (!isArray(value)) return { kind: 'error', message: 'this is not an array', span: expr.span };
@@ -563,8 +620,7 @@ export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DE
     if (kind === 'array') return Object.freeze({ kind: 'array' as const, element: 'array' as const, items: Object.freeze(items as HostArray[]) });
     return Object.freeze({ kind: 'array' as const, element: 'record' as const, items: Object.freeze(items as HostRecord[]) });
   } catch (e) {
-    if (e instanceof EvalError) return e.result;
-    throw e;
+    return calcError(e, budget, depth).result;
   }
 }
 
@@ -620,6 +676,7 @@ function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: 
 
 /** @internal Materialize a checked record once. All output fields must succeed before a write. */
 export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit?: InputValue, guard?: { condition: Expr; message: string }): ReadonlyMap<string, InputValue> | string {
+  const depth = budget.nesting();
   try {
     let frame: Frame | undefined;
     if (edit !== undefined) {
@@ -635,9 +692,7 @@ export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit
     // checkApply has already checked the shape. Never use a field as a property on a mutable object.
     return new Map(Object.entries(result) as [string, InputValue][]);
   } catch (e) {
-    if (e instanceof EvalError) return e.result.message;
-    if (e instanceof RangeError) return 'the calculation is nested too deeply';
-    throw e;
+    return calcError(e, budget, depth).result.message;
   }
 }
 
@@ -886,9 +941,10 @@ export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every 
   const rows: Value[] = [];
   const placeholder: Expr = { kind: 'num', value: 0, span: (p.from ?? p.rows ?? p.next)!.span };
   const frameOf = (row: Value): Frame => ({ defs: new Map([[p.name, placeholder]]), values: new Map([[p.name, row]]) });
+  const depth = budget.nesting();
   const failure = (part: 'from' | 'next' | 'rows' | 'until', row: number, e: unknown): RowsEnd => {
-    if (!(e instanceof EvalError)) throw e;
-    return { kind: 'error', part, row, message: e.result.message, ...(e.result.span ? { span: e.result.span } : {}) };
+    const { result } = calcError(e, budget, depth);
+    return { kind: 'error', part, row, message: result.message, ...(result.span ? { span: result.span } : {}) };
   };
   const limit = Math.max(0, Math.floor(max));
   let end: RowsEnd = { kind: 'max' };
@@ -974,10 +1030,7 @@ export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every 
         }
         return { kind: 'value', value: num(value, cell) };
       }
-      catch (e) {
-        if (e instanceof EvalError) return e.result;
-        throw e;
-      }
+      catch (e) { return calcError(e, budget, depth).result; }
     });
   });
   return { count: rows.length, shown, cells, end };

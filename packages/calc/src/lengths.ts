@@ -1,5 +1,6 @@
 import type { InputConstraint } from './input-constraints.js';
 import { constant, MAX_ARRAY_LENGTH } from './builtins.js';
+import { isStackOverflow } from './evaluate.js';
 import { MAX_ARRAY_INPUT_LENGTH, type Diagnostic, type Expr, type Shape, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 /**
@@ -61,6 +62,14 @@ const EMPTY: Deps = new Set();
 const MAX_DEPTH = 64;
 /** Document names analysed one inside another (each in document scope) before the chain is cut. */
 const MAX_DOC_DEPTH = 100;
+/**
+ * Expressions analysed one inside another, however they are reached, before the innermost is
+ * unknown. `depth` in a context starts again where a document name or a lazy value (a record field,
+ * a block local, an argument) is analysed, so a chain of those, each read by the next, nested without
+ * a bound: the fields of 630 record arrays, each made from the one before, overflowed the JS stack.
+ * Documents stay far below this (the examples reach 14), and the stack holds four times as many.
+ */
+const MAX_LIVE = 256;
 /** Arithmetic past this could overflow to a non-finite number, an evaluation error. */
 const SAFE_MAGNITUDE = 1e300;
 
@@ -98,6 +107,18 @@ const lenText = (l: Len): string => l.min === l.max
   : `${l.min} to ${l.max} elements`;
 const rangeText = (lo: number, hi: number): string => (lo === hi ? `${lo}` : `${lo} to ${hi}`);
 
+/** Unions of record fields being read one inside another (a chain of `if`s between records); past MAX_LIVE the innermost is unknown. */
+let unions = 0;
+function fieldUnion(x: Lazy, y: Lazy): Lazy {
+  return {
+    force: guards => {
+      if (unions >= MAX_LIVE) return undefined;
+      unions++;
+      try { return hull(x.force(guards), y.force(guards), false); } finally { unions--; }
+    },
+  };
+}
+
 /** The union of two values; `exact` only when the caller knows both ends are reached. */
 function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps = EMPTY): AV | undefined {
   if (!a || !b) return undefined;
@@ -123,7 +144,7 @@ function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps =
     for (const [name, x] of a.fields) {
       const y = b.fields.get(name);
       if (!y) return undefined;
-      fields.set(name, { force: guards => hull(x.force(guards), y.force(guards), false) });
+      fields.set(name, fieldUnion(x, y));
     }
     return { k: 'rec', fields, safe: a.safe && b.safe };
   }
@@ -186,6 +207,8 @@ export class LengthAnalysis {
   readonly diagnostics: Diagnostic[] = [];
   private visits = 0;
   private docDepth = 0;
+  /** Calls of `av` in progress. */
+  private live = 0;
   private readonly budget: number;
   private readonly check: boolean;
   private readonly memo = new Map<string, AV | undefined | null>();
@@ -259,7 +282,12 @@ export class LengthAnalysis {
   }
 
   av(e: Expr, cx: Cx): AV | undefined {
-    if (cx.depth > MAX_DEPTH || ++this.visits > this.budget) return undefined;
+    if (cx.depth > MAX_DEPTH || ++this.visits > this.budget || this.live >= MAX_LIVE) return undefined;
+    this.live++;
+    try { return this.analyse(e, cx); } finally { this.live--; }
+  }
+
+  private analyse(e: Expr, cx: Cx): AV | undefined {
     const deeper = { ...cx, depth: cx.depth + 1 };
     switch (e.kind) {
       case 'num': return point(e.value);
@@ -680,6 +708,19 @@ export function programWorld(program: Program): World {
   };
 }
 
+/**
+ * Last resort: MAX_LIVE keeps the analysis within the stack, but a host can call from deep in its
+ * own. An analysis that runs out of stack knows nothing more, and never throws for it.
+ */
+function unlessOverflow<T>(run: () => T, otherwise: () => T): T {
+  try { return run(); }
+  catch (e) {
+    if (!isStackOverflow(e)) throw e;
+    unions = 0;
+    return otherwise();
+  }
+}
+
 const analyses = new WeakMap<Program, LengthAnalysis>();
 /** One shared analysis per program, for `lengthOf` questions about its names. */
 function analysisOf(program: Program): LengthAnalysis {
@@ -691,7 +732,8 @@ function analysisOf(program: Program): LengthAnalysis {
 /** The lengths a document array name can have (an array name, a record's array field such as `b.rates`, or an array input). */
 export function lengthOf(program: Program, name: string): LengthRange | undefined {
   if (program.names.get(name)?.kind !== 'array' || program.broken.has(name)) return undefined;
-  return analysisOf(program).lengthOfName(name);
+  // The shared analysis is left half done by an overflow: the next question starts a new one.
+  return unlessOverflow(() => analysisOf(program).lengthOfName(name), () => { analyses.delete(program); return undefined; });
 }
 
 /**
@@ -700,7 +742,7 @@ export function lengthOf(program: Program, name: string): LengthRange | undefine
  * about a limit, so a length that comes from one has no bound here.
  */
 export function possibleLength(program: Program, e: Expr): LengthRange | undefined {
-  const r = new LengthAnalysis(programWorld(program)).lengthAndSource(e);
+  const r = unlessOverflow(() => new LengthAnalysis(programWorld(program)).lengthAndSource(e), () => undefined);
   return r && !r.loose ? r.range : undefined;
 }
 
@@ -709,19 +751,21 @@ export function checkLengths(program: Program, budget = 200_000): Diagnostic[] {
   if (!program.definitions.some(d => d.kind === 'value' && hasIndex(d.expr)) && ![...(program.arrays?.values() ?? [])].some(hasIndex)
     && ![...(program.functions?.values() ?? [])].some(f => hasIndex(f.body))) return [];
   const a = new LengthAnalysis(programWorld(program), { budget, check: true });
-  for (const fn of program.functions?.values() ?? []) if (hasIndex(fn.body)) a.analyseFunction(fn);
-  // In document order, so each name's analysis finds the names it reads already done.
-  for (const [name, info] of program.names) if (info.kind === 'array' || info.kind === 'value') a.doc(name);
-  for (const d of program.definitions) if (d.kind === 'value') a.doc(d.name);
-  return a.diagnostics;
+  // The problems found before running out of stack stand: each is about one index.
+  return unlessOverflow(() => {
+    for (const fn of program.functions?.values() ?? []) if (hasIndex(fn.body)) a.analyseFunction(fn);
+    // In document order, so each name's analysis finds the names it reads already done.
+    for (const [name, info] of program.names) if (info.kind === 'array' || info.kind === 'value') a.doc(name);
+    for (const d of program.definitions) if (d.kind === 'value') a.doc(d.name);
+    return a.diagnostics;
+  }, () => a.diagnostics);
 }
 
 /** Index checks over one expression in document scope, such as an assertion's (#553), with the same wording as `checkLengths`. */
 export function checkIndexes(program: Program, e: Expr, budget = 200_000): Diagnostic[] {
   if (!hasIndex(e)) return [];
   const a = new LengthAnalysis(programWorld(program), { budget, check: true });
-  a.lengthAndSource(e);
-  return a.diagnostics;
+  return unlessOverflow(() => { a.lengthAndSource(e); return a.diagnostics; }, () => a.diagnostics);
 }
 
 /** Whether an expression (or a function it calls) indexes an array: only then are there checks to make. */

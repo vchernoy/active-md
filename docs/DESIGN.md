@@ -2293,3 +2293,12 @@ editors to 64 per document to bound repeated copies of a 4096-byte input.
 ## Further design work
 
 See [Strings and structured data](CALC-STRINGS.md) for proposals and related open decisions.
+
+### String diagnostics (#595)
+
+A raw closing bracket inside a quoted condition can end a Markdown directive label.
+The renderer flags the common malformed paragraph opener `:::when[r == "a]b"]`.
+Define `ok = r == "a]b"` in Calc and write `:::when[ok]`. This authoring hint
+cannot enforce visibility or access control. Repeated direct output overflows
+produce one positioned diagnostic while each excess output remains bounded.
+A failed constant string comparison can show two quoted, truncated operands.

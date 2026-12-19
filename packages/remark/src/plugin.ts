@@ -133,7 +133,12 @@ export function remarkActive(options: ActiveOptions = {}) {
     // Keep invalid selection defaults invalid on mount even when no control was rendered.
     const selections = [...bindings.keys()].filter(name => program.names.get(name)?.kind === 'array');
     file.data.active = { blocks, program, ...(selections.length ? { selections } : {}) };
+    let textLimitReported = false;
     const report = (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => {
+      if (d.message === STRING_OUTPUT_LIMIT) {
+        if (textLimitReported) return;
+        textLimitReported = true;
+      }
       const m = file.message(d.message, place ? { place } : undefined);
       m.source = 'active-md';
       m.ruleId = d.severity;

@@ -1,10 +1,10 @@
 import { inputMembers, sameInput, writeFields } from './record-input.js';
 import { constant } from './builtins.js';
-import { Budget, canonicalStructuredInput, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, formatDomain, withArrays, type RowsResult } from './evaluate.js';
+import { Budget, canonicalStructuredInput, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateDisplay, evaluateExpr, evaluateRows, evaluationProgram, formatDomain, withArrays, type RowsResult } from './evaluate.js';
 import { parseExpression, parseRowExpression } from './parser.js';
 import { lengthOf, possibleLength, type LengthRange } from './lengths.js';
 import { arrayTypeName, fieldList, isArrayType, sameArray, sameShape } from './records.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type Expr, type HostArray, type InputRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type Expr, type InputArray, type InputRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type DisplayResult, type Shape } from './types.js';
 
 /** A numeric precondition evaluated before an action. Zero returns the supplied plain text. */
 export interface ApplyGuard {
@@ -70,14 +70,17 @@ export type Session = {
   subscribe(listener: (changed: ReadonlySet<string>) => void): () => void;
   /** Compile a binding expression. Scoped constants shadow program names in this expression only. */
   compile(text: string, id?: string, constants?: ReadonlyMap<string, number>): CompiledExpression;
+  /** Compile a scalar for plain-text display. Numeric-only sinks use compile. */
+  compileDisplay(text: string, id?: string, constants?: ReadonlyMap<string, number>): CompiledDisplayExpression;
   /**
    * Compile a row generator (#365): `from` gives the first row (a number or a record), `next` the
-   * row after `row`, `until` the stop condition over `row`, and `cells` the numbers read from each
+   * row after `row`, `until` the stop condition over `row`, and `cells` the scalars read from each
    * shown row. Inside `next`, `until` and `cells`, `row` is the current row; it shadows a document
    * name `row`, and block locals shadow it. `from` can't read it. With `rows` (#517) instead of
    * `next`, the rows are the elements of that array, after `from` when it is given; `rows` can't
    * read `row` either.
    */
+  compileRows(spec: RowsSpec & { displayColumns: number }): CompiledRows<DisplayResult>;
   compileRows(spec: RowsSpec): CompiledRows;
 };
 
@@ -87,7 +90,9 @@ export type RowsSpec = { until?: string; cells: readonly string[] }
 /** Which expression of a generator a problem is in: `from`, `next`, `rows`, `until`, or a cell by its index. */
 export type RowsPart = 'from' | 'next' | 'rows' | 'until' | number;
 
-export type CompiledRows = {
+export type CompiledRows<T extends DisplayResult = Result> = {
+  /** Indices of string cells among the first displayColumns cells. Other cells must be numeric. */
+  readonly stringColumns?: ReadonlySet<number>;
   /** Every document name the generator can read. */
   readonly deps: ReadonlySet<string>;
   /** Compile problems, at most one per expression, in the order from, next or rows, until, cells. */
@@ -97,7 +102,7 @@ export type CompiledRows = {
    * rows `every` shows (every Nth, and always the last). One step budget covers the whole chain.
    * A problem in `from`, `next` or `until` ends it with that error; one in a cell is that cell's error.
    */
-  evaluate(max: number, every?: number): RowsResult;
+  evaluate(max: number, every?: number): RowsResult<T>;
   /**
    * The smallest and largest number of elements `rows` can have over every input in its declared range
    * (CALC-NESTED "Lengths", the part `rows=` needs), or undefined when there is no `rows`, it has a
@@ -120,8 +125,16 @@ export type CompiledExpression = {
   evaluate(): Result;
 };
 
-const same = (a: Result | undefined, b: Result | undefined): boolean =>
-  a?.kind === b?.kind && (a?.kind === 'value' ? Object.is(a.value, (b as typeof a).value) : a?.kind !== 'error' || a.message === (b as typeof a).message);
+export type CompiledDisplayExpression = Omit<CompiledExpression, 'evaluate'> & {
+  readonly string?: true;
+  evaluate(): DisplayResult;
+};
+
+function same(a: DisplayResult | undefined, b: DisplayResult | undefined): boolean {
+  if (!a || !b) return a === b;
+  if (a.kind === 'error') return b.kind === 'error' && a.message === b.message;
+  return a.kind === b.kind && Object.is(a.value, b.value);
+}
 
 /** A live evaluation of a program: inputs can change, and only affected names are recomputed. */
 export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS): Session {
@@ -130,7 +143,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   const values = new Map<string, number>(program.inputs.map(i => [i.name, i.default]));
   // Array inputs (#86) hold canonical frozen arrays; they are read through `read`, never through `results`.
   const arrayInputs = new Map((program.arrayInputs ?? []).map(i => [i.name, i] as const));
-  const arrays = new Map<string, HostArray>((program.arrayInputs ?? []).map(i => [i.name, i.default]));
+  const arrays = new Map<string, InputArray>((program.arrayInputs ?? []).map(i => [i.name, i.default]));
   const recordInputs = new Map((program.recordInputs ?? []).map(i => [i.name, i] as const));
   const recordValues = new Map<string, InputRecord>();
   const fields = new Map<string, number>();
@@ -230,7 +243,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     if (changed.size) for (const l of [...listeners]) l(changed);
   };
 
-  const lookup = (name: string): Result | undefined => {
+  const lookup = (name: string): DisplayResult | undefined => {
     const value = !program.names.has(name) ? constant(name) : undefined;
     return results.get(name) ?? (value === undefined ? undefined : { kind: 'value', value });
   };
@@ -241,7 +254,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   // An array name (#406) is evaluated when asked for, with the session's limits, against the current values.
   const arrayResult = (name: string): NameResult | undefined => {
     const expr = program.arrays?.get(name);
-    if (expr) return evaluateArray(expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5), name, program.rowShapes?.has(name) ? 'record' : program.nestedArrays?.has(name) ? 'array' : false);
+    if (expr) return evaluateArray(expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5), name, program.rowShapes?.has(name) ? 'record' : program.nestedArrays?.has(name) ? 'array' : program.stringArrays?.has(name) ? 'string' : false);
     // An array name with an error reads as that error.
     const broken = program.names.get(name)?.kind === 'array' ? program.broken.get(name) : undefined;
     return broken ? { kind: 'error', message: broken.message, ...(broken.span ? { span: broken.span } : {}) } : undefined;
@@ -407,81 +420,104 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     },
     lengthOf: name => lengthOf(prepared, name),
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    compile(text, id, constants) {
-      const c = parseExpression(program, text, id, limits, constants);
-      const original = c.expr?.source ?? c.expr;
-      // When the budget can't cover the program's cost bound, the session runs the unsimplified graph
-      // (#275), where no name is folded, so even a reference to `Single = 1` would never be proven a
-      // constant. Fold against the prepared graph instead: the guards below check that every name the
-      // expression reads has a successful result in this session, so a name the budget broke still fails.
-      const folded = c.expr && c.expr.kind !== 'num' && program !== prepared ? parseExpression(prepared, text, id, limits, constants).expr : c.expr;
-      return {
-        deps: c.deps,
-        sourceDeps: c.sourceDeps,
-        // A constant only if the source fits the host's step and nesting limits (#275) and reads no failed name.
-        ...(folded?.kind === 'num' && (folded.sourceCost ?? 1) <= limits.maxSteps && (folded.sourceDepth ?? 0) <= limits.maxDepth * 5
-          && !folded.guards?.some(name => lookup(name)?.kind === 'error') ? { constant: folded.value } : {}),
-        diagnostics: c.diagnostics,
-        evaluate: () => c.expr
-          // A bare name shows that name's own result, including its error message.
-          ? original?.kind === 'ref' ? lookup(original.name) ?? { kind: 'error', message: `unknown name "${original.name}"` }
-          : evaluateExpr(c.expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5))
-          : { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) },
-      };
-    },
-    compileRows(spec) {
-      const problems: { part: RowsPart; diagnostic: Diagnostic }[] = [];
-      const deps = new Set<string>();
-      const take = (part: RowsPart, c: { deps: ReadonlySet<string>; diagnostics: readonly Diagnostic[] }) => {
-        for (const d of c.deps) deps.add(d);
-        if (c.diagnostics[0]) problems.push({ part, diagnostic: c.diagnostics[0] });
-      };
-      const unbound = (what: string) => ({ name: ROW, message: `"${ROW}" is the current row; ${what}, so it can't read ${ROW}` });
-      const from = spec.from === undefined ? undefined : parseRowExpression(program, spec.from, { id: 'from', limits, record: true, unbound: unbound('from gives the first row') });
-      if (from) take('from', from);
-      const list = spec.rows === undefined ? undefined : parseRowExpression(program, spec.rows, { id: 'rows', limits, array: true, unbound: unbound('rows gives the rows') });
-      if (list) take('rows', list);
-      // The current row's type: from's, or (rows= without from) the element type of rows.
-      const rowType = from && from.type !== 'unknown' ? from.type : list ? list.type : 'unknown';
-      const scope = { name: ROW, type: rowType };
-      const next = spec.next === undefined ? undefined : parseRowExpression(program, spec.next, { id: 'next', limits, record: true, scope });
-      if (next) take('next', next);
-      // next gives the row after row, and every element of rows is a row after from, so each must be the same type as from.
-      const after = next ?? list;
-      if (after?.expr && from?.expr && from.type !== 'unknown' && after.type !== 'unknown') {
-        const [part, what, gives] = next ? ['next' as const, 'next must give', 'it gives'] : ['rows' as const, 'every element of rows must be', 'its elements are'];
-        const message = typeof from.type === 'string'
-          ? typeof after.type === 'string' ? undefined : `${what} a number, like from; ${gives} records { ${fieldList(after.type)} }`.replace('it gives records', 'it gives a record')
-          : typeof after.type === 'string' ? `${what} a record { ${fieldList(from.type)} }, like from; ${gives} ${next ? 'a number' : 'numbers'}`
-          : (why => why && `${what} a record with the same fields as from: { ${fieldList(from.type as Shape)} } and { ${fieldList(after.type as Shape)} }; ${why}`)(sameShape(from.type, after.type));
-        if (message) problems.push({ part, diagnostic: { severity: 'error', message, span: after.expr.span } });
-      }
-      const until = spec.until === undefined ? undefined : parseRowExpression(program, spec.until, { id: 'until', limits, scope });
-      if (until) take('until', until);
-      const cells = spec.cells.map((text, i) => { const c = parseRowExpression(program, text, { id: 'value', limits, scope }); take(i, c); return c; });
-      problems.sort((a, b) => rank(a.part) - rank(b.part));
-      const chain = problems.find(p => typeof p.part === 'string');
-      return {
-        deps,
-        problems,
-        rowsLength() {
-          if (!list?.expr || spec.rows === undefined) return undefined;
-          // Analyse the prepared graph, where constants are folded, even when the session runs the source graph (#275).
-          const expr = program === prepared ? list.expr : parseRowExpression(prepared, spec.rows, { id: 'rows', limits, array: true }).expr;
-          return expr && possibleLength(prepared, expr);
-        },
-        evaluate(max, every = 1) {
-          const step = next?.expr ? { next: next.expr } : list?.expr ? { rows: list.expr } : undefined;
-          if (chain || (from && !from.expr) || !step || (!from && !list) || (until && !until.expr)) {
-            const d = chain?.diagnostic;
-            return { count: 0, shown: [], cells: [], end: { kind: 'error', part: (chain?.part ?? (next || !list ? (from ? 'next' : 'from') : 'rows')) as 'from' | 'next' | 'rows' | 'until', row: 0, message: d?.message ?? (!from && !list ? 'a generator needs from and next, or rows' : 'invalid expression'), ...(d ? { span: d.span } : {}) } };
-          }
-          return evaluateRows({ name: ROW, ...(from?.expr ? { from: from.expr } : {}), ...step, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
-            read, max, every, new Budget(limits.maxSteps, limits.maxDepth * 5));
-        },
-      };
-    },
+    compile: (text, id, constants) => compile(text, id, constants, false),
+    compileDisplay: (text, id, constants) => compile(text, id, constants, true),
+    compileRows,
   };
+
+  function compile(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, display: false): CompiledExpression;
+  function compile(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, display: true): CompiledDisplayExpression;
+  function compile(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, display: boolean): CompiledDisplayExpression {
+    const c = parseExpression(program, text, id, limits, constants, display);
+    const original = c.expr?.source ?? c.expr;
+    // When the budget can't cover the program's cost bound, the session runs the unsimplified graph
+    // (#275), where no name is folded, so even a reference to `Single = 1` would never be proven a
+    // constant. Fold against the prepared graph instead: the guards below check that every name the
+    // expression reads has a successful result in this session, so a name the budget broke still fails.
+    const folded = c.expr && c.expr.kind !== 'num' && program !== prepared ? parseExpression(prepared, text, id, limits, constants, display).expr : c.expr;
+    return {
+      ...(c.string ? { string: true } : {}),
+      deps: c.deps,
+      sourceDeps: c.sourceDeps,
+      // A constant only if the source fits the host's step and nesting limits (#275) and reads no failed name.
+      ...(folded?.kind === 'num' && (folded.sourceCost ?? 1) <= limits.maxSteps && (folded.sourceDepth ?? 0) <= limits.maxDepth * 5
+        && !folded.guards?.some(name => lookup(name)?.kind === 'error') ? { constant: folded.value } : {}),
+      diagnostics: c.diagnostics,
+      evaluate() {
+        if (!c.expr) return { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) };
+        // A bare name shows that name's own result, including its error message.
+        if (original?.kind === 'ref') {
+          const result = lookup(original.name);
+          if (!display && result?.kind === 'string') return { kind: 'error', message: 'this is a string, not a number', span: original.span };
+          return result ?? { kind: 'error', message: `unknown name "${original.name}"` };
+        }
+        return (display ? evaluateDisplay : evaluateExpr)(c.expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5));
+      },
+    };
+  }
+
+  function compileRows(spec: RowsSpec & { displayColumns: number }): CompiledRows<DisplayResult>;
+  function compileRows(spec: RowsSpec): CompiledRows;
+  function compileRows(spec: RowsSpec & { displayColumns?: number }): CompiledRows<DisplayResult> {
+    const problems: { part: RowsPart; diagnostic: Diagnostic }[] = [];
+    const deps = new Set<string>();
+    const take = (part: RowsPart, c: { deps: ReadonlySet<string>; diagnostics: readonly Diagnostic[] }) => {
+      for (const d of c.deps) deps.add(d);
+      if (c.diagnostics[0]) problems.push({ part, diagnostic: c.diagnostics[0] });
+    };
+    const unbound = (what: string) => ({ name: ROW, message: `"${ROW}" is the current row; ${what}, so it can't read ${ROW}` });
+    const from = spec.from === undefined ? undefined : parseRowExpression(program, spec.from, { id: 'from', limits, record: true, unbound: unbound('from gives the first row') });
+    if (from) take('from', from);
+    const list = spec.rows === undefined ? undefined : parseRowExpression(program, spec.rows, { id: 'rows', limits, array: true, unbound: unbound('rows gives the rows') });
+    if (list) take('rows', list);
+    // The current row's type: from's, or (rows= without from) the element type of rows.
+    const rowType = from && from.type !== 'unknown' ? from.type : list ? list.type : 'unknown';
+    const scope = { name: ROW, type: rowType };
+    const next = spec.next === undefined ? undefined : parseRowExpression(program, spec.next, { id: 'next', limits, record: true, scope });
+    if (next) take('next', next);
+    // next gives the row after row, and every element of rows is a row after from, so each must be the same type as from.
+    const after = next ?? list;
+    if (after?.expr && from?.expr && from.type !== 'unknown' && after.type !== 'unknown') {
+      const [part, what, gives] = next ? ['next' as const, 'next must give', 'it gives'] : ['rows' as const, 'every element of rows must be', 'its elements are'];
+      const message = typeof from.type === 'string'
+        ? typeof after.type === 'string' ? undefined : `${what} a number, like from; ${gives} records { ${fieldList(after.type)} }`.replace('it gives records', 'it gives a record')
+        : typeof after.type === 'string' ? `${what} a record { ${fieldList(from.type)} }, like from; ${gives} ${next ? 'a number' : 'numbers'}`
+        : (why => why && `${what} a record with the same fields as from: { ${fieldList(from.type as Shape)} } and { ${fieldList(after.type as Shape)} }; ${why}`)(sameShape(from.type, after.type));
+      if (message) problems.push({ part, diagnostic: { severity: 'error', message, span: after.expr.span } });
+    }
+    const until = spec.until === undefined ? undefined : parseRowExpression(program, spec.until, { id: 'until', limits, scope });
+    if (until) take('until', until);
+    const displayColumns = spec.displayColumns ?? 0;
+    const stringColumns = new Set<number>();
+    const cells = spec.cells.map((text, i) => {
+      const c = parseRowExpression(program, text, { id: 'value', limits, scope, display: i < displayColumns });
+      if (c.string) stringColumns.add(i);
+      take(i, c);
+      return c;
+    });
+    problems.sort((a, b) => rank(a.part) - rank(b.part));
+    const chain = problems.find(p => typeof p.part === 'string');
+    return {
+      deps,
+      ...(stringColumns.size ? { stringColumns } : {}),
+      problems,
+      rowsLength() {
+        if (!list?.expr || spec.rows === undefined) return undefined;
+        // Analyse the prepared graph, where constants are folded, even when the session runs the source graph (#275).
+        const expr = program === prepared ? list.expr : parseRowExpression(prepared, spec.rows, { id: 'rows', limits, array: true }).expr;
+        return expr && possibleLength(prepared, expr);
+      },
+      evaluate(max, every = 1) {
+        const step = next?.expr ? { next: next.expr } : list?.expr ? { rows: list.expr } : undefined;
+        if (chain || (from && !from.expr) || !step || (!from && !list) || (until && !until.expr)) {
+          const d = chain?.diagnostic;
+          return { count: 0, shown: [], cells: [], end: { kind: 'error', part: (chain?.part ?? (next || !list ? (from ? 'next' : 'from') : 'rows')) as 'from' | 'next' | 'rows' | 'until', row: 0, message: d?.message ?? (!from && !list ? 'a generator needs from and next, or rows' : 'invalid expression'), ...(d ? { span: d.span } : {}) } };
+        }
+        return evaluateRows({ name: ROW, displayColumns, ...(from?.expr ? { from: from.expr } : {}), ...step, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
+          read, max, every, new Budget(limits.maxSteps, limits.maxDepth * 5));
+      },
+    };
+  }
 }
 
 /**

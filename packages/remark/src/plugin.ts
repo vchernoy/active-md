@@ -2522,10 +2522,14 @@ export function remarkActive(options: ActiveOptions = {}) {
       const expr = labelSource(node, file).trim();
       const format = parseFormat(attrs.format ?? undefined);
       const compiled = session.compileDisplay(expr, 'value');
-      const after = /^[^\n]*/.exec(String(file.value).slice(node.position?.end.offset ?? Infinity))![0];
       // Markdown ends the label at a `]` inside a string literal, and reads no label after an unbalanced `[` (#595).
-      const cut = (compiled.diagnostics[0]?.message === 'unterminated string literal' && after.includes('"'))
-        || (!node.children.length && /^\[[^\]]*"[^\]]*\[/.test(after));
+      // Look ahead only when the label already failed, and no further than a literal can reach, so a long
+      // line of valid values is not rescanned once per value.
+      const unterminated = compiled.diagnostics[0]?.message === 'unterminated string literal';
+      const end = node.position?.end.offset;
+      const after = end !== undefined && (unterminated || !node.children.length)
+        ? /^[^\n]*/.exec(String(file.value).slice(end, end + 8192))![0] : '';
+      const cut = (unterminated && after.includes('"')) || (!node.children.length && /^\[[^\]]*"[^\]]*\[/.test(after));
       const problem = cut ? 'a [ or ] inside a string literal breaks the :value label; define the text as a named Calc value and use :value[name]'
         : compiled.string && attrs.format !== undefined ? 'format requires a number'
         : typeof format === 'string' ? format : compiled.diagnostics[0]?.message;

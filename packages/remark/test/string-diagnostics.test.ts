@@ -68,3 +68,9 @@ it('reports one over-limit document once across tables and values', () => {
   expect(messages).toMatchObject([{ line: 11, message: 'table "T2", column "A" (row 26): document exceeds 256 KiB of Calc text' }]);
   expect(html.match(/active-text-limit/g)!.length).toBeGreaterThan(40);
 });
+
+it('looks past a :value only when its label failed (#595)', () => {
+  // Many valid values on one line: none needs the look-ahead, whatever follows them.
+  const { messages } = renderActive('```calc\nx = 1\n```\n\n' + ':value[x] '.repeat(2000) + '"]" [ "\n');
+  expect(messages).toEqual([]);
+});

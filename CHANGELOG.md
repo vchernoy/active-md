@@ -19,6 +19,10 @@ All three packages share one version.
 - Calc: index checks. `xs[i]` whose index is outside every possible length is a positioned error ("xs[1] is always outside xs: the index is 1, and xs has 1 element (indexes 0 to 0)"; "xs[0.5] never reads an element: an index must be a whole number"; in a function, at the call: "in at(…): a[i] is always outside a: …"). One outside for some inputs in their declared ranges is a warning ("xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)"), given only when the index and the length don't depend on the same input and no condition above the index reads what it reads. `len(xs)` tests (`if len(xs) > 2 then xs[2] else 0`, also in `and`/`or` and `for` filters) narrow the length. At run time such an index is still an error value, as before. `xs[len(xs) - k]` is checked against the length alone, so it warns when `xs` can have fewer than `k` elements. `len` folds only where evaluation can't fail on the way (`len(rows[2].a)` past the end of `rows` stays the error) and never by cancelling floating-point arithmetic.
 - Upgrading: a document whose calc indexes past an array for some inputs now gets a render warning. If a control offers fewer values than the input's calc range, declare the narrower range (`input filing = 1 in 1..2`).
 
+**Fixed**
+
+- Calc: a long chain of `for` arrays, each built from the one before (`a1 = for x in a0 do x + 1` … `a1500`), no longer overflows the stack while the program is prepared: the chain is reported as nested too deeply, as a shorter one already was. A chain whose arrays each read the one before more than once (`[p[0] + 1, p[1]]`) is prepared in linear time; it took exponential time. Preparing a document no longer throws when folding a constant would overflow the stack in the evaluator (a long chain of `scan` arrays); the expression is left unfolded. Results are otherwise unchanged.
+
 ## 0.34.0
 
 **Presets and linked controls.** A reader can apply a preset, swap two scenarios or move a slider that adjusts another input. Upgrade Calc, the renderer and the runtime together and load the matching runtime stylesheet.

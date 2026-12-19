@@ -151,3 +151,16 @@ describe('assert: agrees with evaluation (property)', () => {
     }
   });
 });
+
+it('quotes both sides of a failed string comparison and bounds the preview by Unicode scalars', () => {
+  expect(messages('assert "a" == "b"')).toEqual([
+    { severity: 'error', message: 'assertion failed (the left side is "a", the right side is "b")', line: 1, column: 8 },
+  ]);
+  const left = 'a\n"\u202e', right = '🍐'.repeat(65);
+  expect(messages(`label = ${JSON.stringify(left)}\nassert label == "${right}"`)).toEqual([
+    { severity: 'error', line: 2, column: 8,
+      message: String.raw`assertion failed (the left side is "a\n\"\u202e", the right side is "${'🍐'.repeat(64)}"…)` },
+  ]);
+  expect(messages('assert "" != ""')[0]?.message).toContain('the left side is "", the right side is ""');
+  expect(messages('input label = "A"\nassert label == "Z"')[0]?.message).toContain('depends on input "label"');
+});

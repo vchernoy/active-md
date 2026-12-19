@@ -3,7 +3,7 @@ import { parseConstraint, startsConstraint, constraintType, checkConstraint, typ
 import { inputTemplate, type InputTemplate } from './input-template.js';
 import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { checkIndexes, checkLengths } from './lengths.js';
-import { Budget, evaluateArray, evaluateExpr, formatDomain } from './evaluate.js';
+import { Budget, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
@@ -1192,7 +1192,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       problems.push(...found);
       if (found.length) return e;
       if (result.t !== 'array') {
-        if (result.t !== 'unknown') problems.push({ severity: 'error', span: e.span, message: `a domain is a list of numbers, such as in [10, 15, 20], or a range in a..b; this is ${result.t === 'record' ? 'a record' : 'a number'}` });
+        if (result.t !== 'unknown') problems.push({ severity: 'error', span: e.span, message: `a domain is a list of numbers, such as in [10, 15, 20], or a range in a..b; this is ${result.t === 'record' ? 'a record' : result.t === 'string' ? 'a string' : 'a number'}` });
         return e;
       }
       const t = arrayType(result);
@@ -1869,7 +1869,7 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
   const maxDepth = limits.maxDepth * 5;
   const unchecked = (): Diagnostic[] => [{ severity: 'warning', span: a.span, message: `the assertion could not be checked within calc limits (${limits.maxSteps} steps)` }];
   let exhausted = false;
-  const fold = (e: Expr): { value?: number; error?: Extract<Result, { kind: 'error' }>; deps?: ReadonlySet<string> } => {
+  const fold = (e: Expr): { value?: number; text?: string; error?: Extract<Result, { kind: 'error' }>; deps?: ReadonlySet<string> } => {
     // Simplification proves most assertions without running them; it has a budget of its own.
     const trial = new Budget(limits.maxSteps, maxDepth);
     const result = simplifyExpression(program, e, trial);
@@ -1890,9 +1890,10 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
       return { kind: 'error', message: `"${name}" is not a constant` };
     };
     const budget = new Budget(limits.maxSteps, maxDepth);
-    const evaluated = evaluateExpr(e, lookup, budget);
+    const evaluated = evaluateDisplay(e, lookup, budget);
     if (live !== undefined) return { deps: new Set([live]) };
     if (budget.remaining() < 0 || (evaluated.kind === 'error' && /^the calculation (took too many steps|is nested too deeply)/.test(evaluated.message))) { exhausted = true; return {}; }
+    if (evaluated.kind === 'string') return { text: evaluated.value };
     return evaluated.kind === 'value' ? { value: evaluated.value } : { error: evaluated };
   };
   const { value, error, deps } = fold(a.expr);
@@ -1916,7 +1917,16 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
   const e = a.expr;
   let detail = '';
   if (e.kind === 'bin' && ['==', '!=', '<', '<=', '>', '>='].includes(e.op)) {
-    const left = fold(e.left).value, right = fold(e.right).value;
+    const describe = (side: Expr): string | number | undefined => {
+      const { value, text } = fold(side);
+      if (text === undefined) return value;
+      // Keep one-line diagnostics bounded and unambiguous, without splitting a surrogate pair.
+      const chars = Array.from(text);
+      const quoted = JSON.stringify(chars.slice(0, 64).join(''))
+        .replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+      return chars.length > 64 ? quoted + '…' : quoted;
+    };
+    const left = describe(e.left), right = describe(e.right);
     if (left !== undefined && right !== undefined) detail = ` (the left side is ${left}, the right side is ${right})`;
   }
   return [{ severity: 'error', span: e.span, message: `assertion failed${detail}` }];
@@ -2079,7 +2089,7 @@ export function parseRowExpression(program: Program, text: string, options: { id
       } else if (result.t === 'array') { expr = result.expr; const t = arrayType(result); type = isRows(t) ? t.rows : t === 'empty' ? 'unknown' : 'number'; }
       else if (result.t === 'unknown') { expr = result.expr; type = 'unknown'; }
       else {
-        problems.push({ severity: 'error', span: expr.span, message: `rows needs an array of rows, such as a scan result; this is ${result.t === 'record' ? 'a record' : 'a number'}` });
+        problems.push({ severity: 'error', span: expr.span, message: `rows needs an array of rows, such as a scan result; this is ${result.t === 'record' ? 'a record' : result.t === 'string' ? 'a string' : 'a number'}` });
         expr = { kind: 'num', value: 0, span: expr.span };
       }
     } else if (result.t === 'record' && options.record) { expr = toExpr(result); type = result.shape; }

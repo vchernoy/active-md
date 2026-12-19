@@ -664,7 +664,7 @@ export function checkInputValue(program: Program, name: string, value: InputValu
   }
   const def = program.inputs.find(d => d.name === name);
   if (!def) return `"${name}" is not an input`;
-  if (typeof value !== 'number') return `"${name}" takes a number, not ${Array.isArray(value) ? 'an array' : 'a record'}`;
+  if (typeof value !== 'number') return `"${name}" takes a number, not ${typeof value === 'string' ? 'a string' : Array.isArray(value) ? 'an array' : 'a record'}`;
   if (!Number.isFinite(value)) return 'enter a number';
   // A finite domain (#566) admits only its listed values; its range is just their hull.
   if (def.domain) return def.domain.includes(value) ? undefined : `choose one of ${formatDomain(def.domain)}`;

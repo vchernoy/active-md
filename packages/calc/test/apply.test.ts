@@ -126,3 +126,37 @@ it('passes the ordered edit and stages only its final replacement', () => {
   expect(s.allInputValues().get('extras')).toEqual([4]);
   expect(s.inputValues().get('b')).toBe(3);
 });
+
+it('evaluates require before apply with the proposed event and committed inputs', () => {
+  const s = session(), changed = vi.fn();
+  s.subscribe(changed);
+  const guard = { require: 'event.value > a', message: 'Increase the amount.' };
+  const before = s.allInputValues();
+  const action = '{b: 10 / (event.value - 1), extras: [event.value, a]}';
+  expect(s.apply(action, { name: 'a', value: 1 }, undefined, guard)).toBe(guard.message);
+  expect(s.allInputValues()).toEqual(before);
+  expect(changed).not.toHaveBeenCalled();
+  expect(s.apply(action, { name: 'a', value: 3 }, undefined, guard)).toBeUndefined();
+  expect(s.allInputValues()).toEqual(new Map<string, number | number[]>([['a', 3], ['b', 5], ['extras', [3, 2]]]));
+  expect(changed).toHaveBeenCalledTimes(1);
+});
+
+it('fails closed on malformed guards and reports evaluation errors separately from a false condition', () => {
+  const s = session(), before = s.allInputValues();
+  const apply = (require: string) => s.apply('{a:3}', undefined, undefined, { require, message: 'Try again' });
+  expect(apply('event.value')).toContain('only for an input edit');
+  expect(apply('[1]')).toContain('require');
+  expect(apply('1 / (2 - a)')).toMatch(/zero/i);
+  expect(s.apply(undefined, { name: 'a', value: 3 }, undefined, { require: '0', message: 'Denied' })).toContain('needs an apply');
+  expect(s.allInputValues()).toEqual(before);
+  expect(apply('-1')).toBeUndefined();
+});
+
+it('charges the guard to the same step budget as the action', () => {
+  const action = '{b:sum(range(1, 20))}';
+  const guard = { require: 'sum(range(1, 20))', message: 'Denied' };
+  const s = session(75);
+  expect(s.apply(action, undefined, undefined, guard)).toContain('too many steps');
+  expect(s.get('b')).toEqual({ kind: 'value', value: 5 });
+  expect(s.apply(action)).toBeUndefined();
+});

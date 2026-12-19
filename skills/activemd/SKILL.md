@@ -29,6 +29,10 @@ Use a button to change several declared inputs on a click. For example, `::butto
 
 Use a labelled `:::controls[Title]` group for related standalone controls and results. Give each result its own paragraph, e.g. `Total (USD): :value[total]`. For a visible list use `:::select[Title]{input=choice size=4}`. With `multiple`, bind an array of distinct numeric choices. Prefer checkbox groups for short multi-select lists on touch screens. The [portfolio example](https://github.com/vchernoy/active-md/blob/main/examples/linked-allocation.md) demonstrates linked sliders and conditional editing.
 
+## Structured data on main (unreleased)
+
+Check the target package versions first. Give empty typed arrays a shape, e.g. `input lots = [] in array[..10] of {fund: number, qty: 1..}`. Use whole-input patches. Keep order and repeated purchases. Use `assert` for declared bounds, never to validate live reader choices. For live feedback pair `require` and a literal `message` on the owner of `apply`. An edit sees the proposal as `event.value`. For stable display ordering add `sortBy=row.qty order=desc` to a generated table. Test ties, rejection, reset and restored state. See examples/portfolio-builder.md and examples/calc-standard-library.md. Avoid proposed string and Option syntax.
+
 ## Worked example
 
 Copy the contents of the outer fence into `example.md`, including the inner Calc fence.

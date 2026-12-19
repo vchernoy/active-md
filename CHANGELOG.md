@@ -2,6 +2,14 @@
 
 All three packages share one version.
 
+## Unreleased
+
+- Structured inputs (#578, #590) support nested records and homogeneous arrays with per-level size constraints. Declared fixed lengths and provable comparisons against bounds can participate in constant assertions. Existing unannotated empty inputs remain numeric arrays.
+- Hosts upgrading from 0.35.0 should handle recursive values in `InputValue` (number, HostArray or InputRecord). Use `allInputValues()` for complete snapshots. `inputValues()` only captures numbers. Validate the complete replacement, including the combined slot limit, before saving. Keep the Calc, renderer and runtime packages together.
+- Playground (#589) keeps legacy numeric links and uses a separate versioned payload for structured values. Test restore and reset in any embedding application with its own persistence.
+- Optional paired `require` and `message` on actions (#563) and stable numeric `sortBy` on generated tables (#567). Existing actions and tables need no new attributes. Sorting changes presentation only.
+- Five new worked examples and expanded authoring guidance (#591).
+
 ## 0.35.0
 
 **Finite domains, assertions and array lengths.** An input can list the only values it takes, a document can check facts about its constant tables at render, and Calc knows the length of every array, checking indexes before anything runs. Upgrade Calc, the renderer and the runtime together.

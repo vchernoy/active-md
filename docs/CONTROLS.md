@@ -2,6 +2,30 @@
 
 Every directive ActiveMD accepts, with each attribute's kind. [DESIGN.md](DESIGN.md) has the reasoning and the details; this page is the quick reference.
 
+## Structured data and actions on main (unreleased)
+
+Use a matching build of all three packages from main for this example.
+
+```calc
+input weights = [60, 40] in array[2] of 0..100
+input lots = [] in array[..10] of {fund: 1..5, qty: 1..100}
+input fund = 1 in [1, 2, 3, 4, 5]
+fn append(xs, x) for i in range(0, len(xs)) do if i == len(xs) then x else xs[i]
+assert len(weights) == 2
+assert len(lots) <= 10
+```
+
+::button[Add one share]{apply="{lots: append(lots, {fund: fund, qty: 1})}" require="len(lots) < 10" message="The portfolio already has ten lots."}
+
+:::table[Lots by fund]{rows=lots limit=10 sortBy=row.fund order=asc}
+::col[Fund]{value=row.fund}
+::col[Shares]{value=row.qty}
+:::
+
+- Use a complete shape for nested inputs. `array[2]` fixes the length, `array[..10]` allows zero through ten. Unconstrained numeric fields use `number`. Replace a whole structured input through `apply`. Checkbox groups and multiple selects accept flat numeric arrays only.
+- Any owner of `apply` can also take `require` (numeric Calc expression) together with `message` (literal feedback). Zero rejects the entire action before its body runs. On edits, use `event.value` for the proposal and input names for the prior state. Buttons have no proposed value.
+- On generated tables, use `sortBy` (numeric expression using `row`) with optional `order=asc` (default) or `order=desc`. Selection and sampling happen first. Ties retain source order. Budget one extra cell per displayed row. Sorting a limited table gives a sorted sample, not a global top N.
+
 ## Notation
 
 | Kind | Meaning |

@@ -22,7 +22,7 @@ it('renders safe inert buttons for presets, functions and swaps without requirin
   expect(doc.querySelector('output')?.textContent).toBe('2');
 });
 
-it('attaches apply only to the edited input owner, including independent and array checkboxes', () => {
+it('attaches apply and its guard only to the edited input owner, including independent and array checkboxes', () => {
   const choices = '[X]{input=x apply="scenario(event.value)"}\n::option[Zero]{value=0}\n::option[One]{value=1}\n:::';
   const result = renderActive(calc + [
     ':edit[X]{input=x step=1 disabled="y < 0" apply="scenario(event.value)"}',
@@ -31,10 +31,12 @@ it('attaches apply only to the edited input owner, including independent and arr
     ':::checkboxes[Settings]\n::checkbox[X]{input=x apply="scenario(event.value)"}\n:::',
     ':::radio' + choices, ':::select' + choices,
     ':::checkbox[Extras]{input=extras apply="{y: sum(event.value)}"}\n::option[A]{value=1}\n:::',
-  ].join('\n\n'));
+  ].map(widget => widget.replace(' apply=', ' require="y > 0" message="Check y" apply=')).join('\n\n'));
   expect(result.messages).toEqual([]);
   const doc = new JSDOM(result.html).window.document;
   const owners = [...doc.querySelectorAll<HTMLElement>('[data-active-apply]')];
+  expect([...doc.querySelectorAll('[data-active-require], [data-active-message]')]).toEqual(owners);
+  expect(owners.every(el => el.dataset.activeRequire === 'y > 0' && el.dataset.activeMessage === 'Check y')).toBe(true);
   expect(owners.map(el => el.tagName)).toEqual(['INPUT', 'INPUT', 'INPUT', 'INPUT', 'FIELDSET', 'SELECT', 'FIELDSET']);
   expect(owners.map(el => el.dataset.activeInput)).toEqual(['x', 'x', 'x', 'x', 'x', 'x', 'extras']);
   expect(owners.map(el => el.dataset.activeApply)).toEqual([...Array(6).fill('scenario(event.value)'), '{y: sum(event.value)}']);
@@ -85,4 +87,17 @@ it('keeps apply on the multiple select itself', () => {
   expect(result.messages).toEqual([]);
   const doc = new JSDOM(result.html).window.document;
   expect(doc.querySelector('select[multiple][size="3"]')?.getAttribute('data-active-apply')).toBe('{y: sum(event.value)}');
+});
+
+it.each([
+  [':edit[X]{input=x require="x" message="Wait"}', 'needs apply'],
+  ['::button[Run]{apply="scenario(5)" require="x"}', 'message'],
+  ['::button[Run]{apply="scenario(5)" message="Wait"}', 'require'],
+  ['::button[Run]{apply="scenario(5)" require="event.value" message="Wait"}', 'only for an input edit'],
+  [':checkbox[X]{input=x apply="scenario(x)" require="{x:1}" message="Wait"}', 'require'],
+  ['::slider[X]{input=x apply="scenario(x)" require="unknown" message="Wait"}', 'unknown'],
+])('diagnoses an invalid guard at the action before rendering (%s)', (source, message) => {
+  const result = renderActive(calc + source);
+  expect(result.messages).toContainEqual(expect.objectContaining({ severity: 'error', line: 9, column: 1, message: expect.stringContaining(message) }));
+  expect(result.html).not.toMatch(/data-active-(apply|require|message)/);
 });

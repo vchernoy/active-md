@@ -1,9 +1,9 @@
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { Budget, evaluateExpr } from './evaluate.js';
-import { LengthAnalysis, type World } from './lengths.js';
+import { arrayInputDeclarations, LengthAnalysis, type World } from './lengths.js';
 import { DEFAULT_LIMITS, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
 
-type Fact = { value?: number; range?: Range };
+type Fact = { value?: number; range?: Range; size?: Range };
 type Simplified = { expr: Expr; deps: ReadonlySet<string>; constant?: number };
 const facts = new WeakMap<Program, ReadonlyMap<string, Fact>>();
 /**
@@ -330,6 +330,13 @@ type Locals = ReadonlyMap<string, number | null>;
 
 function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program['names'], budget: Budget, prepared: Map<string, UserFunction> = new Map()): Simplified {
   const literal = (e: Expr, value: number, steps = cost(e)): Expr => ({ kind: 'num', value, span: e.span, steps });
+  // A declared size holds for every accepted input. Never infer it from the default,
+  // a shadowing local, or a computed array whose evaluation might fail.
+  const inputSize = (x: Expr, scope: Locals): Range | undefined => {
+    if (x.kind !== 'call' || x.target || x.fn !== 'len' || x.args.length !== 1) return;
+    const a = x.args[0]!;
+    if (a.kind === 'arrayRef' || (a.kind === 'ref' && !scope.has(a.name))) return known.get(a.name)?.size;
+  };
   let specialisations = 0;
   /** Document arrays being simplified, each reached from the one before (see simplifyArray). */
   let pending = 0;
@@ -453,7 +460,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       // Deliberately restrict interval proofs to a direct, total model input
       // (or a safe alias) versus a constant. No floating-point interval algebra.
       const interval = (x: Expr): Range | undefined => x.kind === 'num' ? { min: x.value, max: x.value }
-        : x.kind === 'ref' && !scope.has(x.name) ? known.get(x.name)?.range : undefined;
+        : x.kind === 'ref' && !scope.has(x.name) ? known.get(x.name)?.range : inputSize(x, scope);
       const a = interval(left), b = interval(right);
       if (a && b) {
         let value: boolean | undefined;
@@ -486,6 +493,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       // len(xs) of an array whose length is known and whose making can't fail is that number (CALC-NESTED
       // "Lengths"), even when its elements read inputs; a closed one folds below anyway.
       if (e.fn === 'len' && next.kind === 'call' && next.args.length === 1 && references(next).size) {
+        const size = inputSize(next, scope);
+        if (size && size.min === size.max) return literal(next, size.min);
         const n = new LengthAnalysis(lengthWorld(known, names), { budget: 2_000, opaque: scope.keys() }).constantLength(next.args[0]!);
         if (n !== undefined) return literal(next, n);
       }
@@ -611,6 +620,9 @@ function fieldsOfCall(e: Expr): { call: Extract<Expr, { kind: 'call' }>; path: E
 
 export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Program {
   const known = new Map<string, Fact>();
+  for (const [name, { constraint }] of arrayInputDeclarations(program)) {
+    if (constraint?.kind === 'array') known.set(name, { size: constraint.size });
+  }
   const prepared = new Map<string, UserFunction>();
   // The fields of one record-valued definition read the same call (#351). Each field is
   // still simplified on its own, through a copy of the function reduced to that field, so a field

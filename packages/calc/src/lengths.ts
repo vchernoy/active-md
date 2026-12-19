@@ -644,9 +644,8 @@ function leavesOut(e: Expr): boolean {
   return false;
 }
 
-/** The analysis's view of a parsed (and simplified) program. */
-export function programWorld(program: Program): World {
-  const defs = new Map(program.definitions.map(d => [d.name, d]));
+/** Writable arrays and array leaves of record inputs, shared by length analysis and folding. */
+export function arrayInputDeclarations(program: Program) {
   const arrayInputs = new Map<string, { range?: Range; constraint?: InputConstraint }>(
     (program.arrayInputs ?? []).map(i => [i.name, i]));
   // Array leaves of input records have no separate writable declaration.
@@ -659,6 +658,13 @@ export function programWorld(program: Program): World {
     }
   }
   for (const r of program.recordInputs ?? []) recordArrays(r.name, r.shape, r.constraint);
+  return arrayInputs;
+}
+
+/** The analysis's view of a parsed (and simplified) program. */
+export function programWorld(program: Program): World {
+  const defs = new Map(program.definitions.map(d => [d.name, d]));
+  const arrayInputs = arrayInputDeclarations(program);
   return {
     input: name => { const d = defs.get(name); return d?.kind === 'input' ? (d.range ? { range: d.range } : {}) : undefined; },
     value: name => { const d = defs.get(name); return d?.kind === 'value' ? (d.expr.kind === 'num' ? d.expr.value : d.expr) : undefined; },

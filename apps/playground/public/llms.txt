@@ -23,3 +23,9 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 - [API throughput](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/api-throughput.md) models a rate limit and changing concurrency.
 - [Savings by year](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/savings-years.md) generates a table from a starting balance and recurring contributions.
 - [Percentage quiz](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/percent-quiz.md) demonstrates graded practice questions.
+- [Portfolio Builder](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/portfolio-builder.md)
+- [Investment Scenarios](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/investment-scenarios.md)
+
+- [Matrix Calculator](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/matrix-calculator.md)
+- [Asset Allocation](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/asset-allocation.md)
+- [Calc Standard Library](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/calc-standard-library.md)

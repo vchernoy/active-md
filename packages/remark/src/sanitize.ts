@@ -4,7 +4,7 @@ import type { Options as Schema } from 'rehype-sanitize';
 import { visit } from 'unist-util-visit';
 
 const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 'dataActiveWhenDisabled', 'dataActiveWhenError', 'dataActiveInput', 'dataActiveValue', 'dataActiveFormat', 'dataActiveTex', 'dataActiveDisplay', 'dataActiveCalc', 'dataActiveCalcLines', 'dataActiveSelections', 'dataActiveFor', 'dataActiveWidget', 'dataActiveError',
-  'dataActiveApply', 'dataActiveDisabled', 'dataActiveDisabledDefault', 'dataActiveDisabledError',
+  'dataActiveApply', 'dataActiveRequire', 'dataActiveMessage', 'dataActiveDisabled', 'dataActiveDisabledDefault', 'dataActiveDisabledError',
   // Quiz controls (#48): identities only; answers stay in the manifest.
   // Pie charts (#143): chart kind, slice expressions and label options; the SVG is added after sanitizing.
   'dataActiveChart', 'dataActiveSlice', 'dataActivePieLabels', 'dataActivePieDigits', 'dataActivePieShare', 'dataActivePieShares', 'dataActivePieColors',
@@ -13,7 +13,7 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
   // Vertical and stacked bars, and show= on bars, segments and slices (#364).
   'dataActiveBarDirection', 'dataActiveBarStack', 'dataActiveSegment', 'dataActiveShow',
   // Generated rows (#365): the generator's expressions and constant limits, a table column's expression, a bar label template (JSON text, checked strictly by the runtime).
-  'dataActiveRowFrom', 'dataActiveRowNext', 'dataActiveRowRows', 'dataActiveRowUntil', 'dataActiveRowLimit', 'dataActiveRowEvery', 'dataActiveRowLabel', 'dataActiveRowShow', 'dataActiveCell',
+  'dataActiveRowFrom', 'dataActiveRowNext', 'dataActiveRowRows', 'dataActiveRowUntil', 'dataActiveRowLimit', 'dataActiveRowEvery', 'dataActiveRowLabel', 'dataActiveRowShow', 'dataActiveCell', 'dataActiveSortBy', 'dataActiveOrder',
   // Generated line charts (#365): the shown values as numbers (checked strictly before the SVG is drawn after sanitizing).
   'dataActiveLineValues',
   // Flowcharts (#162): highlight expressions, edge indexes, grid size and edge cells (numbers); the SVG is added after sanitizing.

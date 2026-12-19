@@ -1,6 +1,6 @@
 export { parse, parseExpression } from './parser.js';
 export { evaluate, evaluateExpr, checkInputValue, canonicalArrayInputs, canonicalStructuredInputs, formatDomain } from './evaluate.js';
-export { arrayInputsRead, structuredInputsRead, createSession, ROW, type Session, type CompiledExpression, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
+export { arrayInputsRead, structuredInputsRead, createSession, ROW, type Session, type ApplyGuard, type CompiledExpression, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
 export { pickRows, type RowsResult, type RowsEnd } from './evaluate.js';
 export { lengthOf, possibleLength, type LengthRange } from './lengths.js';
 export { formatNumber, parseFormat, parseUserNumber, type Format } from './format.js';

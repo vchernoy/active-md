@@ -1,0 +1,60 @@
+# Strings and structured data in Calc
+
+Status: proposal only. All new syntax on this page is illustrative. See [#551](https://github.com/vchernoy/active-md/issues/551). No parser, package or snapshot changes are part of this design.
+
+## Which labels belong in the document?
+
+A bilingual radio group can already store 1 and show “Basic” or “Базовый”. Keep that pattern for localized copy and purely numeric formulas. A ticker from a dataset or the name returned by a search belongs to the data. A string field keeps it attached to its row through filtering, reordering and selection. Start with the second use case, with no text editor required.
+
+```text
+plans = [{en: "Basic", ru: "Базовый", price: 10},
+         {en: "Plus", ru: "Расширенный", price: 15}]
+input russian = 0 in 0..1
+fn cheaper(a, b) if a.price <= b.price then a else b
+best = cheaper(plans[0], plans[1])
+label = if russian then best.ru else best.en
+```
+
+Display `:value[label]` as plain text. Prices, conditions, chart axes, sorting keys, quiz scoring and arithmetic remain numeric. The example uses two rows to make tie behavior explicit. A longer nonempty table could reduce pairs with the same comparison.
+
+## S1 — literals, selection and output
+
+- Double quotes with JSON escapes, including paired surrogate escapes. Reject raw control characters, malformed escapes and unpaired surrogates at the source span. Keep the original spelling in diagnostics. Lex strings before interpreting comment markers or braces inside them. Existing spans keep their editor offsets.
+- A string is an immutable scalar. Infer through names, arrays, records, branches, functions and equality. An identity function can serve numeric and string calls independently. `["VTI", 1]` diagnoses the second member. `if x then "VTI" else 0` diagnoses the conflicting branches. Reject numeric formats on strings, `"1" == 1`, `if "yes" then ...`, implicit interpolation, arithmetic and relational ordering. Empty text is a value.
+- Equality compares the decoded sequence of Unicode scalar values. No locale, trimming, case folding or automatic normalization. `"\u0041" == "A"` succeeds. `"é" == "e\u0301"` is false. Normalize external identifiers explicitly with a versioned import policy if needed. Detect collisions after normalization.
+- Proposed host result `{kind: "string", value: string}` and string leaves in nested host results. Audit exhaustive switches and numeric sinks in all consumers before shipping. Narrow result types at each sink. Render through escaped text nodes in SSR and textContent on updates, including table cells. Never reinterpret as HTML, Markdown, math, a URL, an attribute name or Calc. Test literal markup, bidirectional labels, quotes, newlines and identical SSR and hydrated output. Use isolation for bidirectional display.
+- Keep literals in Calc blocks initially. Reference names from directive attributes to avoid a second escape grammar. Preserve existing source size, depth and step limits. Check budgets before allocating or emitting results.
+
+### Proposed resource tests
+
+Trial ceilings, subject to profiling on the course corpus: 4 KiB decoded UTF-8 per value, 256 KiB of logical string data across a materialized result and 256 KiB of aggregate text output per document render. Charge repeated references per appearance in data and output, including repeated cells. Limit final escaped markup separately with the renderer's existing limits where available. Debit byte work for decoding, comparing, copying and escaping against the shared evaluation or render budget, including constant folding. Cache lengths per immutable value when useful. Reject overflow before publishing a partial patch. Test ASCII and four-byte characters at the boundary and one byte beyond, repeated references and escaped output expansion.
+
+## S2 — constrained inputs and persistence
+
+```text
+input ticker = "VTI" in ["VTI", "BND"]
+input portfolio = [] in array[..30] of {
+    ticker: string[1..5], shares: 0.., tags: array[..3] of string[1..12]
+}
+```
+
+A finite domain constrains membership, a length range only constrains size. The second declaration alone allows other tickers. A future nested finite-domain grammar needs its own decision. Keep stable ticker values across languages and translate the option labels in the host. Verify domain uniqueness using decoded equality. Preserve leading zeros and whitespace. Plain text entry needs separate UX for composition, validation on commit, accessible feedback and rejection without losing a draft. Use the same validation on initial values, edits, action patches, imports and restore.
+
+Use Unicode scalar counts for `string[1]`, ranges and future `len`, indexing and slicing. “😀” has length 1, “é” with a combining accent has length 2 and “👩‍💻” has length 3. A user-visible grapheme can span several positions. Keep cursor movement and grapheme-aware truncation in the UI. Future indexing would return a one-scalar string. Prefer bounded copies for small slices to avoid retaining large backing strings. Budget scans, including repeated random indexing. Defer indexing until there is a measured need.
+
+Version the share format before accepting text. Old numeric and structured links must still read. Reject invalid Unicode and oversized decoded payloads before committing. Keep free text out of shared URLs by default until authors and readers can see what is included. No implicit conversion of identifiers to numbers. Review privacy separately for saved drafts and exports.
+
+## Later decisions
+
+Defer joining strings until a real example needs it. Compare explicit `concat` with overloaded `+` using homogeneous operands and preflight the result length. Keep currency formatting and translation in ActiveMD. Decide whether to permit control characters in identifiers and whether a separate string domain syntax inside records is worth the extra grammar. Benchmark long equal prefixes, nested equality, fan-out through arrays and mobile rendering before selecting final limits.
+
+## Related proposals in dependency order
+
+These are separate review decisions. None is required for S1.
+
+1. **Option ([#547](https://github.com/vchernoy/active-md/issues/547)).** An empty search for a ticker should yield absence. Sketch `firstMatch(rows, ticker) ?? fallback`. Unify the fallback with the payload. Require context for a bare None, handle missing values exhaustively and keep empty text, zero and None distinct. A budget error must still fail the action. Decide whether nested options matter before adopting a nullable wire representation.
+2. **Array operations ([#581](https://github.com/vchernoy/active-md/issues/581)) and reusable helpers.** Keep the executable [library example](../examples/calc-standard-library.md) as the baseline. Compare `append(rows, row)`, `concat(a, b)` and `a + [row]` on empty typed arrays, nested arrays and conflicting record shapes. Require identical element types, add length bounds, charge construction and preserve repetitions. Prefer named helpers while measuring usage. Consider a build-time import such as `use portfolio.v1` only for pinned, bundled, pure definitions. Reject cycles and name conflicts, include expanded code in source limits and embed it in shared documents. No runtime fetching.
+3. **Editable tables ([#567](https://github.com/vchernoy/active-md/issues/567)).** Start with fixed columns and existing rows. A ticker edit proposes a replacement for the selected source row. Look up the price, preserve quantity and reject duplicate tickers for a positions table. Permit duplicates for purchase lots. Use stable source identity across display sorting, reject a stale edit after deletion, and commit the complete array once. Later enable add/delete within declared bounds. Keep computed columns read-only. Numeric IDs with localized labels already model a closed fund list.
+4. **Offline data ([#587](https://github.com/vchernoy/active-md/issues/587)).** A host can preview a CSV with ticker and shares or JSON records. Explicitly map columns, validate encodings, headers, finite numbers, source size, depth, row limits and complete shape. Keep `001` a string. Show row and field diagnostics. Replace once on confirmation and preserve the prior snapshot on failure. Keep local data out of shared links by default. No file access from Calc.
+5. **Variants ([#548](https://github.com/vchernoy/active-md/issues/548)).** Compare named `Trade = Buy(Lot) | Sell(Lot)` with structural tags inferred from constructors. Named sums give a closed set and predictable exhaustiveness checks. Structural tags reduce declarations but require rules for widening, unknown tags and ambiguity. Require exhaustive handling before projecting a payload. Bound recursive value depth separately from function calls.
+6. **Functions and recursion ([#315](https://github.com/vchernoy/active-md/issues/315)).** Existing `sortBy="cost(row)"` binds a row locally. A future first-class `map(rows, cost)` needs inferred argument and result types, capture rules and a decision on function equality. Start with functions excluded from equality, snapshots and input values. For direct and indirect recursion share the caller's step budget, cap stack and allocation, and use a controlled evaluator stack. Consider explicit signatures for mutually recursive groups. Defer memoization until keys include all captured input dependencies and cache memory is bounded.

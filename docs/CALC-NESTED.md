@@ -170,9 +170,9 @@ What it follows:
   function result), array elements (`g[1]` of an array of arrays), and **function results**: the
   body is analysed at each call with the arguments' values, lazily as evaluation reads them (calc
   has no recursion; a guard stops it anyway, and the analysis has a step budget);
-- array inputs: from 0 to `MAX_ARRAY_INPUT_LENGTH` (256) members. Their options are a checkbox
-  group's, which calc doesn't see, so this bound is used only for checks that can't be wrong
-  with it, not for warnings.
+- array inputs use their declared length bounds. The fallback is 0 to
+  `MAX_ARRAY_INPUT_LENGTH` (256). UI choices are invisible to Calc. An exact
+  declared length can fold even when the elements are reader-controlled.
 
 An `assert` (#553) whose expression indexes outside an array reports the index check's message
 ("assertion failed: xs[5] is always outside xs: …"). Assertions never narrow lengths for later code.

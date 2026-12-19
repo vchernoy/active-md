@@ -424,8 +424,9 @@ An unannotated empty input `input xs = []` retains the numeric default.
 An empty portfolio above has a record element type even after the last
 position is removed. The length analysis reads the declared size rather
 than treating the default count as permanent. This supplies bounds for index
-checks and `lengthOf`. The constant folder does not yet prove every
-`assert` on an input with a fixed length. Type-compatible inputs
+checks and `lengthOf`. The constant folder can prove
+`assert len(prices) == 2` and `assert len(portfolio) <= 30`. A test that
+depends on the actual count still needs a live expression. Type-compatible inputs
 with different sizes can be passed to the same function.
 
 Host writes and actions validate the entire replacement. An invalid field
@@ -435,6 +436,24 @@ slots in arrays inside records, count toward `MAX_ARRAY_INPUT_TOTAL`.
 On restore, validate the final combined state before applying shrinking
 and then growing entries. Only flat numeric arrays can bind to checkbox
 groups or multiple selects. Use computed rows and buttons for other shapes.
+
+#### Actions and generated views (#591, unreleased)
+
+A guard belongs to the control that owns the action. Validate the pair
+`require` (numeric expression) and `message` (literal text) at render.
+Evaluate the guard on the same snapshot and budget as the action, with
+the same access to `event.value` on edits. Zero stops before evaluating
+the patch. Report the author's message separately from Calc failures.
+A passing guard leaves every existing shape, range and total-size check
+in place. No control writes before the entire transaction succeeds.
+
+A generated table first chooses its rows using its normal limits, stop
+condition and sampling. Evaluate one numeric key for each displayed row
+when `sortBy` is present, charging one additional cell per row against
+the 4,000-cell budget. Stable sorting preserves ties in either direction.
+A key evaluation failure leaves the original display order and reports
+the failure. Source rows, recurrence and input order are unchanged.
+See [worked syntax](CONTROLS.md#structured-data-and-actions-on-main-unreleased).
 
 #### Array inputs (#86, phase 1)
 
@@ -2224,3 +2243,7 @@ worked previews and source links. Its relative links open the existing named
 examples in View under the same Pages base path. The gallery has no scripts or
 storage. Its example names, destinations and sources are checked against the
 bundled catalogue in the Playground tests.
+
+## Further design work
+
+See [Strings and structured data](CALC-STRINGS.md) for proposals and related open decisions.

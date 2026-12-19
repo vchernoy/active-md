@@ -192,7 +192,7 @@ assert sum(for i in range(1, len(brackets) - 1) do brackets[i].lo != brackets[i 
 
 - **Syntax.** `assert` is a keyword only at the start of a top-level statement and not before `=`, as `fold` and
   `scan` are only before `name =`; elsewhere it is an ordinary name (`assert = 5`, `fn f(assert) …`). It reads only
-  names defined above it. There is no message form: Calc has no strings yet (#551).
+  names defined above it. Assertions have no custom message form.
 - **Semantics.** The expression must fold to a constant. Nonzero passes and says nothing. Zero is a positioned error
   at the expression ("assertion failed", with "(the left side is 113, the right side is 114)" for a comparison of
   two constants); an error value is "assertion failed: division by zero", and an index outside its array uses the
@@ -2243,6 +2243,16 @@ worked previews and source links. Its relative links open the existing named
 examples in View under the same Pages base path. The gallery has no scripts or
 storage. Its example names, destinations and sources are checked against the
 bundled catalogue in the Playground tests.
+
+## String results (#593, unreleased)
+
+Double-quoted strings are immutable computed values. The type checker keeps
+strings distinct from numbers through branches, record fields, homogeneous
+arrays and polymorphic calls. Compare by exact decoded equality. Numeric
+positions including action guards, chart coordinates and table sort keys
+reject text. Keep input leaves numeric. Use `compileDisplay` at text sinks
+and `compile` in numeric ones. Generated table columns can opt into text
+through `displayColumns`. See [S1](CALC-STRINGS.md) for limits and examples.
 
 ## Further design work
 

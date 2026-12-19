@@ -26,6 +26,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Compare two fund fees](compare-fees.md) | Copy rates into A and B, swap them and compare costs on the same balance | 0.34.0 (apply) |
 | [Build a two-fund portfolio](linked-allocation.md) | Presets, linked sliders, grouped results and a fee you can switch off | 0.34.0 (apply and controls) |
 | [Track individual purchases](portfolio-builder.md) | Add and undo lots in an ordered array of records | Unreleased (structured inputs) |
+| [Which plan costs less?](plan-labels.md) | Compare prices with bilingual string labels | Unreleased (strings) |
 | [Rebalance three assets](asset-allocation.md) | Compare fixed-length allocation presets and apply a cash deposit | Unreleased (array length constraints) |
 | [Compare two investment plans](investment-scenarios.md) | Save and restore a baseline record for a compound growth comparison | Unreleased (record inputs) |
 | [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart | 0.20.0 (`fn`) |

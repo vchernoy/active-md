@@ -25,6 +25,17 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
   const report = (base: number, body: string, bodyOffset: number) => {
     for (const problem of unquoted(body)) {
       if (budget-- <= 0) return;
+      // `apply="{fund: "SPY"}"`: the value ended at its second quote, and the text after it is not an attribute (#595).
+      if (problem.quote) {
+        const other = problem.quote === '"' ? "'" : '"';
+        const message = file.message(
+          `\`${problem.key}=${problem.value}\` ends at the second ${problem.quote}, so the attributes are not read. Put the value in the other quotes, \`${problem.key}=${other}…${other}\`, or define the text in a calc block and use its name.`,
+          { place: position(base + bodyOffset + problem.at) },
+        );
+        message.source = 'active-md';
+        message.ruleId = 'error';
+        continue;
+      }
       // A Calc block (`max={ u = 10; u * 100 }`) was cut at its first `}`: quote the whole braced value (#217).
       if (/[{}]/.test(problem.value)) {
         const valueAt = source.indexOf(problem.value, base + bodyOffset + problem.at + problem.key.length);
@@ -63,15 +74,37 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
           const newline = raw.indexOf('\n');
           if (close > 0 && (newline < 0 || close < newline)) report(start, raw.slice(1, close), 1);
         }
-        // An unescaped ] in a quoted literal ends a directive label early.
-        // Warn only on a literal block opener that Markdown left as paragraph text.
-        if (budget > 0 && node === children[0] && /^:{3,}when\[[^"\]\r\n]*"[^"\]\r\n]*\][^"\r\n]*"[^\r\n]*\]/.test(raw)) {
-          budget--;
-          const m = file.message('Malformed when condition. Move the string comparison to a named Calc value and use :::when[name].', { place: position(start) });
-          m.source = 'active-md';
-          m.ruleId = 'error';
-        }
+        const seen = file.messages.length;
         scan(raw, start);
+        // A `:::when[` or `:::when{` line left as paragraph text is an opener that failed to parse, so the
+        // content it should guard is always shown (#595). An unbalanced `[` or `]` in a quoted literal is
+        // the usual cause: it ends the directive label early, or never ends it.
+        if (parent.type === 'paragraph') {
+          // Lines that already carry an attribute hint from the scan above.
+          const hinted = new Set(file.messages.slice(seen).map(m => m.line));
+          const opener = /^[ \t>]*(:{3,}when[[{])/;
+          let from = index === 0 || previous?.type === 'break' ? 0 : raw.indexOf('\n') + 1 || raw.length;
+          while (from < raw.length && budget > 0) {
+            const colon = opener.exec(raw.slice(from, from + 64));
+            if (colon) {
+              const at = start + from + colon[0].length - colon[1]!.length;
+              const eol = source.indexOf('\n', at);
+              const line = source.slice(at, eol < 0 ? source.length : eol);
+              const attributes = line.indexOf(']{');
+              // A quote in the condition points at a string literal. Otherwise an attribute hint on this same line already says what to fix.
+              const literal = colon[1]!.endsWith('[') && line.slice(0, attributes < 0 ? line.length : attributes).includes('"');
+              if (literal || !hinted.has(position(at).line)) {
+                budget--;
+                const m = file.message(literal
+                  ? 'Malformed when condition. Move the string comparison to a named Calc value and use :::when[name].'
+                  : 'Malformed when opener, so its content is always shown. Check the brackets of the condition and the attributes after it.', { place: position(at) });
+                m.source = 'active-md';
+                m.ruleId = 'error';
+              }
+            }
+            from = raw.indexOf('\n', from) + 1 || raw.length;
+          }
+        }
         continue;
       }
       // A directive that parsed can still have split a value into boolean attributes (`{value=a - b}` gives
@@ -136,7 +169,7 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
   visit(tree);
 }
 
-type Problem = { key: string; value: string; at: number };
+type Problem = { key: string; value: string; at: number; quote?: string };
 
 /**
  * The value as written in the source, extended past the `}` that ended the attribute block until its braces
@@ -183,6 +216,12 @@ export function unquoted(body: string): Problem[] {
     const quote = body[i];
     if (quote === '"' || quote === "'") {
       const close = body.indexOf(quote, i + 1);
+      // Only a space or the end of the block may follow a quoted value: anything else is the rest of a
+      // value that holds its own quote, and micromark rejects the whole block.
+      if (close >= 0 && close + 1 < body.length && !space.test(body[close + 1]!)) {
+        problems.push({ key, value: body.slice(i, close + 1), at, quote });
+        break;
+      }
       i = close < 0 ? body.length : close + 1;
       continue;
     }

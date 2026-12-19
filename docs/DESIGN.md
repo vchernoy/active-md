@@ -452,7 +452,7 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   [CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md), which recommends that typed programs fail clearly on a
   legacy path. It is accepted for now because no host loses data it could keep before: a document only has array
   inputs once its author writes one, hosts pin an ActiveMD version and opt in when they upgrade, and typed
-  persistence and sharing are follow-up work. A host checklist:
+  persistence and sharing require host support. The Playground uses the typed snapshot below. A host checklist:
 
   1. Before persisting or sharing reader values through `inputValues()`, check `program.arrayInputs?.length`
      (or compare with `allInputValues()`). When a document has array inputs, don't claim its state is saved or
@@ -1830,24 +1830,33 @@ and reset clear the message. Destroy removes runtime-owned messages and descript
 
 ### Playground reader state (#8)
 
-Accepted numeric inputs (including model-only inputs) stay in memory across Edit/View
+Accepted inputs, including ordered arrays, whole records and model-only inputs, stay in memory across Edit/View
 remounts while source is unchanged. Reset values restores authored defaults and clears
 validation. Editing source or loading an example in place discards reader state. Reader values
 never rewrite source. Share links carry authored defaults unless the sender ticks **Include my
 values** (#293), which is off on every visit so personal numbers never travel by accident. Like
 **Include my quiz answers**, it is also cleared by a source edit or an in-place example (#352): the
 choice belongs to the document the reader opted into sharing, and an Edit/View switch on unchanged
-source keeps it. Then
-the link adds the accepted values, except quiz seeds (the reader never sets them, and each visit
-draws a fresh variant, as Retry does), after the document: `#doc=<document>&in=<values>`, where the
-values are base64url of a JSON object `{ name: number }` (at most 1,000 values and 64,000
-characters; Share link refuses, with a message, rather than drop values that would not fit). Links
-without `&in=` read as before. The recipient opens with those values through
-the runtime's `initialInputs` validation, which drops values that no longer fit; damaged values
-are ignored and the status line says so. Opening a link never overwrites the values saved in the
-recipient's browser, and Reset values restores the authored defaults. The playground keeps its
-deflate-raw format rather than TypeBridge's brotli v3: its decoder would add several hundred KB
-for links about 12% shorter.
+source keeps it. The link includes the accepted values from `allInputValues()`, even unchanged
+defaults and empty selections. Quiz seeds are excluded. Sharing directly from Edit before the first
+View validates any saved inputs against a temporary mounted copy.
+
+**Snapshot transport (#559).** The Markdown stays in `#doc=`. Numeric inputs keep the legacy
+`&in=` base64url JSON object so old readers restore them. Structured inputs use a separate
+`&s=` part. The writer takes the shorter of UTF-8 JSON (`j.`) and deflate-raw JSON (`d.`),
+with the prefix followed by unpadded base64url. The envelope
+`{"v":2,"values":[["lots",[2,1,2]],["point",{"t":"rec","fields":{"x":1,"y":2}}]]}`
+follows session order. Arrays preserve order and duplicates, while bound selections already
+have canonical values. Records carry an explicit tag at every level. The runtime remains
+responsible for supported input shapes, numeric bounds and option domains.
+
+Both parts together allow up to 1,000 entries and 64,000 encoded value characters.
+The structured payload allows 500,000 uncompressed bytes, depth 200 and 100,000 value nodes.
+Encoding fails visibly when the inputs cannot fit. Readers reject damaged envelopes, duplicate
+input names across parts and unsupported versions. They skip incompatible entries and unknown
+value tags individually. The status line reports damaged snapshots or names affected by
+validation. Opening a shared document preserves the recipient's saved draft and values.
+Reset restores the authored defaults. Anyone with the link can read the included data.
 
 Quiz progress (#318) is kept like reader values: across Edit/View remounts while source is
 unchanged (`mounted.quizState()` passed back as `mount(…, { quizState })`), discarded by a source
@@ -1865,7 +1874,9 @@ fresh. Parts a link does not know are ignored.
 
 Since #203 accepted values also survive a reload in the same browser. They are kept in
 localStorage under one key per context (`active-md.playground.inputs.v1:draft` and one
-per named example), so examples are isolated from one another and from the draft. Each
+per named example), so examples are isolated from one another and from the draft. Numeric
+values keep the original `inputs` field. Structured values add the same v2 envelope in `state`.
+The local entry allows 2,000 inputs and 500,000 JavaScript code units. Each
 entry records a fingerprint of the exact source it was chosen for: a different source
 ignores it, and the runtime's `initialInputs` validation drops values that no longer fit
 the schema or a control's range. Editing source, Reset values and loading an example in

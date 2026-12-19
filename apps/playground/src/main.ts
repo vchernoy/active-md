@@ -1,3 +1,5 @@
+import type { InputValue } from '@vchernoy/calc';
+import { readSnapshot, snapshot } from './snapshot';
 import { ACTIVE_STYLES, activeStyle, mount, type ActiveStyle, type Mounted } from '@vchernoy/active-runtime';
 import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
 import katex from 'katex';
@@ -27,6 +29,9 @@ const STYLE_KEY = 'active-md.playground.style.v1';
 const LEGACY_SKETCH_KEY = 'active-md.playground.sketch.v1';
 // Reader values (#203), one entry per document context: the draft and each named example.
 const INPUTS_KEY = `active-md.playground.inputs.v1:${exampleId ?? 'draft'}`;
+// Local JSON is measured in JS code units. The link transport has separate byte limits.
+const MAX_LOCAL_CHARS = 500_000;
+const MAX_LOCAL_INPUTS = 2000;
 const locale = navigator.language || 'en-US';
 // The page ships KaTeX's CSS and fonts (bundled, no network), so use its HTML output; MathML stays for screen readers.
 const output = 'htmlAndMathml' as const;
@@ -44,7 +49,7 @@ const viewButton = $<HTMLButtonElement>('mode-view');
 
 let live: Mounted | undefined;
 let stopMathScroll: (() => void) | undefined;
-let readerInputs: ReadonlyMap<string, number> | undefined;
+let readerInputs: ReadonlyMap<string, InputValue> | undefined;
 /** Quiz progress (#318) kept across Edit/View like reader values: the runtime's QuizState, or a shared link's (untrusted). */
 let readerQuiz: unknown;
 let mode: 'edit' | 'view' = 'edit';
@@ -74,22 +79,41 @@ function fingerprint(text: string): string {
 }
 
 /** Reader values saved in this browser for this context and exactly this source; malformed entries are dropped. */
-function savedInputs(text: string): Map<string, number> | undefined {
+function savedInputs(text: string): Map<string, InputValue> | undefined {
   if (!rememberInputs) return undefined;
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(INPUTS_KEY) ?? 'null');
+    const raw = localStorage.getItem(INPUTS_KEY);
+    if (!raw || raw.length > MAX_LOCAL_CHARS) return undefined;
+    const saved: unknown = JSON.parse(raw);
     if (!saved || typeof saved !== 'object') return undefined;
-    const { source: print, inputs } = saved as { source?: unknown; inputs?: unknown };
-    if (print !== fingerprint(text) || !inputs || typeof inputs !== 'object') return undefined;
-    const values = new Map<string, number>();
+    const { source: print, inputs, state } = saved as { source?: unknown; inputs?: unknown; state?: unknown };
+    if (print !== fingerprint(text) || !inputs || typeof inputs !== 'object' || Array.isArray(inputs)) return undefined;
+    const values = new Map<string, InputValue>();
     for (const [name, value] of Object.entries(inputs)) if (typeof value === 'number' && Number.isFinite(value)) values.set(name, value);
+    if (values.size > MAX_LOCAL_INPUTS) return undefined;
+    if (state !== undefined) {
+      const restored = readSnapshot(state, MAX_LOCAL_INPUTS - values.size);
+      if (!restored) return undefined;
+      for (const [name, value] of restored.inputs) {
+        if (values.has(name)) return undefined;
+        values.set(name, value);
+      }
+    }
     return values.size ? values : undefined;
   } catch { return undefined; }
 }
 
-function saveInputs(text: string, values: ReadonlyMap<string, number>): void {
+function saveInputs(text: string, values: ReadonlyMap<string, InputValue>): void {
   if (!rememberInputs) return;
-  try { localStorage.setItem(INPUTS_KEY, JSON.stringify({ source: fingerprint(text), inputs: Object.fromEntries(values) })); } catch { /* storage may be blocked */ }
+  try {
+    const raw = JSON.stringify({ source: fingerprint(text), ...snapshot(values) });
+    if (raw.length <= MAX_LOCAL_CHARS) {
+      localStorage.setItem(INPUTS_KEY, raw);
+      return;
+    }
+  } catch { /* the browser may block storage */ }
+  forgetInputs();
+  say('Could not save these reader values for reload. You can still use them in this tab.');
 }
 
 /**
@@ -143,7 +167,7 @@ function check(): void {
 function stopView(preserve = true): void {
   stopMathScroll?.();
   stopMathScroll = undefined;
-  if (live && preserve) { readerInputs = live.session.inputValues(); readerQuiz = live.quizState(); }
+  if (live && preserve) { readerInputs = live.session.allInputValues(); readerQuiz = live.quizState(); }
   live?.destroy();
   live = undefined;
   if (!preserve) { readerInputs = undefined; readerQuiz = undefined; }
@@ -163,7 +187,7 @@ function showView(): void {
   const quizState = quiz && readerQuiz !== undefined ? { quizState: readerQuiz } : {};
   const mounted = live = mount(doc, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}), ...quizState, loadKatex: async () => katex });
   // Remember accepted reader values only; the source keeps authored defaults.
-  mounted.session.subscribe(() => saveInputs(text, mounted.session.inputValues()));
+  mounted.session.subscribe(() => saveInputs(text, withoutSeeds(mounted.session.allInputValues(), quiz)));
   stopMathScroll = watchMathScroll(doc, $('math-scroll-hint'));
 }
 
@@ -283,15 +307,26 @@ $('reset-values').addEventListener('click', () => {
   say('Reader values reset to authored defaults.');
 });
 
-/**
- * The values the reader sees now: the live page's, else the ones kept for the next View. Quiz seeds
- * are left out: the reader never sets them, and every visit (like Retry) draws a fresh variant.
- */
-function currentInputs(): ReadonlyMap<string, number> | undefined {
-  const values = live?.session.inputValues() ?? readerInputs ?? savedInputs(source.value);
-  if (!values) return undefined;
-  const seeds = new Set(renderActive(source.value, { locale, output, quizManifest: true }).quiz?.groups.flatMap(group => group.seed ?? []) ?? []);
+/** Every visit draws its own quiz variant. Keep the reader snapshot separate. */
+function withoutSeeds(values: ReadonlyMap<string, InputValue>, quiz: { groups: readonly { seed?: string }[] } | undefined) {
+  const seeds = new Set(quiz?.groups.flatMap(group => group.seed ?? []) ?? []);
   return new Map([...values].filter(([name]) => !seeds.has(name)));
+}
+
+function currentInputs(): ReadonlyMap<string, InputValue> {
+  const { html, quiz } = renderActive(source.value, { locale, output, quizManifest: true });
+  if (live) return withoutSeeds(live.session.allInputValues(), quiz);
+  if (readerInputs) return withoutSeeds(readerInputs, quiz);
+  // Share directly from Edit before the first View. Validate any saved values
+  // with the same control domains and include the authored defaults.
+  const draft = document.createElement('template');
+  draft.innerHTML = html;
+  const initialInputs = savedInputs(source.value);
+  const root = draft.content.querySelector<HTMLElement>('.active-doc');
+  if (!root) return new Map();
+  const preview = mount(root, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}) });
+  try { return withoutSeeds(preview.session.allInputValues(), quiz); }
+  finally { preview.destroy(); }
 }
 
 /** Quiz progress to share: the live page's, else the one kept for the next View; none while every quiz is Not started. */
@@ -319,12 +354,13 @@ $('share').addEventListener('click', async () => {
     }
     history.replaceState(null, '', hash);
     const url = location.href;
-    const sent = [hash.includes('&in=') && 'your current values', hash.includes('&quiz=') && 'your quiz questions and answers'].filter(Boolean);
+    const sentValues = hash.includes('&in=') || hash.includes('&s=');
+    const sent = [sentValues && 'your current values', hash.includes('&quiz=') && 'your quiz questions and answers'].filter(Boolean);
     const what = [
       sent.length ? `It includes ${sent.join(' and ')}.`
         : !shareValues.checked && !withQuiz ? 'It opens with authored defaults; tick Include my values to send yours.'
         : 'It opens with authored defaults.',
-      shareValues.checked && !hash.includes('&in=') ? 'There were no values to include.' : '',
+      shareValues.checked && !sentValues ? 'There were no values to include.' : '',
       withQuiz && !hash.includes('&quiz=') ? 'No quiz was started, so there were no answers to include.' : '',
     ].filter(Boolean).join(' ');
     try {
@@ -350,8 +386,9 @@ async function start(): Promise<void> {
   source.value = saved ?? example;
   const before = revision;
   let fromLink: string | undefined;
-  let sharedInputs: Map<string, number> | undefined;
+  let sharedInputs: Map<string, InputValue> | undefined;
   let damagedInputs = false;
+  const skipped: string[] = [];
   let sharedQuiz: unknown;
   let damagedQuiz = false;
   let damagedLink = false;
@@ -359,6 +396,7 @@ async function start(): Promise<void> {
     const shared = await decodeShare(location.hash);
     fromLink = shared?.text;
     sharedInputs = shared?.inputs;
+    if (shared?.skippedInputs) skipped.push(...shared.skippedInputs);
     damagedInputs = shared?.damagedInputs === true;
     sharedQuiz = shared?.quiz;
     damagedQuiz = shared?.damagedQuiz === true;
@@ -381,7 +419,15 @@ async function start(): Promise<void> {
   setMode(fromLink !== undefined || saved === null ? 'view' : 'edit', false);
   // The runtime drops quiz state that doesn't fit the document; then every quiz is still Not started.
   const quizRestored = sharedQuiz !== undefined && currentQuiz() !== undefined;
-  const values = (sharedInputs ? ' It opened with the sender\'s values; Reset values restores the authored defaults.'
+  if (sharedInputs && live) {
+    const actual = live.session.allInputValues();
+    for (const [name, value] of sharedInputs) {
+      if (JSON.stringify(value) !== JSON.stringify(actual.get(name))) skipped.push(name);
+    }
+  }
+  const names = skipped.slice(0, 5).map(name => name.slice(0, 48)).join(', ');
+  const values = (skipped.length ? ` Skipped or normalized the sender's values for ${names}${skipped.length > 5 ? '…' : ''}.`
+    : sharedInputs?.size ? ' It opened with the sender\'s values; Reset values restores the authored defaults.'
     : damagedInputs ? ' Its values are damaged, so it shows the authored defaults.' : '')
     + (quizRestored ? ' It shows the sender\'s quiz questions and answers; Reset values starts the quizzes fresh.'
       : sharedQuiz !== undefined || damagedQuiz ? ' Its quiz answers could not be restored, so quizzes start fresh.' : '');

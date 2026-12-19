@@ -242,3 +242,61 @@ it('keeps Include my values across Edit/View on unchanged source, and clears it 
   await vi.waitFor(() => expect(document.getElementById('status')!.textContent).toBe('Example loaded.'));
   expect(box.checked).toBe(false);
 });
+
+it('round-trips sequences, selections and records through remount, reload, Edit sharing and reset', async () => {
+  const text = '```calc\ninput trades = [1]\ninput p = {x:1,pos:{y:2}}\ninput picks = [1,2]\n```\n\n' +
+    '::button[Buy]{apply="{trades:[3,1,3],p:{x:5,pos:{y:6}},picks:[]}"}\n\n' +
+    ':::select[Choose]{input=picks size=2 multiple}\n::option[One]{value=1}\n::option[Two]{value=2}\n:::\n\n' +
+    ':value[sum(trades)] :value[p.x] :value[p.pos.y] :value[len(picks)]';
+  localStorage.setItem('active-md.playground.source.v1', text);
+  const writes: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t); } } });
+  const click = (id: string) => document.getElementById(id)!.click();
+  const outputs = () => [...document.querySelectorAll('output')].map(o => o.textContent);
+  const reload = async (hash = '') => {
+    vi.resetModules();
+    document.documentElement.innerHTML = readFileSync(new NodeURL('../index.html', import.meta.url), 'utf8');
+    history.replaceState(null, '', '/' + hash);
+    await import('../src/main');
+    await vi.waitFor(() => expect(document.body.dataset.mode).toBe(hash ? 'view' : 'edit'));
+  };
+  await reload();
+  click('mode-view');
+  document.querySelector<HTMLButtonElement>('button.active-apply')!.click();
+  expect(outputs()).toEqual(['7', '5', '6', '0']);
+  click('mode-edit'); click('mode-view');
+  expect(outputs()).toEqual(['7', '5', '6', '0']);
+  await reload();
+  click('mode-view');
+  expect(outputs()).toEqual(['7', '5', '6', '0']);
+  await reload();
+  (document.getElementById('share-values') as HTMLInputElement).checked = true;
+  click('share');
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  const link = new URL(writes[0]!).hash;
+  expect(link).toContain('&s=');
+  expect(document.getElementById('status')!.textContent).toContain('includes your current values');
+  const { decodeShare } = await import('../src/share');
+  expect(Object.fromEntries((await decodeShare(link))!.inputs!)).toEqual({ trades: [3,1,3], picks: [], p: {x:5,pos:{y:6}} });
+  localStorage.clear();
+  await reload(link);
+  expect(outputs()).toEqual(['7', '5', '6', '0']);
+  click('reset-values');
+  expect(outputs()).toEqual(['1', '1', '2', '2']);
+  expect(localStorage.getItem('active-md.playground.inputs.v1:draft')).toBeNull();
+});
+
+it('restores valid peers when a shared selection has lost an option or a record changed shape', async () => {
+  const { encodeDocument } = await import('../src/share');
+  const text = '```calc\ninput flag = 0\ninput picks = [1]\ninput p = {x:3}\ninput lots = []\n```\n\n' +
+    ':::checkbox[Choices]{input=picks}\n::option[One]{value=1}\n::option[Two]{value=2}\n:::\n\n' +
+    ':value[flag] :value[picks[0]] :value[p.x] :value[len(lots)]';
+  const values = new Map<string, import('@vchernoy/calc').InputValue>([
+    ['flag', 1], ['picks', [3]], ['p', { y: 4 }], ['lots', [2, 2, 1]],
+  ]);
+  history.replaceState(null, '', '/' + await encodeDocument(text, values));
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  expect([...document.querySelectorAll('output')].map(o => o.textContent)).toEqual(['1', '1', '3', '3']);
+  expect(document.getElementById('status')!.textContent).toContain('picks, p');
+});

@@ -64,6 +64,29 @@ describe('long chains of arrays', () => {
   });
 });
 
+describe('long chains of arrays in branches', () => {
+  const scans = (n: number, uses: string[]) => arrays(n, p => `scan s = 0 for x in ${p} do s + x`, uses);
+
+  it('never simplifies an array only a discarded branch reads', () => {
+    // Evaluating a650[0] overflows the stack in the evaluator; simplifying the array in the branch
+    // that is never taken used to fold it, and parse threw.
+    const text = scans(650, ['b = [a650[0]]', 'c = if 1 then [1] else b', 'result = c[0]']);
+    expect(errors(text)).toEqual([]);
+    expect(session(text).get('result')).toEqual({ kind: 'value', value: 1 });
+  });
+
+  it('leaves unfolded an expression whose evaluation overflows the stack, instead of throwing', () => {
+    const text = scans(1500, ['t = 1 + 2']);
+    expect(() => parse([{ id: 'calc', text: `${text}\nfirst = a1500[0]` }])).not.toThrow();
+    expect(session(text).get('t')).toEqual({ kind: 'value', value: 3 });
+  });
+
+  it('simplifies a chain of arrays one branch reads, deeper than the arrays nested at once', () => {
+    const text = arrays(300, comprehension, ['c = if 1 then a300 else [0]', 'result = c[0] + c[2]']);
+    expect(session(text).get('result')).toEqual({ kind: 'value', value: 301 + 303 });
+  });
+});
+
 describe('long chains of numbers', () => {
   const numbers = (n: number) => ['input v0 = 1 in 0..10', ...Array.from({ length: n }, (_, i) => `v${i + 1} = v${i} + 1`)].join('\n');
 

@@ -15,7 +15,7 @@ All three packages share one version.
 
 **Fixed**
 
-- Calc: a long chain of `for` arrays, each built from the one before (`a1 = for x in a0 do x + 1` … `a1500`), no longer overflows the stack while the program is prepared: the chain is reported as nested too deeply, as a shorter one already was. A chain whose arrays each read the one before more than once (`[p[0] + 1, p[1]]`) is prepared in linear time; it took exponential time. Results are otherwise unchanged.
+- Calc: a long chain of `for` arrays, each built from the one before (`a1 = for x in a0 do x + 1` … `a1500`), no longer overflows the stack while the program is prepared: the chain is reported as nested too deeply, as a shorter one already was. A chain whose arrays each read the one before more than once (`[p[0] + 1, p[1]]`) is prepared in linear time; it took exponential time. Preparing a document no longer throws when folding a constant would overflow the stack in the evaluator (a long chain of `scan` arrays); the expression is left unfolded. Results are otherwise unchanged.
 
 ## 0.34.0
 

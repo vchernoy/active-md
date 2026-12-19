@@ -311,12 +311,55 @@ function lengthWorld(known: ReadonlyMap<string, Fact>, names: Program['names']):
   };
 }
 
+/** At most this many document arrays are simplified nested in one another; see simplifyArray. */
+const MAX_PENDING_ARRAYS = 32;
+/** Puts off simplifying a document array nested too deeply in others still in progress. */
+class Defer { constructor(readonly array: Expr) {} }
+/**
+ * Fold-time evaluation of a closed expression. An evaluation that overflows the stack before the
+ * evaluator's nesting limit (a long chain of `scan` arrays) only leaves the expression unfolded:
+ * preparing a document must never throw.
+ */
+function tryEvaluate(e: Expr, budget: Budget): ReturnType<typeof evaluateExpr> | undefined {
+  try { return evaluateExpr(e, () => undefined, budget); }
+  catch (error) { if (error instanceof RangeError) return undefined; throw error; }
+}
+
 /** Block locals in scope: a proven value, or null for a live local. */
 type Locals = ReadonlyMap<string, number | null>;
 
 function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program['names'], budget: Budget, prepared: Map<string, UserFunction> = new Map()): Simplified {
   const literal = (e: Expr, value: number, steps = cost(e)): Expr => ({ kind: 'num', value, span: e.span, steps });
   let specialisations = 0;
+  /** Document arrays being simplified, each reached from the one before (see simplifyArray). */
+  let pending = 0;
+  /**
+   * A document array's expression, simplified once, in document scope (#376). An array reads the one
+   * before it through a reference carrying that array's whole expression, so simplifying a long chain
+   * of arrays nested one visit per array and overflowed the stack. Past MAX_PENDING_ARRAYS arrays in
+   * progress, the innermost one is put off (Defer): the outermost call simplifies it first, on a fresh
+   * stack, and then tries again the array it was simplifying, which now finds it done. Only arrays
+   * that visit really reaches are simplified, so a branch it discards stays unvisited; the arrays
+   * retried are visited again, which spends more of the budget only on chains that deep.
+   */
+  const simplifyArray = (array: Expr): Expr => {
+    if (pending >= MAX_PENDING_ARRAYS) throw new Defer(array);
+    if (pending > 0) {
+      pending++;
+      try { const done = visit(array); arrayBodies.set(array, done); return done; }
+      finally { pending--; }
+    }
+    const todo = [array];
+    while (todo.length) {
+      const next = todo[todo.length - 1]!;
+      if (arrayBodies.has(next)) { todo.pop(); continue; }
+      pending = 1;
+      try { arrayBodies.set(next, visit(next)); todo.pop(); }
+      catch (error) { if (!(error instanceof Defer)) throw error; todo.push(error.array); }
+      finally { pending = 0; }
+    }
+    return arrayBodies.get(array)!;
+  };
   /** Document arrays simplified in this pass (#376), by their checked expression. */
   const arrayBodies = arraysSimplified(known);
   /** A function's body with constants folded and its live free names; parameters stay live. */
@@ -457,13 +500,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     // A document array is simplified once, in document scope: the reader's locals never apply (#376).
     else if (e.kind === 'arrayRef') {
       if (!e.cell.expr) return e;
-      // The arrays it reads first, so a long chain of arrays never nests visits (byArray).
-      let expr = arrayBodies.get(e.cell.expr);
-      if (!expr) {
-        for (const x of arraysRead(e.cell.expr, a => arrayBodies.has(a))) if (!arrayBodies.has(x)) arrayBodies.set(x, visit(x));
-        expr = arrayBodies.get(e.cell.expr)!;
-      }
-      return { ...e, cell: { expr } };
+      return { ...e, cell: { expr: arrayBodies.get(e.cell.expr) ?? simplifyArray(e.cell.expr) } };
     }
     else if (e.kind === 'for') {
       const inner = new Map(scope).set(e.name, null);
@@ -526,8 +563,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     if (!references(next).size) {
       const bound = cost(next);
       if (Number.isFinite(bound)) {
-        const result = evaluateExpr(next, () => undefined, budget);
-        if (result.kind === 'value') return literal(next, result.value);
+        const result = tryEvaluate(next, budget);
+        if (result?.kind === 'value') return literal(next, result.value);
       } else {
         // A comparison of records in a function body has no static cost (#327): its shape comes
         // from the call. Closed, it is tried on a budget of its own and charged to the pass's
@@ -540,10 +577,10 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         const limit = Math.min(budget.remaining(), allowance);
         if (limit > 0) {
           const trial = new Budget(limit, budget.room());
-          const result = evaluateExpr(next, () => undefined, trial);
+          const result = tryEvaluate(next, trial);
           const steps = limit - trial.remaining();
           trialAllowance.set(budget, allowance - steps);
-          if (result.kind === 'value') {
+          if (result?.kind === 'value') {
             budget.step(steps);
             return literal(next, result.value, steps);
           }

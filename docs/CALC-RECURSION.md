@@ -48,14 +48,25 @@ bounded loop with a constant stack. Option D's list `scan` remains for values in
 
 ## The stack
 
-`evalExpr` recurses on the JS stack, about three frames per expression level. Evaluation nesting is
-capped at 5 × `maxDepth` = 1000 levels (`Budget` in `evaluate.ts`). Measured in Node with the
-default stack:
+`evalExpr` recurses on the JS stack: one small frame per expression level, and one more, of the
+kind's own function, for a reference, an `if`, an index, a loop, a call or a record. Evaluation
+nesting is capped at 5 × `maxDepth` = 1000 levels (`Budget` in `evaluate.ts`). Measured in Node 22
+with the default stack, in a fresh process (frames are largest before the code is optimized):
 
-- nested `neg` nodes overflow at about 1,625 levels and `+` chains at about 1,990;
-- with `--stack-size=500`, both fall to about 850.
+- nested `neg` nodes and `+` chains overflow at about 5,000 levels;
+- a chain of `scan` arrays, each read by the next, at about 2,700 levels (1,350 arrays), `fold`s and
+  chains of function calls at about 2,500;
+- with `--stack-size=500`, about half the default, all of these halve.
 
-So the cap leaves 1.6–2× headroom in V8. One step of a recurrence such as
+So the cap leaves 2.5–5× headroom in V8. Keep the frames small: when every kind was evaluated in
+one function, its frame held the locals of all of them and the same chains overflowed at 930–1,190
+levels, around the cap itself. If the stack runs out first anyway (a smaller stack, or a host that
+raises `maxDepth`), the entry points (`evaluateDisplay`, `evaluateArray`, `evaluateChanges`,
+`evaluateRows`) return the same "nested too deeply" error value and the pass goes on: evaluation
+never throws a `RangeError`. The simplifier and the length analysis bound their own nesting
+separately (`MAX_VISIT_LEVELS` in `simplify.ts`, `MAX_LIVE` in `lengths.ts`).
+
+One step of a recurrence such as
 `fn bal(y) { if(y == 0, start, bal(y - 1) * g + c) }` costs about 5 levels. That allows 40 years
 (about 200 levels) but not 480 months (about 2,400).
 

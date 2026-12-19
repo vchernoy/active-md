@@ -1,5 +1,6 @@
 import type { InputConstraint } from './input-constraints.js';
 import { constant, MAX_ARRAY_LENGTH } from './builtins.js';
+import { isStackOverflow } from './evaluate.js';
 import { MAX_ARRAY_INPUT_LENGTH, type Diagnostic, type Expr, type Shape, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 /**
@@ -61,6 +62,38 @@ const EMPTY: Deps = new Set();
 const MAX_DEPTH = 64;
 /** Document names analysed one inside another (each in document scope) before the chain is cut. */
 const MAX_DOC_DEPTH = 100;
+/**
+ * `depth` in a context starts again where a lazy value (a record field, a block local, an argument)
+ * or a document name is analysed, so a chain of those, each read by the next, nested without a
+ * bound: the fields of 630 record arrays, each made from the one before, overflowed the JS stack.
+ *
+ * A lazy value or a document name first read LAZY_LIVE expressions deeper than its home is analysed
+ * from that home instead (see `retry`), so a chain of them costs no depth, whatever its length.
+ * Documents stay below that: the examples reach 14 expressions, one inside another.
+ */
+const LAZY_LIVE = 64;
+/**
+ * Expressions analysed one inside another, however they are reached, before the innermost is
+ * unknown. What still nests without a home to return to: lazy values made by an analysis still in
+ * progress (the arguments of calls nested in one another), and anything at all once an analysis has
+ * spent its budget again on values put off. The JS stack holds more than twice as many.
+ */
+const MAX_LIVE = 400;
+/** Unions of record fields read one inside another (a chain of `if`s between records) before the innermost is unknown. */
+const MAX_UNIONS = 4000;
+/**
+ * Where a value read too deep is analysed instead: the entry point, for document names and the lazy
+ * values of names already analysed, or the block that made it, while that block's result is being
+ * analysed (`active`). `live`: the expressions in progress there.
+ */
+type Home = { live: number; active: boolean };
+/** Thrown to its home by a value that is read too deep to be analysed where it is read: `force` analyses it. */
+class Deferred { constructor(readonly home: Home, readonly force: () => void) {} }
+/**
+ * The analysis of one remembered value, a document name's or a lazy value's. Once it is `settled`,
+ * the lazy values made in it are part of what is remembered, and can be analysed from its `home`.
+ */
+type Scope = { settled: boolean; home(): Home | undefined };
 /** Arithmetic past this could overflow to a non-finite number, an evaluation error. */
 const SAFE_MAGNITUDE = 1e300;
 
@@ -98,6 +131,18 @@ const lenText = (l: Len): string => l.min === l.max
   : `${l.min} to ${l.max} elements`;
 const rangeText = (lo: number, hi: number): string => (lo === hi ? `${lo}` : `${lo} to ${hi}`);
 
+/** Unions of record fields being read, one inside another. */
+let unions = 0;
+function fieldUnion(x: Lazy, y: Lazy): Lazy {
+  return {
+    force: guards => {
+      if (unions >= MAX_UNIONS) return undefined;
+      unions++;
+      try { return hull(x.force(guards), y.force(guards), false); } finally { unions--; }
+    },
+  };
+}
+
 /** The union of two values; `exact` only when the caller knows both ends are reached. */
 function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps = EMPTY): AV | undefined {
   if (!a || !b) return undefined;
@@ -123,7 +168,7 @@ function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps =
     for (const [name, x] of a.fields) {
       const y = b.fields.get(name);
       if (!y) return undefined;
-      fields.set(name, { force: guards => hull(x.force(guards), y.force(guards), false) });
+      fields.set(name, fieldUnion(x, y));
     }
     return { k: 'rec', fields, safe: a.safe && b.safe };
   }
@@ -185,7 +230,17 @@ export type AnalysisOptions = {
 export class LengthAnalysis {
   readonly diagnostics: Diagnostic[] = [];
   private visits = 0;
+  /** Of `visits`, those of document names analysed to the end: an abandoned analysis keeps them (see `retry`). */
+  private kept = 0;
+  /** Visits of abandoned analyses, made again. Past the budget nothing more is put off, so all the work is bounded. */
+  private wasted = 0;
   private docDepth = 0;
+  /** Calls of `av` in progress. */
+  private live = 0;
+  /** The entry point, active while one is running. */
+  private readonly entry: Home = { live: 0, active: false };
+  /** The remembered value being analysed, innermost. */
+  private scope: Scope = { settled: false, home: () => undefined };
   private readonly budget: number;
   private readonly check: boolean;
   private readonly memo = new Map<string, AV | undefined | null>();
@@ -204,31 +259,113 @@ export class LengthAnalysis {
 
   /** The length of an expression in document scope, and whether it comes from an array input (whose members calc doesn't see). */
   lengthAndSource(e: Expr): { range: LengthRange; loose: boolean } | undefined {
-    const v = this.av(e, this.root);
+    const v = this.settle(() => this.av(e, this.root));
     const range = toRange(v);
     return range && v?.k === 'arr' ? { range, loose: !!v.len?.loose } : undefined;
   }
   /** The length of a document array name. */
   lengthOfName(name: string): LengthRange | undefined { return toRange(this.doc(name)); }
+  /** A document name: a value or an array, analysed once in document scope. */
+  doc(name: string): AV | undefined { return this.settle(() => this.read(name)); }
   /** Whether `e` (in document scope) is an array of one known length whose evaluation can't fail: then `len(e)` is that number. */
   constantLength(e: Expr): number | undefined {
-    const v = this.av(e, this.root);
+    const v = this.settle(() => this.av(e, this.root));
     return v?.k === 'arr' && v.safe && v.len && v.len.min === v.len.max && !v.len.loose ? v.len.min : undefined;
   }
   /** Analyse a function body on its own, its parameters unknown (for the checks that don't depend on them). */
   analyseFunction(fn: UserFunction): void {
     const env = new Map(this.root.env);
     for (const p of fn.params) env.set(p, known(undefined));
-    this.av(fn.body, { ...this.root, env, fns: new Set([fn.name]), owner: fn.name });
+    this.settle(() => this.av(fn.body, { ...this.root, env, fns: new Set([fn.name]), owner: fn.name }));
   }
-  /** A document name: a value or an array, analysed once in document scope. */
-  doc(name: string): AV | undefined {
+
+  /** Runs an analysis from an entry point, the home of the lazy values of names already analysed. */
+  private settle<T>(run: () => T): T {
+    if (this.entry.active) return run();
+    this.entry.active = true;
+    try { return this.retry(this.entry, run); } finally { this.entry.active = false; }
+  }
+
+  /**
+   * Runs an analysis at the home of document names and lazy values. When it reads one of them too
+   * deep (LAZY_LIVE), it is abandoned: the value is analysed from here, on a shallow stack, and the
+   * analysis starts again, now finding the value. That value may put off another in the same way,
+   * so a chain of them is analysed from its far end in this loop, each link once more than otherwise.
+   * A lazy value comes here only while what holds it outlasts the attempt (`Scope`): one made by
+   * the abandoned analysis itself would be made anew by the next. What an abandoned analysis
+   * reported is not reported twice, and the names it finished stay remembered. Its other visits are
+   * made again, so they count once against the budget, as if nothing had been put off.
+   */
+  private retry<T>(home: Home, run: () => T): T {
+    const deferred: (() => void)[] = [];
+    for (;;) {
+      const visits = this.visits, kept = this.kept;
+      try {
+        if (!deferred.length) return run();
+        deferred[deferred.length - 1]!();
+        deferred.pop();
+      } catch (e) {
+        if (!(e instanceof Deferred) || e.home !== home) throw e;
+        const keep = this.kept - kept;
+        this.wasted += this.visits - visits - keep;
+        this.visits = visits + keep;
+        deferred.push(e.force);
+      }
+    }
+  }
+  /** Whether a value read here is analysed from `home` instead. */
+  private defers(home: Home | undefined): home is Home {
+    return !!home?.active && this.live >= home.live + LAZY_LIVE && this.wasted <= this.budget;
+  }
+  /** Analyses a document name in a scope of its own; `run` remembers the result. */
+  private named(run: () => AV | undefined): AV | undefined {
+    const outer = this.scope, scope: Scope = this.scope = { settled: false, home: () => this.entry };
+    const visits = this.visits, kept = this.kept;
+    try {
+      const v = run();
+      scope.settled = true;
+      this.kept = kept + this.visits - visits;
+      return v;
+    } finally { this.scope = outer; }
+  }
+
+  /** A document name read by an expression, or asked for. */
+  private read(name: string): AV | undefined {
     const m = this.memo.get(name);
     if (m !== undefined) return m ?? undefined;
     // A long chain of names not analysed yet nests one analysis in another: past a bound, unknown (not remembered).
     if (this.docDepth >= MAX_DOC_DEPTH) return undefined;
+    if (this.defers(this.entry)) {
+      // Analysed from the entry point as deep in the chain of names as it is here, so the chain is cut where it would be.
+      const depth = this.docDepth;
+      throw new Deferred(this.entry, () => {
+        const outer = this.docDepth;
+        this.docDepth = depth;
+        try { this.read(name); } finally { this.docDepth = outer; }
+      });
+    }
     this.docDepth++;
-    try { return this.docOnce(name); } finally { this.docDepth--; }
+    let done = false;
+    try {
+      const v = this.named(() => this.docOnce(name));
+      done = true;
+      return v;
+    } finally {
+      this.docDepth--;
+      // An abandoned analysis is not a result.
+      if (!done) this.memo.delete(name);
+    }
+  }
+  /** A document array of the simplifier's world, which has none: its expression is in the reference. */
+  private cell(e: Extract<Expr, { kind: 'arrayRef' }>): AV | undefined {
+    const m = this.memo.get(e.name);
+    if (m !== undefined) return m ?? undefined;
+    if (this.defers(this.entry)) throw new Deferred(this.entry, () => { this.cell(e); });
+    return this.named(() => {
+      const v = this.av(e.cell.expr!, { ...this.root, owner: e.name });
+      this.memo.set(e.name, v ?? null);
+      return v;
+    });
   }
   private docOnce(name: string): AV | undefined {
     this.memo.set(name, null);
@@ -259,7 +396,12 @@ export class LengthAnalysis {
   }
 
   av(e: Expr, cx: Cx): AV | undefined {
-    if (cx.depth > MAX_DEPTH || ++this.visits > this.budget) return undefined;
+    if (cx.depth > MAX_DEPTH || ++this.visits > this.budget || this.live >= MAX_LIVE) return undefined;
+    this.live++;
+    try { return this.analyse(e, cx); } finally { this.live--; }
+  }
+
+  private analyse(e: Expr, cx: Cx): AV | undefined {
     const deeper = { ...cx, depth: cx.depth + 1 };
     switch (e.kind) {
       case 'num': return point(e.value);
@@ -270,20 +412,15 @@ export class LengthAnalysis {
         if (local) return local.force(cx.guards);
         const narrowed = cx.env.get('@' + e.name);
         if (narrowed) return narrowed.force(cx.guards);
-        return this.doc(e.name);
+        return this.read(e.name);
       }
       case 'arrayRef': {
         const narrowed = cx.env.get('@' + e.name);
         if (narrowed) return narrowed.force(cx.guards);
-        if (this.world.array(e.name)) return this.doc(e.name);
+        if (this.world.array(e.name)) return this.read(e.name);
         if (!e.cell.expr) return undefined;
-        if (e.cell.expr.kind === 'ref' && e.cell.expr.name === e.name) return this.doc(e.name);
-        // Only the simplifier's world has no document arrays: their expressions are in the cells.
-        const m = this.memo.get(e.name);
-        if (m !== undefined) return m ?? undefined;
-        const v = this.av(e.cell.expr, { ...this.root, owner: e.name });
-        this.memo.set(e.name, v ?? null);
-        return v;
+        if (e.cell.expr.kind === 'ref' && e.cell.expr.name === e.name) return this.read(e.name);
+        return this.cell(e);
       }
       case 'neg': {
         const a = this.av(e.arg, deeper);
@@ -302,12 +439,15 @@ export class LengthAnalysis {
       case 'if': return this.conditional(e, deeper);
       case 'block': {
         const env = new Map(cx.env);
+        // The locals last as long as this analysis of the block: a chain of them is analysed from here.
+        const block: Home = { live: this.live, active: true };
         for (const d of e.defs) {
           const inner = { ...deeper, env: new Map(env) };
-          env.set(d.name, this.lazy(d.expr, inner));
+          env.set(d.name, this.lazy(d.expr, inner, block));
           env.delete('@' + d.name);
         }
-        return this.av(e.result, { ...deeper, env });
+        try { return this.retry(block, () => this.av(e.result, { ...deeper, env })); }
+        finally { block.active = false; }
       }
       case 'record': {
         const fields = new Map<string, Lazy>();
@@ -361,15 +501,33 @@ export class LengthAnalysis {
   }
 
   /** A lazily evaluated local or argument: evaluated once, where first read, with the guards of both places. */
-  private lazy(e: Expr, cx: Cx): Lazy {
-    let done = false;
+  private lazy(e: Expr, cx: Cx, block?: Home): Lazy {
+    // While it is being analysed it reads as unknown, as a value that could read itself would.
+    let state: 'new' | 'running' | 'done' = 'new';
     let v: AV | undefined;
-    return {
-      force: guards => {
-        if (!done) { done = true; v = this.av(e, guards.size ? { ...cx, guards: union(cx.guards, guards) } : cx); }
-        return v;
-      },
+    // Its home: the block that made it, or else that of the remembered value it was made in.
+    const made = this.scope;
+    const home = (): Home | undefined => (block?.active ? block : made.settled ? made.home() : undefined);
+    const force = (guards: Deps): AV | undefined => {
+      if (state !== 'new') return v;
+      if (this.live >= LAZY_LIVE) {
+        const h = home();
+        if (this.defers(h)) throw new Deferred(h, () => { force(guards); });
+      }
+      state = 'running';
+      const outer = this.scope, scope: Scope = this.scope = { settled: false, home };
+      try {
+        v = this.av(e, guards.size ? { ...cx, guards: union(cx.guards, guards) } : cx);
+        state = 'done';
+        scope.settled = true;
+      } finally {
+        this.scope = outer;
+        // Abandoned for a value deferred further out: analysed again when it is read again.
+        if (state === 'running') state = 'new';
+      }
+      return v;
     };
+    return { force };
   }
 
   private binary(e: Extract<Expr, { kind: 'bin' }>, cx: Cx): AV | undefined {
@@ -680,6 +838,19 @@ export function programWorld(program: Program): World {
   };
 }
 
+/**
+ * Last resort: MAX_LIVE keeps the analysis within the stack, but a host can call from deep in its
+ * own. An analysis that runs out of stack knows nothing more, and never throws for it.
+ */
+function unlessOverflow<T>(run: () => T, otherwise: () => T): T {
+  try { return run(); }
+  catch (e) {
+    if (!isStackOverflow(e)) throw e;
+    unions = 0;
+    return otherwise();
+  }
+}
+
 const analyses = new WeakMap<Program, LengthAnalysis>();
 /** One shared analysis per program, for `lengthOf` questions about its names. */
 function analysisOf(program: Program): LengthAnalysis {
@@ -691,7 +862,8 @@ function analysisOf(program: Program): LengthAnalysis {
 /** The lengths a document array name can have (an array name, a record's array field such as `b.rates`, or an array input). */
 export function lengthOf(program: Program, name: string): LengthRange | undefined {
   if (program.names.get(name)?.kind !== 'array' || program.broken.has(name)) return undefined;
-  return analysisOf(program).lengthOfName(name);
+  // The shared analysis is left half done by an overflow: the next question starts a new one.
+  return unlessOverflow(() => analysisOf(program).lengthOfName(name), () => { analyses.delete(program); return undefined; });
 }
 
 /**
@@ -700,7 +872,7 @@ export function lengthOf(program: Program, name: string): LengthRange | undefine
  * about a limit, so a length that comes from one has no bound here.
  */
 export function possibleLength(program: Program, e: Expr): LengthRange | undefined {
-  const r = new LengthAnalysis(programWorld(program)).lengthAndSource(e);
+  const r = unlessOverflow(() => new LengthAnalysis(programWorld(program)).lengthAndSource(e), () => undefined);
   return r && !r.loose ? r.range : undefined;
 }
 
@@ -709,19 +881,21 @@ export function checkLengths(program: Program, budget = 200_000): Diagnostic[] {
   if (!program.definitions.some(d => d.kind === 'value' && hasIndex(d.expr)) && ![...(program.arrays?.values() ?? [])].some(hasIndex)
     && ![...(program.functions?.values() ?? [])].some(f => hasIndex(f.body))) return [];
   const a = new LengthAnalysis(programWorld(program), { budget, check: true });
-  for (const fn of program.functions?.values() ?? []) if (hasIndex(fn.body)) a.analyseFunction(fn);
-  // In document order, so each name's analysis finds the names it reads already done.
-  for (const [name, info] of program.names) if (info.kind === 'array' || info.kind === 'value') a.doc(name);
-  for (const d of program.definitions) if (d.kind === 'value') a.doc(d.name);
-  return a.diagnostics;
+  // The problems found before running out of stack stand: each is about one index.
+  return unlessOverflow(() => {
+    for (const fn of program.functions?.values() ?? []) if (hasIndex(fn.body)) a.analyseFunction(fn);
+    // In document order, so each name's analysis finds the names it reads already done.
+    for (const [name, info] of program.names) if (info.kind === 'array' || info.kind === 'value') a.doc(name);
+    for (const d of program.definitions) if (d.kind === 'value') a.doc(d.name);
+    return a.diagnostics;
+  }, () => a.diagnostics);
 }
 
 /** Index checks over one expression in document scope, such as an assertion's (#553), with the same wording as `checkLengths`. */
 export function checkIndexes(program: Program, e: Expr, budget = 200_000): Diagnostic[] {
   if (!hasIndex(e)) return [];
   const a = new LengthAnalysis(programWorld(program), { budget, check: true });
-  a.lengthAndSource(e);
-  return a.diagnostics;
+  return unlessOverflow(() => { a.lengthAndSource(e); return a.diagnostics; }, () => a.diagnostics);
 }
 
 /** Whether an expression (or a function it calls) indexes an array: only then are there checks to make. */

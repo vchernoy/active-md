@@ -1,10 +1,22 @@
 import { checkedRecord, writeFields } from './record-input.js';
 import { constant } from './builtins.js';
-import { Budget, canonicalInputArray, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, sameMembers, withArrays, type RowsResult } from './evaluate.js';
+import { Budget, canonicalInputArray, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateExpr, evaluateRows, evaluationProgram, formatDomain, sameMembers, withArrays, type RowsResult } from './evaluate.js';
 import { parseExpression, parseRowExpression } from './parser.js';
 import { lengthOf, possibleLength, type LengthRange } from './lengths.js';
 import { fieldList, sameShape } from './records.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type InputRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type Expr, type InputRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
+
+/** Steps for folding one apply field (#566); a field that reads any name is never a constant here. */
+const APPLY_FOLD_STEPS = 10_000;
+
+/** A value of a constant apply field that its finite domain doesn't list, if there is one. */
+function constantOutside(expr: Expr, domain: readonly number[]): number | undefined {
+  const none = () => undefined;
+  const array = evaluateArray(expr, none, new Budget(APPLY_FOLD_STEPS));
+  if (array.kind === 'array') return array.element === undefined ? array.items.find(v => !domain.includes(v)) : undefined;
+  const value = evaluateExpr(expr, none, new Budget(APPLY_FOLD_STEPS));
+  return value.kind === 'value' && !domain.includes(value.value) ? value.value : undefined;
+}
 
 export type Session = {
   readonly program: Program;
@@ -249,6 +261,15 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       } else if (arrays.has(name)) {
         if (type !== 'array' && type !== 'empty') return `"${name}" takes an array of numbers`;
       } else if (type !== 'number') return `"${name}" takes a number`;
+    }
+    // A field that is a constant outside its input's finite domain (#566) can never apply.
+    if (parsed.expr.kind === 'record') {
+      for (const field of parsed.expr.fields) {
+        const domain = program.inputs.find(d => d.name === field.name)?.domain ?? arrayInputs.get(field.name)?.domain;
+        if (!domain) continue;
+        const outside = constantOutside(field.expr, domain);
+        if (outside !== undefined) return `"${field.name}" takes one of ${formatDomain(domain)}, not ${outside}`;
+      }
     }
     return parsed.expr;
   };

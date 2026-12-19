@@ -138,17 +138,26 @@ export type UserFunction = {
 
 export type Range = { min: number; max: number };
 
+/** The most values a finite input domain (#566) can list. */
+export const MAX_DOMAIN_VALUES = 256;
+
+/**
+ * `domain` (#566): `input h = 10 in [10, 15, 20]` lists the only values the input can take, unique
+ * numbers in written order. `range` is then the domain's smallest and largest value, so analyses
+ * that read ranges (simplification, lengths) see its hull.
+ */
 export type Definition =
-  | { kind: 'input'; name: string; record?: string; default: number; range?: Range; span: Span; deps: ReadonlySet<string> }
+  | { kind: 'input'; name: string; record?: string; default: number; range?: Range; domain?: readonly number[]; span: Span; deps: ReadonlySet<string> }
   | { kind: 'value'; name: string; expr: Expr; span: Span; deps: ReadonlySet<string> };
 
 /**
  * An input whose value is an array of numbers (#86), declared `input extras = [10] in 0..100`. Its value is
  * an ordered sequence of finite numbers with repeats allowed, -0 written as 0, frozen. `range`, when
- * given, bounds every member. It is not a `Definition`: `Program.inputs` and `session.inputValues()`
+ * given, bounds every member; `domain` (#566), when given, lists the values every member must be one of
+ * (and `range` is its hull). It is not a `Definition`: `Program.inputs` and `session.inputValues()`
  * stay numeric; session.get returns an ArrayResult (#406).
  */
-export type ArrayInput = { name: string; default: readonly number[]; range?: Range; span: Span; normalize?: ArrayNormalizer };
+export type ArrayInput = { name: string; default: readonly number[]; range?: Range; domain?: readonly number[]; span: Span; normalize?: ArrayNormalizer };
 
 /**
  * Optional host binding rule (#578). Receives a private, bounded copy of finite members.
@@ -209,6 +218,12 @@ export type Program = {
   arrayInputs?: readonly ArrayInput[];
   /** Whole record inputs (#578). Their lowered fields are private input definitions. */
   recordInputs?: readonly RecordInput[];
+  /**
+   * The statements `assert …` (#553), from `assert` to the end of the expression. They are checked
+   * during analysis and are never evaluated; a host can leave them out of what it ships to readers
+   * (ActiveMD blanks them in the runtime's copy of the source).
+   */
+  assertions?: readonly Span[];
   names: ReadonlyMap<string, NameInfo>;
   /** Names whose definition has an error; their value is that error. */
   broken: ReadonlyMap<string, Diagnostic>;

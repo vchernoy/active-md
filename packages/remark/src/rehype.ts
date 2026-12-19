@@ -6,7 +6,7 @@ import { renderKatex, type MathOutput } from './tex.js';
 import { barSvg, pieSvg, shownBarLayout, sliceColor, stackLayout, stackSvg, type BarDirection, type BarStack } from './chart.js';
 import { flowSvg, parseFlowEdges, parseFlowSize } from './flow.js';
 import { formatScale, lineDrawing, parseLineValues, svgMarkup } from './generator.js';
-import { parseFormat } from '@vchernoy/calc';
+import { parseFormat, type Span } from '@vchernoy/calc';
 
 export type KatexOptions = { output?: MathOutput };
 
@@ -44,6 +44,19 @@ export function rehypeActiveImages(options: ImageOptions = {}) {
 }
 
 /**
+ * A calc block as the runtime gets it: assertions (#553) are checked at render and never run for
+ * readers, so their text is blanked. Newlines stay, so every other line and column is unchanged.
+ */
+function withoutAssertions(block: string, text: string, assertions: readonly Span[]): string {
+  let out = text;
+  for (const a of assertions) {
+    if (a.block !== block) continue;
+    out = out.slice(0, a.start) + out.slice(a.start, a.end).replace(/[^\n]/g, ' ') + out.slice(a.end);
+  }
+  return out;
+}
+
+/**
  * Wrap the document in <div class="active-doc" data-active-calc="…"> so the runtime can find its program.
  * `data-active-calc-lines` gives each block's first document line, so runtime errors name the same lines.
  */
@@ -52,12 +65,13 @@ export function rehypeActiveWrap() {
     const blocks = file.data.active?.blocks ?? [];
     // Preserve bindings even when a constant-false branch loses its DOM controls.
     const selections = file.data.active?.selections;
+    const assertions = file.data.active?.program?.assertions ?? [];
     const doc: Element = {
       type: 'element', tagName: 'div',
       properties: {
         className: ['active-doc'],
         ...(selections?.length ? { dataActiveSelections: selections.join(' ') } : {}),
-        ...(blocks.length ? { dataActiveCalc: JSON.stringify(blocks.map(b => b.text)), dataActiveCalcLines: JSON.stringify(blocks.map(b => b.line ?? 1)) } : {}),
+        ...(blocks.length ? { dataActiveCalc: JSON.stringify(blocks.map(b => withoutAssertions(b.id, b.text, assertions))), dataActiveCalcLines: JSON.stringify(blocks.map(b => b.line ?? 1)) } : {}),
       },
       children: tree.children as ElementContent[],
     };

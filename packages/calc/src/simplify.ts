@@ -589,7 +589,9 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     }
     return next;
   };
-  const simplified = visit(source);
+  const visited = visit(source);
+  // A `for` names its own array `source`, the field the preparation below sets: give it an empty block to sit in.
+  const simplified: Expr = visited.kind === 'for' ? { kind: 'block', defs: [], result: visited, span: visited.span, steps: 0 } : visited;
   // The original is a fallback for tight budgets or failed referenced names.
   // This preserves step-limit errors and dependency errors, even after a ref
   // to a compile-time constant has disappeared from the live dependency graph.

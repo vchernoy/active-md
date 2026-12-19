@@ -1,10 +1,10 @@
 import { recordDefault } from './record-input.js';
 import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
-import { checkLengths } from './lengths.js';
-import { Budget, evaluateExpr } from './evaluate.js';
+import { checkIndexes, checkLengths } from './lengths.js';
+import { Budget, evaluateArray, evaluateExpr, formatDomain } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { arrayExtras, arrayType, asNumber, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
@@ -13,7 +13,8 @@ type PatternField = { field: string; fieldSpan: Span; name: string; nameSpan: Sp
 
 type Raw =
   /** `cell`: set for an array input (#86), whose default is an array literal; its uses read the input through it. */
-  | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; span: Span; cell?: ArrayCell; record?: { shape: Shape; nested: [string, Shape][]; fields: [string, Expr][] } }
+  /** `domain` (#566): `in [10, 15, 20]` or `in name`, an array of constants, instead of a range. */
+  | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; domain?: Expr; span: Span; cell?: ArrayCell; record?: { shape: Shape; nested: [string, Shape][]; fields: [string, Expr][] } }
   /** `record`: the record-valued name this numeric field belongs to (#298). */
   | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string }
   /** `signature`: the function's inferred types (#316), set once its records check. */
@@ -24,7 +25,12 @@ type Raw =
   /** `record`: an array field of that document record (CALC-NESTED milestone 4b), named `record.field`. */
   | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape; empty?: true; of?: ArrayType; record?: string }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
-  | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true };
+  | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true }
+  /**
+   * `assert expr` (#553): checked during analysis, never evaluated for readers. It defines no name:
+   * `name` is a private key no document name can spell, `nameSpan` the `assert` keyword.
+   */
+  | { kind: 'assert'; name: string; nameSpan: Span; expr: Expr; span: Span; failed?: true };
 
 class ParseError extends Error { constructor(message: string, readonly span: Span, readonly recoverFrom?: number) { super(message); } }
 
@@ -328,7 +334,7 @@ class ExprParser {
     if (t.t === 'nl' || t.t === 'eof') throw new ParseError('the expression is incomplete', t.span);
     throw new ParseError(`unexpected "${t.value}"`, t.span);
   }
-  private isOp(t: Token, value: string): boolean { return t.t === 'op' && t.value === value; }
+  isOp(t: Token, value: string): boolean { return t.t === 'op' && t.value === value; }
   private isWord(t: Token, value: string): boolean { return t.t === 'name' && t.value === value; }
   /** After `if`: true for the call form `if(c, a, b)`, a `(` (on this line or the next) whose top level has a comma (#222). */
   private ifCall(): boolean {
@@ -711,21 +717,34 @@ function parseStatement(p: ExprParser): Raw | Raw[] {
     p.expectOp('=');
     const def = p.beforeIn();
     let range: { min: Expr; max: Expr } | undefined;
+    let domain: Expr | undefined;
     p.continueIf(t => t.t === 'name' && t.value === 'in');
     const t = p.peek();
     if (t.t === 'name' && t.value === 'in') {
       p.next();
       const min = p.expr();
       p.continueIf(t => t.t === 'op' && t.value === '..');
-      p.expectOp('..');
-      const max = p.expr();
-      range = { min, max };
+      // `in a..b` is a range; `in [10, 15, 20]` or `in name` without `..` is a finite domain (#566).
+      if (p.isOp(p.peek(), '..')) {
+        p.next();
+        const max = p.expr();
+        range = { min, max };
+      } else domain = min;
     }
     if (!p.atStatementEnd()) throw new ParseError(`unexpected "${(p.peek() as { value?: string }).value ?? ''}" after the input definition`, p.peek().span);
     const end = p.prev().span;
-    return range
-      ? { kind: 'input', name: name.value, nameSpan: name.span, default: def, range, span: join(start, end) }
-      : { kind: 'input', name: name.value, nameSpan: name.span, default: def, span: join(start, end) };
+    return { kind: 'input', name: name.value, nameSpan: name.span, default: def, ...(range ? { range } : {}), ...(domain ? { domain } : {}), span: join(start, end) };
+  }
+  // `assert expr` (#553): a keyword only at the start of a statement and not before `=`, so `assert` stays a name.
+  if (first.t === 'name' && first.value === 'assert' && !p.isOp(p.peek(), '=')) {
+    if (p.atStatementEnd()) throw new ParseError('assert needs a condition, such as assert len(xs) == 3', first.span);
+    const expr = p.expr();
+    if (!p.atStatementEnd()) {
+      const t = p.peek();
+      throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the assertion`, t.span);
+    }
+    // The statement ends at its last token, a closing parenthesis included.
+    return { kind: 'assert', name: `\0assert:${first.span.block}:${first.span.start}`, nameSpan: first.span, expr, span: join(start, p.prev().span) };
   }
   if (first.t === 'name' && first.value === 'fn' && !(p.peek().t === 'op' && (p.peek() as { value: string }).value === '=')) return parseFunction(p, start);
   if (first.t !== 'name') throw new ParseError('a line must start with a name, "input" or "fn"', first.span);
@@ -927,13 +946,14 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
 }
 
 /** Preserve member order and repetitions unless the host explicitly binds this input. */
-function arrayInputDefault(members: readonly Expr[], values: readonly (number | undefined)[], range: { min: number; max: number } | undefined, problems: Diagnostic[], normalize?: ArrayNormalizer): readonly number[] | undefined {
+function arrayInputDefault(members: readonly Expr[], values: readonly (number | undefined)[], range: { min: number; max: number } | undefined, problems: Diagnostic[], normalize?: ArrayNormalizer, domain?: readonly number[]): readonly number[] | undefined {
   const out: number[] = [];
   members.forEach((member, i) => {
     const v = values[i];
     if (v === undefined) return;
     const value = v === 0 ? 0 : v;
-    if (range && (value < range.min || value > range.max)) problems.push({ severity: 'error', span: member.span, message: `the default member ${value} is outside ${range.min}..${range.max}` });
+    if (domain) { if (!domain.includes(value)) problems.push({ severity: 'error', span: member.span, message: `the default member ${value} is not in the domain ${formatDomain(domain)}` }); }
+    else if (range && (value < range.min || value > range.max)) problems.push({ severity: 'error', span: member.span, message: `the default member ${value} is outside ${range.min}..${range.max}` });
     out.push(value);
   });
   if (problems.length || out.length !== members.length) return undefined;
@@ -1152,11 +1172,34 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       problems.push(...found);
       return asNumber(result, problems);
     };
+    /** A finite domain (#566): an array of numbers, written as a literal or read from a name. */
+    const domainList = (e: Expr): Expr => {
+      const { result, problems: found } = resolveRecords(e, doc, { sigs, arrays });
+      problems.push(...found);
+      if (found.length) return e;
+      if (result.t !== 'array') {
+        if (result.t !== 'unknown') problems.push({ severity: 'error', span: e.span, message: `a domain is a list of numbers, such as in [10, 15, 20], or a range in a..b; this is ${result.t === 'record' ? 'a record' : 'a number'}` });
+        return e;
+      }
+      const t = arrayType(result);
+      if (t === 'empty') problems.push({ severity: 'error', span: e.span, message: 'a domain needs at least one value' });
+      else if (t !== 'array') problems.push({ severity: 'error', span: e.span, message: `a domain is a list of numbers; this is an array of ${isRows(t) ? 'records' : 'arrays'}` });
+      return result.expr;
+    };
+    if (r.kind === 'assert') {
+      // An assertion (#553) is a number, as a condition is; it names nothing, so a problem is reported directly.
+      const expr = number(r.expr);
+      tooLarge(r, [expr], problems);
+      if (problems.length) { for (const d of problems) diagnostics.push(d); out.push({ ...r, failed: true }); continue; }
+      out.push({ ...r, expr });
+      continue;
+    }
     if (r.kind === 'input') {
       if (r.default.kind === 'record') {
         const { result, problems: found } = resolveRecords(r.default, doc, { sigs, arrays });
         problems.push(...found);
         if (r.range) problems.push({ severity: 'error', span: r.range.min.span, message: 'a numeric range cannot constrain a record input' });
+        if (r.domain) problems.push({ severity: 'error', span: r.domain.span, message: 'a domain cannot constrain a record input' });
         if (result.t === 'record' && !problems.length && !tooManyFields(r.name, result, problems)) {
           const nested: [string, Shape][] = [];
           const fields: [string, Expr][] = [];
@@ -1187,18 +1230,20 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       if (computed) problems.push({ severity: 'error', span: r.default.span, message: 'an array input\'s default is written as a list of constants, such as [10, 20] or []' });
       const def = list ? { ...list, items: list.items.map(member) } : computed ? r.default : number(r.default);
       const range = r.range ? { min: number(r.range.min), max: number(r.range.max) } : undefined;
-      tooLarge(r, [def, ...(range ? [range.min, range.max] : [])], problems);
+      const domain = r.domain ? domainList(r.domain) : undefined;
+      tooLarge(r, [def, ...(range ? [range.min, range.max] : []), ...(domain ? [domain] : [])], problems);
       if (problems.length) { failed(r, problems, !!list || computed); continue; }
+      const bounds = { ...(range ? { range } : {}), ...(domain ? { domain } : {}) };
       if (list) {
         // Its uses read the input's current value through this cell, filled once the default checks.
         const cell: ArrayCell = {};
         cells.set(r.name, cell);
         types.set(r.name, 'array');
-        out.push({ ...r, default: def, ...(range ? { range } : {}), cell });
+        out.push({ ...r, default: def, ...bounds, cell });
         continue;
       }
       types.set(r.name, 'number');
-      out.push({ ...r, default: def, ...(range ? { range } : {}) });
+      out.push({ ...r, default: def, ...bounds });
       continue;
     }
     if (r.kind === 'function') {
@@ -1329,7 +1374,33 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   /** Positions in `definitions` of each record's numeric fields. */
   const recordFields = new Map<string, number[]>();
   const maxNesting = MAX_NESTING;
+  const assertions: Assertion[] = [];
+  const assertionSpans: Span[] = [];
   for (const r of raws) {
+    if (r.kind === 'assert') {
+      assertionSpans.push(r.span);
+      if (r.failed) continue;
+      // Checked once the program is complete (#553); its names must be defined above it, like any definition's.
+      const problems: Diagnostic[] = [];
+      const refs = new Map<string, Span>();
+      const calls: Call[] = [];
+      const warnings: Diagnostic[] = [];
+      collectRefs(r.expr, refs, problems, { warnings, locals, calls });
+      for (const w of warnings) diagnostics.push(w);
+      for (const [ref, span] of refs) {
+        if (names.get(ref)?.kind === 'function') { problems.push({ severity: 'error', span, message: functionAsValue(ref) }); continue; }
+        if (names.has(ref) || (!firstAt.has(ref) && constant(ref) !== undefined)) continue;
+        const later = firstAt.get(ref);
+        problems.push({ severity: 'error', span, message: later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals) });
+      }
+      checkCalls(calls, undefined, names, firstAt, functions, problems);
+      const bound = bindCalls(r.expr, functions);
+      if (!problems.length) tooDeep(bound, calls, maxNesting, problems);
+      if (problems.length) diagnostics.push(...problems);
+      // An assertion over a name with an error says nothing more: that error is already reported.
+      else if (![...freeNames(refs.keys(), calls, functions)].some(name => broken.has(name))) assertions.push({ expr: bound, span: r.span });
+      continue;
+    }
     const prior = names.get(r.name);
     if (prior) {
       diagnostics.push({ severity: 'error', name: r.name, message: `"${r.name}" is already defined on line ${prior.span.line}; each name is defined once`, span: r.nameSpan });
@@ -1391,7 +1462,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       // Validate all source references before simplifying lazy branches. Only
       // preceding definitions are visible; an input default is never a fact.
       const warnings: Diagnostic[] = [];
-      for (const expr of expressions) {
+      for (const expr of [...expressions, ...(r.domain && !problems.length ? [r.domain] : [])]) {
         const refs = new Map<string, Span>();
         const calls: Call[] = [];
         collectRefs(expr, refs, problems, { warnings, locals, calls, ...localContext(r.name) });
@@ -1426,6 +1497,55 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         return undefined;
       };
       const values = problems.length ? [] : expressions.map((e, i) => resolve(e, i));
+      /** The values of a finite domain (#566): constant, unique numbers in written order, at most MAX_DOMAIN_VALUES. */
+      const resolveDomain = (expr: Expr): readonly number[] | undefined => {
+        let items: readonly number[] | undefined;
+        // Literal values need no evaluation, even under a restrictive budget.
+        if (expr.kind === 'array' && expr.items.every(e => e.kind === 'num' || (e.kind === 'neg' && e.arg.kind === 'num')))
+          items = expr.items.map(e => (e.kind === 'num' ? e.value : -(e as { arg: { value: number } }).arg.value));
+        else {
+          prepared ??= simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input' && !d.record), functions, names, broken, diagnostics }, metadataBudget);
+          const bound = bindCalls(expr, functions);
+          const result = simplifyExpression(prepared, bound, metadataBudget);
+          const arrayInput = [...result.deps].find(d => arrayInputs.some(i => i.name === d));
+          if (result.deps.size) {
+            problems.push({ severity: 'error', span: expr.span, message: arrayInput !== undefined ? `the domain depends on input "${arrayInput}"; input metadata must be a constant` : notConstant('domain', result.deps, expr, names, prepared.definitions) });
+            return undefined;
+          }
+          // Evaluate the proven expression (a branch the analysis decided is gone), reading constants' values.
+          const constants = prepared.definitions;
+          const { source: _source, sourceCost: _cost, guards: _guards, sourceDepth, ...proven } = result.expr;
+          if ((sourceDepth ?? 0) > limits.maxDepth * 5) {
+            problems.push({ severity: 'error', span: expr.span, message: 'a domain needs constant numbers proven within calc limits' });
+            return undefined;
+          }
+          const evaluated = evaluateArray(proven as Expr, name => {
+            const info = names.get(name);
+            const d = info && info.index >= 0 ? constants[info.index] : undefined;
+            const value = d?.kind === 'value' && d.expr.kind === 'num' ? d.expr.value : info ? undefined : constant(name);
+            return value === undefined ? undefined : { kind: 'value', value };
+          }, metadataBudget, 'the domain');
+          if (evaluated.kind === 'error' || evaluated.element !== undefined || metadataBudget.remaining() < 0) {
+            problems.push({ severity: 'error', span: evaluated.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
+              message: evaluated.kind === 'error' ? evaluated.message : 'a domain needs constant numbers proven within calc limits' });
+            return undefined;
+          }
+          items = evaluated.items;
+        }
+        if (!items.length) { problems.push({ severity: 'error', span: expr.span, message: 'a domain needs at least one value' }); return undefined; }
+        if (items.length > MAX_DOMAIN_VALUES) { problems.push({ severity: 'error', span: expr.span, message: `a domain can list at most ${MAX_DOMAIN_VALUES} values; this one has ${items.length}` }); return undefined; }
+        const seen = new Set<number>();
+        for (let i = 0; i < items.length; i++) {
+          const v = items[i] === 0 ? 0 : items[i]!;
+          if (seen.has(v)) {
+            problems.push({ severity: 'error', span: expr.kind === 'array' ? expr.items[i]!.span : expr.span, message: `the domain lists ${v} more than once; each value is listed once` });
+            return undefined;
+          }
+          seen.add(v);
+        }
+        return Object.freeze([...seen]);
+      };
+      const domain = r.domain && !problems.length ? resolveDomain(r.domain) : undefined;
       if (r.record) {
         names.set(r.name, { kind: 'record', span: r.nameSpan, index: -1 });
         if (problems.length) {
@@ -1452,11 +1572,14 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       const count = members?.length ?? 1;
       const def = values[0];
       const [lo, hi] = [values[count], values[count + 1]];
-      const range = r.range && lo !== undefined && hi !== undefined ? { min: lo, max: hi } : undefined;
+      // A domain's hull is its range (#566): analyses that read ranges see its smallest and largest value.
+      const range = r.range && lo !== undefined && hi !== undefined ? { min: lo, max: hi }
+        : domain ? { min: Math.min(...domain), max: Math.max(...domain) } : undefined;
       if (range && range.min > range.max) problems.push({ severity: 'error', span: r.range!.min.span, message: `the range ${range.min}..${range.max} is empty` });
+      const bounds = { ...(range ? { range } : {}), ...(domain ? { domain } : {}) };
       if (members && r.cell) {
         const normalize = bindings?.get(r.name);
-        const chosen = problems.length ? undefined : arrayInputDefault(members, values.slice(0, members.length), range, problems, normalize);
+        const chosen = problems.length ? undefined : arrayInputDefault(members, values.slice(0, members.length), range, problems, normalize, domain);
         if (chosen && arrayInputMembers + chosen.length > MAX_ARRAY_INPUT_TOTAL)
           problems.push({ severity: 'error', span: r.default.span, message: `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} members in one document` });
         names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
@@ -1471,10 +1594,11 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         const read: Expr = { kind: 'ref', name: r.name, span: r.nameSpan };
         arrays.set(r.name, read);
         r.cell.expr = read;
-        arrayInputs.push({ name: r.name, default: chosen, ...(normalize ? { normalize } : {}), ...(range ? { range } : {}), span: r.span });
+        arrayInputs.push({ name: r.name, default: chosen, ...(normalize ? { normalize } : {}), ...bounds, span: r.span });
         continue;
       }
-      if (def !== undefined && range && (def < range.min || def > range.max)) problems.push({ severity: 'error', span: r.nameSpan, message: `the default ${def} is outside ${range.min}..${range.max}` });
+      if (def !== undefined && domain) { if (!domain.includes(def)) problems.push({ severity: 'error', span: r.default.span, message: `the default ${def} is not in the domain ${formatDomain(domain)}` }); }
+      else if (def !== undefined && range && (def < range.min || def > range.max)) problems.push({ severity: 'error', span: r.nameSpan, message: `the default ${def} is outside ${range.min}..${range.max}` });
       if (problems.length || def === undefined) {
         names.set(r.name, { kind: 'input', span: r.nameSpan, index: -1 });
         for (const d of problems) diagnostics.push({ ...d, name: r.name });
@@ -1482,7 +1606,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         continue;
       }
       names.set(r.name, { kind: 'input', span: r.nameSpan, index: definitions.length });
-      definitions.push({ kind: 'input', name: r.name, default: def, ...(range ? { range } : {}), span: r.span, deps: new Set() });
+      definitions.push({ kind: 'input', name: r.name, default: def, ...bounds, span: r.span, deps: new Set() });
       continue;
     }
     const refs = new Map<string, Span>();
@@ -1550,10 +1674,76 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     reported.add(key);
     return true;
   };
-  const program = simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input' && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  const program = simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input' && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
   // Index checks from the length analysis (CALC-NESTED "Checks"): diagnostics only, evaluation is unchanged.
   (program.diagnostics as Diagnostic[]).push(...checkLengths(program));
+  for (const a of assertions) (program.diagnostics as Diagnostic[]).push(...checkAssertion(program, a, limits));
   return program;
+}
+
+/** A checked `assert` (#553): its expression, calls bound, waiting for the complete program. */
+type Assertion = { expr: Expr; span: Span };
+
+/**
+ * Check an assertion (#553) against the complete program, within its own budget. It must fold to a
+ * constant: nonzero passes and says nothing; 0, an error value or a live result is a positioned
+ * error. A budget that runs out leaves it unchecked, with a warning. Nothing is added to the
+ * program: an assertion is never evaluated for readers and never narrows what later code knows.
+ */
+function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnostic[] {
+  const maxDepth = limits.maxDepth * 5;
+  const unchecked = (): Diagnostic[] => [{ severity: 'warning', span: a.span, message: `the assertion could not be checked within calc limits (${limits.maxSteps} steps)` }];
+  let exhausted = false;
+  const fold = (e: Expr): { value?: number; error?: Extract<Result, { kind: 'error' }>; deps?: ReadonlySet<string> } => {
+    // Simplification proves most assertions without running them; it has a budget of its own.
+    const trial = new Budget(limits.maxSteps, maxDepth);
+    const result = simplifyExpression(program, e, trial);
+    if (trial.remaining() >= 0) {
+      if (result.constant !== undefined && (result.expr.sourceDepth ?? 0) <= maxDepth) return { value: result.constant };
+      if (result.deps.size) return { deps: result.deps };
+    }
+    // Otherwise run it as written, within the assertion's own budget, reading the proven constants.
+    // A document name that is not one makes it live.
+    let live: string | undefined;
+    const lookup = (name: string): Result | undefined => {
+      const info = program.names.get(name);
+      if (!info) return undefined;
+      const d = info.index >= 0 ? program.definitions[info.index] : undefined;
+      if (d?.kind === 'value' && d.expr.kind === 'num') return { kind: 'value', value: d.expr.value };
+      live ??= name;
+      return { kind: 'error', message: `"${name}" is not a constant` };
+    };
+    const budget = new Budget(limits.maxSteps, maxDepth);
+    const evaluated = evaluateExpr(e, lookup, budget);
+    if (live !== undefined) return { deps: new Set([live]) };
+    if (budget.remaining() < 0 || (evaluated.kind === 'error' && /^the calculation (took too many steps|is nested too deeply)/.test(evaluated.message))) { exhausted = true; return {}; }
+    return evaluated.kind === 'value' ? { value: evaluated.value } : { error: evaluated };
+  };
+  const { value, error, deps } = fold(a.expr);
+  if (exhausted) return unchecked();
+  if (deps) {
+    const arrayInput = [...deps].find(d => program.arrayInputs?.some(i => i.name === d));
+    const input = arrayInput ?? [...deps].map(d => inputBehind(d, program.names, program.definitions)).find(n => n !== undefined);
+    return [{ severity: 'error', span: a.expr.span, message: `assert needs a constant expression; this one depends on ${input !== undefined ? `input "${input}"` : `"${[...deps][0]}", which is not a proven constant`}` }];
+  }
+  if (error) {
+    // An index outside its array is reported with the length analysis's wording (CALC-NESTED "Checks").
+    const index = /^(index |an index must)/.test(error.message) ? checkIndexes(program, a.expr).find(d => d.severity === 'error') : undefined;
+    const why = index ?? error;
+    // Inside a function, the error is at the assertion; the message says where (#286).
+    const within = why.span && why.span.block === a.expr.span.block && why.span.start >= a.expr.span.start && why.span.end <= a.expr.span.end;
+    return [{ severity: 'error', span: within ? why.span! : a.expr.span, message: `assertion failed: ${why.message}` }];
+  }
+  if (value === undefined) return unchecked();
+  if (value !== 0) return [];
+  // A failed comparison says what each side is, when both are constants.
+  const e = a.expr;
+  let detail = '';
+  if (e.kind === 'bin' && ['==', '!=', '<', '<=', '>', '>='].includes(e.op)) {
+    const left = fold(e.left).value, right = fold(e.right).value;
+    if (left !== undefined && right !== undefined) detail = ` (the left side is ${left}, the right side is ${right})`;
+  }
+  return [{ severity: 'error', span: e.span, message: `assertion failed${detail}` }];
 }
 
 /** Replace free references to scoped constants with their values; block locals shadow them (#217). */

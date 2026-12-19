@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
+import { parse } from '@vchernoy/calc';
 import { renderActive } from '../src/index.js';
 
 /** Controls bound to an input with a finite calc domain (#566), and assertions in a document (#553). */
@@ -98,6 +99,20 @@ describe('assertions in ActiveMD', () => {
     const blocks = JSON.parse(new JSDOM(result.html).window.document.querySelector('.active-doc')!.getAttribute('data-active-calc')!) as string[];
     expect(blocks).toEqual(['cpi = range(1913, 2026)\n                      \nlast = cpi[len(cpi) - 1]']);
     expect(new JSDOM(result.html).window.document.querySelector('output')!.textContent).toBe('2,026');
+  });
+
+  it('ships a source that parses cleanly once its assertions are blanked (#586 review)', () => {
+    const calcText = 'xs = [1, 2, 3]\nassert (1 == 1)\nassert ((len(xs)) == (3)); n = len(xs)\nassert (len(xs) ==\n  3)\nassert len(xs)\n  == 3\nm = n + 1';
+    const result = renderActive(calc(calcText) + ':value[m]\n');
+    expect(result.messages).toEqual([]);
+    const [shipped] = JSON.parse(new JSDOM(result.html).window.document.querySelector('.active-doc')!.getAttribute('data-active-calc')!) as string[];
+    expect(shipped).not.toContain('assert');
+    expect(shipped).not.toMatch(/^[\s()]*[()][\s()]*$/m);
+    expect(shipped!.split('\n')).toHaveLength(calcText.split('\n').length);
+    const reparsed = parse([{ id: 'calc', text: shipped! }]);
+    expect(reparsed.diagnostics).toEqual([]);
+    expect(reparsed.assertions).toBeUndefined();
+    expect([...reparsed.names.keys()]).toEqual(['xs', 'n', 'm']);
   });
 
   it('reports a failed assertion at its document line', () => {

@@ -743,7 +743,8 @@ function parseStatement(p: ExprParser): Raw | Raw[] {
       const t = p.peek();
       throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the assertion`, t.span);
     }
-    return { kind: 'assert', name: `\0assert:${first.span.block}:${first.span.start}`, nameSpan: first.span, expr, span: join(start, expr.span) };
+    // The statement ends at its last token, a closing parenthesis included.
+    return { kind: 'assert', name: `\0assert:${first.span.block}:${first.span.start}`, nameSpan: first.span, expr, span: join(start, p.prev().span) };
   }
   if (first.t === 'name' && first.value === 'fn' && !(p.peek().t === 'op' && (p.peek() as { value: string }).value === '=')) return parseFunction(p, start);
   if (first.t !== 'name') throw new ParseError('a line must start with a name, "input" or "fn"', first.span);
@@ -1511,9 +1512,14 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
             problems.push({ severity: 'error', span: expr.span, message: arrayInput !== undefined ? `the domain depends on input "${arrayInput}"; input metadata must be a constant` : notConstant('domain', result.deps, expr, names, prepared.definitions) });
             return undefined;
           }
-          // Every name it reads is a proven constant: evaluate it as written, reading their values.
+          // Evaluate the proven expression (a branch the analysis decided is gone), reading constants' values.
           const constants = prepared.definitions;
-          const evaluated = evaluateArray(bound, name => {
+          const { source: _source, sourceCost: _cost, guards: _guards, sourceDepth, ...proven } = result.expr;
+          if ((sourceDepth ?? 0) > limits.maxDepth * 5) {
+            problems.push({ severity: 'error', span: expr.span, message: 'a domain needs constant numbers proven within calc limits' });
+            return undefined;
+          }
+          const evaluated = evaluateArray(proven as Expr, name => {
             const info = names.get(name);
             const d = info && info.index >= 0 ? constants[info.index] : undefined;
             const value = d?.kind === 'value' && d.expr.kind === 'num' ? d.expr.value : info ? undefined : constant(name);

@@ -31,6 +31,13 @@ describe('assert: passing', () => {
     expect([...createSession(p).allInputValues().keys()]).toEqual([]);
   });
 
+  it('spans the whole statement, a closing parenthesis included (#586 review)', () => {
+    const text = 'xs = [1, 2, 3]\nassert (1 == 1)\nassert ((len(xs)) == (3))\nassert (len(xs) ==\n  3)';
+    const p = program(text);
+    expect(p.diagnostics).toEqual([]);
+    expect(p.assertions!.map(s => text.slice(s.start, s.end))).toEqual(['assert (1 == 1)', 'assert ((len(xs)) == (3))', 'assert (len(xs) ==\n  3)']);
+  });
+
   it('can be split over lines and separated by ;', () => {
     expect(messages('a = 2\nassert a ==\n  2; assert a\n  + 1 == 3')).toEqual([]);
   });

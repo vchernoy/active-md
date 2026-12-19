@@ -25,6 +25,15 @@ describe('finite input domains: declaration', () => {
     expect(p.inputs.map(i => [i.name, i.domain])).toEqual([['filing', [0, 1, 2, 3]], ['k', [5, 10, 15, 20]], ['m', [1, 2, 3]]]);
   });
 
+  it('evaluates the proven domain, so a branch the range analysis decides never reads an input (#586 review)', () => {
+    const p = program('input x = 1 in 0..10\ninput h = 2 in [if x >= 0 then 2 else 3, 4]\ninput k = 5 in if x >= 0 then [5, 6] else [x]');
+    expect(p.diagnostics).toEqual([]);
+    expect(p.inputs.map(i => [i.name, i.domain])).toEqual([['x', undefined], ['h', [2, 4]], ['k', [5, 6]]]);
+    // A `for` at the top keeps its own array through simplification.
+    expect(program('input x = 1 in 0..10\ninput f = 2 in for i in range(1, 3) do if x >= 0 then i * 2 else x').inputs[1]!.domain).toEqual([2, 4, 6]);
+    expect(errors('input x = 1 in 0..10\ninput h = 2 in [if x > 0 then 2 else 3]')[0]!.message).toBe('the domain depends on input "x"; input metadata must be a constant');
+  });
+
   it('writes -0 as 0 and accepts a domain over a newline', () => {
     const p = program('input z = 0 in [-0, 1]\ninput w = 1\n  in [1, 2]');
     expect(p.diagnostics).toEqual([]);

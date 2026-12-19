@@ -280,7 +280,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     if (!parsed.expr || typeof parsed.type === 'string' || !parsed.type.size)
       return parsed.diagnostics[0]?.message ?? 'apply needs a nonempty record of input values';
     const target = (name: string) => protectedNames?.has(name) ? `"${name}" is a protected input`
-      : !values.has(name) && !arrayInputs.has(name) && !recordInputs.has(name) ? `"${name}" is not an input` : undefined;
+      // A target whose declaration failed already has its own error (#603), as a read of it does.
+      : !values.has(name) && !arrayInputs.has(name) && !recordInputs.has(name) ? (program.broken.has(name) ? `depends on an error in ${name}` : `"${name}" is not an input`) : undefined;
     if (source !== undefined) {
       const problem = target(source);
       if (problem) return problem;

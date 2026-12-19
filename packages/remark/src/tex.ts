@@ -13,7 +13,10 @@ export const PLACEHOLDER = /\{\{([^{}]*?)\}\}/g;
 /** One `{{…}}`: `start` is at its first brace, `end` just after its last; `source` is the text between. */
 export type PlaceholderMatch = { start: number; end: number; source: string };
 export type PlaceholderScan = {
-  /** Literal text and placeholders, in order. With `escapes`, a `\{{` is already a literal `{{` here. */
+  /**
+   * Literal text and placeholders, in order. With `escapes`, the literal text has its Markdown backslash
+   * escapes resolved: a `\{{` is already a literal `{{` here, and a `\$` a `$`.
+   */
   parts: (string | PlaceholderMatch)[];
   matches: PlaceholderMatch[];
   /** Offset of a `{{` that never closes. */
@@ -33,7 +36,9 @@ export type PlaceholderScan = {
  *   grouping, as before blocks, so `\sqrt{{a^{2}}}` and `\frac{{x_{1}}}{2}` stay TeX (labels: malformed).
  * - In math, a `}` at depth zero that doesn't start `}}` means the braces are TeX grouping, not a
  *   placeholder (`{{x}^2}}`), as before. In labels it leaves the placeholder unclosed.
- * - `escapes` (labels): `\{{` is a literal `{{`.
+ * - `escapes` (labels): `\{{` is a literal `{{`, and the literal text reads Markdown's backslash escapes as a
+ *   label without placeholders does (#605): `\$` is `$` and `\\` is one backslash, so `\\{{x}}` is a backslash
+ *   and a placeholder. The source of a placeholder is never unescaped.
  */
 export function scanPlaceholders(text: string, { escapes = false }: { escapes?: boolean } = {}): PlaceholderScan {
   const parts: (string | PlaceholderMatch)[] = [];
@@ -63,16 +68,22 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
     braces[to]! === braces[from]! || text[nonSpace[from]!] === '{' || semicolons[to]! > semicolons[from]! || records[to]! > records[from]!;
   let cursor = 0, from = 0;
   const literal = (end: number, extra = ''): void => {
-    const t = text.slice(cursor, end) + extra;
+    const t = (escapes ? unescapeMarkdown(text.slice(cursor, end)) : text.slice(cursor, end)) + extra;
     if (!t) return;
     if (typeof parts[parts.length - 1] === 'string') parts[parts.length - 1] += t;
     else parts.push(t);
   };
   for (let run = text.indexOf('{{', from); run >= 0; run = text.indexOf('{{', from)) {
-    if (escapes && run > 0 && text[run - 1] === '\\' && run - 1 >= cursor) {
-      literal(run - 1, '{{');
-      cursor = from = run + 2;
-      continue;
+    if (escapes && run > cursor && text[run - 1] === '\\') {
+      // An odd run of backslashes escapes the braces; an even run is escaped backslashes before a placeholder.
+      // Each backslash run sits before one `{{`, so counting it keeps the scan linear.
+      let slashes = 1;
+      while (run - slashes > cursor && text[run - slashes - 1] === '\\') slashes++;
+      if (slashes % 2) {
+        literal(run - 1, '{{');
+        cursor = from = run + 2;
+        continue;
+      }
     }
     let open = run;
     while (text[open + 2] === '{') open++;
@@ -97,6 +108,11 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
   }
   literal(text.length);
   return { parts, matches };
+}
+
+/** Markdown's backslash escapes: a backslash before ASCII punctuation is that character (CommonMark 2.4). */
+function unescapeMarkdown(text: string): string {
+  return text.includes('\\') ? text.replace(/\\([!-/:-@[-`{-~])/g, '$1') : text;
 }
 
 /**

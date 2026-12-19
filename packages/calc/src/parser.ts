@@ -1614,6 +1614,15 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
                   break;
                 }
               }
+              // Strings that differ only in Unicode normalization stay distinct values, but look the same (#603).
+              const spelled = new Map<string, number>();
+              for (let i = 0; evaluated.element === 'string' && !problems.length && i < items.length; i++) {
+                const key = (items[i] as string).normalize('NFC'), first = spelled.get(key);
+                if (first === undefined) { spelled.set(key, i); continue; }
+                diagnostics.push({ severity: 'warning', name: r.name, span: expr.kind === 'array' ? expr.items[i]?.span ?? expr.span : expr.span,
+                  message: `domain values ${first + 1} and ${i + 1} are the same text after Unicode normalization (NFC) but are stored differently, so a reader can't tell them apart; keep one spelling` });
+                break;
+              }
               choices = items;
             }
             return;

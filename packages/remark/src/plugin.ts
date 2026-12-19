@@ -7,7 +7,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, structuredInputsRead, createSession, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -343,6 +343,9 @@ export function remarkActive(options: ActiveOptions = {}) {
         report({ message: 'quiz seed must name a declared calc input', severity: 'error' }, at(node));
       } else if (boundSeeds.has(seed)) {
         report({ message: 'each quiz group must use its own seed input', severity: 'error' }, at(node));
+      } else if (program.inputs.find(input => input.name === seed)?.domain) {
+        // Variants draw whole numbers from the seed's range (#566 doesn't cover drawing from a list yet).
+        report({ message: 'a quiz seed input can\'t have a finite domain yet; declare a range, such as in 0..20', severity: 'error' }, at(node));
       } else boundSeeds.add(seed);
     }
     for (const node of controlNodes) {
@@ -385,6 +388,18 @@ export function remarkActive(options: ActiveOptions = {}) {
     const toggleNames = new Set<string>();
     const toggleRangeError = 'numeric controls sharing a checkbox input need min=0 max=1 step=1 (the range can come from calc)';
     const toggleDomainError = 'radio and select controls sharing a checkbox input must offer exactly 0 and 1';
+    /**
+     * A control's option values against an input's finite calc domain (#566): an option outside it is
+     * an error (returned), and a domain value no option offers is a warning (reported here).
+     */
+    const checkDomain = (node: ControlDirective, kind: string, name: string, domain: readonly number[] | undefined, offered: ReadonlySet<number>): string | undefined => {
+      if (!domain) return undefined;
+      const outside = [...offered].find(value => !domain.includes(value));
+      if (outside !== undefined) return `${kind} option ${outside} is not in the calc domain of ${name}, ${formatDomain(domain)}`;
+      const missing = domain.filter(value => !offered.has(value));
+      if (missing.length) report({ message: `${kind} offers no option for ${formatDomain(missing)} in the calc domain of ${name}; readers can't choose ${missing.length === 1 ? 'it' : 'them'} here`, severity: 'warning' }, at(node));
+      return undefined;
+    };
     const choiceDomains = new Map<string, Set<number>>();
     const controlled = new Map<string, { lo: number | undefined; hi: number | undefined; binary: boolean; line: number | undefined }>();
     walk(tree, (node, parent, index) => {
@@ -673,6 +688,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       const title = controlLabel(node).trim();
       if (!title) return fail('checkbox needs a nonempty bracket label');
       if (def.default !== 0 && def.default !== 1) return fail('checkbox default must be 0 or 1');
+      const outside = checkDomain(node, 'checkbox', name, def.domain, new Set([0, 1]));
+      if (outside) return fail(outside);
       if (def.range && (def.range.min > 0 || def.range.max < 1)) return fail('checkbox input range must include both 0 and 1');
       const domain = choiceDomains.get(name);
       if (domain && !binaryDomain(domain)) return fail(toggleDomainError);
@@ -715,7 +732,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         const value = constantControlValue(raw, 'option value');
         if (typeof value === 'string') return fail(value);
         if (domain.has(value)) return fail(`${node.name} option values must be unique`);
-        if (def.range && (value < def.range.min || value > def.range.max)) return fail(`${node.name} option is outside the calc input range`);
+        if (!def.domain && def.range && (value < def.range.min || value > def.range.max)) return fail(`${node.name} option is outside the calc input range`);
         domain.add(value);
         const text = { type: 'text' as const, value: controlLabel(option, value) };
         if (node.name === 'radio') {
@@ -728,6 +745,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         }
       }
       if (!domain.has(def.default)) return fail(`${node.name} options must contain the calc default`);
+      const outside = checkDomain(node, node.name, name, def.domain, domain);
+      if (outside) return fail(outside);
       if (toggleNames.has(name) && !binaryDomain(domain)) return fail(toggleDomainError);
       const previous = choiceDomains.get(name);
       if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail(node.name === 'select' ? 'selects sharing an input must have the same option values' : 'radio and select controls sharing an input must have the same option values');
@@ -785,7 +804,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (typeof found === 'string') return fail(found);
         const value = found === 0 ? 0 : found;
         if (domain.has(value)) return fail(`${kind} option values must be unique`);
-        if (def.range && (value < def.range.min || value > def.range.max)) return fail(`${kind} option is outside the calc input range`);
+        if (!def.domain && def.range && (value < def.range.min || value > def.range.max)) return fail(`${kind} option is outside the calc input range`);
         domain.add(value);
         const text = { type: 'text' as const, value: controlLabel(option, value) };
         if (list) {
@@ -799,6 +818,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       const missing = def.default.find(value => !domain.has(value));
       if (missing !== undefined) return fail(`${kind} options must include every member of the calc default; ${missing} is missing`);
+      const outside = checkDomain(node, kind, name, def.domain, domain);
+      if (outside) return fail(outside);
       const previous = choiceDomains.get(name);
       if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail(`${kind} groups sharing an input must have the same option values`);
       choiceDomains.set(name, domain);
@@ -2258,6 +2279,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; this control edits one number, so use :::checkbox` : program.names.has(name) ? `"${name}" is not an input, so it can't have a control` : `unknown input "${name}"`);
       const widget = attrs.widget ?? 'number';
       if (widget !== 'number' && widget !== 'slider') return fail(`unknown widget "${widget}" (use number or slider)`);
+      // A box or slider would offer values between the listed ones (#566).
+      if (def.domain) return fail(`${name} takes only the values ${formatDomain(def.domain)}; bind it with :::radio or :::select, not ${node.name === 'input' ? ':input' : `:${node.name}`}`);
       const num = (key: string): number | undefined | string => {
         const raw = attrs[key];
         if (raw === undefined || raw === null || raw === '') return undefined;

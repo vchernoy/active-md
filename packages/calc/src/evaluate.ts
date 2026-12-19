@@ -599,6 +599,14 @@ export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit
   }
 }
 
+/**
+ * A finite domain (#566) as text for messages: `[10, 15, 20]`, or its first ten values and how many
+ * more, so a message stays short.
+ */
+export function formatDomain(domain: readonly number[]): string {
+  return domain.length <= 10 ? `[${domain.join(', ')}]` : `[${domain.slice(0, 10).join(', ')}, … ${domain.length - 10} more]`;
+}
+
 /** Check a reader-supplied value for an input. Returns an error message, or undefined if it's acceptable. */
 export function checkInputValue(program: Program, name: string, value: InputValue): string | undefined {
   const list = program.arrayInputs?.find(d => d.name === name);
@@ -612,6 +620,8 @@ export function checkInputValue(program: Program, name: string, value: InputValu
   if (!def) return `"${name}" is not an input`;
   if (typeof value !== 'number') return `"${name}" takes a number, not ${Array.isArray(value) ? 'an array' : 'a record'}`;
   if (!Number.isFinite(value)) return 'enter a number';
+  // A finite domain (#566) admits only its listed values; its range is just their hull.
+  if (def.domain) return def.domain.includes(value) ? undefined : `choose one of ${formatDomain(def.domain)}`;
   if (def.range && (value < def.range.min || value > def.range.max)) return `enter a number from ${def.range.min} to ${def.range.max}`;
   return undefined;
 }
@@ -642,7 +652,8 @@ export function canonicalInputArray(input: ArrayInput, value: unknown): readonly
   const problem = input.normalize?.(out);
   if (problem) return problem.message;
   const range = input.range;
-  if (range) for (const v of out) if (v < range.min || v > range.max) return `choose values from ${range.min} to ${range.max}`;
+  if (input.domain) { for (const v of out) if (!input.domain.includes(v)) return `choose values from ${formatDomain(input.domain)}`; }
+  else if (range) for (const v of out) if (v < range.min || v > range.max) return `choose values from ${range.min} to ${range.max}`;
   return Object.freeze(out);
 }
 

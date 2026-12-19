@@ -158,8 +158,9 @@ describe('membership: existing uses of "in" are unchanged', () => {
     expect(onlyError('input x = if 1 in 2 then 1 else 0 in 0..1')).toMatchObject({ message: expect.stringContaining('in needs an array on the right'), line: 1, column: 19, text: '2' });
   });
 
-  it('still reports an input range that is not one', () => {
-    expect(onlyError('input x = 5 in [1, 2]').message).toBe('expected ".."');
+  it('reads `in [ … ]` after an input as a finite domain (#566), not a range', () => {
+    expect(onlyError('input x = 5 in [1, 2]').message).toBe('the default 5 is not in the domain [1, 2]');
+    expect(onlyError('input x = 5 in 1').message).toContain('a domain is a list of numbers');
   });
 
   it('reads for … in … with filters and bodies', () => {

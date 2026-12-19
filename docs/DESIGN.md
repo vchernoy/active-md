@@ -16,7 +16,7 @@ Small, safe and usable as soon as possible in both course-platform and TypeBridg
   Standard Markdown blockquotes (`>`) have a visible inline-start rule when the shared runtime stylesheet is loaded.
 - **LaTeX:** `$…$` and `$$…$$`, rendered by KaTeX.
 - **Calc, minimal:**
-  - `input x = 5`, a number with a default, and optional `in a..b`;
+  - `input x = 5`, a number with a default, and optional `in a..b` (or, later, a finite domain `in [1, 3, 5]`, #566);
   - `y = expr`;
   - numbers only;
   - `+ - * / ^`, unary `-`, parentheses;
@@ -121,7 +121,7 @@ A record derive whose operand has an earlier author error propagates that depend
 
 ### 4.1 Lexical rules
 
-- **Statements:** top-level input declarations and computed definitions are separated by newlines or `;`, and both may be mixed. Empty segments (including leading, repeated and trailing semicolons) are ignored like blank lines. For example, `input n = 5; x = n * 2; y = x + 1` is three ordered statements. **One newline rule (#361):** a statement continues across a newline for as long as the next token can continue it, so a newline ends a statement only where nothing can follow. A line that ends with an operator, `=`, `with` or `fn f(…)` continues onto the next. So does a next line that starts with a binary operator (`-` and `+` included), `with`, `in`, `..`, `=`, or the `(` of a call after a name. Inside parentheses and records no statement can end, so newlines there are spaces. The rule is the same at the top level, in blocks and in function bodies. An error where a newline was read as a space adds "(line N was read as a continuation of line M; end line M with ";" to start a new statement)". `;` always ends a statement where one can end; semicolons inside parentheses are errors, not argument separators. Bindings still accept exactly one expression, without semicolons.
+- **Statements:** top-level input declarations, computed definitions and assertions (`assert expr`, #553, §4.2) are separated by newlines or `;`, and both may be mixed. Empty segments (including leading, repeated and trailing semicolons) are ignored like blank lines. For example, `input n = 5; x = n * 2; y = x + 1` is three ordered statements. **One newline rule (#361):** a statement continues across a newline for as long as the next token can continue it, so a newline ends a statement only where nothing can follow. A line that ends with an operator, `=`, `with` or `fn f(…)` continues onto the next. So does a next line that starts with a binary operator (`-` and `+` included), `with`, `in`, `..`, `=`, or the `(` of a call after a name. Inside parentheses and records no statement can end, so newlines there are spaces. The rule is the same at the top level, in blocks and in function bodies. An error where a newline was read as a space adds "(line N was read as a continuation of line M; end line M with ";" to start a new statement)". `;` always ends a statement where one can end; semicolons inside parentheses are errors, not argument separators. Bindings still accept exactly one expression, without semicolons.
 - **Comments:** `// to end of the physical line`; semicolons in comments do not start another statement.
 - **Names:**
   - letters (Latin and Cyrillic), digits and `_`, not starting with a digit;
@@ -140,6 +140,74 @@ A record derive whose operand has an earlier author error propagates that depend
 - **One definition per line.** A definition may continue onto the next lines while a bracket is still open.
 
 ### 4.2 Definitions and inputs
+
+#### Finite input domains (#566)
+
+`in` followed by a constant array, instead of a range, lists the only values an input can take:
+
+```calc
+input h = 10 in [10, 15, 20]
+input child_cap = 24 in [0, 10, 12, 22, 24, 32]
+filings = [0, 1, 2, 3]
+input filing = 1 in filings
+input toppings = [] in [5, 10, 20]   // an array input: every member is one of them
+```
+
+- **Syntax.** After `input name = default`, `in a..b` is a range and `in expr` without `..` is a domain:
+  an array literal, a document array name, or any array expression over earlier constants (`range(1, 5)`,
+  `for i in range(1, 4) do i * 5`). Before #566 this form was a parse error ("expected .."), so no existing
+  document changes meaning.
+- **Rules.** A domain value is a number, not an enum. The list must be constant (proven like an input default:
+  "the domain depends on input "x"; input metadata must be a constant"), nonempty, unique ("the domain lists 10
+  more than once"; `0` and `-0` are the same value) and hold at most 256 values (`MAX_DOMAIN_VALUES`). The values
+  keep their written order. A default outside the domain is a positioned error at the default ("the default 12 is
+  not in the domain [10, 15, 20]"); for an array input, at the member. A record input can't have a domain.
+- **Program.** `Definition.domain` (and `ArrayInput.domain`) holds the frozen list, and `range` is its hull
+  (smallest and largest value), so the interval analysis, the length analysis (CALC-NESTED "Lengths") and
+  hosts that read `range` see the domain's min and max: with `input h = 10 in [10, 15, 20]`,
+  `range(1881, 2026 - h)` has 126 to 136 elements. The analyses don't use the list itself yet.
+- **Values.** `checkInputValue`, `session.set`, `apply`, `evaluate` overrides and `canonicalArrayInputs`
+  accept only listed values ("choose one of [10, 15, 20]"; for an array input, "choose values from …"). A
+  non-member is skipped like any other invalid value: the current value stays, and a restored snapshot
+  (`initialInputs`, the Playground's saved state) keeps the default. `checkApply` rejects a constant field outside
+  the domain at render (`{h: 12}`: `"h" takes one of [10, 15, 20], not 12`); a live field is checked when the
+  action runs. Values are still numbers, so the snapshot format doesn't change.
+- **Controls** (ActiveMD). A `:::radio` or `:::select` option outside the domain is an error at the control; a
+  domain value that no option offers is a warning ("radio offers no option for [15] in the calc domain of h;
+  readers can't choose it here"). The same holds for a numeric `:checkbox` (which offers 0 and 1) and, member by
+  member, for checkbox groups and multiple selects on an array input. `:edit`, `:slider` and `:input` on a domain
+  input are errors for now, since they offer values between the listed ones. A quiz seed input can't have a domain
+  yet.
+
+#### Constant assertions (#553)
+
+`assert expr` states a fact about constants, checked during analysis:
+
+```calc
+cpi = range(1913, 2026)
+brackets = [{ lo: 0, hi: 10 }, { lo: 10, hi: 40 }, { lo: 40, hi: 100 }]
+assert len(cpi) == 2026 - 1913 + 1
+assert sum(for i in range(1, len(brackets) - 1) do brackets[i].lo != brackets[i - 1].hi) == 0
+```
+
+- **Syntax.** `assert` is a keyword only at the start of a top-level statement and not before `=`, as `fold` and
+  `scan` are only before `name =`; elsewhere it is an ordinary name (`assert = 5`, `fn f(assert) …`). It reads only
+  names defined above it. There is no message form: Calc has no strings yet (#551).
+- **Semantics.** The expression must fold to a constant. Nonzero passes and says nothing. Zero is a positioned error
+  at the expression ("assertion failed", with "(the left side is 113, the right side is 114)" for a comparison of
+  two constants); an error value is "assertion failed: division by zero", and an index outside its array uses the
+  length analysis's wording ("assertion failed: xs[5] is always outside xs: the index is 5, and xs has 3 elements
+  (indexes 0 to 2)"). An expression that reads a live value is "assert needs a constant expression; this one
+  depends on input "x"". A property of an input that the interval analysis proves for every value in its range
+  (`input x = 1 in 0..10` and `assert x >= 0`) folds to 1 and passes; `assert x > 0` is not constant.
+- **Budget.** Each assertion has its own step budget (`maxSteps`), apart from the document's. When it runs out the
+  assertion is a warning, "the assertion could not be checked within calc limits", and the document still renders.
+- **Never evaluated for readers.** An assertion defines no name and isn't a definition, so sessions never evaluate it.
+  `Program.assertions` lists the statements' spans; ActiveMD blanks them in the source it ships to the runtime
+  (`data-active-calc`), keeping lines and columns. Assertions are not assumptions: they never narrow a range,
+  a length or a type for later code.
+- **Later.** Assertions over inputs (an error only when one fails for every input) and fixtures with private
+  example cases belong to the CLI (#537).
 
 #### Record inputs (#580, #578)
 
@@ -244,7 +312,7 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
     `same(1, { x: 1 })` at the call; in `fn has(x, ys) x in ys`, `x` takes the element type of `ys`
     (a number today), so `has({ a: 1 }, [1])` is an error at the call.
   - *Parsing:* after `input x = …`, a top-level `in` still starts the range (`input x = 5 in 0..10`,
-    `input extras = [10] in 0..100`); inside brackets it is membership again (`input b = (2 in [1, 2]) in 0..1`).
+    `input extras = [10] in 0..100`) or, without `..`, a finite domain (`input x = 5 in [1, 5]`, #566); inside brackets it is membership again (`input b = (2 in [1, 2]) in 0..1`).
     Between `if` and `then`, it also means membership: `input b = if 2 in [1, 2] then 1 else 0 in 0..1` (#425).
     After `for`, `in` still follows the loop's name. `not in` keeps its two words on one line; a line starting with
     `in` or `not in` continues the expression above, like any other binary operator. Outside parentheses
@@ -347,9 +415,9 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   The same rule applies to direct writes, restores, action sources and destinations. The renderer
   records selection names in `data-active-selections` so a pruned control cannot change the ordering
   between server render and mount.
-- **Domain.** The research leaves the option domain open. Phase 1 keeps the same split as radio and select (§6,
-  #85/#87): the model's range bounds members; the options of the controls bound to the input are the domain of a
-  mounted session. A set-valued domain declaration (`in [10, 20, 30]`) is not added.
+- **Domain.** Phase 1 kept the same split as radio and select (§6, #85/#87): the model's range bounds members; the
+  options of the controls bound to the input are the domain of a mounted session. Since #566 a finite domain
+  (`input extras = [] in [10, 20, 30]`) constrains every member in Calc itself (§4.2).
 - **Limits.** At most 256 members per array input (`MAX_ARRAY_INPUT_LENGTH`), and at most 2,000 members in all the
   array inputs of a document together (`MAX_ARRAY_INPUT_TOTAL`), both for declared defaults and for values set
   later, so the number of inputs can't multiply the per-input cap. A snapshot of several inputs (`evaluate`

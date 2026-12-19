@@ -675,6 +675,14 @@ export function checkLengths(program: Program, budget = 200_000): Diagnostic[] {
   return a.diagnostics;
 }
 
+/** Index checks over one expression in document scope, such as an assertion's (#553), with the same wording as `checkLengths`. */
+export function checkIndexes(program: Program, e: Expr, budget = 200_000): Diagnostic[] {
+  if (!hasIndex(e)) return [];
+  const a = new LengthAnalysis(programWorld(program), { budget, check: true });
+  a.lengthAndSource(e);
+  return a.diagnostics;
+}
+
 /** Whether an expression (or a function it calls) indexes an array: only then are there checks to make. */
 const indexed = new WeakMap<object, boolean>();
 function hasIndex(e: Expr, depth = 0): boolean {

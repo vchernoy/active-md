@@ -136,6 +136,8 @@ The analysis carries, beside each array's type, the set of lengths it can have:
   `input flag = 0 in 0..1`, `xs = if flag then [1] else [1, 2]` has length 1 or 2. Such an `if`
   is accepted; branches of different lengths are never an error by themselves.
 - **From input ranges:** `range(1, n)` with `input n = 5 in 1..200` has a length from 1 to 200.
+  A finite domain (`input h = 10 in [10, 15, 20]`, #566) counts as its smallest to largest value
+  for now, so `range(1881, 2026 - h)` has 126 to 136 elements; the list itself isn't used yet.
   An array input has a length from its declared bounds (0 to `MAX_ARRAY_INPUT_LENGTH`).
 - **A filter** (`for x in xs if c then e`) gives a length from 0 to `xs`'s largest length.
 - **Through names, record fields, array elements and function results,** lengths follow the
@@ -156,7 +158,8 @@ as in evaluation. Every array-valued expression in a program gets a length, not 
 What it follows:
 
 - literals (their element count, and each element's own length for arrays of arrays);
-  `range(a, b)` whose ends are constants, inputs with a declared range, or sums, differences,
+  `range(a, b)` whose ends are constants, inputs with a declared range (a finite domain, #566,
+  as its smallest to largest value), or sums, differences,
   constant multiples, `min`/`max`/`floor`/`ceil`/`round` of those;
 - `for` over a bounded source: the source's lengths, or from 0 with a filter or a left-out element;
   `scan` over a bounded source; the `for` name is an element of the source (`for i in range(0, 4)`
@@ -170,6 +173,9 @@ What it follows:
 - array inputs: from 0 to `MAX_ARRAY_INPUT_LENGTH` (256) members. Their options are a checkbox
   group's, which calc doesn't see, so this bound is used only for checks that can't be wrong
   with it, not for warnings.
+
+An `assert` (#553) whose expression indexes outside an array reports the index check's message
+("assertion failed: xs[5] is always outside xs: …"). Assertions never narrow lengths for later code.
 
 `Session.lengthOf(name)` gives the interval of any array name (a document array, a record's
 array field such as `b.rates`, an array input), with `element` for the elements of an array of

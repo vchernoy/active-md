@@ -6,7 +6,7 @@ import { checkIndexes, checkLengths } from './lengths.js';
 import { Budget, evaluateArray, evaluateExpr, formatDomain } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type HostArray, type InputRecord, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
@@ -18,14 +18,14 @@ type Raw =
   /** `domain` (#566): `in [10, 15, 20]` or `in name`, an array of constants, instead of a range. */
   | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; domain?: Expr; span: Span; cell?: ArrayCell; constraint?: InputConstraint; template?: InputTemplate }
   /** `record`: the record-valued name this numeric field belongs to (#298). */
-  | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string }
+  | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string; string?: true }
   /** `signature`: the function's inferred types (#316), set once its records check. */
   | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span; signature?: Signature }
   /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
   | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
   /** An array-valued name (#376): not a definition; every use reads `expr` in place. */
   /** `record`: an array field of that document record (CALC-NESTED milestone 4b), named `record.field`. */
-  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape; empty?: true; of?: ArrayType; record?: string }
+  | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape; strings?: true; empty?: true; of?: ArrayType; record?: string }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true }
   /**
@@ -47,7 +47,7 @@ const WITH_PREC = 4.5;
 function infix(t: Token): boolean { return (t.t === 'op' || t.t === 'name') && (Object.hasOwn(BIN_PREC, t.value) || t.value === 'with'); }
 /** A token that could also start a statement, so reading the newline before it as a space may surprise (#361). */
 function canStart(t: Token): boolean {
-  if (t.t === 'num') return true;
+  if (t.t === 'num' || t.t === 'str') return true;
   if (t.t === 'name') return !['with', 'and', 'or', 'in', 'then', 'else'].includes(t.value);
   return t.t === 'op' && ['(', '-', '+', '{'].includes(t.value);
 }
@@ -72,7 +72,7 @@ function checkSkips(e: Expr, tail: boolean): void {
     case 'for': checkSkips(e.source, false); if (e.filter) checkSkips(e.filter, false); return;
     // A loop's body is read with skipping off (#451); its initial value and source belong to this one.
     case 'loop': checkSkips(e.init, false); checkSkips(e.over, false); return;
-    case 'num': case 'ref': case 'arrayRef': return;
+    case 'str': case 'num': case 'ref': case 'arrayRef': return;
     case 'neg': case 'not': checkSkips(e.arg, false); return;
     case 'bin': checkSkips(e.left, false); checkSkips(e.right, false); return;
     case 'call': for (const a of e.args) checkSkips(a, false); return;
@@ -292,6 +292,7 @@ class ExprParser {
   }
   private atom(depth: number): Expr {
     const t = this.next();
+    if (t.t === 'str') return { kind: 'str', value: t.value, span: t.span };
     if (t.t === 'num') return { kind: 'num', value: t.value, span: t.span };
     if (t.t === 'bad') throw new ParseError(t.message, t.span);
     if (t.t === 'op' && t.value === '(') {
@@ -850,7 +851,7 @@ type RefContext = {
 export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagnostic[], context: RefContext = {}): void {
   const visit = (e: Expr): void => collectRefs(e, refs, problems, context);
   switch (expr.kind) {
-    case 'num':
+    case 'str': case 'num':
     case 'skip': return;
     case 'ref': {
       for (let s = context.scope; s; s = s.parent) {
@@ -1113,7 +1114,7 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
   if (!functions?.size) return e;
   const bind = (x: Expr): Expr => bindCalls(x, functions);
   switch (e.kind) {
-    case 'num':
+    case 'str': case 'num':
     case 'ref':
     case 'skip':
     case 'arrayRef': return e; // bound at the array's definition (#376)
@@ -1141,7 +1142,7 @@ function arrayTypeOf(program: Program, name: string): Type | undefined {
   if (!program.arrays?.has(name)) return undefined;
   const rows = program.rowShapes?.get(name);
   const of = program.nestedArrays?.get(name);
-  return rows ? { rows } : of ? { of } : program.emptyArrays?.has(name) ? 'empty' : 'array';
+  return rows ? { rows } : of ? { of } : program.stringArrays?.has(name) ? 'strings' : program.emptyArrays?.has(name) ? 'empty' : 'array';
 }
 
 /**
@@ -1297,7 +1298,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       // so its readers get that error, not "is a number, not a record".
       types.set(r.name, result.t);
       if (result.t === 'unknown') untyped.add(r.name);
-      out.push({ ...r, expr: result.expr });
+      out.push({ ...r, expr: result.expr, ...(result.t === 'string' ? { string: true as const } : {}) });
       continue;
     }
     const nested: [string, Shape][] = [];
@@ -1306,8 +1307,8 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
     if (problems.length) { failed(r, problems); continue; }
     types.set(r.name, result.shape);
     out.push({ kind: 'record', name: r.name, nameSpan: r.nameSpan, span: r.span, shape: result.shape, nested });
-    for (const [name, expr, array] of fields) {
-      if (!array) { out.push({ kind: 'value', name, nameSpan: r.nameSpan, expr, span: r.span, record: r.name }); continue; }
+    for (const [name, expr, array, string] of fields) {
+      if (!array) { out.push({ kind: 'value', name, nameSpan: r.nameSpan, expr, span: r.span, record: r.name, ...(string ? { string: true as const } : {}) }); continue; }
       // An array field is a document array named `record.field` (CALC-NESTED milestone 4b), read where it is used.
       const cell: ArrayCell = {};
       cells.set(name, cell);
@@ -1371,6 +1372,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const records = new Map<string, Shape>();
   const arrays = new Map<string, Expr>();
   const rowShapes = new Map<string, Shape>();
+  const strings = new Set<string>();
+  const stringArrays = new Set<string>();
   const emptyArrays = new Set<string>();
   const nestedArrays = new Map<string, ArrayType>();
   // The document names each computed array reads, its arrays already expanded. An array name has no
@@ -1451,6 +1454,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         const bound = bindCalls(r.expr, functions);
         arrays.set(r.name, bound);
         if (r.rows) rowShapes.set(r.name, r.rows);
+        if (r.strings) stringArrays.add(r.name);
         if (r.empty) emptyArrays.add(r.name);
         if (r.of) nestedArrays.set(r.name, r.of);
         arrayDeps.set(r.name, expandArrays(freeNames(refs.keys(), calls, functions)));
@@ -1594,7 +1598,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         }
         arrayInputMembers += inputMembers(value);
         const meta = { name: r.name, span: r.span, ...(r.constraint ? { constraint: r.constraint } : {}) };
-        if (isArrayType(type)) arrayInputs.push({ ...meta, type, default: value as HostArray });
+        if (isArrayType(type)) arrayInputs.push({ ...meta, type, default: value as InputArray });
         else {
           records.set(r.name, type);
           for (const [name, child] of nested) records.set(name, child);
@@ -1712,7 +1716,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     }
     names.set(r.name, { kind, span: r.nameSpan, index: definitions.length });
     if (r.kind === 'value' && r.record) recordFields.set(r.record, [...(recordFields.get(r.record) ?? []), definitions.length]);
-    definitions.push({ kind: 'value', name: r.name, expr: bound, span: r.span, deps: expandArrays(freeNames(refs.keys(), calls, functions)) });
+    if (r.string) strings.add(r.name);
+    definitions.push({ kind: 'value', ...(r.string ? { string: true as const } : {}), name: r.name, expr: bound, span: r.span, deps: expandArrays(freeNames(refs.keys(), calls, functions)) });
   }
   // A record's fields share their source dependencies (#298): what reads one field reads the
   // record as written, so a control label (#128) can't take a constant field of a record that
@@ -1731,7 +1736,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     reported.add(key);
     return true;
   };
-  const program = simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input' && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  const program = simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input' }> => d.kind === 'input' && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(strings.size ? { strings } : {}), ...(stringArrays.size ? { stringArrays } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
   // Index checks from the length analysis (CALC-NESTED "Checks"): diagnostics only, evaluation is unchanged.
   (program.diagnostics as Diagnostic[]).push(...checkLengths(program));
   for (const a of assertions) (program.diagnostics as Diagnostic[]).push(...checkAssertion(program, a, limits));
@@ -1762,11 +1767,12 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
     // Otherwise run it as written, within the assertion's own budget, reading the proven constants.
     // A document name that is not one makes it live.
     let live: string | undefined;
-    const lookup = (name: string): Result | undefined => {
+    const lookup = (name: string): import('./types.js').DisplayResult | undefined => {
       const info = program.names.get(name);
       if (!info) return undefined;
       const d = info.index >= 0 ? program.definitions[info.index] : undefined;
       if (d?.kind === 'value' && d.expr.kind === 'num') return { kind: 'value', value: d.expr.value };
+      if (d?.kind === 'value' && d.expr.kind === 'str') return { kind: 'string', value: d.expr.value };
       live ??= name;
       return { kind: 'error', message: `"${name}" is not a constant` };
     };
@@ -1807,7 +1813,7 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
 function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bound: ReadonlySet<string> = new Set()): Expr {
   const sub = (x: Expr): Expr => substituteConstants(x, constants, bound);
   switch (e.kind) {
-    case 'num':
+    case 'str': case 'num':
     case 'skip':
     case 'arrayRef': return e; // the array reads document names, never scoped constants (#376)
     case 'ref': {
@@ -1843,9 +1849,10 @@ function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bo
 }
 
 /** Parse a single expression (for bindings such as :value[expr] or {{expr}}) against a program's names. */
-export function parseExpression(program: Program, text: string, id = 'expression', limits: Limits = DEFAULT_LIMITS, constants?: ReadonlyMap<string, number>):
-  { expr?: Expr; deps: ReadonlySet<string>; sourceDeps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
+export function parseExpression(program: Program, text: string, id = 'expression', limits: Limits = DEFAULT_LIMITS, constants?: ReadonlyMap<string, number>, display = false):
+  { expr?: Expr; string?: true; deps: ReadonlySet<string>; sourceDeps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
+  let string = false;
   // Newlines continue a one-line binding, except inside a block, where they separate statements.
   let braces = 0;
   const tokens = tokenize(id, text).filter(t => {
@@ -1865,13 +1872,14 @@ export function parseExpression(program: Program, text: string, id = 'expression
   {
     // Records (#298): a binding shows a number, so a record must be read through a field.
     const doc: DocTypes = name => constants?.has(name) ? 'number' : program.records?.get(name)
-      ?? arrayTypeOf(program, name)
+      ?? (program.strings?.has(name) ? 'string' : arrayTypeOf(program, name))
       ?? (program.broken.has(name) || program.untyped?.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
     const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, arrays: name => {
       const expr = constants?.has(name) ? undefined : program.arrays?.get(name);
       return expr ? { expr } : undefined;
     } });
-    expr = asNumber(result, problems);
+    if (display && result.t === 'string') { expr = result.expr; string = true; }
+    else expr = asNumber(result, problems);
     if (!problems.length && countNodes([expr]) > MAX_RESOLVED_NODES)
       problems.push({ severity: 'error', span: expr.span, message: `the expression is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
     if (problems.length) return { deps: new Set(), sourceDeps: new Set(), diagnostics: problems };
@@ -1901,7 +1909,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
   const sourceDeps = freeNames(refs.keys(), calls, program.functions);
   if (diagnostics.length) return { deps: sourceDeps, sourceDeps, diagnostics };
   const prepared = simplifyExpression(program, bound);
-  return { expr: prepared.expr, deps: prepared.deps, sourceDeps, diagnostics };
+  return { expr: prepared.expr, ...(string ? { string: true as const } : {}), deps: prepared.deps, sourceDeps, diagnostics };
 }
 
 /** What a row expression is (#365): a number, a record of this shape, or unknown (it reads a name with an error). */
@@ -1919,8 +1927,8 @@ export type RowType = 'number' | 'unknown' | Shape;
  * The expression is not simplified: it is evaluated as written, with calls bound to their
  * functions, and its dependencies are every document name it can read.
  */
-export function parseRowExpression(program: Program, text: string, options: { id?: string; limits?: Limits; scope?: { name: string; type: RowType; conflict?: string }; record?: boolean; array?: boolean; unbound?: { name: string; message: string } } = {}):
-  { expr?: Expr; type: RowType; deps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
+export function parseRowExpression(program: Program, text: string, options: { id?: string; limits?: Limits; scope?: { name: string; type: RowType; conflict?: string }; record?: boolean; array?: boolean; display?: boolean; unbound?: { name: string; message: string } } = {}):
+  { expr?: Expr; string?: true; type: RowType; deps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
   const { id = 'row', limits = DEFAULT_LIMITS, scope } = options;
   const fail = (diagnostics: Diagnostic[]) => ({ type: 'unknown' as const, deps: new Set<string>(), diagnostics });
   let braces = 0;
@@ -1938,17 +1946,20 @@ export function parseRowExpression(program: Program, text: string, options: { id
     if (!(e instanceof ParseError)) throw e;
     return fail([{ severity: 'error', message: e.message, span: e.span }]);
   }
+  let string = false;
   let type: RowType = 'number';
   {
     // Array-valued document names (#376) are typed as arrays, as in bindings, so a row or a cell that reads
     // one gets the array message ("use sum(…), …") rather than "unknown name" (#378 integration).
     const doc: DocTypes = name => program.records?.get(name)
-      ?? arrayTypeOf(program, name)
+      ?? (program.strings?.has(name) ? 'string' : arrayTypeOf(program, name))
       ?? (program.broken.has(name) || program.untyped?.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
     const arrays = (name: string) => { const e = program.arrays?.get(name); return e ? { expr: e } : undefined; };
     const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, arrays, ...(scope ? { scoped: new Map<string, Type>([[scope.name, scope.type]]) } : {}) });
     if (options.array) {
-      if (result.t === 'array' && isArrays(arrayType(result))) {
+      if (result.t === 'array' && arrayType(result) === 'strings') {
+        return fail([{ severity: 'error', span: expr.span, message: 'rows needs numbers or records; wrap each string in a record' }]);
+      } else if (result.t === 'array' && isArrays(arrayType(result))) {
         // A table row is a number or a record (milestone 4c): name a reduction of each element instead.
         problems.push({ severity: 'error', span: expr.span, message: 'rows needs an array of numbers or of records; this is an array of arrays: give each row a number or a record, such as for row in … do { total: sum(row) }' });
         expr = { kind: 'num', value: 0, span: expr.span };
@@ -1959,6 +1970,7 @@ export function parseRowExpression(program: Program, text: string, options: { id
         expr = { kind: 'num', value: 0, span: expr.span };
       }
     } else if (result.t === 'record' && options.record) { expr = toExpr(result); type = result.shape; }
+    else if (options.display && result.t === 'string') { expr = result.expr; string = true; }
     else { expr = asNumber(result, problems); type = result.t === 'unknown' ? 'unknown' : 'number'; }
     if (!problems.length && countNodes([expr]) > MAX_RESOLVED_NODES)
       problems.push({ severity: 'error', span: expr.span, message: `the expression is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
@@ -1999,5 +2011,5 @@ export function parseRowExpression(program: Program, text: string, options: { id
     for (const dep of freeNames(arrayRefs.keys(), arrayCalls, program.functions)) deps.add(dep);
   }
   if (diagnostics.length) return { type, deps, diagnostics };
-  return { expr: bound, type, deps, diagnostics };
+  return { expr: bound, ...(string ? { string: true as const } : {}), type, deps, diagnostics };
 }

@@ -28,15 +28,17 @@ type Num = { k: 'num'; lo: number; hi: number; int: boolean; exact: boolean; dep
 type Len = { min: number; max: number; exact: boolean; deps: Deps; loose?: boolean };
 type Arr = { k: 'arr'; len?: Len; elem?: AV; safe: boolean };
 type Rec = { k: 'rec'; safe: boolean; fields: ReadonlyMap<string, Lazy> };
-type AV = Num | Arr | Rec;
+// Text contributes to array cardinality but never supplies a numeric interval.
+type Str = { k: 'str'; safe: boolean };
+type AV = Num | Arr | Rec | Str;
 type Lazy = { force(guards: Deps): AV | undefined };
 
 /** What the analysis knows about document names. */
 export type World = {
   /** A numeric input, with its declared range. */
   input(name: string): { range?: Range } | undefined;
-  /** A numeric value name: its (simplified) expression, or its proven constant. */
-  value(name: string): Expr | number | undefined;
+  /** A scalar value name: its (simplified) expression, or its proven constant. */
+  value(name: string): Expr | number | string | undefined;
   /** A document array's expression; array inputs are `arrayInput`. */
   array(name: string): Expr | undefined;
   /** An array input (#86), with the range of its members. */
@@ -85,7 +87,7 @@ function constrainedInput(c: InputConstraint, deps: Deps): AV {
 
 /** A value that has been computed: reading it again can't fail (an element of a made array, a `for` name). */
 const made = (v: AV | undefined): AV | undefined => {
-  if (v?.k === 'num') return { ...v, safe: true };
+  if (v?.k === 'num' || v?.k === 'str') return { ...v, safe: true };
   if (v?.k !== 'arr') return v;
   const elem = made(v.elem);
   return { k: 'arr', ...(v.len ? { len: v.len } : {}), ...(elem ? { elem } : {}), safe: true };
@@ -105,6 +107,7 @@ function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps =
       deps: union(union(a.deps, b.deps), deps), safe: a.safe && b.safe,
     });
   }
+  if (a.k === 'str' && b.k === 'str') return { k: 'str', safe: a.safe && b.safe };
   if (a.k === 'arr' && b.k === 'arr') {
     const len = a.len && b.len ? {
       min: Math.min(a.len.min, b.len.min), max: Math.max(a.len.max, b.len.max), exact: exact && a.len.exact && b.len.exact,
@@ -243,7 +246,8 @@ export class LengthAnalysis {
       const value = this.world.value(name);
       const array = value === undefined ? this.world.array(name) : undefined;
       const c = value === undefined && array === undefined ? constant(name) : undefined;
-      v = typeof value === 'number' ? point(value) : value ? this.av(value, { ...this.root, owner: name })
+      v = typeof value === 'number' ? point(value) : typeof value === 'string' ? { k: 'str', safe: true }
+        : value ? this.av(value, { ...this.root, owner: name })
         : array ? this.av(array, { ...this.root, owner: name }) : c !== undefined ? point(c) : undefined;
     }
     // An unfinished analysis (out of budget) is not remembered as a result.
@@ -257,6 +261,7 @@ export class LengthAnalysis {
     const deeper = { ...cx, depth: cx.depth + 1 };
     switch (e.kind) {
       case 'num': return point(e.value);
+      case 'str': return { k: 'str', safe: true };
       case 'skip': return undefined;
       case 'ref': {
         const local = cx.env.get(e.name);
@@ -654,7 +659,7 @@ export function arrayInputDeclarations(program: Program) {
       const name = root + '.' + key;
       const c = schema?.kind === 'record' ? schema.fields.get(key) : undefined;
       if (field instanceof Map) recordArrays(name, field, c);
-      else if (field !== 'number') arrayInputs.set(name, c ? { constraint: c } : {});
+      else if (field !== 'number' && field !== 'string') arrayInputs.set(name, c ? { constraint: c } : {});
     }
   }
   for (const r of program.recordInputs ?? []) recordArrays(r.name, r.shape, r.constraint);

@@ -6,6 +6,7 @@ export type Span = { block: string; start: number; end: number; line: number; co
 type Preparation = { steps?: number; source?: Expr; sourceCost?: number; sourceDepth?: number; guards?: readonly string[] };
 
 export type Expr = Preparation & (
+  | { kind: 'str'; value: string; span: Span }
   | { kind: 'num'; value: number; span: Span }
   | { kind: 'ref'; name: string; span: Span }
   | { kind: 'neg'; arg: Expr; span: Span }
@@ -84,12 +85,12 @@ export type RecordField = { name: string; nameSpan: Span; expr: Expr };
  */
 export type Shape = ReadonlyMap<string, FieldType>;
 /** The type of one record field (see `Shape`). */
-export type FieldType = 'number' | Shape | ArrayType;
+export type FieldType = 'string' | 'number' | Shape | ArrayType;
 /**
  * An array's type: of numbers (`'array'`), of records (`{ rows }`), of arrays (`{ of }`, CALC-NESTED
  * milestone 4c), or `'empty'` for `[]`, whose element type is still open.
  */
-export type ArrayType = 'array' | 'empty' | RowsOf | ArraysOf;
+export type ArrayType = 'strings' | 'array' | 'empty' | RowsOf | ArraysOf;
 /** The type of an array of arrays (milestone 4c): every element is an array of type `of`. Lengths may differ. */
 export type ArraysOf = { readonly of: ArrayType };
 
@@ -111,6 +112,7 @@ export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: 
  * that type, so any record with at least those fields fits (open requirements, exact values).
  */
 export type SigType =
+  | { k: 'str' }
   | { k: 'num' }
   /** An array (#406) of elements of type `of`: numbers, records (CALC-NESTED milestone 1, #507) or arrays (milestone 4c). */
   | { k: 'arr'; of: SigType }
@@ -150,14 +152,14 @@ export const MAX_DOMAIN_VALUES = 256;
  */
 export type Definition =
   | { kind: 'input'; name: string; record?: string; default: number; range?: Range; domain?: readonly number[]; span: Span; deps: ReadonlySet<string> }
-  | { kind: 'value'; name: string; expr: Expr; span: Span; deps: ReadonlySet<string> };
+  | { kind: 'value'; string?: true; name: string; expr: Expr; span: Span; deps: ReadonlySet<string> };
 
 /**
  * Frozen, ordered and homogeneous. An omitted type denotes a numeric array (#86).
  * Only numeric arrays can use an option-selection normalizer.
  */
 export type ArrayInput = {
-  name: string; default: HostArray; type?: ArrayType; constraint?: InputConstraint;
+  name: string; default: InputArray; type?: ArrayType; constraint?: InputConstraint;
   range?: Range; domain?: readonly number[]; span: Span; normalize?: ArrayNormalizer;
 };
 
@@ -169,9 +171,10 @@ export type ArrayInput = {
 export type ArrayNormalizer = (items: number[]) => { index: number; message: string } | undefined;
 
 /** Record input defaults have a fixed shape with finite numeric leaves (#578). */
-export type InputRecord = HostRecord;
+export type InputArray = readonly number[] | readonly InputRecord[] | readonly InputArray[];
+export type InputRecord = { readonly [field: string]: number | InputRecord | InputArray };
 export type RecordInput = { name: string; default: InputRecord; shape: Shape; constraint?: InputConstraint; span: Span };
-export type InputValue = number | HostArray | InputRecord;
+export type InputValue = number | InputArray | InputRecord;
 
 /** The most members an array input's value can have (#86). */
 export const MAX_ARRAY_INPUT_LENGTH = 256;
@@ -213,6 +216,8 @@ export type Program = {
   nestedArrays?: ReadonlyMap<string, ArrayType>;
   /** Array names whose element type remains unconstrained, rather than numeric (#512). */
   emptyArrays?: ReadonlySet<string>;
+  stringArrays?: ReadonlySet<string>;
+  strings?: ReadonlySet<string>;
   /**
    * Array-valued inputs (#86), in document order. Each is also in `arrays` (its expression reads the
    * input's current value) and in `names` with kind `'array'`; it is never in `inputs` or `definitions`.
@@ -233,6 +238,8 @@ export type Program = {
 };
 
 /** Every name evaluates to a value or an error. (`missing` arrives after v0.) */
+export type StringResult = { kind: 'string'; value: string };
+export type DisplayResult = Result | StringResult;
 export type Result =
   | { kind: 'value'; value: number }
   | { kind: 'error'; message: string; span?: Span };
@@ -247,24 +254,24 @@ export type RecordResult = { readonly kind: 'record'; readonly fields: readonly 
  * An array-valued document name, as a host sees it (#406): its elements, evaluated when asked for,
  * frozen. A name whose array can't be computed gets an error result instead.
  */
-export type ArrayResult = { readonly kind: 'array'; readonly element?: undefined; readonly items: readonly number[] } | RecordArrayResult | NestedArrayResult;
+export type ArrayResult = { readonly kind: 'array'; readonly element: 'string'; readonly items: readonly string[] } | { readonly kind: 'array'; readonly element?: undefined; readonly items: readonly number[] } | RecordArrayResult | NestedArrayResult;
 /**
  * An array of arrays (milestone 4c), as a host sees it: each element a frozen array of numbers,
  * of records (frozen plain objects) or of arrays, nested as deep as the value.
  */
 export type NestedArrayResult = { readonly kind: 'array'; readonly element: 'array'; readonly items: readonly HostArray[] };
-export type HostArray = readonly number[] | readonly HostRecord[] | readonly HostArray[];
+export type HostArray = readonly string[] | readonly number[] | readonly HostRecord[] | readonly HostArray[];
 /**
  * An array of records (#507), as a host sees it: every record evaluated in full, as a frozen plain
  * object of its fields in written order (a nested record is another such object).
  */
 export type RecordArrayResult = { readonly kind: 'array'; readonly element: 'record'; readonly items: readonly HostRecord[] };
 /** A field is a number, a record, or (milestone 4b) a frozen array of numbers or of records. */
-export type HostRecord = { readonly [field: string]: number | HostRecord | HostArray };
+export type HostRecord = { readonly [field: string]: string | number | HostRecord | HostArray };
 /** At most this many nodes (numbers, arrays, records and fields) in one `session.get` result (#507). */
 export const MAX_HOST_ITEMS = 100_000;
 /** What `session.get` returns for a name: a value, an error, a record or an array. */
-export type NameResult = Result | RecordResult | ArrayResult;
+export type NameResult = DisplayResult | RecordResult | ArrayResult;
 
 export type Limits = {
   maxSourceLength: number;
@@ -279,3 +286,15 @@ export const DEFAULT_LIMITS: Limits = {
   maxSteps: 1_000_000,
   maxDepth: 200,
 };
+
+export const MAX_STRING_BYTES = 4096;
+export const MAX_STRING_RESULT_BYTES = 256 * 1024;
+/** Decoded Unicode scalar values, without a DOM or Node dependency. */
+export function utf8Bytes(value: string): number {
+  let bytes = 0;
+  for (const ch of value) {
+    const cp = ch.codePointAt(0)!;
+    bytes += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+  }
+  return bytes;
+}

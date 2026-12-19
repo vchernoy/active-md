@@ -1,7 +1,7 @@
 import { RESERVED } from './builtins.js';
 import type { Token } from './lexer.js';
 import { isArrayType, MAX_FIELDS, MAX_LEAVES } from './records.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, type FieldType, type HostRecord, type InputValue, type Range, type Span } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, type FieldType, type InputRecord, type InputValue, type Range, type Span } from './types.js';
 
 /** The constraint supplies a complete element type even when the initial array is empty. */
 export type InputConstraint =
@@ -126,7 +126,7 @@ export function parseConstraint(p: Cursor, ParseError: new (message: string, spa
   return read(1);
 }
 
-export function constraintType(c: InputConstraint): FieldType {
+export function constraintType(c: InputConstraint): Exclude<FieldType, 'string'> {
   if (c.kind === 'number') return 'number';
   if (c.kind === 'record') return new Map([...c.fields].map(([field, child]) => [field, constraintType(child)]));
   const item = constraintType(c.element);
@@ -154,7 +154,7 @@ export function checkConstraint(name: string, value: InputValue, c: InputConstra
   } else {
     if (typeof value === 'number' || Array.isArray(value)) return fail('takes a record');
     for (const [field, child] of c.fields) {
-      const problem = checkConstraint(`${name}.${field}`, (value as HostRecord)[field]!, child, onError);
+      const problem = checkConstraint(`${name}.${field}`, (value as InputRecord)[field]!, child, onError);
       if (problem) return problem;
     }
   }

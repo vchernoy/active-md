@@ -22,7 +22,7 @@ export type InputTemplate = {
 /** An unconstrained empty input keeps the original numeric default, even inside a record. */
 function closeEmpty(t: FieldType, seen = new Map<FieldType, FieldType>()): FieldType {
   if (t === 'empty') return 'array';
-  if (t === 'number' || t === 'array') return t;
+  if (typeof t === 'string') return t;
   // Calls can share large subshapes even for a default that will be rejected.
   const prior = seen.get(t);
   if (prior !== undefined) return prior;
@@ -58,6 +58,7 @@ export function inputTemplate(name: string, result: Extract<Resolved, { t: 'arra
   const projected = result.t === 'record' ? new Map(fieldsOf(name, result).map(([path, e]) => [path, e])) : undefined;
   const walk = (path: string, expr: Expr, field: FieldType, named: boolean, c?: InputConstraint): Builder => {
     spans.set(path, expr.span);
+    if (field === 'string' || field === 'strings') return invalid(expr.span, path, 'cannot contain strings in an input');
     if (field === 'number') {
       const index = leaves.length;
       leaves.push([path, expr]);

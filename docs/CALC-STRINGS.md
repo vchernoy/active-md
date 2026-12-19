@@ -25,6 +25,16 @@ Display `:value[label]` as plain text. Prices, conditions, chart axes, sorting k
 - Host result `{kind: "string", value: string}` and string leaves in nested host results. Audit exhaustive switches and numeric sinks in all consumers before shipping. Narrow result types at each sink. Render through escaped text nodes in SSR and textContent on updates, including table cells. Never reinterpret as HTML, Markdown, math, a URL, an attribute name or Calc. Test literal markup, bidirectional labels, quotes, newlines and identical SSR and hydrated output. Use isolation for bidirectional display.
 - Keep literals in Calc blocks initially. Reference names from directive attributes to avoid a second escape grammar. Preserve existing source size, depth and step limits. Check budgets before allocating or emitting results.
 
+### String literals in directives (#595)
+
+Markdown reads a directive before Calc does, so a literal written there can't hold every character.
+
+- In a bracket label, `[` and `]` inside a literal must balance. `:value[if x then "a[b]" else "c"]` works. A lone `]` ends the label early and a lone `[` leaves it open. `:::when[r == "a]b"]` is then a paragraph, so its content is always shown. A `:::when` opener left as paragraph text and a cut `:value` label each get a positioned error.
+- A quoted attribute value can't contain its own quote. Write `good='r == "a"'` or `good="r == &quot;a&quot;"`. `good="r == "a""` gets a positioned error. `]`, `{` and `}` are fine inside a quoted value.
+- In `{{…}}`, a literal can't contain `{` or `}`.
+
+When in doubt, define the text or the comparison in a calc block (`ok = r == "a]b"`) and write `:::when[ok]`. These errors are authoring hints. They do not enforce visibility.
+
 ### Limits and tests
 
 Limits are 4 KiB of decoded UTF-8 per literal, 256 KiB of string data per materialized array or table result and 256 KiB of displayed Calc text per document. Source and literal limits bound decoding. Equality charges the UTF-16 lengths of both operands. Materializing arrays and cells charges UTF-8 bytes per appearance, including repeated references. The evaluation step limit can be reached before the byte limit.

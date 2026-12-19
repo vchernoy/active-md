@@ -136,7 +136,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     file.data.active = { blocks, program, ...(selections.length ? { selections } : {}) };
     let textLimitReported = false;
     const report = (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => {
-      if (d.message === STRING_OUTPUT_LIMIT) {
+      if (d.message.endsWith(STRING_OUTPUT_LIMIT)) {
         if (textLimitReported) return;
         textLimitReported = true;
       }
@@ -2522,7 +2522,12 @@ export function remarkActive(options: ActiveOptions = {}) {
       const expr = labelSource(node, file).trim();
       const format = parseFormat(attrs.format ?? undefined);
       const compiled = session.compileDisplay(expr, 'value');
-      const problem = compiled.string && attrs.format !== undefined ? 'format requires a number'
+      const after = /^[^\n]*/.exec(String(file.value).slice(node.position?.end.offset ?? Infinity))![0];
+      // Markdown ends the label at a `]` inside a string literal, and reads no label after an unbalanced `[` (#595).
+      const cut = (compiled.diagnostics[0]?.message === 'unterminated string literal' && after.includes('"'))
+        || (!node.children.length && /^\[[^\]]*"[^\]]*\[/.test(after));
+      const problem = cut ? 'a [ or ] inside a string literal breaks the :value label; define the text as a named Calc value and use :value[name]'
+        : compiled.string && attrs.format !== undefined ? 'format requires a number'
         : typeof format === 'string' ? format : compiled.diagnostics[0]?.message;
       if (problem && isVisible(node)) return showError(node, problem);
       const result: DisplayResult = isVisible(node) ? textOutput.accept(compiled.evaluate()) : { kind: 'value', value: 0 };

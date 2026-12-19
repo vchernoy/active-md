@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.35.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.36.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://vchernoy.xyz/active-md/llms.txt). For one download, use the [full reference](https://vchernoy.xyz/active-md/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 64 KiB limit.
 
@@ -14,13 +14,16 @@ Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8,
 
 **[Queue recovery demo](https://vchernoy.xyz/active-md/?example=queue-recovery)** · **[View source](examples/queue-recovery.md)** — change worker capacity and watch the recovery equation and explanation update.
 
-## On main since 0.35.0 (unreleased)
+## Structured inputs and generated choices (0.36.0)
+
+[Build an ETF portfolio](examples/etf-portfolio.md) from one catalogue. Use `options=funds` and `::option{value=row.ticker label=row.name}` to share data between formulas and controls. For repeated purchases, [track lots](examples/etf-lots.md) and reuse the four array functions.
+
 
 [Pick a ticker and a label color](examples/ticker-choice.md) uses string and record inputs with finite domains. Buttons update the choices through `apply`.
 
 [Which plan costs less?](examples/plan-labels.md) demonstrates [Calc strings](docs/CALC-STRINGS.md). Change the number of visits and switch between English and Russian plan names. String values can appear in `:value` and generated table columns.
 
-Try the [portfolio builder](examples/portfolio-builder.md), [asset allocation](examples/asset-allocation.md), [investment scenarios](examples/investment-scenarios.md), [matrix calculator](examples/matrix-calculator.md) and [array functions written in Calc](examples/calc-standard-library.md). See the [controls guide](docs/CONTROLS.md#structured-data-and-actions-on-main-unreleased) for guarded actions and sorted tables. Check the [migration notes](CHANGELOG.md#unreleased) before using the examples in an embedded reader.
+Try the [portfolio builder](examples/portfolio-builder.md), [asset allocation](examples/asset-allocation.md), [investment scenarios](examples/investment-scenarios.md), [matrix calculator](examples/matrix-calculator.md) and [array functions written in Calc](examples/calc-standard-library.md). See the [controls guide](docs/CONTROLS.md#structured-data-and-actions-0360) for guarded actions and sorted tables. Check the [migration notes](CHANGELOG.md#0360) before using the examples in an embedded reader.
 
 ## Example
 

@@ -25,10 +25,12 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [What fees cost over time](fees-over-time.md) | Starting balance, monthly saving, growth, fees and years; a generated line chart follows the balance with and without fees and what was paid in, year by year, and hides the no-fee line when fees are 0 | 0.24.0 (line chart) |
 | [Compare two fund fees](compare-fees.md) | Copy rates into A and B, swap them and compare costs on the same balance | 0.34.0 (apply) |
 | [Build a two-fund portfolio](linked-allocation.md) | Presets, linked sliders, grouped results and a fee you can switch off | 0.34.0 (apply and controls) |
-| [Track individual purchases](portfolio-builder.md) | Add and undo lots in an ordered array of records | Unreleased (structured inputs) |
-| [Which plan costs less?](plan-labels.md) | Compare prices with bilingual string labels | Unreleased (strings) |
-| [Rebalance three assets](asset-allocation.md) | Compare fixed-length allocation presets and apply a cash deposit | Unreleased (array length constraints) |
-| [Compare two investment plans](investment-scenarios.md) | Save and restore a baseline record for a compound growth comparison | Unreleased (record inputs) |
+| [Build an ETF portfolio](etf-portfolio.md) | Choose from a catalogue, edit positions and sort by value | 0.36.0 |
+| [Track ETF purchases by lot](etf-lots.md) | Repeated purchases with Calc recipes for concat, append, removeAt and replaceAt | 0.36.0 |
+| [Track individual purchases](portfolio-builder.md) | Add and undo lots in an ordered array of records | 0.36.0 (structured inputs) |
+| [Which plan costs less?](plan-labels.md) | Compare prices with bilingual string labels | 0.36.0 (strings) |
+| [Rebalance three assets](asset-allocation.md) | Compare fixed-length allocation presets and apply a cash deposit | 0.36.0 (array length constraints) |
+| [Compare two investment plans](investment-scenarios.md) | Save and restore a baseline record for a compound growth comparison | 0.36.0 (record inputs) |
 | [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart | 0.20.0 (`fn`) |
 | [Loan schedule](loan-schedule.md) | Amount, rate, term and an extra monthly payment; an amortisation table and stacked bars of interest and principal from one `scan` of the years (`rows=`), one row per year until the loan is paid off, so extra payments remove rows | 0.32.0 (`rows=` on charts); 0.29.0 (record-state fold) |
 | [Income tax by bracket](tax-brackets.md) | Filing status and income; each status is a record holding arrays of bracket rates and starts, the four statuses are one array, a table with one row per bracket (`rows=`), the tax, the effective rate and the rate on the next dollar (a `fold` over rows) | 0.31.0 (records holding arrays, #526) |
@@ -40,7 +42,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | Example | What the reader changes | Needs |
 |---|---|---|
 | [Dropping a stone](free-fall.md) | Short drops including the Sun; relativistic speeds near stars, dwarfs and black holes | 0.23.0 (`if … then … else`) |
-| [Transform a point in the plane](matrix-calculator.md) | Apply a two-by-two matrix to a point and inspect the determinant | Unreleased (nested array inputs) |
+| [Transform a point in the plane](matrix-calculator.md) | Apply a two-by-two matrix to a point and inspect the determinant | 0.36.0 (nested array inputs) |
 | [Right triangle](right-triangle.md) | The two short sides: a to-scale drawing, hypotenuse, area, perimeter and both angles (`atan2`, `deg`) | 0.18.0 (triangle) |
 | [Powers and roots](powers-and-roots.md) | Zero and negative bases, radio opt-in, lazy formulas and retained hidden inputs | 0.6.0 |
 | [Percentages: practice](percent-quiz.md) | A discount calculator, then four seeded questions (number, single and multiple choice) that change with each new variant | 0.16.0 (`pct`; seeded quiz 0.8.0) |
@@ -65,8 +67,8 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | Example | What it shows | Needs |
 |---|---|---|
 | [Readable edit and slider controls](readable-controls.md) | Accessible names, inline and standalone controls, and the legacy `:input` spelling | 0.18.2 (`format=fixed:2` box) |
-| [Build a watchlist](string-controls.md) | String edits, single and multiple selection | Unreleased (#598) |
-| [Pick a ticker and a label color](ticker-choice.md) | String and record choices with atomic button actions | Unreleased (string inputs) |
+| [Build a watchlist](string-controls.md) | String edits, single and multiple selection | 0.36.0 (#598) |
+| [Pick a ticker and a label color](ticker-choice.md) | String and record choices with atomic button actions | 0.36.0 (string inputs) |
 | [Build a small Calc library](calc-standard-library.md) | Reuse four local functions to measure the effect of return order on withdrawals | 0.34.0 (edit prefix) |
 | [Delivery select](select-control.md) | A numeric select list synchronized with a number box | 0.10.0 (option labels) |
 | [Which deposit term?](deposit-terms.md) | A finite input domain (`input term = 12 in terms`) bound to a radio, so only listed terms are accepted, and two assertions that check the rate table at render | 0.35.0 (finite domains #566, `assert` #553) |

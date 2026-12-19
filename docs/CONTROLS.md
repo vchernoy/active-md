@@ -2,9 +2,9 @@
 
 Every directive ActiveMD accepts, with each attribute's kind. [DESIGN.md](DESIGN.md) has the reasoning and the details; this page is the quick reference.
 
-## Structured data and actions on main (unreleased)
+## Structured data and actions (0.36.0)
 
-Use a matching build of all three packages from main for this example.
+Use matching packages.
 
 ```calc
 input weights = [60, 40] in array[2] of 0..100
@@ -26,9 +26,9 @@ assert len(lots) <= 10
 - Any owner of `apply` can also take `require` (numeric Calc expression) together with `message` (literal feedback). Zero rejects the entire action before its body runs. On edits, use `event.value` for the proposal and input names for the prior state. Buttons have no proposed value.
 - On generated tables, use `sortBy` (numeric expression using `row`) with optional `order=asc` (default) or `order=desc`. Selection and sampling happen first. Ties retain source order. Budget one extra cell per displayed row. Sorting a limited table gives a sorted sample, not a global top N.
 
-## Text results on main (unreleased)
+## Text results (0.36.0)
 
-Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Sort keys stay numeric. String inputs can be changed with buttons. For example, declare `SPY = "SPY"` and `input fund = "VOO" in ["VOO", SPY]` on separate lines, then use `::button[SPY]{apply="{fund: SPY}"}`. On main (#598), use `::edit[Name]{input=name}` with `input name = "Ada" in string[1..40]`. Up to 64 single-line text edits. Omit numeric attributes and use radio or select for finite domains. String `::option[Fund]{value=VOO}` means literal text, including on list boxes and array checkbox groups. Quote spaces or empty values. CR, LF and NUL are excluded. See `examples/string-controls.md`. See [Calc strings](CALC-STRINGS.md).
+Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Sort keys stay numeric. String inputs can be changed with buttons. For example, declare `SPY = "SPY"` and `input fund = "VOO" in ["VOO", SPY]` on separate lines, then use `::button[SPY]{apply="{fund: SPY}"}`. In 0.36.0, use `::edit[Name]{input=name}` with `input name = "Ada" in string[1..40]`. Up to 64 single-line text edits. Omit numeric attributes and use radio or select for finite domains. String `::option[Fund]{value=VOO}` means literal text, including on list boxes and array checkbox groups. Quote spaces or empty values. CR, LF and NUL are excluded. See `examples/string-controls.md`. See [Calc strings](CALC-STRINGS.md).
 
 ## Notation
 
@@ -178,6 +178,9 @@ Total (USD): :value[total]{format=fixed:2}
   Keep longer explanations and other Markdown outside the group.
 
 ## Choice controls
+
+In 0.36.0, add `options=funds` on select, radio or a checkbox group. Use one `::option{value=row.ticker label=row.name}` for a constant record array named funds. Use direct fields and a string label. See examples/etf-portfolio.md.
+
 
 ```markdown
 :::radio[Visible label {{constexpr}}]{input=inputname}

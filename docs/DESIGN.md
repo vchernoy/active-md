@@ -387,7 +387,7 @@ How arrays of mixed types, and lambdas applied to each element, can be type-chec
 
 Arrays of records, arrays of arrays and records holding arrays, with one element type per array, are designed in [CALC-NESTED.md](CALC-NESTED.md) (#492); milestone 1, arrays of records, is implemented in 0.28.0 (#507), milestone 2, record state for `fold`/`scan`, in 0.29.0 (#482), and milestone 3, tables from computed rows (`rows=`), in 0.30.0 (#517), extended to generated charts (0.32.0); steps 4a, `fold`/`scan` over arrays of records, 4b, records holding arrays, and 4c, arrays of arrays, are implemented in 0.31.0, so milestone 4 is complete.
 
-#### Structured input constraints (#578, unreleased)
+#### Structured input constraints (#578, 0.36.0)
 
 Declare an ordered array of values with the same structural type. Each
 `array` can specify its own length. Each element can be a number, a record,
@@ -437,7 +437,7 @@ On restore, validate the final combined state before applying shrinking
 and then growing entries. Only flat number or string arrays can bind to checkbox
 groups or multiple selects. Use computed rows and buttons for other shapes.
 
-#### Actions and generated views (#591, unreleased)
+#### Actions and generated views (#591, 0.36.0)
 
 A guard belongs to the control that owns the action. Validate the pair
 `require` (numeric expression) and `message` (literal text) at render.
@@ -453,7 +453,7 @@ when `sortBy` is present, charging one additional cell per row against
 the 4,000-cell budget. Stable sorting preserves ties in either direction.
 A key evaluation failure leaves the original display order and reports
 the failure. Source rows, recurrence and input order are unchanged.
-See [worked syntax](CONTROLS.md#structured-data-and-actions-on-main-unreleased).
+See [worked syntax](CONTROLS.md#structured-data-and-actions-0360).
 
 #### Array inputs (#86, phase 1)
 
@@ -2244,7 +2244,7 @@ examples in View under the same Pages base path. The gallery has no scripts or
 storage. Its example names, destinations and sources are checked against the
 bundled catalogue in the Playground tests.
 
-## String results (#593, unreleased)
+## String results (#593, 0.36.0)
 
 Double-quoted strings are immutable computed values. The type checker keeps
 strings distinct from numbers through branches, record fields, homogeneous
@@ -2254,7 +2254,7 @@ reject text. Use `compileDisplay` at text sinks
 and `compile` in numeric ones. Generated table columns can opt into text
 through `displayColumns`. See [S1](CALC-STRINGS.md) for limits and examples.
 
-## String and record inputs (#596, unreleased)
+## String and record inputs (#596, 0.36.0)
 
 A domain is a finite array of constants checked at analysis time. It constrains
 a scalar or a whole record. On flat arrays of strings or numbers it constrains
@@ -2271,7 +2271,7 @@ limited to 4096 UTF-8 bytes and each structured replacement to 256 KiB of text.
 v2 envelope as `{t:"str",value:…}`. They are included when a reader chooses
 to share values. Avoid including private text. See [S2](CALC-STRINGS.md).
 
-## String controls (#598, unreleased)
+## String controls (#598, 0.36.0)
 
 Control values follow the declared input type. String option attributes are
 literal decoded text, including empty strings, whitespace and leading zeros.
@@ -2289,6 +2289,34 @@ Text edits submit live values, deferring composition until commit. A rejected
 draft stays editable with accessible feedback. Synchronized controls and
 formulas keep the accepted value. Reset restores the default. Limit text
 editors to 64 per document to bound repeated copies of a 4096-byte input.
+
+## Generated options (#600, 0.36.0)
+
+The author supplies a named, input-independent array of records and one
+`::option{value=row.ticker label=row.name}` template. The renderer projects
+two direct fields with the bounded row evaluator. It emits plain text and
+reuses ordinary validation of exact values, defaults and peer controls.
+The value matches the input or member type. Labels are nonempty strings.
+Limit each control to 1–256 options and the document to 64 generated controls,
+2,048 generated options and 256 KiB of generated label and value text.
+Source order sets visual order. No extra runtime or network lookup is needed.
+
+### Live catalogues and editable rows (design only, #567)
+
+A future live source needs an explicit rule for a disappearing selection.
+Start with an atomic rejection when a proposed update would orphan a selection.
+Allow one action to replace both source and selection. Check all peers against
+the final snapshot, reject cyclic dependencies and restore snapshots together.
+Do not silently select the first remaining option.
+
+For direct table editing start with a fixed schema and editable scalar cells.
+Keep computed columns read-only. In a sorted view resolve edits against the
+original source position and snapshot revision. Reject a stale edit after
+a reorder or deletion. Tickers only identify positions in a unique portfolio.
+Repeated lots need a stable lot ID or an index tied to the snapshot.
+Commit a complete validated replacement once, subject to row and text limits.
+Exercise empty lists, duplicate lots, keyboard focus, invalid drafts and reset
+before considering editable grids with dynamic rows.
 
 ## Further design work
 

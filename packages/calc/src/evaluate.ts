@@ -714,7 +714,13 @@ export function canonicalStructuredInput(input: ArrayInput | RecordInput, value:
     return `"${input.name}" includes a value outside its string domain`;
   if ('shape' in input && input.choices && !input.choices.some(choice => sameInput(choice, v)))
     return `"${input.name}" is outside its record domain`;
-  return (input.constraint && checkConstraint(input.name, v, input.constraint)) ?? v;
+  const error = input.constraint && checkConstraint(input.name, v, input.constraint);
+  if (error) return error;
+  if (!('shape' in input) && type === 'strings' && input.normalize?.strings) {
+    const items = [...v as readonly string[]];
+    return input.normalize.strings(items)?.message ?? Object.freeze(items);
+  }
+  return v;
 }
 
 /**

@@ -1,5 +1,5 @@
 export { parse, parseExpression } from './parser.js';
-export { evaluate, evaluateExpr, evaluateDisplay, checkInputValue, canonicalArrayInputs, canonicalStructuredInputs, formatDomain } from './evaluate.js';
+export { evaluate, evaluateExpr, evaluateDisplay, checkInputValue, canonicalArrayInputs, canonicalStructuredInput, canonicalStructuredInputs, formatDomain } from './evaluate.js';
 export { arrayInputsRead, structuredInputsRead, createSession, ROW, type Session, type ApplyGuard, type CompiledExpression, type CompiledDisplayExpression, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
 export { pickRows, type RowsResult, type RowsEnd } from './evaluate.js';
 export { lengthOf, possibleLength, type LengthRange } from './lengths.js';
@@ -11,5 +11,6 @@ export { checkAnswer, type NumericAnswerOptions, type NumericAnswerCheck } from 
 export { checkChoiceAnswer, type ChoiceOption, type ChoiceMode, type ChoiceAnswerCheck } from './choice-answer.js';
 export { shuffleChoiceIds, type ChoiceOrderResult } from './choice-order.js';
 export { scoreQuizGroup, type QuizScoreInput, type ScoredQuestion, type QuizGroupScore } from './quiz-score.js';
-export { inputMembers } from './record-input.js';
+export { checkConstraint } from './input-constraints.js';
+export { inputMembers, validText } from './record-input.js';
 export type { InputConstraint } from './input-constraints.js';

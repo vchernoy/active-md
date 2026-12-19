@@ -14,7 +14,7 @@ export function checkWhenControls(program: Program, blocks: readonly WhenCheck[]
     const problems: WhenProblem[] = [];
     // Array inputs (#86) have checkbox controls too; they are not definitions, so they start their own closures.
     const arrayInputs = (program.arrayInputs ?? []).map(i => i.name);
-    const inputs = new Set([...program.inputs.map(i => i.name), ...arrayInputs]);
+    const inputs = new Set([...program.inputs.map(i => i.name), ...(program.textInputs ?? []).map(i => i.name), ...arrayInputs]);
     // A gate blocks an input only when it encloses every control of that input.
     const blockers = new Map<string, Set<number>>();
     for (const control of controls) {

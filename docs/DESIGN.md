@@ -434,7 +434,7 @@ or length rejects the whole action, including writes to other inputs.
 `MAX_ARRAY_INPUT_LENGTH` applies to each array. All slots, including
 slots in arrays inside records, count toward `MAX_ARRAY_INPUT_TOTAL`.
 On restore, validate the final combined state before applying shrinking
-and then growing entries. Only flat numeric arrays can bind to checkbox
+and then growing entries. Only flat number or string arrays can bind to checkbox
 groups or multiple selects. Use computed rows and buttons for other shapes.
 
 #### Actions and generated views (#591, unreleased)
@@ -842,7 +842,7 @@ changes. Incompatible controls are diagnosed at the later control in document or
 ### Native list boxes (#566)
 
 `:::select[Label]{input=name size=3}` requests three visible rows for the existing
-numeric select. Optional `size` accepts 1–256 in decimal digits without a leading zero.
+select (number or string). Optional `size` accepts 1–256 in decimal digits without a leading zero.
 The default single select and size 1 retain dropdown behavior.
 
 `:::select[Label]{input=extras multiple size=3}` requires an array input. The bare
@@ -2270,6 +2270,25 @@ limited to 4096 UTF-8 bytes and each structured replacement to 256 KiB of text.
 `structuredInputsRead`. The Playground encodes string leaves in the existing
 v2 envelope as `{t:"str",value:…}`. They are included when a reader chooses
 to share values. Avoid including private text. See [S2](CALC-STRINGS.md).
+
+## String controls (#598, unreleased)
+
+Control values follow the declared input type. String option attributes are
+literal decoded text, including empty strings, whitespace and leading zeros.
+No constant lookup or numeric conversion occurs. The single-line editor and
+string choices exclude CR, LF and NUL. Use a finite domain with radio or select.
+The mounted option set also limits host updates, actions and restored state.
+
+A checkbox group or multiple select binds a flat string array as a set.
+The optional `ArrayNormalizer.strings` host callback rejects duplicates and
+sorts a private copy by UTF-16 code units, independent of locale and label
+order, before the first formula and on all writes. Plain arrays retain order
+and repetitions. Existing numeric callbacks only receive numeric arrays.
+
+Text edits submit live values, deferring composition until commit. A rejected
+draft stays editable with accessible feedback. Synchronized controls and
+formulas keep the accepted value. Reset restores the default. Limit text
+editors to 64 per document to bound repeated copies of a 4096-byte input.
 
 ## Further design work
 

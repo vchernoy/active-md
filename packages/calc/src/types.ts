@@ -163,7 +163,7 @@ export type Definition =
 
 /**
  * Frozen, ordered and homogeneous. An omitted type denotes a numeric array (#86).
- * Only numeric arrays can use an option-selection normalizer.
+ * Only flat numeric or string arrays can use an option-selection normalizer.
  */
 export type ArrayInput = {
   name: string; default: InputArray; choices?: readonly string[]; type?: ArrayType; constraint?: InputConstraint;
@@ -175,7 +175,11 @@ export type ArrayInput = {
  * A trusted rule may only reorder them or report the original index of an invalid member.
  * The rule must be pure and deterministic. Documents cannot supply code.
  */
-export type ArrayNormalizer = (items: number[]) => { index: number; message: string } | undefined;
+type NormalizeMembers<T> = (items: T[]) => { index: number; message: string } | undefined;
+export type ArrayNormalizer = NormalizeMembers<number> & {
+  /** Opt in explicitly so existing numeric bindings never receive strings. */
+  strings?: NormalizeMembers<string>;
+};
 
 /** Record input defaults have a fixed shape with finite numeric or string leaves (#578). */
 export type InputArray = HostArray;

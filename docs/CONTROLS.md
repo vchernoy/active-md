@@ -22,13 +22,13 @@ assert len(lots) <= 10
 ::col[Shares]{value=row.qty}
 :::
 
-- Use a complete shape for nested inputs. `array[2]` fixes the length, `array[..10]` allows zero through ten. Unconstrained numeric fields use `number`. Replace a whole structured input through `apply`. Checkbox groups and multiple selects accept flat numeric arrays only.
+- Use a complete shape for nested inputs. `array[2]` fixes the length, `array[..10]` allows zero through ten. Unconstrained numeric fields use `number`. Replace a whole structured input through `apply`. Checkbox groups and multiple selects accept flat number or string arrays.
 - Any owner of `apply` can also take `require` (numeric Calc expression) together with `message` (literal feedback). Zero rejects the entire action before its body runs. On edits, use `event.value` for the proposal and input names for the prior state. Buttons have no proposed value.
 - On generated tables, use `sortBy` (numeric expression using `row`) with optional `order=asc` (default) or `order=desc`. Selection and sampling happen first. Ties retain source order. Budget one extra cell per displayed row. Sorting a limited table gives a sorted sample, not a global top N.
 
 ## Text results on main (unreleased)
 
-Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Sort keys stay numeric. String inputs can be changed with buttons. For example, declare `SPY = "SPY"` and `input fund = "VOO" in ["VOO", SPY]` on separate lines, then use `::button[SPY]{apply="{fund: SPY}"}`. Edit, radio and select controls still require numbers. See [Calc strings](CALC-STRINGS.md).
+Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Sort keys stay numeric. String inputs can be changed with buttons. For example, declare `SPY = "SPY"` and `input fund = "VOO" in ["VOO", SPY]` on separate lines, then use `::button[SPY]{apply="{fund: SPY}"}`. On main (#598), use `::edit[Name]{input=name}` with `input name = "Ada" in string[1..40]`. Up to 64 single-line text edits. Omit numeric attributes and use radio or select for finite domains. String `::option[Fund]{value=VOO}` means literal text, including on list boxes and array checkbox groups. Quote spaces or empty values. CR, LF and NUL are excluded. See `examples/string-controls.md`. See [Calc strings](CALC-STRINGS.md).
 
 ## Notation
 
@@ -188,13 +188,13 @@ Total (USD): :value[total]{format=fixed:2}
 - `:::select` has the same syntax and renders a dropdown.
 - 1–256 options. Values are unique, lie in the input's range, and include its calc default.
 - With a finite calc domain (`input h = 10 in [10, 15, 20]`, #566), every option must be in it ("radio option 12 is not in the calc domain of h, [10, 15, 20]"), and a domain value that no option offers is a warning ("radio offers no option for [15] in the calc domain of h; readers can't choose it here"). The domain holds without any control: `session.set`, actions and restored values outside it are skipped too.
-- Inside an option label, `{{value}}` is that option's own number.
+- Inside an option label, `{{value}}` is that option's own value.
 - Radios and selects that share an input must offer the same values.
 
 ### List boxes (#566)
 
 Add `size=3` to a select to request three visible rows. A single select still
-edits one number. For an array input, add the bare `multiple` flag.
+edits one number or string. For an array input, add the bare `multiple` flag.
 
 ````markdown
 ```calc

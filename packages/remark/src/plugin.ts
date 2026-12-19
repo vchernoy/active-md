@@ -7,7 +7,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -141,12 +141,13 @@ export function remarkActive(options: ActiveOptions = {}) {
     for (const d of structural) report({ message: d.message, severity: 'error' }, at(d.node));
     const inputNames = new Set(program.inputs.map(input => input.name));
     const arrayInputNames = new Set((program.arrayInputs ?? []).map(input => input.name));
-    const inputDependent = new Set([...inputNames, ...arrayInputNames]);
+    const textInputs = new Map(program.textInputs?.map(input => [input.name, input]));
+    const inputDependent = new Set([...inputNames, ...arrayInputNames, ...textInputs.keys()]);
     for (const def of program.definitions) if (def.kind === 'input' && def.record) inputDependent.add(def.name);
     /** Quiz snapshots copy numeric inputs only (#86, #578). */
     const quizStructuredProblem = (deps: ReadonlySet<string>): string | undefined => {
       const name = structuredInputsRead(program, deps)[0];
-      return name === undefined ? undefined : `quizzes can't read the ${program.records?.has(name) ? 'record' : 'array'} input "${name}" yet`;
+      return name === undefined ? undefined : `quizzes can't read the ${program.records?.has(name) ? 'record' : textInputs.has(name) ? 'string' : 'array'} input "${name}" yet`;
     };
     const checkQuizDisplay = (node: { position?: Root['position'] }, deps: ReadonlySet<string>): void => {
       if (!questionContent.has(node)) return;
@@ -199,6 +200,11 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (arrayInputNames.has(name)) checkQuizDisplay(node, new Set([name]));
         // The control reads its selection; its labels use constant rendering.
         return index + 1;
+      }
+      if ((node.type === 'containerDirective' && ['select', 'radio'].includes(node.name)) ||
+          ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'edit')) {
+        const name = controlName(node);
+        if (textInputs.has(name)) checkQuizDisplay(node, new Set([name]));
       }
       if (node.type === 'containerDirective' && ['table', 'bars', 'line'].includes(node.name)) {
         const { from, next, rows: list, until } = node.attributes ?? {};
@@ -338,6 +344,8 @@ export function remarkActive(options: ActiveOptions = {}) {
     let barItems = 0;
     let tableCells = 0;
     const textOutput = new StringOutput();
+    // A reader can fill every text box with up to 4 KiB, even if its default is empty.
+    let textEditors = 0;
     const boundSeeds = new Set<string>();
     for (const node of submitNodes) {
       const seed = node.attributes?.seed;
@@ -391,19 +399,24 @@ export function remarkActive(options: ActiveOptions = {}) {
     const toggleNames = new Set<string>();
     const toggleRangeError = 'numeric controls sharing a checkbox input need min=0 max=1 step=1 (the range can come from calc)';
     const toggleDomainError = 'radio and select controls sharing a checkbox input must offer exactly 0 and 1';
+    type ChoiceValue = number | string;
+    const showChoice = (value: ChoiceValue) => typeof value === 'number' ? String(value)
+      : JSON.stringify(value.length > 64 ? value.slice(0, 64) + '…' : value);
+    const showDomain = (values: readonly ChoiceValue[]) =>
+      '[' + values.slice(0, 10).map(showChoice).join(', ') + (values.length > 10 ? `, … ${values.length - 10} more` : '') + ']';
     /**
      * A control's option values against an input's finite calc domain (#566): an option outside it is
      * an error (returned), and a domain value no option offers is a warning (reported here).
      */
-    const checkDomain = (node: ControlDirective, kind: string, name: string, domain: readonly number[] | undefined, offered: ReadonlySet<number>): string | undefined => {
+    const checkDomain = (node: ControlDirective, kind: string, name: string, domain: readonly ChoiceValue[] | undefined, offered: ReadonlySet<ChoiceValue>): string | undefined => {
       if (!domain) return undefined;
       const outside = [...offered].find(value => !domain.includes(value));
-      if (outside !== undefined) return `${kind} option ${outside} is not in the calc domain of ${name}, ${formatDomain(domain)}`;
+      if (outside !== undefined) return `${kind} option ${showChoice(outside)} is not in the calc domain of ${name}, ${showDomain(domain)}`;
       const missing = domain.filter(value => !offered.has(value));
-      if (missing.length) report({ message: `${kind} offers no option for ${formatDomain(missing)} in the calc domain of ${name}; readers can't choose ${missing.length === 1 ? 'it' : 'them'} here`, severity: 'warning' }, at(node));
+      if (missing.length) report({ message: `${kind} offers no option for ${showDomain(missing)} in the calc domain of ${name}; readers can't choose ${missing.length === 1 ? 'it' : 'them'} here`, severity: 'warning' }, at(node));
       return undefined;
     };
-    const choiceDomains = new Map<string, Set<number>>();
+    const choiceDomains = new Map<string, Set<ChoiceValue>>();
     const controlled = new Map<string, { lo: number | undefined; hi: number | undefined; binary: boolean; line: number | undefined }>();
     walk(tree, (node, parent, index) => {
       if (node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective') {
@@ -417,8 +430,8 @@ export function remarkActive(options: ActiveOptions = {}) {
     for (const node of controlNodes) {
       if (!isChoice(node) || !isRenderedControl(node)) continue;
       const name = controlName(node), range = controlled.get(name);
-      if (range && [...(choiceDomains.get(name) ?? [])].some(value =>
-        (range.lo !== undefined && value < range.lo) || (range.hi !== undefined && value > range.hi))) {
+      if (range && [...(choiceDomains.get(name) ?? [])].some(value => typeof value === 'number' && (
+        (range.lo !== undefined && value < range.lo) || (range.hi !== undefined && value > range.hi)))) {
         showError(node, `${node.name} options must fit the range of numeric controls sharing its input`);
       }
     }
@@ -685,7 +698,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       node.data = { hName: 'fieldset', hProperties: { className: [toggles ? 'active-input-toggles' : 'active-controls'] } };
     }
 
-    function binaryDomain(domain: Set<number>): boolean {
+    function binaryDomain(domain: Set<ChoiceValue>): boolean {
       return domain.size === 2 && domain.has(0) && domain.has(1);
     }
 
@@ -712,6 +725,26 @@ export function remarkActive(options: ActiveOptions = {}) {
       ] };
     }
 
+    /** String options are literal directive values, even when they look like numbers or Calc names. */
+    function readOption(option: ContainerDirective['children'][number], kind: string, strings: boolean, constraint?: InputConstraint): { value: ChoiceValue; label: string } | string {
+      if (option.type !== 'leafDirective' || option.name !== 'option') return `${kind} children must be ::option[label]{value=${strings ? 'text' : 'number'}}`;
+      const raw = option.attributes?.value;
+      if (typeof raw !== 'string' || (!strings && !raw.trim()) || Object.keys(option.attributes ?? {}).some(key => key !== 'value') || !labelText(option, file).trim()) {
+        return strings ? 'each option needs a nonempty label and a string value only' : 'each option needs a nonempty label and finite numeric value only';
+      }
+      if (strings) {
+        if (!validText(raw) || raw.includes('\0') || /[\r\n]/.test(raw)) return 'option needs a valid single-line string up to 4096 UTF-8 bytes';
+        const problem = constraint && checkConstraint('option', raw, constraint);
+        if (problem) return problem;
+        const label = controlLabel(option, raw);
+        if (!label.trim()) return 'each option needs a nonempty label';
+        return { value: raw, label };
+      }
+      const value = constantControlValue(raw, 'option value');
+      if (typeof value === 'string') return value;
+      return { value: value === 0 ? 0 : value, label: controlLabel(option, value) };
+    }
+
     function choice(node: ContainerDirective): void {
       const attrs = node.attributes ?? {};
       const name = controlName(node);
@@ -725,26 +758,25 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (attrs.multiple !== '') return fail('use multiple without a value for an array input');
         return arrayChoice(node);
       }
-      const def = program.inputs.find(input => input.name === name);
-      if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; a ${node.name} edits one number, so use :::checkbox` : `${node.name} input= must name a declared calc input`);
+      const textInput = textInputs.get(name);
+      const def = textInput ?? program.inputs.find(input => input.name === name);
+      if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; a ${node.name} edits one ${program.stringArrays?.has(name) ? 'string' : 'number'}, so use :::checkbox` : `${node.name} input= must name a declared calc input`);
       const label = node.children[0];
       const hasLabel = label?.type === 'paragraph' && label.data?.directiveLabel;
       const title = hasLabel ? controlLabel(label).trim() : '';
       if (!title) return fail(`${node.name} needs a nonempty bracket label`);
       const options = node.children.slice(1);
       if (!options.length || options.length > 256) return fail(`${node.name} needs 1 to 256 options`);
-      const domain = new Set<number>();
+      const domain = new Set<ChoiceValue>();
       const children: ElementContent[] = [];
       for (const option of options) {
-        if (option.type !== 'leafDirective' || option.name !== 'option') return fail(`${node.name} children must be ::option[label]{value=number}`);
-        const raw = option.attributes?.value;
-        if (!raw?.trim() || Object.keys(option.attributes ?? {}).some(key => key !== 'value') || !labelText(option, file).trim()) return fail('each option needs a nonempty label and finite numeric value only');
-        const value = constantControlValue(raw, 'option value');
-        if (typeof value === 'string') return fail(value);
+        const parsed = readOption(option, node.name, !!textInput, textInput?.constraint);
+        if (typeof parsed === 'string') return fail(parsed);
+        const { value, label } = parsed;
         if (domain.has(value)) return fail(`${node.name} option values must be unique`);
-        if (!def.domain && def.range && (value < def.range.min || value > def.range.max)) return fail(`${node.name} option is outside the calc input range`);
+        if (typeof value === 'number' && !def.domain && def.range && (value < def.range.min || value > def.range.max)) return fail(`${node.name} option is outside the calc input range`);
         domain.add(value);
-        const text = { type: 'text' as const, value: controlLabel(option, value) };
+        const text = { type: 'text' as const, value: label };
         if (node.name === 'radio') {
           children.push({ type: 'element', tagName: 'label', properties: {}, children: [
             { type: 'element', tagName: 'input', properties: { type: 'radio', value: String(value), checked: value === def.default }, children: [] },
@@ -755,7 +787,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         }
       }
       if (!domain.has(def.default)) return fail(`${node.name} options must contain the calc default`);
-      const outside = checkDomain(node, node.name, name, def.domain, domain);
+      const outside = checkDomain(node, node.name, name, textInput?.choices ?? def.domain, domain);
       if (outside) return fail(outside);
       if (toggleNames.has(name) && !binaryDomain(domain)) return fail(toggleDomainError);
       const previous = choiceDomains.get(name);
@@ -803,24 +835,22 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (!title) return fail(`${kind} needs a nonempty bracket label`);
       const options = node.children.slice(1);
       if (!options.length || options.length > MAX_ARRAY_INPUT_LENGTH) return fail(`${kind} needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`);
-      const domain = new Set<number>();
-      if (def.type && def.type !== 'array') return fail(`${kind} requires an array of numbers`);
-      const defaults = def.default as readonly number[];
+      const domain = new Set<ChoiceValue>();
+      const strings = def.type === 'strings';
+      if (!strings && def.type && def.type !== 'array') return fail(`${kind} requires an array of numbers or strings`);
+      const defaults = def.default as readonly ChoiceValue[];
       const selected = new Set(defaults);
       const memberRange = def.constraint?.kind === 'array' && def.constraint.element.kind === 'number'
         ? def.constraint.element.range : def.range;
       const children: ElementContent[] = [];
       for (const option of options) {
-        if (option.type !== 'leafDirective' || option.name !== 'option') return fail(`${kind} children must be ::option[label]{value=number}`);
-        const raw = option.attributes?.value;
-        if (!raw?.trim() || Object.keys(option.attributes ?? {}).some(key => key !== 'value') || !labelText(option, file).trim()) return fail('each option needs a nonempty label and finite numeric value only');
-        const found = constantControlValue(raw, 'option value');
-        if (typeof found === 'string') return fail(found);
-        const value = found === 0 ? 0 : found;
+        const parsed = readOption(option, kind, strings, def.constraint?.kind === 'array' ? def.constraint.element : undefined);
+        if (typeof parsed === 'string') return fail(parsed);
+        const { value, label } = parsed;
         if (domain.has(value)) return fail(`${kind} option values must be unique`);
-        if (!def.domain && memberRange && (value < memberRange.min || value > memberRange.max)) return fail(`${kind} option is outside the calc input range`);
+        if (typeof value === 'number' && !def.domain && memberRange && (value < memberRange.min || value > memberRange.max)) return fail(`${kind} option is outside the calc input range`);
         domain.add(value);
-        const text = { type: 'text' as const, value: controlLabel(option, value) };
+        const text = { type: 'text' as const, value: label };
         if (list) {
           children.push({ type: 'element', tagName: 'option', properties: { value: String(value), selected: selected.has(value) }, children: [text] });
           continue;
@@ -831,8 +861,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         ] });
       }
       const missing = defaults.find(value => !domain.has(value));
-      if (missing !== undefined) return fail(`${kind} options must include every member of the calc default; ${missing} is missing`);
-      const outside = checkDomain(node, kind, name, def.domain, domain);
+      if (missing !== undefined) return fail(`${kind} options must include every member of the calc default; ${showChoice(missing)} is missing`);
+      const outside = checkDomain(node, kind, name, def.choices ?? def.domain, domain);
       if (outside) return fail(outside);
       const previous = choiceDomains.get(name);
       if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail(`${kind} groups sharing an input must have the same option values`);
@@ -2121,7 +2151,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       };
     }
 
-    function controlLabel(node: ControlDirective | Paragraph, optionValue?: number): string {
+    function controlLabel(node: ControlDirective | Paragraph, optionValue?: ChoiceValue): string {
       const directive = nestedLabelControl(node);
       if (directive) {
         report({
@@ -2131,7 +2161,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       const source = labelSource(node, file);
       if (!source.includes('{{')) return labelText(node, file);
-      const literals = optionValue === undefined ? undefined : new Map([['value', optionValue]]);
+      const literals = typeof optionValue === 'number' ? new Map([['value', optionValue]]) : undefined;
       const limit = Math.min(4096, (options.limits ?? DEFAULT_LIMITS).maxSourceLength);
       const fail = (message: string) => {
         report({ message: `control label: ${message}`, severity: 'error' }, at(node));
@@ -2149,7 +2179,17 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (!placeholder) return fail('malformed interpolation');
         const { expression, format, problem } = numericBinding(placeholder);
         if (problem) return fail(problem);
+        if (typeof optionValue === 'string' && expression === 'value') {
+          if (format) return fail('a string option cannot have a numeric format');
+          // Append after scanning. The option itself never becomes Calc or Markdown source.
+          const result = textOutput.accept({ kind: 'string', value: optionValue });
+          if (result.kind === 'error') return fail(result.message);
+          rendered += result.value;
+          continue;
+        }
         const compiled = session.compile(expression, 'control-label', literals);
+        if (typeof optionValue === 'string' && compiled.sourceDeps.has('value'))
+          return fail('use {{value}} alone to show a string option');
         const diagnostic = compiled.diagnostics[0];
         if (diagnostic) return fail(diagnostic.message + blockSpaceHint(source, piece));
         if ([...compiled.sourceDeps].some(name => inputDependent.has(name))) return fail('interpolation depends on a Calc input. Control labels use constants. Use :value beside the control to show a live result');
@@ -2308,6 +2348,21 @@ export function remarkActive(options: ActiveOptions = {}) {
       const name = controlName(node);
       const def = program.inputs.find(i => i.name === name);
       const fail = (message: string) => showError(node, message);
+      const text = textInputs.get(name);
+      if (text) {
+        if (node.name !== 'edit') return fail(`${name} is a string input; use :edit for text`);
+        if (text.choices) return fail(`${name} takes only listed strings; bind it with :::radio or :::select`);
+        if (['min', 'max', 'step', 'format'].some(key => attrs[key] !== undefined))
+          return fail('min, max, step and format require a number; use string length constraints in Calc for text');
+        const current = session.get(name);
+        const value = current?.kind === 'string' ? current.value : text.default;
+        if (/[\r\n\0]/.test(value)) return fail('a text edit needs a single line without NUL');
+        if (++textEditors > 64) return fail('too many text edits (limit 64)');
+        renderInput(node, 'text', visibleLabel, {
+          type: 'text', value, dataActiveInput: name, autoComplete: 'off', ariaLabel: accessibleLabel ?? name, ...applyProps(node),
+        });
+        return;
+      }
       if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; this control edits one number, so use :::checkbox` : program.names.has(name) ? `"${name}" is not an input, so it can't have a control` : `unknown input "${name}"`);
       const widget = attrs.widget ?? 'number';
       if (widget !== 'number' && widget !== 'slider') return fail(`unknown widget "${widget}" (use number or slider)`);
@@ -2372,6 +2427,19 @@ export function remarkActive(options: ActiveOptions = {}) {
         // A slider's live output must not become part of its accessible name.
         ...(visibleLabel ? { ariaLabel: visibleLabel } : label ? {} : { ariaLabel: accessibleLabel ?? name }),
       };
+      const binary = lo === 0 && hi === 1 && controlStep === 1;
+      if (toggleNames.has(name) && !binary) return fail(toggleRangeError);
+      if (!renderInput(node, widget, label, props, shown)) return;
+      if (!first) controlled.set(name, { lo, hi, binary, line: node.position?.start.line });
+      else if (!binary) first.binary = false;
+    }
+
+    /** Shared labels, disabled conditions and descriptions for text and numeric fields. */
+    function renderInput(node: ControlDirective, widget: string, label: string | undefined,
+      props: Record<string, string | number | boolean>, shown?: number): boolean {
+      const name = controlName(node);
+      const attrs = node.attributes ?? {};
+      const fail = (message: string) => { showError(node, message); return false; };
       const children: ElementContent[] = [];
       if (label) children.push({ type: 'element', tagName: 'span', properties: { className: ['active-input-label'] }, children: [{ type: 'text', value: label }] });
       if (attrs.disabled !== undefined) {
@@ -2394,7 +2462,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         children.push({ type: 'element', tagName: 'span', properties: { className: problem ? ['active-error'] : [], dataActiveDisabledError: 'true', ariaLive: 'polite', hidden: !problem },
           children: problem ? [{ type: 'text', value: problem }] : [] });
       }
-      // Literal text only. Keep descriptions out of the control's name and numeric value.
+      // Literal text only. Keep descriptions out of the control's name and value.
       const describe = (part: 'prefix' | 'suffix' | 'help') => {
         const text = node.name === 'edit' ? attrs[part] : undefined;
         if (!text?.trim()) return;
@@ -2408,16 +2476,13 @@ export function remarkActive(options: ActiveOptions = {}) {
       // The slider's own live number, unless the author hides it (output=none) to show it their own way.
       // :slider accepts output and format, legacy :input{widget=slider} format (#144); both are validated by the caller.
       const readable = node.name === 'slider';
-      if (widget === 'slider' && !(readable && attrs.output === 'none')) {
+      if (shown !== undefined && widget === 'slider' && !(readable && attrs.output === 'none')) {
         const spec = readable || node.name === 'input' ? attrs.format ?? undefined : undefined;
         const format = parseFormat(spec);
         children.push({ type: 'element', tagName: 'output', properties: { className: ['active-value'], dataActiveValue: name, ...(spec ? { dataActiveFormat: spec } : {}), ariaLive: 'polite' }, children: [{ type: 'text', value: formatNumber(shown, typeof format === 'string' ? undefined : format, options.locale) }] });
       }
-      const binary = lo === 0 && hi === 1 && controlStep === 1;
-      if (toggleNames.has(name) && !binary) return fail(toggleRangeError);
-      if (!first) controlled.set(name, { lo, hi, binary, line: node.position?.start.line });
-      else if (!binary) first.binary = false;
       setControl(node, { type: 'element', tagName: 'label', properties: { className: ['active-input', `active-input-${widget}`] }, children });
+      return true;
     }
 
     /**

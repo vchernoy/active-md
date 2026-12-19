@@ -1,6 +1,6 @@
 # Strings and structured data in Calc
 
-S1 is implemented on main (unreleased, #593). [Try the bilingual plan example](../examples/plan-labels.md). S2 input data and finite choices are implemented on main (#596). Free-text controls and later sections remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
+S1 is implemented on main (unreleased, #593). [Try the bilingual plan example](../examples/plan-labels.md). S2 input data and finite choices are implemented on main (#596). Single-line edits and string choices are available on main (#598). Later sections remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
 
 ## Which labels belong in the document?
 
@@ -43,7 +43,13 @@ input funds = ["VOO", "SPY", "VOO"] in ["VOO", "SPY", "SPYM"]
 input notes = [] in array[..10] of string[1..80]
 ```
 
-The list after `in` must be unique. The initial `funds` array can hold the same ticker twice. For a record default containing arrays, write the arrays inline in the default. Use `apply`, session setters or validated host restoration to change these values. Existing text output stays plain. Edit boxes and choice widgets remain numeric.
+The list after `in` must be unique. The initial `funds` array can hold the same ticker twice. For a record default containing arrays, write the arrays inline in the default. Use `apply`, session setters or validated host restoration to change these values. Existing text output stays plain. See [Build a watchlist](../examples/string-controls.md) for synchronized controls.
+
+### String controls (#598)
+
+Declare `input fund = "VOO" in ["VOO", "SPY"]` and offer `::option[Vanguard]{value=VOO}` in radio or select. The attribute spells the actual value even if a Calc constant has the same name. For `input funds = [] in ["VOO", "SPY"]`, use a checkbox group or a multiple select. These controls store distinct values sorted by UTF-16 code units. A plain array can still contain repeated tickers. The separate `:checkbox` toggle and `:::checkboxes` group of independent toggles use 0 and 1.
+
+For single-line free text use `::edit[Name]{input=name}` with `input name = ""`. A length constraint is optional. A valid edit updates peers immediately. An invalid draft stays in the editor until corrected or reset. Avoid sharing documents with personal values included.
 
 ```text
 input ticker = "VTI" in ["VTI", "BND"]
@@ -52,7 +58,7 @@ input portfolio = [] in array[..30] of {
 }
 ```
 
-A finite domain constrains membership, a length range only constrains size. The second declaration alone allows other tickers. A future nested finite-domain grammar needs its own decision. Keep stable ticker values across languages and translate the option labels in the host. Verify domain uniqueness using decoded equality. Preserve leading zeros and whitespace. Plain text entry needs separate UX for composition, validation on commit, accessible feedback and rejection without losing a draft. Use the same validation on initial values, edits, action patches, imports and restore.
+A finite domain constrains membership, a length range only constrains size. The second declaration alone allows other tickers. A future nested finite-domain grammar needs its own decision. Keep stable ticker values across languages and translate the option labels in the host. Verify domain uniqueness using decoded equality. Preserve leading zeros and whitespace. Use the same validation on initial values, edits, action patches, imports and restore.
 
 Use Unicode scalar counts for `string[1]`, ranges and future `len`, indexing and slicing. “😀” has length 1, “é” with a combining accent has length 2 and “👩‍💻” has length 3. A user-visible grapheme can span several positions. Keep cursor movement and grapheme-aware truncation in the UI. Future indexing would return a one-scalar string. Prefer bounded copies for small slices to avoid retaining large backing strings. Budget scans, including repeated random indexing. Defer indexing until there is a measured need.
 

@@ -19,6 +19,7 @@ it('accepts scalar and record constants with exact structural membership', () =>
   expect(p.diagnostics).toEqual([]);
   const s = createSession(p);
   const original = s.allInputValues();
+  expect(s.checkApply('{Color:{col:0,name:"Red"}}')).toMatch(/domain/);
   expect(s.apply('{ETF500: SPY, Color: Red}')).toBeUndefined();
   expect(s.get('selected')).toEqual({kind:'string',value:'Red'});
   expect(s.get('ok')).toEqual({kind:'value',value:1});
@@ -79,4 +80,25 @@ it('checks finite choices per array member and permits repeats in the input', ()
   expect(s.set('funds',['SPY','VOO','SPY'])).toBeUndefined();
   expect(s.set('funds',['IVV'])).toMatch(/domain/);
   expect(s.get('funds')).toEqual({kind:'array',element:'string',items:['SPY','VOO','SPY']});
+});
+
+it('resolves string constraints independently of default syntax and preserves existing identifiers', () => {
+  expect(program('label="a"\ninput x=label in string[1..5]').diagnostics).toEqual([]);
+  expect(program('input x=(if 1 then "A" else "B") in string[1]').diagnostics).toEqual([]);
+  expect(program('string=[1,2]\ninput n=1 in string').diagnostics).toEqual([]);
+});
+
+it('uses numeric equality inside records and rejects unreachable domain entries', () => {
+  expect(program('input p={a:0} in [{a:-0}]').diagnostics).toEqual([]);
+  expect(program('input p={a:0} in [{a:-0},{a:0}]').diagnostics[0]?.message).toMatch(/duplicate/);
+  expect(program('input p={a:[1]} in [{a:[1]},{a:range(1,257)}]').diagnostics[0]?.message).toMatch(/256/);
+});
+
+it('infers empty lists from string and whole-record choices', () => {
+  const p = program('input funds=[] in ["A","B"]\ninput t={a:[]} in [{a:[]},{a:["A"]}]');
+  expect(p.diagnostics).toEqual([]);
+  const s = createSession(p);
+  expect(s.set('funds',['A','B','A'])).toBeUndefined();
+  expect(s.set('t',{a:['A']})).toBeUndefined();
+  expect(s.get('t.a')).toEqual({kind:'array',element:'string',items:['A']});
 });

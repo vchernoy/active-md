@@ -7,7 +7,7 @@ import { Budget, evaluateArray, evaluateExpr, formatDomain } from './evaluate.js
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
-import { sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
+import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
 /** One name of a destructuring pattern (#357): `field` read into `name` (the same unless renamed). */
@@ -612,7 +612,7 @@ export type Glue = { block: string; start: number; end: number; line: number; pr
  * token can continue it (#361); a newline or `;` ends it only where nothing can follow. Errors are
  * per statement: after one, parsing resumes at the next newline or `;` outside braces.
  */
-function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[] = []): Raw[] {
+function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>): Raw[] {
   const tokens = tokenize(block, text);
   const p = new ExprParser(tokens, limits.maxDepth, firstLine);
   const out: Raw[] = [];
@@ -623,7 +623,8 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
     const glued = p.glued.length;
     let end: number;
     try {
-      const parsed = parseStatement(p);
+      const parsed = parseStatement(p, declared);
+      for (const d of Array.isArray(parsed) ? parsed : [parsed]) declared.add(d.name);
       if (Array.isArray(parsed)) out.push(...parsed); else out.push(parsed);
       end = p.pos;
     } catch (e) {
@@ -708,7 +709,7 @@ function patternNames(tokens: Token[]): { value: string; span: Span }[] {
   return names;
 }
 
-function parseStatement(p: ExprParser): Raw | Raw[] {
+function parseStatement(p: ExprParser, declared: ReadonlySet<string>): Raw | Raw[] {
   if (p.atPattern()) return parseDestructuring(p);
   const first = p.next();
   const start = first.span;
@@ -728,7 +729,8 @@ function parseStatement(p: ExprParser): Raw | Raw[] {
       p.next();
       p.continueLine();
       const token = p.peek();
-      if (token.t === 'name' && token.value === 'string' && def.kind === 'str')
+      // Preserve domains and range expressions referencing a prior binding named string.
+      if (token.t === 'name' && token.value === 'string' && !declared.has('string'))
         constraint = parseConstraint(p, ParseError);
       else if (startsConstraint(p, def.kind === 'record')) constraint = parseConstraint(p, ParseError);
       else {
@@ -1211,11 +1213,14 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       // siblings, using exactly the same rules as ordinary computed arrays and records.
       const list = r.default.kind === 'array' ? r.default : undefined;
       const { result, problems: found } = resolveRecords(r.default, doc, { sigs, arrays });
+      const domainResult = r.domain && (result.t === 'string' || result.t === 'record' || result.t === 'array')
+        ? resolveRecords(r.domain, doc, { sigs, arrays }) : undefined;
+      const domainType = domainResult?.result.t === 'array' ? arrayType(domainResult.result) : undefined;
       const choices = (expected: Shape | 'string') => {
-        if (!r.domain) return;
-        const checked = resolveRecords(r.domain, doc, { sigs, arrays });
+        if (!r.domain || !domainResult) return;
+        const checked = domainResult;
         problems.push(...checked.problems);
-        const t = checked.result.t === 'array' ? arrayType(checked.result) : undefined;
+        const t = domainType;
         if (!t || (expected === 'string' ? t !== 'strings' : !isRows(t) || sameShape(t.rows, expected))) {
           problems.push({ severity: 'error', span: r.domain.span, message: expected === 'string'
             ? 'a string domain needs a list of strings' : 'a domain cannot constrain a record input unless it lists records of the same shape' });
@@ -1237,7 +1242,12 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       if (list || r.default.kind === 'record' || (result.t === 'record' && r.domain)) {
         problems.push(...found);
         if (!problems.length && (result.t === 'record' || result.t === 'array')) {
-          const inferred = result.t === 'record' ? result.shape : arrayType(result);
+          // Resolve open [] leaves before the template closes them to numeric arrays.
+          const refined = result.t === 'record' && isRows(domainType)
+            ? { ...result, shape: refine(result.shape, domainType.rows) }
+            : result.t === 'array' && arrayType(result) === 'empty' && domainType === 'strings'
+              ? { t: 'array' as const, expr: result.expr, strings: true as const } : result;
+          const inferred = refined.t === 'record' ? refined.shape : arrayType(refined);
           const declared = r.constraint && constraintType(r.constraint);
           // The original array syntax (including bare []) remains a numeric sequence.
           const numeric = (inferred === 'array' || inferred === 'empty') && (!declared || declared === 'array');
@@ -1259,7 +1269,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
               message: 'a domain cannot constrain a structured array input' });
             if (r.range) problems.push({ severity: 'error', span: r.range.min.span,
               message: result.t === 'record' ? 'a numeric range cannot constrain a record input' : 'a numeric range cannot constrain a structured array input' });
-            const template = !problems.length && inputTemplate(r.name, result, r.constraint, problems);
+            const template = !problems.length && inputTemplate(r.name, refined, r.constraint, problems);
             if (template && !problems.length) {
               tooLarge(r, [...template.leaves.map(([, e]) => e), ...(domain ? [domain] : [])], problems);
               if (!problems.length) {
@@ -1380,7 +1390,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   }
   const untyped = new Set<string>();
   const glues: Glue[] = [];
-  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues)), diagnostics, untyped);
+  const declared = new Set<string>();
+  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues, declared)), diagnostics, untyped);
   const definitionCount = raws.reduce((n, r) => n + 1 + (r.kind === 'input' ? r.template?.definitionCount ?? 0 : 0), 0);
   if (definitionCount > limits.maxDefinitions) {
     diagnostics.push({ severity: 'error', message: `too many definitions (${definitionCount}, limit ${limits.maxDefinitions})`, span: emptySpan });
@@ -1591,6 +1602,13 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
               problems.push({ severity: 'error', span: expr.span, message: `a domain needs 1..${MAX_DOMAIN_VALUES} values` });
             else {
               for (let i = 0; i < items.length; i++) {
+                if (r.template && !isArrayType(r.template.type)) {
+                  const checked = checkedValue(r.name, r.template.type, items[i]);
+                  if (typeof checked === 'string') {
+                    problems.push({ severity: 'error', span: expr.span, message: `domain choice ${i + 1}: ${checked}` });
+                    break;
+                  }
+                }
                 if (items.some((x, j) => j < i && sameInput(x, items[i]!))) {
                   problems.push({ severity: 'error', span: expr.kind === 'array' ? expr.items[i]?.span ?? expr.span : expr.span, message: `duplicate domain value at position ${i + 1}` });
                   break;

@@ -64,7 +64,7 @@ export function checkedValue(name: string, type: FieldType, value: unknown): Inp
 
 /** Compare canonical copies of two values that already have the same fixed schema. */
 export function sameInput(a: InputValue, b: InputValue): boolean {
-  if (Object.is(a, b)) return true;
+  if (a === b) return true; // Calc equality treats signed zeros as equal.
   if (typeof a !== 'object' || typeof b !== 'object') return false;
   if (Array.isArray(a) && Array.isArray(b))
     return a.length === b.length && a.every((item, i) => sameInput(item, b[i]!));

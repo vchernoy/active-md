@@ -303,9 +303,13 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     // A field that is a constant outside its input's finite domain (#566) can never apply.
     if (parsed.expr.kind === 'record') {
       for (const field of parsed.expr.fields) {
-        if (textInputs.has(field.name) && field.expr.kind === 'str') {
-          const issue = checkInputValue(program, field.name, field.expr.value);
-          if (issue) return issue;
+        if (textInputs.has(field.name) || recordInputs.get(field.name)?.choices || arrayInputs.get(field.name)?.choices) {
+          // Evaluate this field alone, without a reader state. Dynamic values are checked on commit.
+          const patch = evaluateChanges({ ...parsed.expr, fields: [field] }, () => undefined, new Budget(APPLY_FOLD_STEPS));
+          if (typeof patch !== 'string') {
+            const issue = checkInputValue(program, field.name, patch.get(field.name)!);
+            if (issue) return issue;
+          }
         }
         const domain = program.inputs.find(d => d.name === field.name)?.domain ?? arrayInputs.get(field.name)?.domain;
         if (!domain) continue;

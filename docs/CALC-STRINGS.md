@@ -43,7 +43,7 @@ input funds = ["VOO", "SPY", "VOO"] in ["VOO", "SPY", "SPYM"]
 input notes = [] in array[..10] of string[1..80]
 ```
 
-The list after `in` must be unique. The initial `funds` array can hold the same ticker twice. Use `apply`, session setters or validated host restoration to change these values. Existing text output stays plain. Edit boxes and choice widgets remain numeric.
+The list after `in` must be unique. The initial `funds` array can hold the same ticker twice. For a record default containing arrays, write the arrays inline in the default. Use `apply`, session setters or validated host restoration to change these values. Existing text output stays plain. Edit boxes and choice widgets remain numeric.
 
 ```text
 input ticker = "VTI" in ["VTI", "BND"]

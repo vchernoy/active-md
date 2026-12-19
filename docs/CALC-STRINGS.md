@@ -27,7 +27,7 @@ Display `:value[label]` as plain text. Prices, conditions, chart axes, sorting k
 
 ### Limits and tests
 
-Limits are 4 KiB decoded UTF-8 per value, 256 KiB of logical string data across a materialized result and 256 KiB of aggregate text output per document render. Charge repeated references per appearance in data and output, including repeated cells. Limit final escaped markup separately with the renderer's existing limits where available. Debit byte work for decoding, comparing, copying and escaping against the shared evaluation or render budget, including constant folding. Cache lengths per immutable value when useful. Reject overflow before publishing a partial patch. Test ASCII and four-byte characters at the boundary and one byte beyond, repeated references and escaped output expansion.
+Limits are 4 KiB of decoded UTF-8 per literal, 256 KiB of string data per materialized array or table result and 256 KiB of displayed Calc text per document. Source and literal limits bound decoding. Equality charges the UTF-16 lengths of both operands. Materializing arrays and cells charges UTF-8 bytes per appearance, including repeated references. The evaluation step limit can be reached before the byte limit.
 
 The string budget counts decoded UTF-8. Direct text output normalizes carriage returns for HTML and replaces NUL with the replacement character. The evaluator preserves the original scalar sequence. Strings can occur inside row records. To show a flat string array, first project each item to a record. The table key remains numeric. String length, indexing, joining and input declarations are outside S1.
 

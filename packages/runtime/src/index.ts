@@ -361,7 +361,14 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   /** Every control of each input: a number box and a slider may edit the same input and stay in sync. */
   let editing: Control | undefined;
   refresh(initialChanges, initialChanges.size === 0);
+  const rejectedButtons = new Set<HTMLElement>();
+  const clearRejectedButtons = (): void => {
+    for (const message of rejectedButtons) message.textContent = '';
+    rejectedButtons.clear();
+  };
   const unsubscribe = session.subscribe(changed => {
+    // An action's rejection describes the previous snapshot.
+    clearRejectedButtons();
     refresh(changed);
     // Public session setters/reset must update controls too. Preserve the active edit's
     // text/caret; peers and programmatic changes show the accepted model value.
@@ -417,16 +424,16 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     (input.closest('label') ?? input).insertAdjacentElement('afterend', message);
     return message;
   };
-  const buttonMessages: HTMLElement[] = [];
   for (const button of doc.querySelectorAll<HTMLButtonElement>('button[type=button][data-active-apply]')) {
     const message = problemMessage(button);
-    buttonMessages.push(message);
     const describedBy = button.getAttribute('aria-describedby');
     button.setAttribute('aria-describedby', [describedBy, message.id].filter(Boolean).join(' '));
     const click = (): void => {
       if (button.disabled) return;
       const problem = session.apply(button.dataset.activeApply, undefined, undefined, actionGuard(button));
       message.textContent = problem ? feedback(problem, 'No changes applied.') : '';
+      if (problem) rejectedButtons.add(message);
+      else rejectedButtons.delete(message);
     };
     button.disabled = false;
     button.addEventListener('click', click);
@@ -632,7 +639,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       // and its browser validity state must be reset explicitly.
       for (const name of controls.keys()) syncPeers(name);
       for (const name of arrayControls.keys()) syncSelections(name);
-      for (const message of buttonMessages) message.textContent = '';
+      clearRejectedButtons();
       // Every quiz group returns to Not started (#301).
       quizzes?.reset();
     },

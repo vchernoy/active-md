@@ -1356,7 +1356,8 @@ that keeps the chart invariants: bounded work, sanitized HTML, and an SVG built 
   and attributes at the flow), and the flow is not rendered.
 - **Labels:** plain text, never Markdown or HTML (the bracket's source text is used as is), at most 80
   characters, with at most 4 live `{{expr | format}}` placeholders (the `:value` format specs; `\{{` is a literal
-  `{{`, and placeholders count toward the document's 256 label expressions). Each placeholder
+  `{{`, other backslash escapes read as in Markdown, so `\$` is `$` (#605), and placeholders count toward the
+  document's 256 label expressions). Each placeholder
   compiles with the session (a compile error is positioned at its child) and renders as the markup `:value` uses,
   `<span class="active-value" data-active-value="expr" data-active-format="…">`, so the runtime's value views
   update it; an evaluation error shows `⚠ message` there, as with `:value`. A node shows at most 3 lines and
@@ -2220,7 +2221,14 @@ Base price in math: $b = {{base | fixed:2}}$.
 ```
 
 A label using interpolation is plain text. Markdown punctuation in it is
-printed literally. Write `\{{` to display literal opening braces. An invalid
+printed literally. Write `\{{` to display literal opening braces. Backslash
+escapes read as in a label without interpolation (#605): `\$` is `$`, `\*` is
+`*` and `\\` is one backslash, so `\\{{x}}` is a backslash and a placeholder.
+A placeholder's own source is never unescaped, with one exception. In a GFM
+table cell a bare `|` ends the cell, so the format separator of a directive
+label there is written `\|`, as GFM reads it in the rest of the cell:
+`:edit[Price in {{last \| plain}}]{input=p}`. Outside a table `\|` is not a
+separator. An invalid
 or unclosed expression leaves the original label text visible and reports
 an error at the label's source position. Each interpolated label is limited
 to 4,096 source characters or the host's smaller Calc limit. The first 256
@@ -2243,7 +2251,8 @@ may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a 
   markup flow labels already use for their placeholders, so the runtime's ordinary value views update it. The rest of
   the label is text nodes; label source never becomes HTML, and the spans pass the existing sanitizer schema. A label
   without live values goes through `controlLabel` as before, so its HTML is byte-identical; constant `{{…}}` is still
-  filled in at render. A label with live values is taken as written (as labels with `{{…}}` already are).
+  filled in at render. A label with live values is taken as written (as labels with `{{…}}` already are), with
+  backslash escapes read as in any label (#605).
 - **Text alternatives.** A bar's or slice's list text and a line chart's caption, legend and column headers contain
   the same spans, so they update with the label. Three places hold label text that isn't markup, and the runtime
   rebuilds them after the value views run (views update in document-scan order, value views first): the
@@ -2343,6 +2352,25 @@ Text edits submit live values, deferring composition until commit. A rejected
 draft stays editable with accessible feedback. Synchronized controls and
 formulas keep the accepted value. Reset restores the default. Limit text
 editors to 64 per document to bound repeated copies of a 4096-byte input.
+
+Authoring diagnostics (#603):
+
+- A numeric option's `value=Single` evaluates the constant; a string option's
+  `value=VOO` is the text `VOO`. When that unquoted text names a string
+  constant with a different value, the option gets a warning. Write
+  `value="VOO"` if the text is meant. Give every option group a finite domain:
+  it turns a wrong value into an error, and a domain that lists the text and
+  not the constant's value silences the warning.
+- Option values of one control, and the values of a string domain, that are
+  equal after Unicode normalization (NFC) but stored differently get a
+  warning. They stay distinct values.
+- A checkbox on a string input says `t is a string input; use :::radio or
+  :::select for a choice` and shows a note in place, as a slider does.
+- A control whose `input=` names a declaration that has an error, and a choice
+  control whose `options=` names one, adds no message: the declaration's error
+  is reported once and the control's place shows `⚠ "name" has an error`. A
+  quiz seed stays quiet too. An `apply` target reports `depends on an error in
+  name`, as a read of the name does.
 
 ## Generated options (#600, 0.36.0)
 

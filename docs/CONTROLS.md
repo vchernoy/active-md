@@ -49,7 +49,7 @@ Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric i
 
 **Constant or live.** Whatever defines the page's shape is a `constexpr`: control ranges and steps, option values, labels, chart scales. Whatever shows a result is an `expr`: values, conditions, chart data. Controls and axes never move while the reader works, and saved reader values keep fitting. The one exception is the number of rows of a [generated table or chart](#generated-rows): it is live, under a constant `limit`.
 
-For constant labels, use `{{constexpr}}`. Control, option and group labels are always constant: a nested `:value[…]` or control directive in them produces a warning, so place a live value beside the control.
+For constant labels, use `{{constexpr}}`. In a table cell, escape the pipe: `{{x \| fmt}}`. Control, option and group labels are always constant: a nested `:value[…]` or control directive in them produces a warning, so place a live value beside the control.
 
 **Live chart labels (#240).** The title of a `:::pie`, `:::bars` or `:::line`, and the label of a written `::slice`, `::bar`, `::segment` or a `::series`, may also show live values: `:value[expr]{format=fmt?}` or `{{expr | fmt?}}` with an expression that isn't constant, such as `:::bars[Costs over :value[years] years]` or `::slice[Stocks {{share | pct}}]`. The value is shown at render and updates with its inputs, in the chart's text for screen readers too (the chart's name, the bar and legend text, the line chart's data table caption and headers). A constant `{{…}}` is filled in once, as before. A label with live values is text as written, like any label with `{{…}}`: Markdown in it is printed literally. A `:value` in a label takes only `format`. A value that fails shows `⚠ message` in its place, with a positioned error; an invalid `{{…}}` leaves the label's source visible, with a positioned error. Each live value counts toward the document's 256 label expressions. A control directive (`:slider`, `:edit` …) still doesn't run inside a label and gives a warning. Stacked segments are matched by their label as written, so every bar repeats a live segment label exactly. Number lines, flowchart titles, generated-bar segments, table headers and the other visuals keep constant labels.
 ## Calc blocks
@@ -380,8 +380,8 @@ A `:::table`, a `:::bars` with `from` and `next` (or `rows`), or a `:::line` mak
 ::col[Header {{constexpr}}]{value=expr  format=fmt?  prefix=text?  suffix=text?}
 :::
 
-:::table[Title {{constexpr}}]{from=expr?  rows=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  caption=hidden?}
-::col[Header {{constexpr}}]{value=expr  format=fmt?  prefix=text?  suffix=text?}
+:::table[Title {{constexpr}}]{from=expr?  rows=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  …}
+::col[Header {{constexpr}}]{value=expr  format=fmt?  …}
 :::
 
 :::bars[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  …bars attributes}

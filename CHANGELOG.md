@@ -2,7 +2,11 @@
 
 All three packages share one version.
 
-## Unreleased
+## 0.36.0
+
+- Generate select, radio, list box and checkbox options from a fixed catalogue (#600). [Edit ETF positions](examples/etf-portfolio.md) or [track repeated purchases](examples/etf-lots.md).
+- Improved diagnostics for string comparisons, invalid input types, output limits and malformed conditional labels (#595).
+
 
 - String controls (#598). Bind single-line text to edits and exact strings to radio, select, checkbox groups and list boxes. See [Build a watchlist](examples/string-controls.md).
 

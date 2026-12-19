@@ -1,6 +1,6 @@
 # Strings and structured data in Calc
 
-S1 is implemented on main (unreleased, #593). [Try the bilingual plan example](../examples/plan-labels.md). S2 input data and finite choices are implemented on main (#596). Single-line edits and string choices are available on main (#598). Later sections remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
+S1 is implemented in 0.36.0 (#593). [Try the bilingual plan example](../examples/plan-labels.md). S2 input data and finite choices are implemented in 0.36.0 (#596). Single-line edits and string choices are available in 0.36.0 (#598). Later sections remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
 
 ## Which labels belong in the document?
 

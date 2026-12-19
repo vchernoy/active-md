@@ -1,3 +1,4 @@
+import { optionRows, type ChoiceOption } from './option-rows.js';
 import { normalizeSelection } from './selection.js';
 import { captureQuizManifest, type QuizManifest } from './quiz-manifest.js';
 import { validateQuizGroups } from './quiz-groups.js';
@@ -404,7 +405,8 @@ export function remarkActive(options: ActiveOptions = {}) {
     const toggleNames = new Set<string>();
     const toggleRangeError = 'numeric controls sharing a checkbox input need min=0 max=1 step=1 (the range can come from calc)';
     const toggleDomainError = 'radio and select controls sharing a checkbox input must offer exactly 0 and 1';
-    type ChoiceValue = number | string;
+    const generatedOptions = optionRows(program, session, inputDependent);
+    type ChoiceValue = ChoiceOption['value'];
     const showChoice = (value: ChoiceValue) => typeof value === 'number' ? String(value)
       : JSON.stringify(value.length > 64 ? value.slice(0, 64) + '…' : value);
     const showDomain = (values: readonly ChoiceValue[]) =>
@@ -731,16 +733,15 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /** String options are literal directive values, even when they look like numbers or Calc names. */
-    function readOption(option: ContainerDirective['children'][number], kind: string, strings: boolean, constraint?: InputConstraint): { value: ChoiceValue; label: string } | string {
+    function readOption(option: ContainerDirective['children'][number], kind: string, strings: boolean): ChoiceOption | string {
       if (option.type !== 'leafDirective' || option.name !== 'option') return `${kind} children must be ::option[label]{value=${strings ? 'text' : 'number'}}`;
       const raw = option.attributes?.value;
       if (typeof raw !== 'string' || (!strings && !raw.trim()) || Object.keys(option.attributes ?? {}).some(key => key !== 'value') || !labelText(option, file).trim()) {
         return strings ? 'each option needs a nonempty label and a string value only' : 'each option needs a nonempty label and finite numeric value only';
       }
       if (strings) {
-        if (!validText(raw) || raw.includes('\0') || /[\r\n]/.test(raw)) return 'option needs a valid single-line string up to 4096 UTF-8 bytes';
-        const problem = constraint && checkConstraint('option', raw, constraint);
-        if (problem) return problem;
+        // Bound literal values before interpolating them into a label.
+        if (!validText(raw)) return 'option needs a valid string up to 4096 UTF-8 bytes';
         const label = controlLabel(option, raw);
         if (!label.trim()) return 'each option needs a nonempty label';
         return { value: raw, label };
@@ -750,11 +751,35 @@ export function remarkActive(options: ActiveOptions = {}) {
       return { value: value === 0 ? 0 : value, label: controlLabel(option, value) };
     }
 
+    function choiceOptions(node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint): ChoiceOption[] | string {
+      const options: ChoiceOption[] = [];
+      if (node.attributes?.options !== undefined) {
+        const generated = generatedOptions(node, strings);
+        if (typeof generated === 'string') return generated;
+        options.push(...generated);
+      } else {
+        const children = node.children.slice(1);
+        if (!children.length || children.length > MAX_ARRAY_INPUT_LENGTH) return `${kind} needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`;
+        for (const child of children) {
+          const option = readOption(child, kind, strings);
+          if (typeof option === 'string') return option;
+          options.push(option);
+        }
+      }
+      for (const { value } of options) {
+        if (typeof value !== 'string') continue;
+        if (!validText(value) || value.includes('\0') || /[\r\n]/.test(value)) return 'option needs a valid single-line string up to 4096 UTF-8 bytes';
+        const problem = constraint && checkConstraint('option', value, constraint);
+        if (problem) return problem;
+      }
+      return options;
+    }
+
     function choice(node: ContainerDirective): void {
       const attrs = node.attributes ?? {};
       const name = controlName(node);
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      const allowed = node.name === 'select' ? ['input', 'size', 'multiple', ...actionKeys] : ['input', ...actionKeys];
+      const allowed = node.name === 'select' ? ['input', 'options', 'size', 'multiple', ...actionKeys] : ['input', 'options', ...actionKeys];
       if (Object.keys(attrs).some(key => !allowed.includes(key))) return fail(`${node.name} accepts only ${allowed.join(', ')}; defaults belong in calc`);
       if (attrs.size !== undefined && (!/^[1-9][0-9]{0,2}$/.test(attrs.size ?? '') || Number(attrs.size) > 256)) {
         return fail('select size must be an integer from 1 to 256');
@@ -770,14 +795,11 @@ export function remarkActive(options: ActiveOptions = {}) {
       const hasLabel = label?.type === 'paragraph' && label.data?.directiveLabel;
       const title = hasLabel ? controlLabel(label).trim() : '';
       if (!title) return fail(`${node.name} needs a nonempty bracket label`);
-      const options = node.children.slice(1);
-      if (!options.length || options.length > 256) return fail(`${node.name} needs 1 to 256 options`);
+      const options = choiceOptions(node, node.name, !!textInput, textInput?.constraint);
+      if (typeof options === 'string') return fail(options);
       const domain = new Set<ChoiceValue>();
       const children: ElementContent[] = [];
-      for (const option of options) {
-        const parsed = readOption(option, node.name, !!textInput, textInput?.constraint);
-        if (typeof parsed === 'string') return fail(parsed);
-        const { value, label } = parsed;
+      for (const { value, label } of options) {
         if (domain.has(value)) return fail(`${node.name} option values must be unique`);
         if (typeof value === 'number' && !def.domain && def.range && (value < def.range.min || value > def.range.max)) return fail(`${node.name} option is outside the calc input range`);
         domain.add(value);
@@ -824,7 +846,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const attrs = node.attributes ?? {};
       const name = controlName(node);
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (!list && Object.keys(attrs).some(key => key !== 'input' && !actionKeys.includes(key))) return fail('checkbox accepts only input=, apply=, require= and message=; defaults belong in calc');
+      if (!list && Object.keys(attrs).some(key => key !== 'input' && key !== 'options' && !actionKeys.includes(key))) return fail('checkbox accepts only input=, options=, apply=, require= and message=; defaults belong in calc');
       const def = program.arrayInputs?.find(input => input.name === name);
       if (!def && program.broken.has(name) && program.names.get(name)?.kind === 'array') {
         // An array input whose declaration failed: its own error is already reported; don't add a second, misleading one.
@@ -838,8 +860,6 @@ export function remarkActive(options: ActiveOptions = {}) {
       const hasLabel = label?.type === 'paragraph' && label.data?.directiveLabel;
       const title = hasLabel ? controlLabel(label).trim() : '';
       if (!title) return fail(`${kind} needs a nonempty bracket label`);
-      const options = node.children.slice(1);
-      if (!options.length || options.length > MAX_ARRAY_INPUT_LENGTH) return fail(`${kind} needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`);
       const domain = new Set<ChoiceValue>();
       const strings = def.type === 'strings';
       if (!strings && def.type && def.type !== 'array') return fail(`${kind} requires an array of numbers or strings`);
@@ -848,10 +868,9 @@ export function remarkActive(options: ActiveOptions = {}) {
       const memberRange = def.constraint?.kind === 'array' && def.constraint.element.kind === 'number'
         ? def.constraint.element.range : def.range;
       const children: ElementContent[] = [];
-      for (const option of options) {
-        const parsed = readOption(option, kind, strings, def.constraint?.kind === 'array' ? def.constraint.element : undefined);
-        if (typeof parsed === 'string') return fail(parsed);
-        const { value, label } = parsed;
+      const options = choiceOptions(node, kind, strings, def.constraint?.kind === 'array' ? def.constraint.element : undefined);
+      if (typeof options === 'string') return fail(options);
+      for (const { value, label } of options) {
         if (domain.has(value)) return fail(`${kind} option values must be unique`);
         if (typeof value === 'number' && !def.domain && memberRange && (value < memberRange.min || value > memberRange.max)) return fail(`${kind} option is outside the calc input range`);
         domain.add(value);

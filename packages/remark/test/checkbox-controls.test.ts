@@ -48,7 +48,7 @@ it.each([
   [group.replace('{value=5}', '{value=101}'), 'checkbox option is outside the calc input range'],
   [group.replace('{value=5}', '{value=qty}'), 'option value'],
   [group.replace('{value=5}', '{value=Infinity}'), 'option value'],
-  [group.replace('{input=extras}', '{input=extras default=10}'), 'checkbox accepts only input=, apply=, require= and message=; defaults belong in calc'],
+  [group.replace('{input=extras}', '{input=extras default=10}'), 'checkbox accepts only input=, options=, apply=, require= and message=; defaults belong in calc'],
   [group.replace('{input=extras}', '{input=qty}'), '"qty" is a number input; a checkbox group needs an array input, such as input qty = []'],
   [group.replace('{input=extras}', '{input=nope}'), 'checkbox input= must name a calc array input, such as input extras = []'],
   [group.replace('[Extras]', ''), 'checkbox needs a nonempty bracket label'],

@@ -29,9 +29,11 @@ Use a button to change several declared inputs on a click. For example, `::butto
 
 Use a labelled `:::controls[Title]` group for related standalone controls and results. Give each result its own paragraph, e.g. `Total (USD): :value[total]`. For a visible list use `:::select[Title]{input=choice size=4}`. With `multiple`, bind an array of distinct numeric choices. Prefer checkbox groups for short multi-select lists on touch screens. The [portfolio example](https://github.com/vchernoy/active-md/blob/main/examples/linked-allocation.md) demonstrates linked sliders and conditional editing.
 
-## Structured data on main (unreleased)
+## Structured data (0.36.0+)
 
 Check the target package versions first. Give empty typed arrays a shape, e.g. `input lots = [] in array[..10] of {fund: number, qty: 1..}`. Use whole-input patches. Keep order and repeated purchases. Use `assert` for declared bounds, never to validate live reader choices. For live feedback pair `require` and a literal `message` on the owner of `apply`. An edit sees the proposal as `event.value`. For stable display ordering add `sortBy=row.qty order=desc` to a generated table. Test ties, rejection, reset and restored state. See examples/portfolio-builder.md and examples/calc-standard-library.md. For bilingual labels use a string result such as `label = if ru then "Да" else "Yes"` and `:value[label]` or a table cell without numeric formatting. Use buttons for string or record choices as in examples/ticker-choice.md. Bind numeric controls to numbers only. See examples/plan-labels.md.
+
+For free text use `::edit[Name]{input=name}` with a string input. For a catalogue, declare a constant array of records named funds with string ticker and name fields. Declare `tickers = for f in funds do f.ticker` and `input fund = "VOO" in tickers` if VOO is a member. Use `:::select[Fund]{input=fund options=funds}` with one `::option{value=row.ticker label=row.name}` and close with `:::`. The same template supports radio, array checkbox groups and list boxes. Avoid live catalogue dependencies. Use examples/etf-portfolio.md for unique positions and examples/etf-lots.md for repeated purchases. Test empty state, row deletion and restored inputs.
 
 ## Worked example
 

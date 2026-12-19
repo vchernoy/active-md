@@ -2529,7 +2529,11 @@ export function remarkActive(options: ActiveOptions = {}) {
       const end = node.position?.end.offset;
       const after = end !== undefined && (unterminated || !node.children.length)
         ? /^[^\n]*/.exec(String(file.value).slice(end, end + 8192))![0] : '';
-      const cut = (unterminated && after.includes('"')) || (!node.children.length && /^\[[^\]]*"[^\]]*\[/.test(after));
+      // Ordered index lookups, not a regex: `[`, then a quote, then another `[`, all before the first `]`.
+      const close = after.indexOf(']');
+      const open = after.startsWith('[') ? after.slice(1, close < 0 ? after.length : close) : '';
+      const quote = open.indexOf('"');
+      const cut = (unterminated && after.includes('"')) || (!node.children.length && quote >= 0 && open.includes('[', quote + 1));
       const problem = cut ? 'a [ or ] inside a string literal breaks the :value label; define the text as a named Calc value and use :value[name]'
         : compiled.string && attrs.format !== undefined ? 'format requires a number'
         : typeof format === 'string' ? format : compiled.diagnostics[0]?.message;

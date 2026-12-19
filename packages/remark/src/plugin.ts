@@ -19,7 +19,7 @@ import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
-import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, type BarsTemplate, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
+import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, cellUnits, unitFits, unitText, type BarsTemplate, type CellUnits, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
 
 /** A generated control's attributes, checked (#365, #517). */
 type Generator = RowsSource & { until?: string; limit: number; every: number };
@@ -1399,9 +1399,11 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /**
-     * :::table[Title]{from next until? limit every? format?} with ::col[Header]{value=expr format=fmt?}
-     * children (#365): a real table, one row per generated row (every Nth with every=, always the last).
-     * The row count is live; the columns and the limit are constant. Each cell reads `row`.
+     * :::table[Title]{from next until? limit every? format? caption=hidden?} with
+     * ::col[Header]{value=expr format=fmt? prefix=text? suffix=text?} children (#365): a real table, one row per
+     * generated row (every Nth with every=, always the last). The row count is live; the columns and the limit are
+     * constant. Each cell reads `row`. prefix and suffix are literal texts around a numeric cell, and caption=hidden
+     * keeps the title for assistive technology only (#607).
      */
     function table(node: ContainerDirective): void {
       const attrs = node.attributes ?? {};
@@ -1411,7 +1413,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
         node.children = [];
       };
-      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'format', 'sortBy', 'order'].includes(key))) return fail('table accepts only from, next, rows, until, limit, every, format, sortBy and order');
+      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'format', 'sortBy', 'order', 'caption'].includes(key))) return fail('table accepts only from, next, rows, until, limit, every, format, sortBy, order and caption');
+      if (attrs.caption !== undefined && attrs.caption !== 'hidden') return fail(`unknown caption "${attrs.caption ?? ''}" (use caption=hidden to keep the title for screen readers only, or leave caption out to show it)`);
       const sortBy = attrs.sortBy?.trim();
       if (attrs.sortBy !== undefined && !sortBy) return fail('table sortBy needs a numeric key expression');
       if (attrs.order !== undefined && !sortBy) return fail('table order needs sortBy');
@@ -1424,16 +1427,22 @@ export function remarkActive(options: ActiveOptions = {}) {
       const title = titleOf(node);
       if (!title) return fail('table needs a nonempty bracket title, e.g. :::table[Year by year]');
       const cols = node.children.slice(1);
-      const columns: { header: string; expression: string; format: Format; spec?: string; node: LeafDirective }[] = [];
+      const columns: { header: string; expression: string; format: Format; spec?: string; units?: CellUnits; node: LeafDirective }[] = [];
       for (const col of cols) {
         if (col.type !== 'leafDirective' || col.name !== 'col') return fail('table children must be ::col[Header]{value=expression}', col);
         const a = col.attributes ?? {};
-        if (Object.keys(a).some(key => key !== 'value' && key !== 'format') || !a.value?.trim()) return fail('each column needs value= with a calc expression over row, and optionally format=', col);
+        if (Object.keys(a).some(key => !['value', 'format', 'prefix', 'suffix'].includes(key)) || !a.value?.trim()) return fail('each column needs value= with a calc expression over row, and optionally format=, prefix= and suffix=', col);
         const header = controlLabel(col).trim();
         if (!header) return fail('each column needs a nonempty bracket header, e.g. ::col[Year]{value=row.year}', col);
         const format = a.format === undefined ? tableFormat : formatAttribute(a.format);
         if (typeof format === 'string') return fail(`column "${header}": ${format}`, col);
-        columns.push({ header, expression: a.value.trim(), format, ...(a.format !== undefined ? { spec: a.format ?? '' } : {}), node: col });
+        // Literal text around each number, as on ::edit; bounded, since every row repeats it (#607).
+        for (const name of ['prefix', 'suffix'] as const) {
+          const text = unitText(a[name]);
+          if (text !== undefined && !unitFits(text)) return fail(`column "${header}": ${name} can have at most ${MAX_UNIT_LENGTH} characters`, col);
+        }
+        const units = cellUnits(a.prefix, a.suffix);
+        columns.push({ header, expression: a.value.trim(), format, ...(a.format !== undefined ? { spec: a.format ?? '' } : {}), ...(units ? { units } : {}), node: col });
       }
       if (!columns.length || columns.length > MAX_COLUMNS) return fail(`table needs 1 to ${MAX_COLUMNS} columns`);
       // A hidden final cell gives the key the same row binding, dependencies and budget as each column.
@@ -1449,7 +1458,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       for (const index of rows.stringColumns ?? []) {
         const c = columns[index]!;
-        if (c.spec !== undefined) return fail(`table "${title}", column "${c.header}": format requires a number`, c.node);
+        const numeric = c.spec !== undefined ? 'format' : c.units?.prefix !== undefined ? 'prefix' : c.units?.suffix !== undefined ? 'suffix' : undefined;
+        if (numeric) return fail(`table "${title}", column "${c.header}": ${numeric} requires a number`, c.node);
       }
       // Charged for a table that renders, by the most cells it can show; reported even in a hidden branch.
       const cost = rowCapacity(gen.limit, gen.every) * cells.length;
@@ -1461,7 +1471,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       tableCells += cost;
       warnRowShadow(node, 'table');
       const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
-      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined, sortBy ? order : undefined, textOutput) : undefined;
+      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined, sortBy ? order : undefined, textOutput, undefined, columns.map(c => c.units)) : undefined;
       if (result) {
         reportRows(node, `table "${title}"`, result, gen.limit, gen.until !== undefined);
         reportRowsLength(node, `table "${title}"`, rows, gen);
@@ -1478,9 +1488,9 @@ export function remarkActive(options: ActiveOptions = {}) {
           // The table scrolls sideways inside this box on narrow screens, never the page; keyboard users can focus it to scroll.
           { type: 'element', tagName: 'div', properties: { className: ['active-table-scroll'], role: 'region', tabIndex: 0, ariaLabel: title }, children: [
             { type: 'element', tagName: 'table', properties: {}, children: [
-              { type: 'element', tagName: 'caption', properties: { className: ['active-chart-title'] }, children: [{ type: 'text', value: title }] },
+              { type: 'element', tagName: 'caption', properties: { className: ['active-chart-title', ...(attrs.caption === 'hidden' ? ['active-visually-hidden'] : [])] }, children: [{ type: 'text', value: title }] },
               { type: 'element', tagName: 'thead', properties: {}, children: [{ type: 'element', tagName: 'tr', properties: {}, children: columns.map((c): ElementContent => ({
-                type: 'element', tagName: 'th', properties: { scope: 'col', dataActiveCell: c.expression, ...(c.spec !== undefined ? { dataActiveFormat: c.spec } : {}) }, children: [{ type: 'text', value: c.header }],
+                type: 'element', tagName: 'th', properties: { scope: 'col', dataActiveCell: c.expression, ...(c.spec !== undefined ? { dataActiveFormat: c.spec } : {}), ...(c.units?.prefix !== undefined ? { dataActiveCellPrefix: c.units.prefix } : {}), ...(c.units?.suffix !== undefined ? { dataActiveCellSuffix: c.units.suffix } : {}) }, children: [{ type: 'text', value: c.header }],
               })) }] },
               { type: 'element', tagName: 'tbody', properties: {}, children: (built?.rows ?? []).map(toHast) },
             ] },

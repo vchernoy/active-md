@@ -61,6 +61,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [What do I need on the final?](final-exam.md) | Four quiz scores, the final's weight, a target grade and a passing score; the quiz average, best and worst, how many passed, the score needed on the final, also with the lowest quiz dropped, and the quizzes in a bar chart | 0.23.0 (arrays) |
 | [What an appliance costs to run](electricity-cost.md) | An appliance select with a custom power box shown only when needed, hours a day and price per kWh; yearly costs compared in a bar chart | 0.20.0 (`fn`) |
 | [Budget bars](budget-bars.md) | Income and costs; bar charts on one scale, a negative balance and a fixed `max` | 0.18.2 (`format=int` box) |
+| [A month's budget in one table](household-budget.md) | Pay, an hourly rate and four costs; one table row per budget line, amounts with a `$` in front (costs negative, the sign before the `$`), hours of work with a unit after the number, and a table title kept for screen readers only under a heading | Unreleased (column `prefix`/`suffix`, `caption=hidden`, #607) |
 
 ## Controls and syntax
 

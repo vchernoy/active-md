@@ -253,6 +253,24 @@ have more rows than `limit` shows.
 :::
 ```
 
+A table column can put a unit around its numbers (unreleased, #607): `prefix` and `suffix` on `::col` are plain text
+of up to 16 characters each, on numeric columns only. A negative number keeps its sign in front of the prefix
+(`-$1,234`, not `$-1,234`), and a failing cell shows only its error. `caption=hidden` on the table keeps the required
+title as the table's name for screen readers without showing it, for a table under a heading that already says what
+it is. Renderer and runtime must be the same version, or the units are lost on the first update.
+
+```markdown
+### Surcharge by tier
+
+:::table[Surcharge by tier]{rows=tiers limit=6 caption=hidden}
+::col[Tier]{value=row.n format=int}
+::col[Income up to]{value=row.cap format=int prefix="$"}
+::col[Share of the base premium]{value=row.share format=fixed:0 suffix=" %"}
+:::
+```
+
+See [a month's budget in one table](examples/household-budget.md).
+
 A line chart draws one line per `::series` over the same kind of rows (0.24.0):
 
 ```markdown

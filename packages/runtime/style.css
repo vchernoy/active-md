@@ -464,6 +464,8 @@
 .active-doc .active-table-scroll:focus-visible { outline: 2px solid var(--active-chart-1); outline-offset: 2px; }
 .active-doc .active-table table { display: table; border-collapse: collapse; margin: 0; font-variant-numeric: tabular-nums; }
 .active-doc .active-table caption { caption-side: top; text-align: start; padding-bottom: 0.5rem; }
+/* caption=hidden (#607): the title stays the table's caption for assistive technology and takes no room. */
+.active-doc .active-table caption.active-visually-hidden { padding: 0; }
 .active-doc .active-table :is(th, td) {
   border: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent);
   padding: 0.3em 0.75em; text-align: end; white-space: nowrap; background: none;

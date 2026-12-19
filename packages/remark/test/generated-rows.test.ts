@@ -110,7 +110,7 @@ describe(':::table', () => {
     ['from=y0 next="step(row)" limit=5 every=6', 'every must be a whole number from 1 to limit'],
     ['from=y0 next="step(row)" limit=5 every=0', 'every must be a whole number from 1 to limit'],
     ['from=y0 next="step(row)" limit=5 until=""', 'until needs a calc expression over row, e.g. until="row.year >= years"'],
-    ['from=y0 next="step(row)" limit=5 max=3', 'table accepts only from, next, rows, until, limit, every, format, sortBy and order'],
+    ['from=y0 next="step(row)" limit=5 max=3', 'table accepts only from, next, rows, until, limit, every, format, sortBy, order and caption'],
     ['from=y0 next="step(row)" limit=5 format=nope', 'unknown format "nope" (use auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15, or 1 to 15 for compact)'],
     ['from=y0 next="row.year" limit=5', 'table "Year by year": next: next must give a record { year, paid, balance }, like from; it gives a number'],
     ['from=row next="step(row)" limit=5', 'table "Year by year": from: "row" is the current row; from gives the first row, so it can\'t read row'],
@@ -123,8 +123,8 @@ describe(':::table', () => {
 
   it.each([
     ['::col[Year]{value=row.yr}', 8, 'table "Year by year", column "Year": "row" has no field "yr"; did you mean "year"? It has year, paid, balance'],
-    ['::col[Year]{value=row.year color=1}', 8, 'each column needs value= with a calc expression over row, and optionally format='],
-    ['::col[Year]', 8, 'each column needs value= with a calc expression over row, and optionally format='],
+    ['::col[Year]{value=row.year color=1}', 8, 'each column needs value= with a calc expression over row, and optionally format=, prefix= and suffix='],
+    ['::col[Year]', 8, 'each column needs value= with a calc expression over row, and optionally format=, prefix= and suffix='],
     ['::col[]{value=row.year}', 8, 'each column needs a nonempty bracket header, e.g. ::col[Year]{value=row.year}'],
     ['::col[Year]{value=row.year format=bad}', 8, 'column "Year": unknown format "bad" (use auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15, or 1 to 15 for compact)'],
     ['::bar[Year]{value=row.year}', 8, 'table children must be ::col[Header]{value=expression}'],

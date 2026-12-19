@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- String controls (#598). Bind single-line text to edits and exact strings to radio, select, checkbox groups and list boxes. See [Build a watchlist](examples/string-controls.md).
+
 - String inputs (#596) support finite string choices, Unicode length constraints, records and nested arrays. Record domains constrain the entire value. The Playground stores string leaves as tagged values inside structured snapshots. Older readers can skip entries containing unknown tags.
 - **Host migration.** `InputValue` includes strings at any depth. Use `program.textInputs` for scalar text metadata and `allInputValues()` for complete snapshots. Update storage validation before upgrading an embedding app. Numeric `program.inputs` and `inputValues()` retain their previous meaning.
 

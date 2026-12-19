@@ -1665,8 +1665,10 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         names.set(r.name, { kind: array ? 'array' : 'record', span: r.nameSpan, index: -1 });
         const report = (message: string, path = r.name) =>
           problems.push({ severity: 'error', span: spans.get(path) ?? r.default.span, message });
-        if (bindings?.has(r.name)) report('selection controls require an array of numbers');
-        const value = problems.length ? undefined : checkedValue(r.name, type, r.template.build(mixed as (string | number)[]));
+        const normalize = bindings?.get(r.name);
+        if (normalize && (type !== 'strings' || !normalize.strings))
+          report('selection controls require an array of numbers' + (normalize.strings ? ' or strings' : ''));
+        let value = problems.length ? undefined : checkedValue(r.name, type, r.template.build(mixed as (string | number)[]));
         if (typeof value === 'string') report(value);
         if (value !== undefined && typeof value !== 'string') {
           if (r.constraint) {
@@ -1678,7 +1680,16 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
             if (type === 'strings') {
               if ((value as readonly string[]).some(item => !(choices as readonly string[]).includes(item)))
                 report('default member is outside the string domain');
-            } else if (!choices.some(item => sameInput(item, value))) report('default is outside the record domain');
+            } else {
+              const record = value;
+              if (!choices.some(item => sameInput(item, record))) report('default is outside the record domain');
+            }
+          }
+          if (!problems.length && normalize?.strings) {
+            const items = [...value as readonly string[]];
+            const problem = normalize.strings(items);
+            if (problem) report(problem.message, `${r.name}[${problem.index}]`);
+            else value = Object.freeze(items);
           }
           if (arrayInputMembers + inputMembers(value) > MAX_ARRAY_INPUT_TOTAL)
             report(`array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} members in one document`);
@@ -1695,7 +1706,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         }
         arrayInputMembers += inputMembers(value);
         const meta = { name: r.name, span: r.span, ...(r.constraint ? { constraint: r.constraint } : {}) };
-        if (isArrayType(type)) arrayInputs.push({ ...meta, type, ...(choices ? { choices: choices as readonly string[] } : {}), default: value as InputArray });
+        if (isArrayType(type)) arrayInputs.push({ ...meta, type, ...(normalize ? { normalize } : {}), ...(choices ? { choices: choices as readonly string[] } : {}), default: value as InputArray });
         else {
           records.set(r.name, type);
           for (const [name, child] of nested) records.set(name, child);

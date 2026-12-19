@@ -1,10 +1,11 @@
 import { normalizeSelection } from '@vchernoy/remark-active/selection';
+import { listenTextEdit } from './text-edit.js';
 import { inputWidth } from './input-width.js';
 import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBox, type BoxFormat } from './formatted-input.js';
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import { EMPTY_QUIZ_STATE, type QuizState } from './quiz-state.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
-import { MAX_ARRAY_INPUT_LENGTH, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type DisplayResult, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
+import { canonicalStructuredInput, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type DisplayResult, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
@@ -25,8 +26,8 @@ export type MountOptions = {
   limits?: Limits;
   /**
    * Validated reader values applied before the first refresh; accepted entries override browser autofill.
-   * A numeric input takes a number. An array input preserves order and repetitions. Only checkbox groups and
-   * multiple selects require distinct values and store them sorted. An entry of the wrong type,
+   * Scalar inputs take a number or a string of the declared type. Arrays preserve order and
+   * repetitions. Only checkbox groups and multiple selects store distinct, sorted values. An entry of the wrong type,
    * an invalid one, or one for an unknown name is skipped and that input keeps its default. A
    * numeric-only snapshot from before an input became an array restores everything else unchanged.
    */
@@ -79,31 +80,23 @@ type ArrayControl = HTMLFieldSetElement | HTMLSelectElement;
 const arrayOptions = (group: ArrayControl) => isSelect(group)
   ? [...group.options] : [...group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
 /** Read in display order. The selection binding sorts the result. */
-const selectedValues = (group: ArrayControl): number[] => arrayOptions(group)
-  .filter(option => 'selected' in option ? option.selected : option.checked).map(option => Number(option.value));
-function writeSelection(group: ArrayControl, members: readonly number[]): void {
+function selectedValues(group: ArrayControl, text: boolean): number[] | string[] {
+  const raw = arrayOptions(group).filter(option => 'selected' in option ? option.selected : option.checked).map(option => option.value);
+  return text ? raw : raw.map(Number);
+}
+function writeSelection(group: ArrayControl, members: readonly (number | string)[], text: boolean): void {
+  const chosenValues = new Set(members);
   for (const option of arrayOptions(group)) {
-    const chosen = members.includes(Number(option.value));
+    const chosen = chosenValues.has(text ? option.value : Number(option.value));
     if ('selected' in option) option.selected = chosen;
     else option.checked = chosen;
   }
 }
-/**
- * A value an array control can't show: a member that is not one of its options. Only a well-formed array
- * is checked here (by index, never through its methods); anything else is left to the session to reject.
- */
-function outsideOptions(group: ArrayControl, value: unknown): string | undefined {
+// Only inspect Calc's bounded, private copy, never re-read a host array after validation.
+function outsideOptions(group: ArrayControl, value: InputValue, text: boolean): string | undefined {
   if (!Array.isArray(value)) return undefined;
-  const offered = new Set(arrayOptions(group).map(option => Number(option.value)));
-  // A Proxy can throw from any read; the session then rejects the value as malformed.
-  try {
-    const length: unknown = value.length;
-    if (typeof length !== 'number' || !(length <= MAX_ARRAY_INPUT_LENGTH)) return undefined;
-    for (let i = 0; i < length; i++) {
-      const v: unknown = value[i];
-      if (typeof v === 'number' && Number.isFinite(v) && !offered.has(v === 0 ? 0 : v)) return 'choose only available options';
-    }
-  } catch { return undefined; }
+  const offered = new Set(arrayOptions(group).map(option => text ? option.value : Number(option.value)));
+  if (value.some(item => !offered.has(item))) return 'choose only available options';
   return undefined;
 }
 const radioOptions = (group: HTMLFieldSetElement) => [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
@@ -111,9 +104,17 @@ const radioOptions = (group: HTMLFieldSetElement) => [...group.querySelectorAll<
 /** Formatted number boxes (#190) of mounted documents, with the format and locale they show values in. */
 const boxes = new WeakMap<HTMLInputElement, BoxFormat>();
 
-function controlValue(input: Control): number {
-  if (isRadioGroup(input)) return Number(radioOptions(input).find(option => option.checked)?.value ?? NaN);
-  if (isSelect(input)) return input.value === '' ? NaN : Number(input.value);
+function controlValue(input: Control, text: boolean): number | string {
+  if (isRadioGroup(input)) {
+    const raw = radioOptions(input).find(option => option.checked)?.value;
+    return text ? raw ?? NaN : Number(raw);
+  }
+  if (isSelect(input)) {
+    // Empty text is a valid option. A listbox can also have no selected row.
+    if (input.selectedIndex < 0 || (!text && input.value === '')) return NaN;
+    return text ? input.value : Number(input.value);
+  }
+  if (text) return input.value;
   if (input.type === 'checkbox') return input.checked ? 1 : 0;
   const box = boxes.get(input);
   if (box) return parseBox(input.value, box.locale);
@@ -141,13 +142,17 @@ function differsFromDefault(input: Control): boolean {
   return input.value !== input.defaultValue;
 }
 
-function writeControl(input: Control, value: number): void {
+function matchesOption(raw: string, value: number | string): boolean {
+  return typeof value === 'string' ? raw === value : Number(raw) === value;
+}
+
+function writeControl(input: Control, value: number | string): void {
   if (isRadioGroup(input)) {
-    for (const option of radioOptions(input)) option.checked = Number(option.value) === value;
+    for (const option of radioOptions(input)) option.checked = matchesOption(option.value, value);
   } else {
     if (!isSelect(input) && input.type === 'checkbox') { input.checked = value === 1; return; }
     const box = boxes.get(input as HTMLInputElement);
-    if (box) {
+    if (box && typeof value === 'number') {
       // Values from peers, the session or initialInputs may have more decimals than the format; never round them.
       input.value = showExact(value, box);
       announceBox(input as HTMLInputElement, value, box);
@@ -212,14 +217,19 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     if (message) message.textContent = '';
   };
 
-  const inputNames = new Set(program.inputs.map(input => input.name));
-  const arrayInputNames = new Set((program.arrayInputs ?? []).filter(input => !input.type || input.type === 'array').map(input => input.name));
+  // HTML exposes every option as text. Only the Calc declaration decides how to decode it.
+  const textNames = new Set((program.textInputs ?? []).map(input => input.name));
+  const inputNames = new Set([...program.inputs.map(input => input.name), ...textNames]);
+  const textArrays = new Set((program.arrayInputs ?? []).filter(input => input.type === 'strings').map(input => input.name));
+  const selectionInputs = new Map((program.arrayInputs ?? [])
+    .filter(input => !input.type || input.type === 'array' || input.type === 'strings')
+    .map(input => [input.name, input]));
   /** Checkbox groups and multiple selects sharing an array input stay in sync. */
   const arrayControls = new Map<string, ArrayControl[]>();
   for (const input of doc.querySelectorAll<Control>('input[data-active-input], select[data-active-input], fieldset[data-active-input]')) {
     const name = input.dataset.activeInput ?? '';
     if (isCheckboxGroup(input) || (isSelect(input) && input.multiple)) {
-      if (arrayInputNames.has(name)) arrayControls.set(name, [...(arrayControls.get(name) ?? []), input]);
+      if (selectionInputs.has(name)) arrayControls.set(name, [...(arrayControls.get(name) ?? []), input]);
       continue;
     }
     if (!inputNames.has(name)) continue;
@@ -232,23 +242,32 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     }
     controls.set(name, [...(controls.get(name) ?? []), input]);
   }
-  // Choice domains constrain this mounted session, including host setters and numeric peers.
+  // Choice domains constrain this mounted session, including host setters and scalar peers.
   // Pure calc sessions retain their model range; widgets do not alter compiler proofs.
   const setInput = session.set.bind(session);
   const domainProblem = (name: string, value: InputValue, checkBounds = false): string | undefined => {
     // Checkbox options are the domain of an array input in this mounted session (#86).
-    for (const group of Array.isArray(value) ? arrayControls.get(name) ?? [] : []) {
-      const problem = outsideOptions(group, value);
+    for (const group of arrayControls.get(name) ?? []) {
+      const problem = outsideOptions(group, value, textArrays.has(name));
       if (problem) return problem;
     }
-    if (typeof value === 'number') for (const input of controls.get(name) ?? []) {
-      if (checkBounds || isSelect(input) || isRadioGroup(input) || input.type === 'checkbox') {
+    if (typeof value === 'number' || typeof value === 'string') for (const input of controls.get(name) ?? []) {
+      if (checkBounds || typeof value === 'string' || isSelect(input) || isRadioGroup(input) || input.type === 'checkbox') {
         const problem = outsideControl(input, value);
         if (problem) return problem;
       }
     }
   };
-  session.set = (name, value) => domainProblem(name, value) ?? setInput(name, value);
+  session.set = (name, value) => {
+    // Like apply and restoration, compare the exact snapshot that will be committed.
+    // A host proxy can report different values through indexing and property descriptors.
+    if (arrayControls.has(name)) {
+      const snapshot = canonicalStructuredInput(selectionInputs.get(name)!, value);
+      if (typeof snapshot === 'string') return snapshot;
+      value = snapshot;
+    }
+    return domainProblem(name, value) ?? setInput(name, value);
+  };
   // Quiz groups that fit the manifest own their questions' bindings (#301): plan them before anything evaluates.
   const plan = options.quiz !== undefined ? planQuizzes(doc, options.quiz, session) : undefined;
   // An action (including a host action) must fit every destination before publishing any change.
@@ -296,7 +315,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // shrinking values first, including arrays nested inside records, to avoid transient overflow.
   if (options.initialInputs && (program.arrayInputs?.length || program.recordInputs?.length)) {
     const accepted = canonicalStructuredInputs(program, options.initialInputs, (name, value) =>
-      !(arrayControls.get(name) ?? []).some(group => outsideOptions(group, value)));
+      !(arrayControls.get(name) ?? []).some(group => outsideOptions(group, value, textArrays.has(name))));
     const defaults = session.allInputValues();
     const order = [...accepted].map(([name, value]) => ({
       name, value, delta: inputMembers(value) - inputMembers(defaults.get(name)!),
@@ -304,7 +323,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     for (const { name, value } of order) if (!session.set(name, value)) initialAccepted.add(name);
   }
   stopInitialCollection();
-  const initialValues = session.inputValues();
+  const initialValues = session.allInputValues();
   const cleanups: (() => void)[] = [];
   let pending: Promise<void> = Promise.resolve();
   let destroyed = false;
@@ -393,12 +412,14 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
    * clear their stale errors. The control the reader is editing is never rewritten under the cursor. A slider
    * whose step can't represent the value shows the nearest position; the model and the readout keep the value.
    */
+  const clearComposition = new Map<Control, () => void>();
   const syncPeers = (name: string, editing?: Control): void => {
     const r = session.get(name);
-    if (r?.kind !== 'value') return;
+    if (r?.kind !== 'value' && r?.kind !== 'string') return;
     for (const other of controls.get(name) ?? []) {
       if (other === editing) continue;
-      if (controlValue(other) !== r.value) writeControl(other, r.value);
+      clearComposition.get(other)?.();
+      if (controlValue(other, textNames.has(name)) !== r.value) writeControl(other, r.value);
       clearProblem(other);
     }
   };
@@ -411,7 +432,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     const value = groups && session.allInputValues().get(name);
     if (!groups || !Array.isArray(value)) return;
     for (const group of groups) {
-      if (group !== except) writeSelection(group, value);
+      if (group !== except) writeSelection(group, value, textArrays.has(name));
       const message = problems.get(group);
       if (message) message.textContent = '';
     }
@@ -459,7 +480,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   }
 
   const restorable: { name: string; input: Control; apply: () => boolean }[] = [];
-  // Each numeric control or choice group updates one declared input.
+  // Each scalar control or choice group updates one declared input.
   for (const [name, inputs] of controls) for (const input of inputs) {
     const message = problemMessage(input);
     const describedBy = input.getAttribute('aria-describedby');
@@ -500,13 +521,16 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       input.style.setProperty('--active-input-ch', String(boxWidth(box, input.min, input.max, input.value)));
     } else if (!isSelect(input) && !isRadioGroup(input) && input.type === 'number') input.style.setProperty('--active-input-ch', String(inputWidth(input.min, input.max, input.defaultValue, input.step)));
     const initialValue = initialValues.get(name);
-    if (initialAccepted.has(name) && initialValue !== undefined) writeControl(input, initialValue);
+    if (initialAccepted.has(name) && (typeof initialValue === 'string' || typeof initialValue === 'number')) writeControl(input, initialValue);
     const apply = (reader = false) => {
-      const value = controlValue(input);
+      const value = controlValue(input, textNames.has(name));
       let problem: string | undefined;
       editing = input;
-      try { problem = Number.isNaN(value) ? 'enter a number' : outsideControl(input, value) ?? submit(input, name, value, reader); }
-      finally { editing = undefined; }
+      try {
+        problem = Number.isNaN(value)
+          ? (textNames.has(name) ? 'choose an available option' : 'enter a number')
+          : outsideControl(input, value) ?? submit(input, name, value, reader);
+      } finally { editing = undefined; }
       if (problem) {
         // A partial number (e.g. "2" on the way to 2027) may be outside a domain.
         // Keep the text for correction. Discrete controls can roll back immediately.
@@ -532,14 +556,20 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         if (accepted?.kind === 'value') announceBox(input as HTMLInputElement, accepted.value, box);
       }
       // An explicit source field may override the proposed value, even on a no-op commit.
-      // syncPeers preserves text/caret when the number already matches.
+      // syncPeers preserves text/caret when the value already matches.
       syncPeers(name, reader && input.dataset.activeApply !== undefined ? undefined : input);
       return true;
     };
-    const event = isSelect(input) || isRadioGroup(input) || input.type === 'checkbox' ? 'change' : 'input';
-    const onEdit = () => { if (!input.disabled) apply(true); };
-    input.addEventListener(event, onEdit);
-    cleanups.push(() => input.removeEventListener(event, onEdit));
+    if (!isSelect(input) && !isRadioGroup(input) && textNames.has(name)) {
+      const listener = listenTextEdit(input, () => apply(true));
+      clearComposition.set(input, listener.clear);
+      cleanups.push(listener.destroy);
+    } else {
+      const event = isSelect(input) || isRadioGroup(input) || input.type === 'checkbox' ? 'change' : 'input';
+      const onEdit = () => { if (!input.disabled) apply(true); };
+      input.addEventListener(event, onEdit);
+      cleanups.push(() => input.removeEventListener(event, onEdit));
+    }
     if (box && !isSelect(input) && !isRadioGroup(input)) {
       // On commit, show an accepted value formatted again, unless that would hide digits the reader typed.
       const commit = (): void => {
@@ -584,7 +614,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     const apply = (reader = false): boolean => {
       let problem: string | undefined;
       editingGroup = group;
-      try { problem = submit(group, name, selectedValues(group), reader); }
+      try { problem = submit(group, name, selectedValues(group, textArrays.has(name)), reader); }
       finally { editingGroup = undefined; }
       if (problem) {
         // The controls go back to the accepted value, and the reason is announced.
@@ -614,7 +644,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // The browser may have restored a value (back/forward cache, autofill): adopt it. A control counts as restored
   // if its value differs from what was rendered, decided before anything is applied, so values written by syncing
   // (a slider rounded to its step, say) are never mistaken for restored ones. One restored control per input wins.
-  const restored = restorable.filter(({ name, input }) => !initialAccepted.has(name) && !Number.isNaN(controlValue(input)) && differsFromDefault(input));
+  const restored = restorable.filter(({ name, input }) => !initialAccepted.has(name) && !Number.isNaN(controlValue(input, textNames.has(name))) && differsFromDefault(input));
   const adopted = new Set<string>();
   for (const { name, apply } of restored) {
     if (adopted.has(name)) continue;
@@ -624,7 +654,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // Empty edits cannot adopt a model value or suppress a valid restored peer.
   // If no peer was accepted, retain the edit and explain the unchanged model.
   for (const { name, input, apply } of restorable) {
-    if (!initialAccepted.has(name) && !adopted.has(name) && Number.isNaN(controlValue(input))) apply();
+    if (!initialAccepted.has(name) && !adopted.has(name) && Number.isNaN(controlValue(input, textNames.has(name)))) apply();
   }
 
   const quizzes = plan ? mountQuizzes(plan, {
@@ -718,9 +748,10 @@ function watchScrollers(doc: HTMLElement): () => void {
 }
 
 /** A control may narrow the input's range (min/max attributes); the session only knows the model's range. */
-function outsideControl(input: Control, value: number): string | undefined {
-  if (isRadioGroup(input)) return radioOptions(input).some(option => Number(option.value) === value) ? undefined : 'choose an available option';
-  if (isSelect(input)) return [...input.options].some(option => Number(option.value) === value) ? undefined : 'choose an available option';
+function outsideControl(input: Control, value: number | string): string | undefined {
+  if (isRadioGroup(input)) return radioOptions(input).some(option => matchesOption(option.value, value)) ? undefined : 'choose an available option';
+  if (isSelect(input)) return [...input.options].some(option => matchesOption(option.value, value)) ? undefined : 'choose an available option';
+  if (typeof value === 'string') return value.includes('\0') || /[\r\n]/.test(value) ? 'enter a single line without NUL' : undefined;
   if (input.type === 'checkbox') return value === 0 || value === 1 ? undefined : 'a checkbox accepts only 0 or 1';
   const min = input.min === '' ? -Infinity : Number(input.min);
   const max = input.max === '' ? Infinity : Number(input.max);

@@ -65,6 +65,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | Example | What it shows | Needs |
 |---|---|---|
 | [Readable edit and slider controls](readable-controls.md) | Accessible names, inline and standalone controls, and the legacy `:input` spelling | 0.18.2 (`format=fixed:2` box) |
+| [Build a watchlist](string-controls.md) | String edits, single and multiple selection | Unreleased (#598) |
 | [Pick a ticker and a label color](ticker-choice.md) | String and record choices with atomic button actions | Unreleased (string inputs) |
 | [Build a small Calc library](calc-standard-library.md) | Reuse four local functions to measure the effect of return order on withdrawals | 0.34.0 (edit prefix) |
 | [Delivery select](select-control.md) | A numeric select list synchronized with a number box | 0.10.0 (option labels) |

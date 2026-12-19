@@ -1,10 +1,11 @@
 import { RESERVED } from './builtins.js';
 import type { Token } from './lexer.js';
 import { isArrayType, MAX_FIELDS, MAX_LEAVES } from './records.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, type FieldType, type InputRecord, type InputValue, type Range, type Span } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_STRING_BYTES, type FieldType, type InputRecord, type InputValue, type Range, type Span } from './types.js';
 
 /** The constraint supplies a complete element type even when the initial array is empty. */
 export type InputConstraint =
+  | { kind: 'string'; size: Range }
   | { kind: 'number'; range?: Range }
   | { kind: 'array'; size: Range; element: InputConstraint }
   | { kind: 'record'; fields: ReadonlyMap<string, InputConstraint> };
@@ -54,7 +55,7 @@ export function parseConstraint(p: Cursor, ParseError: new (message: string, spa
   const expect = (v: string) => {
     if (!accept(v)) throw new ParseError(`expected "${v}" in input constraint`, p.peek().span);
   };
-  const endpoint = (size: boolean) => {
+  const endpoint = (size: boolean, limit: number) => {
     const at = p.peek().span;
     const negative = accept('-');
     if (!negative) accept('+');
@@ -62,21 +63,21 @@ export function parseConstraint(p: Cursor, ParseError: new (message: string, spa
     if (t.t !== 'num') throw new ParseError('expected a numeric bound', t.span);
     p.next();
     const n = negative ? -t.value : t.value;
-    if (size && (!Number.isInteger(n) || n < 0 || n > MAX_ARRAY_INPUT_LENGTH))
-      throw new ParseError(`array length must be a whole number from 0 to ${MAX_ARRAY_INPUT_LENGTH}`, at);
+    if (size && (!Number.isInteger(n) || n < 0 || n > limit))
+      throw new ParseError(`${limit === MAX_STRING_BYTES ? 'string' : 'array'} length must be a whole number from 0 to ${limit}`, at);
     return n === 0 ? 0 : n;
   };
-  const bounds = (size: boolean): Range => {
+  const bounds = (size: boolean, limit = MAX_ARRAY_INPUT_LENGTH): Range => {
     const at = p.peek().span;
-    const min = is(p.peek(), '..') ? (size ? 0 : -Infinity) : endpoint(size);
+    const min = is(p.peek(), '..') ? (size ? 0 : -Infinity) : endpoint(size, limit);
     if (size && is(p.peek(), ']')) return { min, max: min };
     skipLines(p);
     expect('..');
     // Keep the newline following an open-ended element range for the statement parser.
     const afterDots = p.pos;
     skipLines(p);
-    let max = size ? MAX_ARRAY_INPUT_LENGTH : Infinity;
-    if (p.peek().t === 'num' || is(p.peek(), '-') || is(p.peek(), '+')) max = endpoint(size);
+    let max = size ? limit : Infinity;
+    if (p.peek().t === 'num' || is(p.peek(), '-') || is(p.peek(), '+')) max = endpoint(size, limit);
     else p.pos = afterDots;
     if (min > max) throw new ParseError(`the ${size ? 'length ' : ''}range ${min}..${max} is empty`, at);
     return { min, max };
@@ -118,6 +119,12 @@ export function parseConstraint(p: Cursor, ParseError: new (message: string, spa
       return { kind: 'record', fields };
     }
     if (++leaves > MAX_LEAVES) throw new ParseError(`input constraint exceeds ${MAX_LEAVES} numeric fields`, t.span);
+    if (accept('string')) {
+      if (!accept('[')) return { kind: 'string', size: { min: 0, max: MAX_STRING_BYTES } };
+      const size = bounds(true, MAX_STRING_BYTES);
+      expect(']');
+      return { kind: 'string', size };
+    }
     if (accept('number')) return { kind: 'number' };
     if (t.t !== 'num' && !is(t, '..') && !is(t, '-') && !is(t, '+'))
       throw new ParseError('expected number, a range, a record or an array constraint', t.span);
@@ -126,17 +133,21 @@ export function parseConstraint(p: Cursor, ParseError: new (message: string, spa
   return read(1);
 }
 
-export function constraintType(c: InputConstraint): Exclude<FieldType, 'string'> {
-  if (c.kind === 'number') return 'number';
+export function constraintType(c: InputConstraint): FieldType {
+  if (c.kind === 'number' || c.kind === 'string') return c.kind;
   if (c.kind === 'record') return new Map([...c.fields].map(([field, child]) => [field, constraintType(child)]));
   const item = constraintType(c.element);
-  return item === 'number' ? 'array' : isArrayType(item) ? { of: item } : { rows: item };
+  return item === 'string' ? 'strings' : item === 'number' ? 'array' : isArrayType(item) ? { of: item } : { rows: item };
 }
 
 /** Apply refinements to a shape-checked, privately owned value. Report the offending path for default diagnostics. */
 export function checkConstraint(name: string, value: InputValue, c: InputConstraint, onError?: (path: string) => void): string | undefined {
   const fail = (why: string) => { onError?.(name); return `"${name}" ${why}`; };
-  if (c.kind === 'number') {
+  if (c.kind === 'string') {
+    if (typeof value !== 'string') return fail('takes a string');
+    const n = [...value].length;
+    if (n < c.size.min || n > c.size.max) return fail(`has string length ${n}, expected ${c.size.min}..${c.size.max}`);
+  } else if (c.kind === 'number') {
     if (typeof value !== 'number' || !Number.isFinite(value)) return fail('takes a finite number');
     if (c.range && (value < c.range.min || value > c.range.max)) {
       const { min, max } = c.range;
@@ -152,7 +163,7 @@ export function checkConstraint(name: string, value: InputValue, c: InputConstra
       if (problem) return problem;
     }
   } else {
-    if (typeof value === 'number' || Array.isArray(value)) return fail('takes a record');
+    if (typeof value !== 'object' || Array.isArray(value)) return fail('takes a record');
     for (const [field, child] of c.fields) {
       const problem = checkConstraint(`${name}.${field}`, (value as InputRecord)[field]!, child, onError);
       if (problem) return problem;

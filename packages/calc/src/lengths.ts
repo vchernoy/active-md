@@ -36,7 +36,7 @@ type Lazy = { force(guards: Deps): AV | undefined };
 /** What the analysis knows about document names. */
 export type World = {
   /** A numeric input, with its declared range. */
-  input(name: string): { range?: Range } | undefined;
+  input(name: string): { range?: Range; text?: true } | undefined;
   /** A scalar value name: its (simplified) expression, or its proven constant. */
   value(name: string): Expr | number | string | undefined;
   /** A document array's expression; array inputs are `arrayInput`. */
@@ -73,6 +73,7 @@ const known = (v: AV | undefined): Lazy => ({ force: () => v });
 /** A declaration bounds every future edit. The default alone never proves a length.
  * Leave reachability conservative because shared document budgets can narrow a domain. */
 function constrainedInput(c: InputConstraint, deps: Deps): AV {
+  if (c.kind === 'string') return { k: 'str', safe: true };
   if (c.kind === 'number') return num(c.range?.min ?? -Infinity, c.range?.max ?? Infinity, { deps, safe: true });
   if (c.kind === 'record') {
     const fields = new Map<string, Lazy>();
@@ -234,7 +235,8 @@ export class LengthAnalysis {
     let v: AV | undefined;
     const input = this.world.input(name);
     const arrayInput = input ? undefined : this.world.arrayInput(name);
-    if (input) {
+    if (input?.text) v = { k: 'str', safe: true };
+    else if (input) {
       const r = input.range && Number.isFinite(input.range.min) && Number.isFinite(input.range.max) ? input.range : undefined;
       v = num(r ? r.min : -Infinity, r ? r.max : Infinity, { exact: !!r, deps: new Set([name]), safe: true });
     } else if (arrayInput) {
@@ -671,7 +673,7 @@ export function programWorld(program: Program): World {
   const defs = new Map(program.definitions.map(d => [d.name, d]));
   const arrayInputs = arrayInputDeclarations(program);
   return {
-    input: name => { const d = defs.get(name); return d?.kind === 'input' ? (d.range ? { range: d.range } : {}) : undefined; },
+    input: name => { const d = defs.get(name); return d?.kind === 'input' ? d.text ? { text:true } : (d.range ? { range: d.range } : {}) : undefined; },
     value: name => { const d = defs.get(name); return d?.kind === 'value' ? (d.expr.kind === 'num' ? d.expr.value : d.expr) : undefined; },
     array: name => (arrayInputs.has(name) ? undefined : program.arrays?.get(name)),
     arrayInput: name => arrayInputs.get(name),

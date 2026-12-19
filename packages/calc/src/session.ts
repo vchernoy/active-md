@@ -39,7 +39,7 @@ export type Session = {
    */
   inputValues(): ReadonlyMap<string, number>;
   /**
-   * Current value of every input: the numeric inputs in declaration order, then the array inputs (#86) in
+   * Current value of every input: numeric inputs, then string inputs, then the array inputs (#86) in
    * declaration order, each as a frozen array preserving order and repetitions unless the host binds it.
    * Whole record inputs follow the arrays as deeply frozen snapshots. A new map each call.
    */
@@ -140,13 +140,14 @@ function same(a: DisplayResult | undefined, b: DisplayResult | undefined): boole
 export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS): Session {
   const prepared = program;
   program = evaluationProgram(program, limits);
-  const values = new Map<string, number>(program.inputs.map(i => [i.name, i.default]));
+  const textInputs = new Map(program.textInputs?.map(i => [i.name, i]));
+  const values = new Map<string, number | string>([...program.inputs, ...textInputs.values()].map(i => [i.name, i.default]));
   // Array inputs (#86) hold canonical frozen arrays; they are read through `read`, never through `results`.
   const arrayInputs = new Map((program.arrayInputs ?? []).map(i => [i.name, i] as const));
   const arrays = new Map<string, InputArray>((program.arrayInputs ?? []).map(i => [i.name, i.default]));
   const recordInputs = new Map((program.recordInputs ?? []).map(i => [i.name, i] as const));
   const recordValues = new Map<string, InputRecord>();
-  const fields = new Map<string, number>();
+  const fields = new Map<string, number | string>();
   const storeRecord = (name: string, value: InputRecord, dirty?: Set<string>) => {
     recordValues.set(name, value);
     writeFields(name, value, fields, arrays, dirty);
@@ -263,7 +264,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     if (text.length > limits.maxSourceLength) return 'apply expression is too long';
     // Like a generated row, event lives only in this expression's frame. A called function
     // can receive event.value as an argument but cannot capture the caller's local names.
-    const type: Shape = new Map([['value', source === undefined ? 'number' : recordInputs.get(source)?.shape ?? arrayInputs.get(source)?.type ?? (arrayInputs.has(source) ? 'array' : 'number')]]);
+    const type: Shape = new Map([['value', source === undefined ? 'number' : textInputs.has(source) ? 'string' : recordInputs.get(source)?.shape ?? arrayInputs.get(source)?.type ?? (arrayInputs.has(source) ? 'array' : 'number')]]);
     const conflict = program.names.has('event') ? 'apply: "event" conflicts with a document name'
       : source === undefined ? 'event.value is available only for an input edit' : undefined;
     const scope = { name: 'event', type, ...(conflict ? { conflict } : {}) };
@@ -295,11 +296,17 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       } else if (arrayInputs.has(name)) {
         const expected = arrayInputs.get(name)!.type ?? 'array';
         if (!isArrayType(type) || sameArray(expected, type)) return `"${name}" takes ${arrayTypeName(expected)}`;
+      } else if (textInputs.has(name)) {
+        if (type !== 'string') return `"${name}" takes a string`;
       } else if (type !== 'number') return `"${name}" takes a number`;
     }
     // A field that is a constant outside its input's finite domain (#566) can never apply.
     if (parsed.expr.kind === 'record') {
       for (const field of parsed.expr.fields) {
+        if (textInputs.has(field.name) && field.expr.kind === 'str') {
+          const issue = checkInputValue(program, field.name, field.expr.value);
+          if (issue) return issue;
+        }
         const domain = program.inputs.find(d => d.name === field.name)?.domain ?? arrayInputs.get(field.name)?.domain;
         if (!domain) continue;
         const outside = constantOutside(field.expr, domain);
@@ -313,7 +320,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   return {
     program,
     get: name => lookup(name) ?? records.get(name) ?? arrayResult(name),
-    inputValues: () => new Map(values),
+    inputValues: () => new Map(program.inputs.map(i => [i.name, values.get(i.name) as number])),
     allInputValues: snapshot,
     checkApply(text, source, protectedNames, guard) {
       const result = check(text, source, protectedNames, guard);
@@ -361,7 +368,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         if (count > MAX_ARRAY_INPUT_TOTAL) return `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} values in one document`;
         const dirty = new Set<string>();
         for (const [name, value] of pending) {
-          if (typeof value === 'number') {
+          if (typeof value !== 'object') {
             if (Object.is(values.get(name), value)) continue;
             values.set(name, value);
           } else if (Array.isArray(value)) {
@@ -400,14 +407,14 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       const problem = checkInputValue(program, name, value);
       if (problem) return problem;
       if (Object.is(values.get(name), value)) return undefined;
-      values.set(name, value as number);
+      values.set(name, value as number | string);
       recompute(new Set([name]));
       return undefined;
     },
     reset() {
       if (applying) return;
       const dirty = new Set<string>();
-      for (const i of program.inputs) if (!Object.is(values.get(i.name), i.default)) { values.set(i.name, i.default); dirty.add(i.name); }
+      for (const i of [...program.inputs, ...textInputs.values()]) if (!Object.is(values.get(i.name), i.default)) { values.set(i.name, i.default); dirty.add(i.name); }
       arrayMembers = defaults;
       for (const i of recordInputs.values()) storeRecord(i.name, i.default, dirty);
       for (const i of program.arrayInputs ?? []) {
@@ -526,12 +533,12 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
  * can't carry, rather than silently evaluating against a default selection.
  */
 export function arrayInputsRead(program: Program, names: Iterable<string>): string[] {
-  return structuredInputsRead(program, names).filter(name => !program.records?.has(name));
+  return structuredInputsRead(program, names).filter(name => program.arrays?.has(name));
 }
 
 /** Inputs a numeric-only snapshot cannot carry, including reads through individual fields. */
 export function structuredInputsRead(program: Program, names: Iterable<string>): string[] {
-  if (!program.arrayInputs?.length && !program.recordInputs?.length) return [];
+  if (!program.arrayInputs?.length && !program.recordInputs?.length && !program.textInputs?.length) return [];
   const definitions = new Map(program.definitions.map(d => [d.name, d]));
   const seen = new Set<string>();
   const queue = [...names];
@@ -544,7 +551,7 @@ export function structuredInputsRead(program: Program, names: Iterable<string>):
     if (name.includes('.')) seen.add(name.slice(0, name.indexOf('.')));
     if (definition) queue.push(...definition.deps);
   }
-  return [...(program.arrayInputs ?? []), ...(program.recordInputs ?? [])].map(i => i.name).filter(name => seen.has(name));
+  return [...(program.arrayInputs ?? []), ...(program.recordInputs ?? []), ...(program.textInputs ?? [])].map(i => i.name).filter(name => seen.has(name));
 }
 
 const rank = (part: RowsPart): number => (part === 'from' ? -3 : part === 'next' || part === 'rows' ? -2 : part === 'until' ? -1 : part);

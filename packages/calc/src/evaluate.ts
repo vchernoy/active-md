@@ -1,5 +1,5 @@
 import { checkConstraint } from './input-constraints.js';
-import { checkedValue, inputMembers, writeFields } from './record-input.js';
+import { checkedValue, inputMembers, writeFields, sameInput, validText } from './record-input.js';
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, MAX_STRING_RESULT_BYTES, utf8Bytes, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type RecordInput, type InputRecord, type InputArray, type InputValue, type Limits, type NameResult, type Program, type Result, type DisplayResult, type Span, type UserFunction } from './types.js';
 
@@ -656,6 +656,12 @@ export function checkInputValue(program: Program, name: string, value: InputValu
     const v = canonicalStructuredInput(structured, value);
     return typeof v === 'string' ? v : undefined;
   }
+  const text = program.textInputs?.find(d => d.name === name);
+  if (text) {
+    if (!validText(value)) return `"${name}" takes a valid string of up to 4096 UTF-8 bytes`;
+    if (text.choices && !text.choices.includes(value)) return `"${name}" is outside its string domain`;
+    return text.constraint && checkConstraint(name, value, text.constraint);
+  }
   const def = program.inputs.find(d => d.name === name);
   if (!def) return `"${name}" is not an input`;
   if (typeof value !== 'number') return `"${name}" takes a number, not ${Array.isArray(value) ? 'an array' : 'a record'}`;
@@ -704,6 +710,10 @@ export function canonicalStructuredInput(input: ArrayInput | RecordInput, value:
     ? numericInputArray(input, value) : checkedValue(input.name, type, value);
   if (typeof v === 'string') return v;
   if (typeof v === 'number') return `"${input.name}" takes an array or record`;
+  if (!('shape' in input) && input.choices && (v as readonly string[]).some(item => !input.choices!.includes(item)))
+    return `"${input.name}" includes a value outside its string domain`;
+  if ('shape' in input && input.choices && !input.choices.some(choice => sameInput(choice, v)))
+    return `"${input.name}" is outside its record domain`;
   return (input.constraint && checkConstraint(input.name, v, input.constraint)) ?? v;
 }
 
@@ -766,7 +776,7 @@ export function evaluate(program: Program, values: ReadonlyMap<string, InputValu
   const accepted = canonicalStructuredInputs(program, values);
   const arrays = new Map<string, InputArray>();
   for (const input of program.arrayInputs ?? []) arrays.set(input.name, (accepted.get(input.name) ?? input.default) as InputArray);
-  const fields = new Map<string, number>();
+  const fields = new Map<string, number | string>();
   for (const input of program.recordInputs ?? []) {
     writeFields(input.name, (accepted.get(input.name) ?? input.default) as InputRecord, fields, arrays);
   }
@@ -786,12 +796,16 @@ export function withArrays(results: ReadonlyMap<string, DisplayResult>, arrays: 
 }
 
 /** @internal Evaluate one definition given the results so far. */
-export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, DisplayResult>, values: ReadonlyMap<string, InputValue>, budget: Budget, arrays: ReadonlyMap<string, InputArray> = new Map(), fields?: ReadonlyMap<string, number>): DisplayResult {
+export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, DisplayResult>, values: ReadonlyMap<string, InputValue>, budget: Budget, arrays: ReadonlyMap<string, InputArray> = new Map(), fields?: ReadonlyMap<string, number | string>): DisplayResult {
   const index = program.names.get(name)?.index ?? -1;
   const def = index >= 0 ? program.definitions[index] : undefined;
   if (!def) return results.get(name) ?? { kind: 'error', message: `unknown name "${name}"` };
   if (def.kind === 'input') {
-    if (def.record) return { kind: 'value', value: fields?.get(name) ?? def.default };
+    if (def.text) {
+      const v = def.record ? fields?.get(name) : values.get(name);
+      return { kind: 'string', value: typeof v === 'string' && (def.record || !checkInputValue(program, name, v)) ? v : def.default };
+    }
+    if (def.record) return { kind: 'value', value: (fields?.get(name) as number | undefined) ?? def.default };
     const v = values.get(name);
     return { kind: 'value', value: typeof v === 'number' && checkInputValue(program, name, v) === undefined ? v : def.default };
   }

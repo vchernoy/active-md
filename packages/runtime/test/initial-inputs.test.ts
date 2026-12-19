@@ -77,3 +77,25 @@ it('does not rewrite a control being edited while synchronizing its peers', () =
   expect(input.value).toBe('3.0'); expect(root.querySelectorAll('input')[1]!.value).toBe('3');
   live.destroy();
 });
+
+it('accepts initial strings, applies named records atomically and resets both', () => {
+  const root = fixture(`\`\`\`calc
+Black = {col:0, name:"Black"}
+Red = {col:1, name:"Red"}
+input Color = Black in [Black, Red]
+input ticker = "VOO" in ["VOO", "SPY"]
+name = Color.name
+\`\`\`
+
+::button[Change]{apply='{Color:Red, ticker:"VOO"}'}
+
+:value[name] :value[ticker]`);
+  const live = mount(root, {initialInputs:new Map([['ticker','SPY']])});
+  const labels = () => [...root.querySelectorAll('output')].map(el => el.textContent);
+  expect(labels()).toEqual(['Black','SPY']);
+  root.querySelector('button')!.click();
+  expect(labels()).toEqual(['Red','VOO']);
+  live.resetInputs();
+  expect(labels()).toEqual(['Black','VOO']);
+  live.destroy();
+});

@@ -28,7 +28,7 @@ assert len(lots) <= 10
 
 ## Text results on main (unreleased)
 
-Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Keep inputs and sort keys numeric. See [Calc strings](CALC-STRINGS.md).
+Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Sort keys stay numeric. String inputs can be changed with buttons. For example, declare `SPY = "SPY"` and `input fund = "VOO" in ["VOO", SPY]` on separate lines, then use `::button[SPY]{apply="{fund: SPY}"}`. Edit, radio and select controls still require numbers. See [Calc strings](CALC-STRINGS.md).
 
 ## Notation
 

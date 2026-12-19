@@ -1,0 +1,82 @@
+import { expect, it } from 'vitest';
+import { createSession, parse, evaluate, structuredInputsRead, arrayInputsRead } from '../src/index.js';
+
+const program = (text: string) => parse([{id:'inputs', text}]);
+const source = `VOO = "VOO"
+SPY = "SPY"
+tickers = [VOO, SPY, "SPYM"]
+input ETF500 = VOO in tickers
+Black = {col:0, name:"Black"}
+Red = {name:"Red", col:1}
+input Color = Black in [Black, Red]
+input lots = [] in array[..4] of {ticker: string[1..5], count: 1..}
+input label = {caption:"Test", tags:["a","b"]} in {caption:string, tags:array[2] of string[1]}
+selected = Color.name
+ok = ETF500 == SPY`;
+
+it('accepts scalar and record constants with exact structural membership', () => {
+  const p = program(source);
+  expect(p.diagnostics).toEqual([]);
+  const s = createSession(p);
+  const original = s.allInputValues();
+  expect(s.apply('{ETF500: SPY, Color: Red}')).toBeUndefined();
+  expect(s.get('selected')).toEqual({kind:'string',value:'Red'});
+  expect(s.get('ok')).toEqual({kind:'value',value:1});
+  expect(s.inputValues().size).toBe(0);
+  expect(s.set('Color', {name:'Black',col:1})).toMatch(/domain/);
+  expect(s.apply('{Color: Black, ETF500: "bad"}')).toMatch(/domain/);
+  expect(s.get('selected')).toEqual({kind:'string',value:'Red'});
+  expect(s.set('ETF500','spy')).toMatch(/domain/);
+  expect(s.set('Color',{col:0,name:'Black'})).toBeUndefined();
+  expect(s.get('selected')).toEqual({kind:'string',value:'Black'});
+  expect(evaluate(p,new Map([['ETF500','SPY']])).get('ok')).toEqual({kind:'value',value:1});
+  expect(structuredInputsRead(p,['ok'])).toEqual(['ETF500']);
+  expect(arrayInputsRead(p,['ok'])).toEqual([]);
+  s.reset();
+  expect(s.allInputValues()).toEqual(original);
+});
+
+it('validates nested text and preserves order, repetitions, and atomicity', () => {
+  const s = createSession(program(source));
+  expect(s.apply('{lots:[{ticker:ETF500,count:2}], ETF500: SPY}')).toBeUndefined();
+  expect(s.allInputValues().get('lots')).toEqual([{ticker:'VOO',count:2}]);
+  expect(s.apply('{ETF500:VOO, lots:[{ticker:"",count:2}]}')).toMatch(/length/);
+  expect(s.get('ETF500')).toMatchObject({value:'SPY'});
+  expect(s.set('label',{caption:'',tags:['😀','😀']})).toBeUndefined();
+  expect(s.get('label.tags')).toEqual({kind:'array',element:'string',items:['😀','😀']});
+  expect(s.set('label',{caption:'',tags:['a','e\u0301']})).toMatch(/length/);
+  expect(s.set('label',{caption:'',tags:['a','\ud800']})).toMatch(/text/);
+  expect(s.set('label',{caption:'',tags:['a',1]} as never)).toMatch(/text/);
+});
+
+it('checks event.value on a string edit and enforces decoded size limits', () => {
+  const s = createSession(program('input ticker="a" in string[1..5]\ninput previous=""'));
+  expect(s.apply('{previous: ticker}',{name:'ticker',value:'😀'},undefined,{require:'event.value != ticker',message:'unchanged'})).toBeUndefined();
+  expect(s.get('previous')).toMatchObject({value:'a'});
+  expect(s.get('ticker')).toMatchObject({value:'😀'});
+  expect(s.set('previous', '😀'.repeat(1025))).toMatch(/4096/);
+  expect(s.set('ticker', '')).toMatch(/length/);
+});
+
+it.each([
+  'input x="VOO" in ["VOO","SPY","SPY"]',
+  'input x="SPY" in ["VOO"]',
+  'input x="SPY" in [1,2]',
+  'input x="a" in string[2]',
+  'input x="a"\ninput y=x',
+  'input x="a"\ninput y="b" in [x,"b"]',
+  'input p={a:1,b:"x"} in [{a:1,b:"x"},{b:"x",a:1}]',
+  'input p={a:1,b:"x"} in [{a:1,b:"y"}]',
+  'input p={a:1,b:"x"} in [{a:1,c:"x"}]',
+])('rejects invalid metadata %s', text => {
+  expect(program(text).diagnostics.find(d => d.severity === 'error')?.span.block).toBe('inputs');
+});
+
+it('checks finite choices per array member and permits repeats in the input', () => {
+  const p = program('symbols=["VOO","SPY"]\ninput funds=["VOO"] in symbols');
+  expect(p.diagnostics).toEqual([]);
+  const s = createSession(p);
+  expect(s.set('funds',['SPY','VOO','SPY'])).toBeUndefined();
+  expect(s.set('funds',['IVV'])).toMatch(/domain/);
+  expect(s.get('funds')).toEqual({kind:'array',element:'string',items:['SPY','VOO','SPY']});
+});

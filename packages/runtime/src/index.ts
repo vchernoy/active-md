@@ -288,6 +288,10 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     if ((controls.get(name) ?? []).some(input => outsideControl(input, value))) continue;
     if (!session.set(name, value)) initialAccepted.add(name);
   }
+  for (const { name } of program.textInputs ?? []) {
+    const value = options.initialInputs?.get(name);
+    if (typeof value === 'string' && !session.set(name, value)) initialAccepted.add(name);
+  }
   // Validate all structured overrides against their final shared member budget. Apply
   // shrinking values first, including arrays nested inside records, to avoid transient overflow.
   if (options.initialInputs && (program.arrayInputs?.length || program.recordInputs?.length)) {

@@ -1,6 +1,6 @@
 # Strings and structured data in Calc
 
-Status: proposal only. All new syntax on this page is illustrative. See [#551](https://github.com/vchernoy/active-md/issues/551). No parser, package or snapshot changes are part of this design.
+S1 is implemented on main (unreleased, #593). [Try the bilingual plan example](../examples/plan-labels.md). S2 and later sections remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
 
 ## Which labels belong in the document?
 
@@ -22,12 +22,14 @@ Display `:value[label]` as plain text. Prices, conditions, chart axes, sorting k
 - Double quotes with JSON escapes, including paired surrogate escapes. Reject raw control characters, malformed escapes and unpaired surrogates at the source span. Keep the original spelling in diagnostics. Lex strings before interpreting comment markers or braces inside them. Existing spans keep their editor offsets.
 - A string is an immutable scalar. Infer through names, arrays, records, branches, functions and equality. An identity function can serve numeric and string calls independently. `["VTI", 1]` diagnoses the second member. `if x then "VTI" else 0` diagnoses the conflicting branches. Reject numeric formats on strings, `"1" == 1`, `if "yes" then ...`, implicit interpolation, arithmetic and relational ordering. Empty text is a value.
 - Equality compares the decoded sequence of Unicode scalar values. No locale, trimming, case folding or automatic normalization. `"\u0041" == "A"` succeeds. `"é" == "e\u0301"` is false. Normalize external identifiers explicitly with a versioned import policy if needed. Detect collisions after normalization.
-- Proposed host result `{kind: "string", value: string}` and string leaves in nested host results. Audit exhaustive switches and numeric sinks in all consumers before shipping. Narrow result types at each sink. Render through escaped text nodes in SSR and textContent on updates, including table cells. Never reinterpret as HTML, Markdown, math, a URL, an attribute name or Calc. Test literal markup, bidirectional labels, quotes, newlines and identical SSR and hydrated output. Use isolation for bidirectional display.
+- Host result `{kind: "string", value: string}` and string leaves in nested host results. Audit exhaustive switches and numeric sinks in all consumers before shipping. Narrow result types at each sink. Render through escaped text nodes in SSR and textContent on updates, including table cells. Never reinterpret as HTML, Markdown, math, a URL, an attribute name or Calc. Test literal markup, bidirectional labels, quotes, newlines and identical SSR and hydrated output. Use isolation for bidirectional display.
 - Keep literals in Calc blocks initially. Reference names from directive attributes to avoid a second escape grammar. Preserve existing source size, depth and step limits. Check budgets before allocating or emitting results.
 
-### Proposed resource tests
+### Limits and tests
 
-Trial ceilings, subject to profiling on the course corpus: 4 KiB decoded UTF-8 per value, 256 KiB of logical string data across a materialized result and 256 KiB of aggregate text output per document render. Charge repeated references per appearance in data and output, including repeated cells. Limit final escaped markup separately with the renderer's existing limits where available. Debit byte work for decoding, comparing, copying and escaping against the shared evaluation or render budget, including constant folding. Cache lengths per immutable value when useful. Reject overflow before publishing a partial patch. Test ASCII and four-byte characters at the boundary and one byte beyond, repeated references and escaped output expansion.
+Limits are 4 KiB of decoded UTF-8 per literal, 256 KiB of string data per materialized array or table result and 256 KiB of displayed Calc text per document. Source and literal limits bound decoding. Equality charges the UTF-16 lengths of both operands. Materializing arrays and cells charges UTF-8 bytes per appearance, including repeated references. The evaluation step limit can be reached before the byte limit.
+
+The string budget counts decoded UTF-8. Direct text output normalizes carriage returns for HTML and replaces NUL with the replacement character. The evaluator preserves the original scalar sequence. Strings can occur inside row records. To show a flat string array, first project each item to a record. The table key remains numeric. String length, indexing, joining and input declarations are outside S1.
 
 ## S2 — constrained inputs and persistence
 

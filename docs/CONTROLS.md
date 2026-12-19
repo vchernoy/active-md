@@ -26,6 +26,10 @@ assert len(lots) <= 10
 - Any owner of `apply` can also take `require` (numeric Calc expression) together with `message` (literal feedback). Zero rejects the entire action before its body runs. On edits, use `event.value` for the proposal and input names for the prior state. Buttons have no proposed value.
 - On generated tables, use `sortBy` (numeric expression using `row`) with optional `order=asc` (default) or `order=desc`. Selection and sampling happen first. Ties retain source order. Budget one extra cell per displayed row. Sorting a limited table gives a sorted sample, not a global top N.
 
+## Text results on main (unreleased)
+
+Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Keep inputs and sort keys numeric. See [Calc strings](CALC-STRINGS.md).
+
 ## Notation
 
 | Kind | Meaning |

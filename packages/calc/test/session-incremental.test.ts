@@ -4,15 +4,15 @@
  * must name exactly the results that changed.
  */
 import { describe, expect, it } from 'vitest';
-import { createSession, evaluate, parse, type Program, type Result } from '../src/index.js';
+import { createSession, evaluate, parse, type Program, type DisplayResult } from '../src/index.js';
 
 /** A small deterministic generator, so a failure can be replayed. */
 function random(seed: number): () => number {
   let s = seed >>> 0;
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 }
-const same = (a: Result | undefined, b: Result | undefined) =>
-  a?.kind === b?.kind && (a?.kind === 'value' ? Object.is(a.value, (b as typeof a).value) : a?.kind !== 'error' || a.message === (b as typeof a).message);
+const same = (a: DisplayResult | undefined, b: DisplayResult | undefined) =>
+  a?.kind === b?.kind && (a?.kind === 'value' || a?.kind === 'string' ? Object.is(a.value, (b as typeof a).value) : a?.kind !== 'error' || a.message === (b as typeof a).message);
 
 const recurrence = (years: number) => {
   let s = 'input rate = 5 in 0..20\ninput start = 1000 in 0..5000\nfn year(age, b) { c = b * rate / 100; { age: age, b: b + c, c: c, half: c / 2 } }\nfn next(y) year(y.age + 1, y.b)\ny0 = year(18, start)\n';
@@ -25,6 +25,7 @@ const DOCUMENTS: [string, string][] = [
   ['errors that come and go', 'input a = 1 in 0..10\ninv = 1 / a\nroot = sqrt(a - 3)\nsum = inv + 1\nboth = root + inv'],
   ['functions and blocks', 'input n = 2 in 0..10\ninput m = 3 in 0..10\nfn f(x, y) { t = x * y; t + x }\nfn g(x) f(x, 2) - 1\np = f(n, m)\nq = g(n)\nr = { u = p + q; u * 2 }'],
   ['records and destructuring', 'input n = 2 in 0..10\nfn pt(x) { s = x * 3; { a: s, b: s + 1, c: 5, d: x } }\nr = pt(n)\n{ a, b } = pt(n + 1)\nv = r.a + r.b + a + b + r.c\nlive = r.d * 2'],
+  ['localized result', 'input n = 1 in 0..10\nplan = {label: if n < 5 then "Basic" else "Плюс", rate: n}\nlabel = plan.label\nflag = label == "Basic"'],
   ['a recurrence', recurrence(15)],
 ];
 
@@ -39,7 +40,7 @@ function check(name: string, text: string, seed: number, steps: number): void {
   let heard: Set<string> | undefined;
   s.subscribe(changed => { heard = new Set(changed); });
   for (let step = 0; step < steps; step++) {
-    const before = new Map(names.map(n => [n, s.get(n) as Result | undefined]));
+    const before = new Map(names.map(n => [n, s.get(n) as DisplayResult | undefined]));
     heard = undefined;
     if (rand() < 0.1) {
       s.reset();

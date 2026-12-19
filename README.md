@@ -16,6 +16,8 @@ Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8,
 
 ## On main since 0.35.0 (unreleased)
 
+[Which plan costs less?](examples/plan-labels.md) demonstrates [Calc strings](docs/CALC-STRINGS.md). Change the number of visits and switch between English and Russian plan names. String values can appear in `:value` and generated table columns.
+
 Try the [portfolio builder](examples/portfolio-builder.md), [asset allocation](examples/asset-allocation.md), [investment scenarios](examples/investment-scenarios.md), [matrix calculator](examples/matrix-calculator.md) and [array functions written in Calc](examples/calc-standard-library.md). See the [controls guide](docs/CONTROLS.md#structured-data-and-actions-on-main-unreleased) for guarded actions and sorted tables. Check the [migration notes](CHANGELOG.md#unreleased) before using the examples in an embedded reader.
 
 ## Example

@@ -1,7 +1,8 @@
-import type { Span } from './types.js';
+import { type Span, utf8Bytes, MAX_STRING_BYTES } from './types.js';
 
 export type Token =
   | { t: 'num'; value: number; span: Span }
+  | { t: 'str'; value: string; span: Span }
   | { t: 'name'; value: string; span: Span }
   | { t: 'op'; value: string; span: Span }
   | { t: 'nl'; span: Span }
@@ -34,6 +35,30 @@ export function tokenize(block: string, text: string): Token[] {
     if (c === ';' && !inParens()) { tokens.push({ t: 'sep', value: ';', span: span(i, i + 1) }); i++; continue; }
     if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
     if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
+    if (c === '"') {
+      const start = i++;
+      let closed = false;
+      while (i < text.length && text[i] !== '\n') {
+        const ch = text[i++];
+        if (ch === '"') { closed = true; break; }
+        if (ch === '\\' && i < text.length && text[i] !== '\n') i++;
+      }
+      const at = span(start, i);
+      if (!closed) tokens.push({ t: 'bad', message: 'unterminated string literal', span: at });
+      else {
+        try {
+          const value: string = JSON.parse(text.slice(start, i));
+          if (/[\uD800-\uDFFF]/u.test(value))
+            tokens.push({ t: 'bad', message: 'unpaired surrogate in string literal', span: at });
+          else if (utf8Bytes(value) > MAX_STRING_BYTES)
+            tokens.push({ t: 'bad', message: 'string exceeds 4096 UTF-8 bytes', span: at });
+          else tokens.push({ t: 'str', value, span: at });
+        } catch {
+          tokens.push({ t: 'bad', message: 'invalid JSON escape or control character in string literal', span: at });
+        }
+      }
+      continue;
+    }
     // Field access (#298): a `.` right after a name, `)`, `}` or `]` (an element, #507), and not part of `..`.
     if (c === '.' && text[i + 1] !== '.') {
       const prev = tokens[tokens.length - 1];

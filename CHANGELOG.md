@@ -4,6 +4,9 @@ All three packages share one version.
 
 ## Unreleased
 
+- Calc S1 strings (#593). Double-quoted JSON literals, inferred fields, homogeneous arrays, selection and exact equality. See [bilingual plan labels](examples/plan-labels.md).
+- **TypeScript migration.** Handle `{kind: 'string', value: string}` alongside numbers and errors in `evaluate` and `session.get`. Host records can include strings and an array result can have `element: 'string'`. Use `compileDisplay` for plain text or numbers. Keep `compile` for numeric contexts. Use `InputArray` and `InputRecord` for numeric-leaf snapshots. The input wire format is unchanged.
+
 - Structured inputs (#578, #590) support nested records and homogeneous arrays with per-level size constraints. Declared fixed lengths and provable comparisons against bounds can participate in constant assertions. Existing unannotated empty inputs remain numeric arrays.
 - Hosts upgrading from 0.35.0 should handle recursive values in `InputValue` (number, HostArray or InputRecord). Use `allInputValues()` for complete snapshots. `inputValues()` only captures numbers. Validate the complete replacement, including the combined slot limit, before saving. Keep the Calc, renderer and runtime packages together.
 - Playground (#589) keeps legacy numeric links and uses a separate versioned payload for structured values. Test restore and reset in any embedding application with its own persistence.

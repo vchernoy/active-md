@@ -34,7 +34,7 @@ Records (0.22.0): `student = { age: 25, income: 100000 }` defines a record and `
 
 Arrays (0.23.0): `prices = [12, 30, 7.5]` and `months = range(1, 12)` are arrays of numbers; `[]` (0.24.0) is the empty array, for example as an `if` branch. `for m in months do E` maps and `for p in prices if p > 10 then p * 2` also filters: a body that ends in an `if` without `else` leaves the element out, and `do` can be left out before a body starting with `{`, `if` or `for` (both 0.25.0; the 0.23.0 `if … do` filter still works, with a warning); `sum`, `len`, `mean`, and `min`/`max` with one array argument turn an array into a number. `xs[i]` reads an element, from 0, and functions take, build and return arrays (both 0.26.0). An array has at most 10,000 elements, and each element costs evaluation steps. Arrays can be document names, block locals, `if` results and function parameters and results. Since 0.31.0, records can hold arrays, and arrays can contain other arrays with different lengths, such as `[[1, 2], [3]]`. See [nested data](../../docs/CALC-NESTED.md). Arrays of records (0.28.0, #507): `rows = [{ age: 18, bal: 100 }, { age: 19, bal: 110 }]` or `for s in starts do { start: s, drip: … }` hold records of one shape; `rows[i].bal` reads a field, `for r in rows do r.bal` a column, `len(rows)` the length, and `==`, `!=` and `in` compare arrays by length, then element by element. `session.get` returns `{ kind: 'array', element: 'record', items }` for one, with every record a frozen plain object (at most 100,000 nodes, `MAX_HOST_ITEMS`). Where a number is needed, an array is a positioned error. `names` lists an array name with kind `'array'`, `Program.arrays` holds its expression, and `session.get` returns `ArrayResult`, `{ kind: 'array', items }` (0.26.0; it used to return `undefined`), so `NameResult` is `Result | RecordResult | ArrayResult`. See [docs/CALC-ARRAYS.md](../../docs/CALC-ARRAYS.md).
 
-## Structured inputs (unreleased)
+## Structured inputs (0.36.0)
 
 ```calc
 input holdings = [] in array[0..30] of {fund: 1..100, qty: 0..}
@@ -44,7 +44,7 @@ total = sum(for item in holdings do item.qty)
 
 The constraint keeps the element shape when the array is empty. Arrays preserve
 order and repetitions. Nested arrays and record fields are validated recursively.
-See [input constraints](../../docs/DESIGN.md#structured-input-constraints-578-unreleased).
+See [input constraints](../../docs/DESIGN.md#structured-input-constraints-578-0360).
 
 ## Finite domains and assertions
 

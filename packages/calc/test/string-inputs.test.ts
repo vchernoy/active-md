@@ -102,3 +102,21 @@ it('infers empty lists from string and whole-record choices', () => {
   expect(s.set('t',{a:['A']})).toBeUndefined();
   expect(s.get('t.a')).toEqual({kind:'array',element:'string',items:['A']});
 });
+
+it('identifies text in numeric domain and host setter diagnostics without echoing host values', () => {
+  for (const [domain, kind] of [['["a","b"]', 'an array of strings'], ['ts', 'an array of strings'], ['"a"', 'a string']] as const) {
+    expect(program('ts = ["a","b"]\ninput h = 1 in ' + domain).diagnostics).toMatchObject([
+      { severity: 'error', span: { line: 2, column: 16 }, message: expect.stringContaining('this is ' + kind) },
+    ]);
+  }
+  const session = createSession(program('input n = 1'));
+  expect(session.set('n', 'abc')).toBe('"n" takes a number, not a string');
+  expect(session.get('n')).toEqual({ kind: 'value', value: 1 });
+});
+
+it('identifies a scalar string used as a row source', () => {
+  const session = createSession(program('input name = "A"'));
+  expect(session.compileRows({ rows: 'name', cells: ['row'] }).problems).toMatchObject([
+    { part: 'rows', diagnostic: { severity: 'error', span: { line: 1, column: 1 }, message: expect.stringContaining('this is a string') } },
+  ]);
+});

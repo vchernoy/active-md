@@ -63,6 +63,14 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
           const newline = raw.indexOf('\n');
           if (close > 0 && (newline < 0 || close < newline)) report(start, raw.slice(1, close), 1);
         }
+        // An unescaped ] in a quoted literal ends a directive label early.
+        // Warn only on a literal block opener that Markdown left as paragraph text.
+        if (budget > 0 && node === children[0] && /^:{3,}when\[[^"\]\r\n]*"[^"\]\r\n]*\][^"\r\n]*"[^\r\n]*\]/.test(raw)) {
+          budget--;
+          const m = file.message('Malformed when condition. Move the string comparison to a named Calc value and use :::when[name].', { place: position(start) });
+          m.source = 'active-md';
+          m.ruleId = 'error';
+        }
         scan(raw, start);
         continue;
       }

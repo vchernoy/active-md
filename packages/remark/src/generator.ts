@@ -53,11 +53,15 @@ export function attributeName(prop: string): string {
 const span = (className: string[], text: string, extra: Record<string, string | true> = {}): Piece => ({ tag: 'span', props: { className, ...extra }, children: [text] });
 const shown = (r: Result | undefined) => r === undefined || r.kind === 'error' || r.value !== 0;
 
+export const STRING_OUTPUT_LIMIT = 'document exceeds 256 KiB of Calc text';
+
 /** Bound retained Calc text across the document, including repeats. Each live view replaces
  * its previous contribution. Numeric values, error messages and author prose are separate. */
 export class StringOutput {
   private used = 0;
   private readonly sizes = new WeakMap<object, number>();
+
+  get retainedBytes(): number { return this.used; }
 
   release(view: object): void {
     this.used -= this.sizes.get(view) ?? 0;
@@ -69,7 +73,7 @@ export class StringOutput {
     // HTML parsing normalises line endings and cannot represent a literal NUL.
     const value = result.value.replace(/\r\n?/g, '\n').replace(/\0/g, '\ufffd');
     const bytes = utf8Bytes(value);
-    if (this.used + bytes > MAX_STRING_RESULT_BYTES) return { kind: 'error', message: 'document exceeds 256 KiB of Calc text' };
+    if (this.used + bytes > MAX_STRING_RESULT_BYTES) return { kind: 'error', message: STRING_OUTPUT_LIMIT };
     this.used += bytes;
     if (view) this.sizes.set(view, (this.sizes.get(view) ?? 0) + bytes);
     return { kind: 'string', value };
@@ -92,7 +96,7 @@ export function generatedTable(result: RowsResult<DisplayResult>, formats: reado
       const cell = output.accept(raw, view);
       if (cell.kind === 'error' && !errors.some(e => e.column === c)) errors.push({ column: c, row: result.shown[r]!, message: cell.message });
       const text = cell.kind === 'string' ? cell.value : cell.kind === 'value' ? formatNumber(cell.value, formats[c] ?? { kind: 'auto' }, locale) : `⚠ ${cell.message}`;
-      return { tag: c === 0 ? 'th' : 'td', props: { ...(cell.kind === 'string' ? { dir: 'auto' } : {}), ...(c === 0 ? { scope: 'row' } : {}), ...(cell.kind === 'error' ? { className: ['active-error'] } : {}) }, children: [text] };
+      return { tag: c === 0 ? 'th' : 'td', props: { ...(cell.kind === 'string' ? { dir: 'auto' } : {}), ...(c === 0 ? { scope: 'row' } : {}), ...(cell.kind === 'error' ? { className: ['active-error', ...(cell.message === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : [])] } : {}) }, children: [text] };
     }),
   }));
   const status = rowsStatus(result.end, limit, hasUntil);

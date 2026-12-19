@@ -91,3 +91,27 @@ rows = for i in range(1, 64) do {id: i, title: unit}`, `:::table[Names]{rows=row
   mounted.session.set('large', 0);
   expect(root.querySelector('output')?.textContent).toBe('');
 });
+
+it('retries independent outputs and table cells when another view releases string bytes', () => {
+  const md = doc(`input large = 1 in 0..1
+unit = "${'x'.repeat(4096)}"
+label = if large then unit else "small"
+last = "End"
+rows = [{label: last}]`, Array(64).fill(':value[label]').join(' ') + `
+
+:value[last]
+
+:::table[Constant]{rows=rows limit=1}
+::col[Value]{value=row.label}
+:::`);
+  const { root } = render(md);
+  const last = root.querySelector('output[data-active-value="last"]')!;
+  expect(last.textContent).toContain('256 KiB');
+  expect(root.querySelector('tbody th')?.textContent).toContain('256 KiB');
+  const mounted = mount(root);
+  onTestFinished(() => mounted.destroy());
+  mounted.session.set('large', 0);
+  expect(last.textContent).toBe('End');
+  expect(root.querySelector('tbody th')?.textContent).toBe('End');
+  expect(root.querySelector('.active-error')).toBeNull();
+});

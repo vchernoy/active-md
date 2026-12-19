@@ -9,7 +9,7 @@ import { renderKatex, placeholders, substitute, type MathOutput } from '@vcherno
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
-import { StringOutput, MAX_ROWS, attributeName, barsCells, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, type BarsTemplate, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
+import { STRING_OUTPUT_LIMIT, StringOutput, MAX_ROWS, attributeName, barsCells, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, type BarsTemplate, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -314,6 +314,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   }
   const ctx: ScopeContext = {
     textOutput,
+    textRetries: new Set(),
     locale: options.locale,
     math: (el, source, display) => {
       pending = pending.then(async () => {
@@ -920,6 +921,7 @@ function drawFlow(fig: HTMLElement, grid: HTMLElement): void {
 /** What a scope of bindings needs from its mount. */
 type ScopeContext = {
   textOutput: StringOutput;
+  textRetries: Set<View>;
   locale: string | undefined;
   /** Render math for `el` (asynchronously, through the mount's KaTeX queue). */
   math(el: HTMLElement, source: string, display: boolean): void;
@@ -960,6 +962,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
           ? { kind: 'error' as const, message: 'format requires a number' } : ctx.textOutput.accept(raw, el);
         if (result.kind === 'string') el.dir = 'auto';
         else if (el.dir === 'auto') el.removeAttribute('dir');
+        el.classList.toggle('active-text-limit', result.kind === 'error' && result.message === STRING_OUTPUT_LIMIT);
         showResult(el, result, typeof format === 'string' ? { kind: 'auto' } : format, ctx.locale);
         const checked = tones.map(t => ({ key: t.key, r: t.compiled.evaluate() }));
         const tone = result.kind === 'error' || checked.some(c => c.r.kind === 'error') ? undefined : checked.find(c => c.r.kind === 'value' && c.r.value !== 0)?.key;
@@ -1397,7 +1400,18 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
 
   const conditions = all<HTMLElement>('[data-active-when]').map(el => ({ el, compiled: session.compile(el.dataset.activeWhen ?? '', 'when') }));
   const wasVisible = new WeakMap<HTMLElement, boolean>();
-  for (const v of views) wasVisible.set(v.el, !v.el.closest('[data-active-when][hidden]'));
+  // Overflow depends on other views' byte use, even for an otherwise constant expression.
+  const blocked = (el: HTMLElement): boolean => el.classList.contains('active-text-limit')
+    || (el.dataset.activeChart === 'table' && !!el.querySelector('tbody .active-text-limit'));
+  for (const v of views) {
+    wasVisible.set(v.el, !v.el.closest('[data-active-when][hidden]'));
+    if (blocked(v.el)) ctx.textRetries.add(v);
+  }
+  const update = (v: View): void => {
+    v.update();
+    if (blocked(v.el)) ctx.textRetries.add(v);
+    else ctx.textRetries.delete(v);
+  };
   // Always initialize a control's live disabled state on first visibility, including at mount.
   views.push(...controlViews);
   const refresh = (changed: ReadonlySet<string>, initial = false): void => {
@@ -1414,6 +1428,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     }
     // Release old text for every changed view first. Two outputs exchanging a short
     // and a long value must fit independently of which one renders first.
+    const before = ctx.textOutput.retainedBytes;
     const pending: View[] = [];
     for (const v of views) {
       const visible = !v.el.closest('[data-active-when][hidden]');
@@ -1423,7 +1438,17 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       }
       wasVisible.set(v.el, visible);
     }
-    for (const v of pending) v.update();
+    for (const v of pending) update(v);
+    // One pass only, across the document and its quiz scopes. Retry previously blocked
+    // views when an unrelated edit frees space, without rerunning successful bindings.
+    if (ctx.textOutput.retainedBytes < before && ctx.textRetries.size) {
+      const refreshed = new Set(pending);
+      for (const v of ctx.textRetries) {
+        if (refreshed.has(v) || v.el.closest('[data-active-when][hidden]')) continue;
+        ctx.textOutput.release(v.el);
+        update(v);
+      }
+    }
   };
   return {
     deps: new Set([...views.flatMap(v => [...v.deps]), ...conditions.flatMap(c => [...c.compiled.deps])]),

@@ -18,7 +18,7 @@ import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
-import { StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, type BarsTemplate, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
+import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, type BarsTemplate, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
 
 /** A generated control's attributes, checked (#365, #517). */
 type Generator = RowsSource & { until?: string; limit: number; every: number };
@@ -2455,7 +2455,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       node.data = {
         hName: 'output',
         hProperties: {
-          className: ['active-value', ...(result.kind === 'error' ? ['active-error'] : []), ...(tone && result.kind !== 'error' ? [`active-tone-${tone}`] : [])],
+          className: ['active-value', ...(result.kind === 'error' ? ['active-error'] : []), ...(result.kind === 'error' && result.message === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : []), ...(tone && result.kind !== 'error' ? [`active-tone-${tone}`] : [])],
           ...(result.kind === 'string' ? { dir: 'auto' } : {}),
           dataActiveValue: expr, ...(attrs.format ? { dataActiveFormat: attrs.format } : {}),
           ...(attrs.good?.trim() ? { dataActiveGood: attrs.good.trim() } : {}), ...(attrs.bad?.trim() ? { dataActiveBad: attrs.bad.trim() } : {}),

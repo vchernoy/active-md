@@ -12,7 +12,7 @@ import { NOTHING_SHOWN, barState, barTexts, shownBarLayout, shownBy, sliceColor,
 export const MAX_ROWS = 200;
 /** Columns of one generated table. */
 export const MAX_COLUMNS = 12;
-/** Cells of all generated tables of a document together: each counts its shown-row capacity times its columns. */
+/** Cells of all generated tables of a document together: each counts its shown-row capacity times its columns (including a sort key). */
 export const MAX_TABLE_CELLS = 4000;
 /** The attributes that make a container generate its rows. */
 export const GENERATOR_KEYS: readonly string[] = ['from', 'next', 'rows', 'until', 'limit', 'every'];
@@ -57,18 +57,36 @@ const shown = (r: Result | undefined) => r === undefined || r.kind === 'error' |
 
 export type GeneratedTable = { rows: Piece[]; status: string; errors: { column: number; row: number; message: string }[] };
 
-/** The `<tr>` of each shown row: the first column is the row's header cell. An error cell shows `⚠ message`. */
-export function generatedTable(result: RowsResult, formats: readonly Format[], locale: string | undefined, limit: number, hasUntil: boolean): GeneratedTable {
+/**
+ * Build each `<tr>` with a row header first. An error cell shows `⚠ message`.
+ * With order, the final cell of each result is a hidden numeric key.
+ */
+export function generatedTable(result: RowsResult, formats: readonly Format[], locale: string | undefined, limit: number, hasUntil: boolean, order?: 'asc' | 'desc'): GeneratedTable {
   const errors: GeneratedTable['errors'] = [];
   const rows = result.cells.map((cells, r): Piece => ({
     tag: 'tr',
-    children: cells.map((cell, c): Piece => {
+    children: (order ? cells.slice(0, -1) : cells).map((cell, c): Piece => {
       if (cell.kind === 'error' && !errors.some(e => e.column === c)) errors.push({ column: c, row: result.shown[r]!, message: cell.message });
       const text = cell.kind === 'value' ? formatNumber(cell.value, formats[c] ?? { kind: 'auto' }, locale) : `⚠ ${cell.message}`;
       return { tag: c === 0 ? 'th' : 'td', props: { ...(c === 0 ? { scope: 'row' } : {}), ...(cell.kind === 'error' ? { className: ['active-error'] } : {}) }, children: [text] };
     }),
   }));
-  return { rows, status: rowsStatus(result.end, limit, hasUntil), errors };
+  const status = rowsStatus(result.end, limit, hasUntil);
+  if (!order) return { rows, status, errors };
+
+  // Sort whole displayed rows only. Preserve source positions in diagnostics and on ties in either direction.
+  const keyed = [];
+  for (const [i, cells] of result.cells.entries()) {
+    const key = cells[cells.length - 1]!;
+    if (key.kind === 'error') {
+      const row = result.shown[i]!;
+      errors.push({ column: cells.length - 1, row, message: key.message });
+      return { rows, status: [status, `⚠ sortBy, row ${row + 1}: ${key.message}`].filter(Boolean).join(' '), errors };
+    }
+    keyed.push({ key: key.value, row: rows[i]! });
+  }
+  keyed.sort((a, b) => order === 'asc' ? a.key - b.key : b.key - a.key);
+  return { rows: keyed.map(k => k.row), status, errors };
 }
 
 /* Bar labels: plain text with {{expr | fmt}} placeholders, filled in for each row. */

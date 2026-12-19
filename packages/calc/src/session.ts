@@ -6,6 +6,12 @@ import { lengthOf, possibleLength, type LengthRange } from './lengths.js';
 import { arrayTypeName, fieldList, isArrayType, sameArray, sameShape } from './records.js';
 import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type Expr, type HostArray, type InputRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Shape } from './types.js';
 
+/** A numeric precondition evaluated before an action. Zero returns the supplied plain text. */
+export interface ApplyGuard {
+  readonly require: string;
+  readonly message: string;
+}
+
 /** Steps for folding one apply field (#566); a field that reads any name is never a constant here. */
 const APPLY_FOLD_STEPS = 10_000;
 
@@ -46,11 +52,11 @@ export type Session = {
    */
   set(name: string, value: InputValue): string | undefined;
   /** Check the record shape and writable targets without evaluating its fields. */
-  checkApply(expression: string, sourceName?: string, protectedNames?: ReadonlySet<string>): string | undefined;
+  checkApply(expression: string, sourceName?: string, protectedNames?: ReadonlySet<string>, guard?: ApplyGuard): string | undefined;
   /** Evaluate against committed values. An optional edit supplies event.value and is committed
    * unless overridden by the returned record. Both the edit and its replacement are validated.
    * A rejected action leaves every input unchanged. Ordinary downstream formula errors remain results. */
-  apply(expression: string | undefined, edit?: { name: string; value: InputValue }, validate?: (name: string, value: InputValue) => string | undefined): string | undefined;
+  apply(expression: string | undefined, edit?: { name: string; value: InputValue }, validate?: (name: string, value: InputValue) => string | undefined, guard?: ApplyGuard): string | undefined;
   /** Put every input back to its default, array inputs included. */
   reset(): void;
   /**
@@ -240,16 +246,23 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     const broken = program.names.get(name)?.kind === 'array' ? program.broken.get(name) : undefined;
     return broken ? { kind: 'error', message: broken.message, ...(broken.span ? { span: broken.span } : {}) } : undefined;
   };
-  const check = (text: string, source?: string, protectedNames?: ReadonlySet<string>) => {
+  const check = (text: string, source?: string, protectedNames?: ReadonlySet<string>, guard?: ApplyGuard) => {
     if (text.length > limits.maxSourceLength) return 'apply expression is too long';
     // Like a generated row, event lives only in this expression's frame. A called function
     // can receive event.value as an argument but cannot capture the caller's local names.
     const type: Shape = new Map([['value', source === undefined ? 'number' : recordInputs.get(source)?.shape ?? arrayInputs.get(source)?.type ?? (arrayInputs.has(source) ? 'array' : 'number')]]);
     const conflict = program.names.has('event') ? 'apply: "event" conflicts with a document name'
       : source === undefined ? 'event.value is available only for an input edit' : undefined;
-    const parsed = parseRowExpression(program, text, {
-      id: 'apply', limits, record: true, scope: { name: 'event', type, ...(conflict ? { conflict } : {}) },
-    });
+    const scope = { name: 'event', type, ...(conflict ? { conflict } : {}) };
+    let condition: Expr | undefined;
+    if (guard) {
+      if (guard.require.length > limits.maxSourceLength) return 'require expression is too long';
+      if (!guard.require.trim() || !guard.message.trim()) return 'require and message must both be nonempty';
+      const test = parseRowExpression(program, guard.require, { id: 'require', limits, scope });
+      if (!test.expr) return 'require: ' + (test.diagnostics[0]?.message ?? 'expected a number');
+      condition = test.expr;
+    }
+    const parsed = parseRowExpression(program, text, { id: 'apply', limits, record: true, scope });
     if (!parsed.expr || typeof parsed.type === 'string' || !parsed.type.size)
       return parsed.diagnostics[0]?.message ?? 'apply needs a nonempty record of input values';
     const target = (name: string) => protectedNames?.has(name) ? `"${name}" is a protected input`
@@ -280,7 +293,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         if (outside !== undefined) return `"${field.name}" takes one of ${formatDomain(domain)}, not ${outside}`;
       }
     }
-    return parsed.expr;
+    return { expr: parsed.expr, guard: condition && guard ? { condition, message: guard.message } : undefined };
   };
 
   let applying = false;
@@ -289,11 +302,12 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     get: name => lookup(name) ?? records.get(name) ?? arrayResult(name),
     inputValues: () => new Map(values),
     allInputValues: snapshot,
-    checkApply(text, source, protectedNames) {
-      const result = check(text, source, protectedNames);
+    checkApply(text, source, protectedNames, guard) {
+      const result = check(text, source, protectedNames, guard);
       return typeof result === 'string' ? result : undefined;
     },
-    apply(text, edit, validate) {
+    apply(text, edit, validate, guard) {
+      if (guard && text === undefined) return 'require needs an apply expression';
       if (applying) return 'an action is already in progress';
       applying = true;
       try {
@@ -321,10 +335,10 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
           if (problem !== undefined) return problem;
         }
         if (text !== undefined) {
-          const expr = check(text, source);
-          if (typeof expr === 'string') return expr;
+          const action = check(text, source, undefined, guard);
+          if (typeof action === 'string') return action;
           const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
-          const changes = evaluateChanges(expr, read, budget, source === undefined ? undefined : pending.get(source));
+          const changes = evaluateChanges(action.expr, read, budget, source === undefined ? undefined : pending.get(source), action.guard);
           if (typeof changes === 'string') return changes;
           for (const [name, value] of changes) {
             const problem = stage(name, value);

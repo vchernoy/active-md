@@ -110,7 +110,7 @@ describe(':::table', () => {
     ['from=y0 next="step(row)" limit=5 every=6', 'every must be a whole number from 1 to limit'],
     ['from=y0 next="step(row)" limit=5 every=0', 'every must be a whole number from 1 to limit'],
     ['from=y0 next="step(row)" limit=5 until=""', 'until needs a calc expression over row, e.g. until="row.year >= years"'],
-    ['from=y0 next="step(row)" limit=5 max=3', 'table accepts only from, next, rows, until, limit, every and format'],
+    ['from=y0 next="step(row)" limit=5 max=3', 'table accepts only from, next, rows, until, limit, every, format, sortBy and order'],
     ['from=y0 next="step(row)" limit=5 format=nope', 'unknown format "nope" (use auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15, or 1 to 15 for compact)'],
     ['from=y0 next="row.year" limit=5', 'table "Year by year": next: next must give a record { year, paid, balance }, like from; it gives a number'],
     ['from=row next="step(row)" limit=5', 'table "Year by year": from: "row" is the current row; from gives the first row, so it can\'t read row'],
@@ -295,5 +295,50 @@ describe('examples/loan-schedule.md', () => {
     d.innerHTML = html;
     expect(d.querySelectorAll('.active-table tbody tr')).toHaveLength(25);
     expect(d.querySelectorAll('.active-bars-list > li')).toHaveLength(25);
+  });
+});
+
+describe('sortBy on generated tables', () => {
+  it('sorts whole rows by one numeric key, with stable ties and no changes to the source', () => {
+    const calc = CALC.replace('input years', 'fn marketValue(r) r.price * r.shares\npositions = [{id: 1, price: 1, shares: 4}, {id: 2, price: 2, shares: 1}, {id: 3, price: 1, shares: 2}]\ninput years');
+    const table = (attrs: string) => TABLE('rows=positions limit=4 ' + attrs, '::col[ID]{value=row.id}\n::col[Shares]{value=row.shares}');
+    const r = renderActive([calc, table('sortBy="marketValue(row)"'), table('sortBy="row.price * row.shares" order=desc'), table('')].join('\n'));
+    expect(r.messages).toEqual([]);
+    const boxes = [...dom(r.html).querySelectorAll<HTMLElement>('.active-table')];
+    expect(boxes[0]!.dataset.activeSortBy).toBe('marketValue(row)');
+    expect(boxes[0]!.dataset.activeOrder).toBe('asc');
+    expect(boxes.map(box => [...box.querySelectorAll('tbody tr')].map(tr => tr.textContent))).toEqual([
+      ['21', '32', '14'], ['14', '21', '32'], ['14', '21', '32'],
+    ]);
+  });
+
+  it('samples before sorting, keeping the last shown row and skipping unshown invalid keys', () => {
+    const r = render(TABLE('from=y0 next="step(row)" until="row.year >= years" limit=10 every=2 sortBy="1 / (row.year - 1)" order=asc'));
+    expect(r.messages).toEqual([]);
+    expect([...dom(r.html).querySelectorAll('tbody th')].map(h => h.textContent)).toEqual(['0', '3', '2']);
+  });
+
+  it('reports source row numbers and leaves the table unsorted on key failure', () => {
+    const body = TABLE('from=y0 next="step(row)" limit=4 every=2 sortBy="1 / (row.year - 2)"');
+    expect(messages(body)).toEqual([[7, 'error', 'table "Year by year", sortBy (row 3): division by zero']]);
+    const box = dom(render(body).html);
+    expect(box.querySelector('.active-chart-status')!.textContent).toBe('⚠ sortBy, row 3: division by zero');
+    expect([...box.querySelectorAll('tbody th')].map(h => h.textContent)).toEqual(['0', '2', '3']);
+  });
+
+  it.each(['order=asc', 'sortBy=""', 'sortBy=row.year order=up', 'sortBy=row', 'sortBy=row.unknown'])('rejects invalid attributes %s on the table', attrs => {
+    expect(messages(TABLE('from=y0 next="step(row)" limit=5 ' + attrs))).toEqual([[7, 'error', expect.stringMatching(/sortBy|order/)]]);
+  });
+
+  it('checks quiz dependencies that appear only in the key', () => {
+    const calc = CALC.replace('input years', 'input extra = [3, 2]\ninput years');
+    const table = TABLE('from=y0 next="step(row)" limit=3 sortBy="row.year * sum(extra)"');
+    const r = renderActive([calc, '::::question{type=number}', table, ':answer[1]', '::::', '', '::quiz-submit[Check]'].join('\n'), { quizManifest: true });
+    expect(r.messages.map(m => m.message)).toEqual([`quiz question: quizzes can't read the array input "extra" yet`]);
+  });
+
+  it('counts one hidden key per shown row against the document budget', () => {
+    const big = TABLE('from=y0 next="step(row)" limit=200 sortBy=row.year', Array.from({ length: 10 }, (_, i) => `::col[C${i}]{value=row.year}`).join('\n'));
+    expect(render(`${big}\n${big}`).messages.map(m => m.message)).toEqual(['document exceeds 4000 generated table cells in total (this table can show 2200)']);
   });
 });

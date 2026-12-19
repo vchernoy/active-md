@@ -219,6 +219,7 @@ export function remarkActive(options: ActiveOptions = {}) {
                 const cell = session.compileRows(spec([value]));
                 if (!cell.problems.length) checkQuizDisplay(where, cell.deps);
               };
+              if (node.name === 'table') checkCell(node.attributes?.sortBy, node);
               if (node.name === 'line') checkCell(node.attributes?.x, node);
               for (const child of node.children) {
                 if (child.type !== 'leafDirective') continue;
@@ -331,6 +332,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
     let labelExpressions = 0;
     let applyBindings = 0;
+    const actionKeys = ['apply', 'require', 'message'];
     let gridCells = 0;
     let numberlineItems = 0;
     let barItems = 0;
@@ -501,9 +503,16 @@ export function remarkActive(options: ActiveOptions = {}) {
 
     // Store the expression on the same element as data-active-input, never on an option
     // or its label. Only the runtime evaluates it, in response to a reader action.
+    function applyGuard(node: Directive) {
+      const attrs = node.attributes;
+      if (attrs?.require === undefined && attrs?.message === undefined) return undefined;
+      return { require: attrs.require?.trim() ?? '', message: attrs.message?.trim() ?? '' };
+    }
     function applyProps(node: Directive) {
       const expression = node.attributes?.apply?.trim();
-      return expression ? { dataActiveApply: expression } : {};
+      const guard = applyGuard(node);
+      return expression ? { dataActiveApply: expression,
+        ...(guard ? { dataActiveRequire: guard.require, dataActiveMessage: guard.message } : {}) } : {};
     }
 
     function directive(node: Directive, parent: Parent, index: number): number | undefined {
@@ -511,8 +520,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       const attrs = node.attributes ?? {};
       if (node.type === 'containerDirective' && isChoice(node)) {
         for (const option of node.children) {
-          if (option.type === 'leafDirective' && option.name === 'option' && option.attributes?.apply !== undefined) {
-            showError(node, `put apply= on :::${node.name}, not on ::option`, option);
+          if (option.type === 'leafDirective' && option.name === 'option' && actionKeys.some(key => option.attributes?.[key] !== undefined)) {
+            showError(node, `put apply= and its guard on :::${node.name}, not on ::option`, option);
             node.children = [];
             return undefined;
           }
@@ -520,14 +529,14 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       const button = node.type === 'leafDirective' && node.name === 'button';
       const control = isChoice(node) || (node.type !== 'containerDirective' && ['edit', 'slider', 'checkbox'].includes(node.name));
-      if (button || (attrs.apply !== undefined && (control || node.name === 'input'))) {
+      if (button || (actionKeys.some(key => attrs[key] !== undefined) && (control || node.name === 'input'))) {
         const fail = (message: string) => { showError(node, message); node.children = []; return undefined; };
         if (node.name === 'input') return fail('apply needs :edit or :slider instead of :input');
-        if (button && Object.keys(attrs).some(key => key !== 'apply')) return fail('button accepts only apply=');
+        if (button && Object.keys(attrs).some(key => !actionKeys.includes(key))) return fail('button accepts only apply=, require= and message=');
         const expression = attrs.apply?.trim();
         if (!expression) return fail(`${node.name} needs apply= with a Calc record expression`);
         if (++applyBindings > 256) return fail('too many apply bindings (limit 256)');
-        const problem = session.checkApply(expression, button ? undefined : controlName(node), boundSeeds);
+        const problem = session.checkApply(expression, button ? undefined : controlName(node), boundSeeds, applyGuard(node));
         if (problem) return fail(`apply: ${problem}`);
         if (button) {
           const title = controlLabel(node).trim();
@@ -597,10 +606,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
         if (!attrs.input?.trim()) showError(node, `${node.name} needs input= naming a declared calc input`);
-        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', 'disabled', 'apply', ...(node.name === 'slider' ? ['output'] : ['prefix', 'suffix', 'help'])].includes(key)))
+        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', 'disabled', ...actionKeys, ...(node.name === 'slider' ? ['output'] : ['prefix', 'suffix', 'help'])].includes(key)))
           showError(node, node.name === 'slider'
-            ? 'slider accepts only input, min, max, step, output, format, disabled and apply; labels go in brackets and defaults in calc'
-            : 'edit accepts only input, min, max, step, format, prefix, suffix, help, disabled and apply; labels go in brackets and defaults in calc');
+            ? 'slider accepts only input, min, max, step, output, format, disabled, apply, require and message; labels go in brackets and defaults in calc'
+            : 'edit accepts only input, min, max, step, format, prefix, suffix, help, disabled, apply, require and message; labels go in brackets and defaults in calc');
         else if (attrs.output !== undefined && attrs.output !== 'none') showError(node, `unknown output "${attrs.output ?? ''}" (use output=none to hide the slider's number)`);
         else if (attrs.output === 'none' && attrs.format !== undefined) showError(node, 'format has no effect with output=none; show the number with :value[…]{format=…} instead');
         else if (attrs.format !== undefined && typeof parseFormat(attrs.format ?? undefined) === 'string') showError(node, parseFormat(attrs.format ?? undefined) as string);
@@ -684,7 +693,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const fail = (message: string) => { showError(node, message); node.children = []; };
       const def = program.inputs.find(input => input.name === name);
       if (!def) return fail('checkbox input= must name a declared numeric calc input');
-      if (Object.keys(node.attributes ?? {}).some(key => key !== 'input' && key !== 'apply')) return fail('checkbox accepts only input= and apply=; defaults belong in calc');
+      if (Object.keys(node.attributes ?? {}).some(key => key !== 'input' && !actionKeys.includes(key))) return fail('checkbox accepts only input=, apply=, require= and message=; defaults belong in calc');
       const title = controlLabel(node).trim();
       if (!title) return fail('checkbox needs a nonempty bracket label');
       if (def.default !== 0 && def.default !== 1) return fail('checkbox default must be 0 or 1');
@@ -706,7 +715,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const attrs = node.attributes ?? {};
       const name = controlName(node);
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      const allowed = node.name === 'select' ? ['input', 'size', 'multiple', 'apply'] : ['input', 'apply'];
+      const allowed = node.name === 'select' ? ['input', 'size', 'multiple', ...actionKeys] : ['input', ...actionKeys];
       if (Object.keys(attrs).some(key => !allowed.includes(key))) return fail(`${node.name} accepts only ${allowed.join(', ')}; defaults belong in calc`);
       if (attrs.size !== undefined && (!/^[1-9][0-9]{0,2}$/.test(attrs.size ?? '') || Number(attrs.size) > 256)) {
         return fail('select size must be an integer from 1 to 256');
@@ -777,7 +786,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const attrs = node.attributes ?? {};
       const name = controlName(node);
       const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (!list && Object.keys(attrs).some(key => key !== 'input' && key !== 'apply')) return fail('checkbox accepts only input= and apply=; defaults belong in calc');
+      if (!list && Object.keys(attrs).some(key => key !== 'input' && !actionKeys.includes(key))) return fail('checkbox accepts only input=, apply=, require= and message=; defaults belong in calc');
       const def = program.arrayInputs?.find(input => input.name === name);
       if (!def && program.broken.has(name) && program.names.get(name)?.kind === 'array') {
         // An array input whose declaration failed: its own error is already reported; don't add a second, misleading one.
@@ -1292,7 +1301,12 @@ export function remarkActive(options: ActiveOptions = {}) {
         node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
         node.children = [];
       };
-      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'format'].includes(key))) return fail('table accepts only from, next, rows, until, limit, every and format');
+      if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'format', 'sortBy', 'order'].includes(key))) return fail('table accepts only from, next, rows, until, limit, every, format, sortBy and order');
+      const sortBy = attrs.sortBy?.trim();
+      if (attrs.sortBy !== undefined && !sortBy) return fail('table sortBy needs a numeric key expression');
+      if (attrs.order !== undefined && !sortBy) return fail('table order needs sortBy');
+      const order = attrs.order === undefined ? 'asc' : attrs.order;
+      if (order !== 'asc' && order !== 'desc') return fail('table order must be asc or desc');
       const gen = generatorOf(attrs, 'table');
       if (typeof gen === 'string') return fail(gen);
       const tableFormat = formatAttribute(attrs.format);
@@ -1312,13 +1326,19 @@ export function remarkActive(options: ActiveOptions = {}) {
         columns.push({ header, expression: a.value.trim(), format, ...(a.format !== undefined ? { spec: a.format ?? '' } : {}), node: col });
       }
       if (!columns.length || columns.length > MAX_COLUMNS) return fail(`table needs 1 to ${MAX_COLUMNS} columns`);
-      const rows = session.compileRows(rowsSpec(gen, columns.map(c => c.expression)));
+      // A hidden final cell gives the key the same row binding, dependencies and budget as each column.
+      const cells = columns.map(c => c.expression);
+      if (sortBy) cells.push(sortBy);
+      const rows = session.compileRows(rowsSpec(gen, cells));
       const chain = chainProblem(rows);
       if (chain) return fail(`table "${title}": ${chain}`);
       const cellProblem = rows.problems.find(p => typeof p.part === 'number');
-      if (cellProblem) { const c = columns[cellProblem.part as number]!; return fail(`table "${title}", column "${c.header}": ${cellProblem.diagnostic.message}`, c.node); }
+      if (cellProblem) {
+        const c = columns[cellProblem.part as number];
+        return fail(`table "${title}", ${c ? `column "${c.header}"` : 'sortBy'}: ${cellProblem.diagnostic.message}`, c?.node ?? node);
+      }
       // Charged for a table that renders, by the most cells it can show; reported even in a hidden branch.
-      const cost = rowCapacity(gen.limit, gen.every) * columns.length;
+      const cost = rowCapacity(gen.limit, gen.every) * cells.length;
       if (tableCells + cost > MAX_TABLE_CELLS) {
         const message = `document exceeds ${MAX_TABLE_CELLS} generated table cells in total (this table can show ${cost})`;
         if (!shown) report({ message, severity: 'error' }, at(node));
@@ -1327,16 +1347,19 @@ export function remarkActive(options: ActiveOptions = {}) {
       tableCells += cost;
       warnRowShadow(node, 'table');
       const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
-      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined) : undefined;
+      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined, sortBy ? order : undefined) : undefined;
       if (result) {
         reportRows(node, `table "${title}"`, result, gen.limit, gen.until !== undefined);
         reportRowsLength(node, `table "${title}"`, rows, gen);
-        for (const e of built!.errors) report({ message: `table "${title}", column "${columns[e.column]!.header}" (row ${e.row + 1}): ${e.message}`, severity: 'error' }, at(columns[e.column]!.node));
+        for (const e of built!.errors) {
+          const c = columns[e.column];
+          report({ message: `table "${title}", ${c ? `column "${c.header}"` : 'sortBy'} (row ${e.row + 1}): ${e.message}`, severity: 'error' }, at(c?.node ?? node));
+        }
       }
       node.children = [];
       node.data = {
         hName: 'div',
-        hProperties: { className: ['active-table'], dataActiveChart: 'table', ...rowProperties(gen), ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}) },
+        hProperties: { className: ['active-table'], dataActiveChart: 'table', ...rowProperties(gen), ...(sortBy ? { dataActiveSortBy: sortBy, dataActiveOrder: order } : {}), ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}) },
         hChildren: [
           // The table scrolls sideways inside this box on narrow screens, never the page; keyboard users can focus it to scroll.
           { type: 'element', tagName: 'div', properties: { className: ['active-table-scroll'], role: 'region', tabIndex: 0, ariaLabel: title }, children: [

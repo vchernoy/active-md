@@ -158,3 +158,50 @@ it('restores, replaces and resets a record as a single input with live fields', 
   expect(visible()).toEqual(['1', '2']);
   live.destroy();
 });
+
+it('announces a rejected button guard as plain text and clears it on success', () => {
+  const root = fixture('input x = 0\ninput y = 2',
+    '::button[Run]{apply="{y: x}" require="x" message="Choose <b>one</b>."}');
+  const mounted = mount(root);
+  const button = root.querySelector('button')!;
+  const feedback = document.getElementById(button.getAttribute('aria-describedby')!)!;
+  expect(feedback.getAttribute('aria-live')).toBe('polite');
+  button.click();
+  expect(feedback.textContent).toBe('Choose <b>one</b>. No changes applied.');
+  expect(feedback.children).toHaveLength(0);
+  expect(mounted.session.inputValues().get('y')).toBe(2);
+  mounted.session.set('x', 1);
+  button.click();
+  expect(feedback.textContent).toBe('');
+  expect(mounted.session.inputValues().get('y')).toBe(1);
+  mounted.destroy();
+});
+
+it('retains a rejected numeric draft and commits both fields after correction', () => {
+  const root = fixture('input x = 3\ninput y = 2',
+    ':edit[X]{input=x apply="{y: event.value + x}" require="event.value > x" message="Increase X"}');
+  const mounted = mount(root);
+  const input = root.querySelector('input')!;
+  input.value = '2';
+  input.dispatchEvent(new Event('input'));
+  expect(input.getAttribute('aria-invalid')).toBe('true');
+  expect(input.validationMessage).toBe('Increase X');
+  expect(mounted.session.inputValues()).toEqual(new Map([['x', 3], ['y', 2]]));
+  input.value = '4';
+  input.dispatchEvent(new Event('input'));
+  expect(input.validationMessage).toBe('');
+  expect(mounted.session.inputValues()).toEqual(new Map([['x', 4], ['y', 7]]));
+  mounted.destroy();
+});
+
+it('rolls back a rejected selection using the proposed array in require', () => {
+  const root = fixture('input extras = [1]\ninput y = 2',
+    ':::checkbox[Extras]{input=extras apply="{y: sum(event.value)}" require="len(event.value)" message="Pick one"}\n::option[A]{value=1}\n:::');
+  const mounted = mount(root);
+  const checkbox = root.querySelector('input')!;
+  checkbox.click();
+  expect(checkbox.checked).toBe(true);
+  expect(root.querySelector('.active-input-problem')?.textContent).toContain('Pick one');
+  expect(mounted.session.inputValues().get('y')).toBe(2);
+  mounted.destroy();
+});

@@ -254,13 +254,13 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   // An action (including a host action) must fit every destination before publishing any change.
   // Disabled and hidden widgets remain views of their inputs, just as on restore.
   const applyInputs = session.apply.bind(session);
-  session.apply = (expression, edit, validate) => {
+  session.apply = (expression, edit, validate, guard) => {
     const targets = new Set<string>();
     const problem = applyInputs(expression, edit, (name, value) => {
       if (plan?.seeds.has(name)) return 'cannot update a quiz seed';
       targets.add(name);
       return domainProblem(name, value, true) ?? validate?.(name, value);
-    });
+    }, guard);
     // A preset can also repair an invalid draft whose last accepted value already
     // matches the preset. Such a field is absent from the change notification.
     if (problem === undefined) for (const name of targets) {
@@ -399,9 +399,12 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   };
 
   // Only reader events invoke apply. Browser restoration and host writes stay ordinary sets.
+  const actionGuard = ({ dataset }: HTMLElement) => dataset.activeRequire === undefined && dataset.activeMessage === undefined
+    ? undefined : { require: dataset.activeRequire ?? '', message: dataset.activeMessage ?? '' };
+  const feedback = (problem: string, note: string) => problem + (/[.!?…]$/.test(problem) ? ' ' : '. ') + note;
   const submit = (owner: Control, name: string, value: InputValue, reader: boolean): string | undefined =>
     reader && owner.dataset.activeApply !== undefined
-      ? session.apply(owner.dataset.activeApply, { name, value })
+      ? session.apply(owner.dataset.activeApply, { name, value }, undefined, actionGuard(owner))
       : session.set(name, value);
 
   const problemMessage = (input: Control | HTMLButtonElement): HTMLElement => {
@@ -422,8 +425,8 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     button.setAttribute('aria-describedby', [describedBy, message.id].filter(Boolean).join(' '));
     const click = (): void => {
       if (button.disabled) return;
-      const problem = session.apply(button.dataset.activeApply);
-      message.textContent = problem ? `${problem}. No changes applied.` : '';
+      const problem = session.apply(button.dataset.activeApply, undefined, undefined, actionGuard(button));
+      message.textContent = problem ? feedback(problem, 'No changes applied.') : '';
     };
     button.disabled = false;
     button.addEventListener('click', click);
@@ -491,7 +494,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         if (reader && input.dataset.activeApply !== undefined &&
             (isSelect(input) || isRadioGroup(input) || input.type === 'range' || input.type === 'checkbox')) {
           syncPeers(name);
-          message.textContent = `${problem}. No changes applied.`;
+          message.textContent = feedback(problem, 'No changes applied.');
           return false;
         }
         if (isRadioGroup(input)) {
@@ -501,7 +504,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
         input.setCustomValidity(problem);
         input.setAttribute('aria-invalid', 'true');
         input.title = problem;
-        message.textContent = `${problem}. Results use the last accepted value.`;
+        message.textContent = feedback(problem, 'Results use the last accepted value.');
         return false;
       }
       clearProblem(input);
@@ -567,7 +570,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       if (problem) {
         // The controls go back to the accepted value, and the reason is announced.
         syncSelections(name);
-        message.textContent = `${problem}. Results use the last accepted choice.`;
+        message.textContent = feedback(problem, 'Results use the last accepted choice.');
         return false;
       }
       syncSelections(name, reader && group.dataset.activeApply !== undefined ? undefined : group);
@@ -1276,11 +1279,15 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     if (!spec || !body) continue;
     const heads = [...box.querySelectorAll<HTMLElement>('thead th[data-active-cell]')];
     const formats = heads.map(th => formatOf(th.dataset.activeFormat ?? box.dataset.activeFormat));
-    const rows = session.compileRows(rowsSpec(spec, heads.map(th => th.dataset.activeCell ?? '')));
+    const cells = heads.map(th => th.dataset.activeCell ?? '');
+    const { activeSortBy, activeOrder } = box.dataset;
+    const order = activeSortBy && (activeOrder === 'asc' || activeOrder === 'desc') ? activeOrder : undefined;
+    if (order && activeSortBy) cells.push(activeSortBy);
+    const rows = session.compileRows(rowsSpec(spec, cells));
     views.push({
       el: box, deps: rows.deps,
       update: () => {
-        const built = generatedTable(rows.evaluate(spec.limit, spec.every), formats, ctx.locale, spec.limit, spec.until !== undefined);
+        const built = generatedTable(rows.evaluate(spec.limit, spec.every), formats, ctx.locale, spec.limit, spec.until !== undefined, order);
         body.replaceChildren(...built.rows.map(row => fromPiece(body.ownerDocument, row)));
         if (status) { status.hidden = !built.status; status.textContent = built.status; }
       },

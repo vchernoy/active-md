@@ -269,3 +269,24 @@ it('rebuilds rows= bars and line charts as the array grows, shrinks and empties,
   expect(status(1).hidden).toBe(true);
   expect(host.querySelector('figure.active-line svg')).not.toBeNull();
 });
+
+it('reacts to sort-only dependencies and recovers from key errors with the same table as a fresh render', () => {
+  const table = `:::table[Year]{from=y0 next="step(row)" limit=4 sortBy="row.year / rate" order=desc}
+::col[Year]{value=row.year}
+:::
+`;
+  const { host, set, mounted } = setup(calc() + table);
+  const check = (rate: number, order: string[]) => {
+    const expected = server(calc({ years: 3, rate, fee: 1, on: 1 }) + table);
+    expect(host.querySelector('.active-table')!.outerHTML).toBe(expected.querySelector('.active-table')!.outerHTML);
+    expect([...host.querySelectorAll('tbody th')].map(h => h.textContent)).toEqual(order);
+  };
+  check(5, ['3', '2', '1', '0']);
+  set('rate', '-1');
+  check(-1, ['0', '1', '2', '3']);
+  set('rate', '0');
+  check(0, ['0', '1', '2', '3']);
+  set('rate', '1');
+  check(1, ['3', '2', '1', '0']);
+  mounted.destroy();
+});

@@ -590,7 +590,7 @@ function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: 
 }
 
 /** @internal Materialize a checked record once. All output fields must succeed before a write. */
-export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit?: InputValue): ReadonlyMap<string, InputValue> | string {
+export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit?: InputValue, guard?: { condition: Expr; message: string }): ReadonlyMap<string, InputValue> | string {
   try {
     let frame: Frame | undefined;
     if (edit !== undefined) {
@@ -598,6 +598,8 @@ export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit
       const event: RecordValue = { names: () => ['value'], cell: name => name === 'value' ? cell : undefined };
       frame = { defs: new Map([['event', expr]]), values: new Map([['event', event]]) };
     }
+    // The guard and action share the same event, committed state and step budget.
+    if (guard && evalExpr(guard.condition, lookup, budget, frame) === 0) return guard.message;
     const record = evalExpr(expr, lookup, budget, frame);
     if (typeof record === 'number' || isArray(record)) return 'apply needs a record of input values';
     const result = hostValue(record, 'apply', expr, lookup, budget, { n: 0 });

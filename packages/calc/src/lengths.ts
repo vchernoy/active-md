@@ -1,5 +1,6 @@
+import type { InputConstraint } from './input-constraints.js';
 import { constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { MAX_ARRAY_INPUT_LENGTH, type Diagnostic, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
+import { MAX_ARRAY_INPUT_LENGTH, type Diagnostic, type Expr, type Shape, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 /**
  * The lengths an array can have (CALC-NESTED "Lengths"): the smallest and the largest, over every
@@ -39,7 +40,7 @@ export type World = {
   /** A document array's expression; array inputs are `arrayInput`. */
   array(name: string): Expr | undefined;
   /** An array input (#86), with the range of its members. */
-  arrayInput(name: string): { range?: Range } | undefined;
+  arrayInput(name: string): { range?: Range; constraint?: InputConstraint } | undefined;
 };
 
 type Site = { span: Span; fn: string };
@@ -67,6 +68,21 @@ const num = (lo: number, hi: number, o: Partial<Num> = {}): Num => ({ k: 'num', 
 const point = (v: number): Num => num(v, v, { int: Number.isInteger(v), exact: true, safe: Number.isFinite(v) });
 const isPoint = (v: AV | undefined): v is Num => v?.k === 'num' && v.lo === v.hi && Number.isFinite(v.lo);
 const known = (v: AV | undefined): Lazy => ({ force: () => v });
+/** A declaration bounds every future edit. The default alone never proves a length.
+ * Leave reachability conservative because shared document budgets can narrow a domain. */
+function constrainedInput(c: InputConstraint, deps: Deps): AV {
+  if (c.kind === 'number') return num(c.range?.min ?? -Infinity, c.range?.max ?? Infinity, { deps, safe: true });
+  if (c.kind === 'record') {
+    const fields = new Map<string, Lazy>();
+    for (const [name, field] of c.fields) fields.set(name, known(constrainedInput(field, deps)));
+    return { k: 'rec', fields, safe: true };
+  }
+  const { min, max } = c.size;
+  const loose = min === 0 && max === MAX_ARRAY_INPUT_LENGTH;
+  return { k: 'arr', safe: true, elem: constrainedInput(c.element, deps),
+    len: { min, max, deps, exact: min === max, loose } };
+}
+
 /** A value that has been computed: reading it again can't fail (an element of a made array, a `for` name). */
 const made = (v: AV | undefined): AV | undefined => {
   if (v?.k === 'num') return { ...v, safe: true };
@@ -221,7 +237,8 @@ export class LengthAnalysis {
     } else if (arrayInput) {
       const r = arrayInput.range;
       const deps = new Set([name]);
-      v = { k: 'arr', len: { min: 0, max: MAX_ARRAY_INPUT_LENGTH, exact: false, deps, loose: true }, elem: num(r ? r.min : -Infinity, r ? r.max : Infinity, { deps, safe: true }), safe: true };
+      v = arrayInput.constraint ? constrainedInput(arrayInput.constraint, deps)
+        : { k: 'arr', len: { min: 0, max: MAX_ARRAY_INPUT_LENGTH, exact: false, deps, loose: true }, elem: num(r ? r.min : -Infinity, r ? r.max : Infinity, { deps, safe: true }), safe: true };
     } else {
       const value = this.world.value(name);
       const array = value === undefined ? this.world.array(name) : undefined;
@@ -630,12 +647,23 @@ function leavesOut(e: Expr): boolean {
 /** The analysis's view of a parsed (and simplified) program. */
 export function programWorld(program: Program): World {
   const defs = new Map(program.definitions.map(d => [d.name, d]));
-  const arrayInputs = new Map((program.arrayInputs ?? []).map(i => [i.name, i]));
+  const arrayInputs = new Map<string, { range?: Range; constraint?: InputConstraint }>(
+    (program.arrayInputs ?? []).map(i => [i.name, i]));
+  // Array leaves of input records have no separate writable declaration.
+  function recordArrays(root: string, shape: Shape, schema?: InputConstraint): void {
+    for (const [key, field] of shape) {
+      const name = root + '.' + key;
+      const c = schema?.kind === 'record' ? schema.fields.get(key) : undefined;
+      if (field instanceof Map) recordArrays(name, field, c);
+      else if (field !== 'number') arrayInputs.set(name, c ? { constraint: c } : {});
+    }
+  }
+  for (const r of program.recordInputs ?? []) recordArrays(r.name, r.shape, r.constraint);
   return {
     input: name => { const d = defs.get(name); return d?.kind === 'input' ? (d.range ? { range: d.range } : {}) : undefined; },
     value: name => { const d = defs.get(name); return d?.kind === 'value' ? (d.expr.kind === 'num' ? d.expr.value : d.expr) : undefined; },
     array: name => (arrayInputs.has(name) ? undefined : program.arrays?.get(name)),
-    arrayInput: name => { const i = arrayInputs.get(name); return i ? (i.range ? { range: i.range } : {}) : undefined; },
+    arrayInput: name => arrayInputs.get(name),
   };
 }
 

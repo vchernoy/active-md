@@ -83,7 +83,7 @@ it('keeps record reads out of numeric-only quiz snapshots', () => {
 it.each([
   ['input p = {x: 1 / 0}', '1 / 0', /division by zero/],
   ['input n = 1\ninput p = {x: n + 2}', 'n + 2', /depends on input/],
-  ['input p = {x: [1]}', '[1]', /must be a number or a record/],
+  ['input p = {x: [1 / 0]}', '1 / 0', /division by zero/],
   ['input p = {x: 1} in 0..2', '0..2', /range cannot/],
 ] as const)('reports invalid record metadata at its source in %s', (text, token, message) => {
   const p = program(text);

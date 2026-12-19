@@ -211,11 +211,11 @@ assert sum(for i in range(1, len(brackets) - 1) do brackets[i].lo != brackets[i 
 
 #### Record inputs (#580, #578)
 
-A record literal with constant numeric leaves declares a single immutable input.
-Nested records infer their shape from the default. Record fields count toward the
-same definition budget as fields of computed records. A numeric range applies to
-a numeric or numeric-array input. Per-field constraints and array fields in inputs
-remain future work.
+A record literal declares a single immutable input. Fields can hold finite
+numbers, nested records and arrays. The default fixes the shape, including
+the set of field names. An explicit constraint can supply missing element
+information for empty arrays. Record fields count toward the definition
+budget. Use a record constraint to bound individual fields.
 
 ````markdown
 ```calc
@@ -387,6 +387,55 @@ How arrays of mixed types, and lambdas applied to each element, can be type-chec
 
 Arrays of records, arrays of arrays and records holding arrays, with one element type per array, are designed in [CALC-NESTED.md](CALC-NESTED.md) (#492); milestone 1, arrays of records, is implemented in 0.28.0 (#507), milestone 2, record state for `fold`/`scan`, in 0.29.0 (#482), and milestone 3, tables from computed rows (`rows=`), in 0.30.0 (#517), extended to generated charts (0.32.0); steps 4a, `fold`/`scan` over arrays of records, 4b, records holding arrays, and 4c, arrays of arrays, are implemented in 0.31.0, so milestone 4 is complete.
 
+#### Structured input constraints (#578, unreleased)
+
+Declare an ordered array of values with the same structural type. Each
+`array` can specify its own length. Each element can be a number, a record,
+or another array. Examples below use synthetic data.
+
+```calc
+input prices = [10, 15] in array[2] of 0..
+input weights = [[60,40], [80,20]] in array[..10] of array[2] of 0..100
+input portfolio = [] in array[0..30] of {
+    fund: 1..100,
+    shares: 0..,
+    price: 0..,
+    fee: 0..100
+}
+input plan = {cash: 100, amounts: []} in {cash: 0.., amounts: array[..12] of number}
+value = sum(for lot in portfolio do lot.price * lot.shares)
+```
+
+| Declaration | Allowed lengths |
+| --- | --- |
+| `array of number` | Zero through the per-array limit |
+| `array[2] of number` | Exactly two |
+| `array[0..10] of number` or `array[..10] of number` | Zero through ten |
+| `array[1..] of number` | At least one, subject to the cap |
+| `array[0] of number` | Only the empty array |
+
+Sizes are inclusive nonnegative integers. Numeric value bounds may be
+fractional. Within a structured constraint, `number` leaves the numeric
+value unrestricted, `0..` sets a lower bound and `..100` sets an upper
+bound. Bare numeric inputs keep the existing range grammar. A shape
+constraint must name all fields. Reordering fields does not change the shape.
+
+An unannotated empty input `input xs = []` retains the numeric default.
+An empty portfolio above has a record element type even after the last
+position is removed. The length analysis reads the declared size rather
+than treating the default count as permanent. This supplies bounds for index
+checks and `lengthOf`. The constant folder does not yet prove every
+`assert` on an input with a fixed length. Type-compatible inputs
+with different sizes can be passed to the same function.
+
+Host writes and actions validate the entire replacement. An invalid field
+or length rejects the whole action, including writes to other inputs.
+`MAX_ARRAY_INPUT_LENGTH` applies to each array. All slots, including
+slots in arrays inside records, count toward `MAX_ARRAY_INPUT_TOTAL`.
+On restore, validate the final combined state before applying shrinking
+and then growing entries. Only flat numeric arrays can bind to checkbox
+groups or multiple selects. Use computed rows and buttons for other shapes.
+
 #### Array inputs (#86, phase 1)
 
 An input whose default is a numeric array literal is an **array input**. Its value is an ordered
@@ -421,7 +470,7 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
 - **Limits.** At most 256 members per array input (`MAX_ARRAY_INPUT_LENGTH`), and at most 2,000 members in all the
   array inputs of a document together (`MAX_ARRAY_INPUT_TOTAL`), both for declared defaults and for values set
   later, so the number of inputs can't multiply the per-input cap. A snapshot of several inputs (`evaluate`
-  overrides, `initialInputs`) is checked as a whole by `canonicalArrayInputs`: the cap applies to its final
+  overrides, `initialInputs`) is checked as a whole by `canonicalStructuredInputs`: the cap applies to its final
   state, so one selection may grow while another shrinks. If the final state is over the cap, growing entries
   are left out from the last declared until it fits. The runtime then applies shrinking selections first.
 - **Formulas.** An array input is read like any document array: `len`, `sum`, `mean`, `min`, `max`, a `for` source
@@ -443,7 +492,7 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
 - **Host contract.** `inputValues()` exposes numeric inputs only, preserving existing scalar snapshots.
   `allInputValues(): ReadonlyMap<string, InputValue>` returns numeric inputs first, frozen arrays next,
   and deeply frozen records last. Each group retains declaration order.
-  `InputValue` is `number | readonly number[] | InputRecord`.
+  `InputValue` is `number | HostArray | InputRecord`.
   `mount(…, { initialInputs })` accepts either map. Unknown names and invalid entries retain the
   corresponding defaults. A malformed record is skipped as a whole. Other valid entries are restored.
   Hosts persisting only numeric snapshots need a versioned format to share arrays and records (#559).
@@ -633,7 +682,7 @@ evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string
 createSession(program: Program, limits?: Limits): Session
 session.get(name): NameResult | undefined   // Result, RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)
 session.inputValues(): ReadonlyMap<string, number>      // numeric inputs only; never array inputs (#86)
-session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = number | readonly number[] | InputRecord (#86, #580)
+session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = number | HostArray | InputRecord (#86, #580)
 session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined
 session.reset()                                         // every input back to its default
 structuredInputsRead(program, names): string[]          // array and record inputs read through definitions

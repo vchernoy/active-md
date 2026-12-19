@@ -94,3 +94,15 @@ it('reports a when block that can hide the only checkbox group of the input it d
   const result = renderActive(calc + '::::when[len(extras) > 0]\n' + group + '::::\n');
   expect(result.messages.map(m => m.message)).toEqual([expect.stringContaining('extras can hide its own only control')]);
 });
+
+it.each(['checkbox[Pick]{input=q}', 'select[Pick]{input=q multiple size=2}'])(
+  'rejects options outside an explicit element range for %s', control => {
+    const source = '```calc\ninput q = [] in array[..2] of 0..2\n```\n\n:::' + control + '\n::option[A]{value=5}\n:::';
+    const { messages, html } = renderActive(source);
+    expect(messages).toContainEqual(expect.objectContaining({
+      message: expect.stringContaining('option is outside the calc input range'), line: 5,
+    }));
+    expect(html).not.toContain('data-active-input="q"');
+    expect(renderActive(source.replace('value=5', 'value=2')).messages).toEqual([]);
+  },
+);

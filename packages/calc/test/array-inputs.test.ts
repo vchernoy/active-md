@@ -38,7 +38,7 @@ describe('declaration', () => {
     ['input q = 3\ninput extras = [q]', 'the default member depends on input "q"; input metadata must be a constant', 2, 17],
     ['input extras = [later]\nlater = 1', '"later" is used before it is defined (line 2)', 1, 17],
     ['input extras = [1, 1 / 0]', 'division by zero', 1, 20],
-    ['input extras = [[1]]', "each member of an array input's default is a number", 1, 17],
+    ['input extras = [[1], 2]', "every element of an array has the same type: element 1 is an array of numbers, element 2 is a number", 1, 22],
     ['input extras = range(1, 3)', "an array input's default is written as a list of constants, such as [10, 20] or []", 1, 16],
     ['input extras = [1] in [0, 1]..2', 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…) to get a number from it', 1, 23],
   ])('rejects %j with a positioned error', (text, message, line, column) => {
@@ -47,7 +47,7 @@ describe('declaration', () => {
 
   it.each([
     ['range(1, 3)', "an array input's default is written as a list of constants, such as [10, 20] or []", 16],
-    ['[[1]]', "each member of an array input's default is a number", 17],
+    ['[[1], 2]', "every element of an array has the same type: element 1 is an array of numbers, element 2 is a number", 22],
   ])('keeps the array kind for an invalid array default %s', (initial, message, column) => {
     const p = program(`input extras = ${initial}\nn = len(extras)`);
     expect(p.names.get('extras')).toMatchObject({ kind: 'array', index: -1 });

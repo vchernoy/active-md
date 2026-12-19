@@ -300,3 +300,23 @@ it('restores valid peers when a shared selection has lost an option or a record 
   expect([...document.querySelectorAll('output')].map(o => o.textContent)).toEqual(['1', '1', '3', '3']);
   expect(document.getElementById('status')!.textContent).toContain('picks, p');
 });
+
+it('restores repeated lots with nested arrays and skips only values outside declared sizes', async () => {
+  const { encodeDocument } = await import('../src/share');
+  const text = '```calc\ninput lots = [] in array[..3] of {fund: 1..2, trades: array[2] of number}\n' +
+    'input matrix = [] in array[..2] of array[2] of number\n' +
+    'amount = sum(for lot in lots do sum(lot.trades))\n```\n\n' +
+    ':value[len(lots)] :value[amount] :value[len(matrix)]';
+  const values = new Map<string, import('@vchernoy/calc').InputValue>([
+    ['lots', [{fund: 2, trades: [5, 3]}, {fund: 2, trades: [5, 3]}]],
+    ['matrix', [[1, 2], [3]]],
+  ]);
+  history.replaceState(null, '', '/' + await encodeDocument(text, values));
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  const outputs = () => Array.from(document.querySelectorAll('output'), el => el.textContent);
+  expect(outputs()).toEqual(['2', '16', '0']);
+  expect(document.getElementById('status')!.textContent).toContain('matrix');
+  document.getElementById('reset-values')!.click();
+  expect(outputs()).toEqual(['0', '0', '0']);
+});

@@ -1,12 +1,13 @@
-import { checkedRecord, writeFields } from './record-input.js';
+import { checkConstraint } from './input-constraints.js';
+import { checkedValue, inputMembers, writeFields } from './record-input.js';
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type InputRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type RecordInput, type InputValue, type Limits, type NameResult, type Program, type Result, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
 
 /** @internal The current value of an array input (#86), as evaluation reads it; never returned to hosts. */
-export type ArrayRead = { readonly kind: 'array'; readonly items: readonly number[] };
+export type ArrayRead = { readonly kind: 'array'; readonly items: HostArray };
 /**
  * A name's current result; `session.get` fits, so a record-valued name may come back as a record (#333).
  * An array input's value comes back as an `ArrayRead` (#86).
@@ -68,6 +69,28 @@ const materialized = new WeakSet<RecordValue>();
 /** Arrays in fold/scan states whose records are all materialized (CALC-NESTED milestone 4c): reused as they are. */
 const materializedArrays = new WeakSet<ArrayValue>();
 const isArray = (v: Value): v is ArrayValue => typeof v !== 'number' && 'items' in v;
+/**
+ * Rehydrate a checked input for evaluation. Numeric buffers can be shared directly.
+ * Input records have already been evaluated so their cells contain concrete values.
+ */
+function fromInput(v: InputValue, expr: Expr, budget: Budget): Value {
+  if (typeof v === 'number') return v;
+  if (Array.isArray(v) && (!v.length || typeof v[0] === 'number')) return { items: v };
+  budget.enter();
+  try {
+    if (Array.isArray(v)) {
+      budget.step(v.length);
+      return { items: v.map(item => fromInput(item, expr, budget)) };
+    }
+    const cells = new Map<string, Cell>();
+    for (const [field, item] of Object.entries(v)) {
+      budget.step();
+      cells.set(field, { expr, frame: undefined, value: fromInput(item, expr, budget) });
+    }
+    return { names: () => [...cells.keys()], cell: field => cells.get(field) };
+  } finally { budget.leave(); }
+}
+
 /** The elements of an array value; anything else is a bug in a hand-built tree, reported as an error. */
 function items(v: Value, e: Expr): readonly Value[] {
   if (typeof v !== 'number' && isArray(v)) return v.items;
@@ -199,12 +222,7 @@ function evalNode(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       if (r.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
       // The parser reads a record name through its fields; only a hand-built tree gets here.
       if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${expr.name}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
-      // An array input (#86): its canonical value is frozen, so the array value can share it.
-      if (r.kind === 'array') {
-        // A host array result of records can't be read back as a value; only array inputs get here.
-        if ('element' in r && r.element) throw new EvalError({ kind: 'error', message: `"${expr.name}" is an array of records; read it where it is defined`, span: expr.span });
-        return { items: r.items as readonly number[] };
-      }
+      if (r.kind === 'array') return fromInput(r.items, expr, budget);
       return r.value;
     }
     case 'neg': return -ev(expr.arg);
@@ -576,14 +594,7 @@ export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit
   try {
     let frame: Frame | undefined;
     if (edit !== undefined) {
-      const recordValue = (value: InputRecord): RecordValue => {
-        const cells = new Map<string, Cell>();
-        for (const [field, item] of Object.entries(value))
-          cells.set(field, { expr, frame: undefined, value: typeof item === 'number' ? item : recordValue(item) });
-        return { names: () => [...cells.keys()], cell: field => cells.get(field) };
-      };
-      const cell: Cell = { expr, frame: undefined, value: typeof edit === 'number' ? edit
-        : Array.isArray(edit) ? { items: edit } : recordValue(edit as InputRecord) };
+      const cell: Cell = { expr, frame: undefined, value: fromInput(edit, expr, budget) };
       const event: RecordValue = { names: () => ['value'], cell: name => name === 'value' ? cell : undefined };
       frame = { defs: new Map([['event', expr]]), values: new Map([['event', event]]) };
     }
@@ -609,12 +620,10 @@ export function formatDomain(domain: readonly number[]): string {
 
 /** Check a reader-supplied value for an input. Returns an error message, or undefined if it's acceptable. */
 export function checkInputValue(program: Program, name: string, value: InputValue): string | undefined {
-  const list = program.arrayInputs?.find(d => d.name === name);
-  if (list) { const r = canonicalInputArray(list, value); return typeof r === 'string' ? r : undefined; }
-  const record = program.recordInputs?.find(d => d.name === name);
-  if (record) {
-    const next = checkedRecord(name, record.shape, value);
-    return typeof next === 'string' ? next : undefined;
+  const structured = program.arrayInputs?.find(d => d.name === name) ?? program.recordInputs?.find(d => d.name === name);
+  if (structured) {
+    const v = canonicalStructuredInput(structured, value);
+    return typeof v === 'string' ? v : undefined;
   }
   const def = program.inputs.find(d => d.name === name);
   if (!def) return `"${name}" is not an input`;
@@ -633,14 +642,14 @@ export function checkInputValue(program: Program, name: string, value: InputValu
  * read. A member that is not a finite number (a hole included), one outside the
  * range, or too many members rejects the whole value; nothing is silently dropped.
  */
-export function canonicalInputArray(input: ArrayInput, value: unknown): readonly number[] | string {
+function numericInputArray(input: ArrayInput, value: unknown): readonly number[] | string {
   const malformed = `"${input.name}" takes an array of numbers`;
-  if (!Array.isArray(value)) return malformed;
   const out: number[] = [];
   // A Proxy passes Array.isArray and can throw from any read: that is a malformed value, never an exception.
   try {
+    if (!Array.isArray(value)) return malformed;
     const length: unknown = value.length;
-    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length > MAX_ARRAY_INPUT_LENGTH) return `choose at most ${MAX_ARRAY_INPUT_LENGTH} values`;
+    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0 || length > MAX_ARRAY_INPUT_LENGTH) return `choose at most ${MAX_ARRAY_INPUT_LENGTH} values`;
     for (let i = 0; i < length; i++) {
       const v: unknown = value[i];
       if (typeof v !== 'number' || !Number.isFinite(v)) return 'each value must be a finite number';
@@ -657,40 +666,55 @@ export function canonicalInputArray(input: ArrayInput, value: unknown): readonly
   return Object.freeze(out);
 }
 
+// Use one validator for controller events, whole-record actions, direct writes and snapshots.
+export function canonicalStructuredInput(input: ArrayInput | RecordInput, value: unknown): HostArray | HostRecord | string {
+  const type = 'shape' in input ? input.shape : input.type ?? 'array';
+  const v = !('shape' in input) && type === 'array'
+    ? numericInputArray(input, value) : checkedValue(input.name, type, value);
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number') return `"${input.name}" takes an array or record`;
+  return (input.constraint && checkConstraint(input.name, v, input.constraint)) ?? v;
+}
+
 /**
- * The array-input values of a snapshot (#86), checked as a whole. Each entry for an array input is
- * canonicalized on its own (an invalid one, or one `accept` refuses, is left out). Then the document cap is
- * checked against the final state, the accepted values plus the defaults of every other array input, not one
- * input at a time, so a snapshot where one selection grows while another shrinks is accepted when its total
- * fits. If it doesn't, entries that grow a selection beyond its default are left out, from the last declared,
- * until it does (leaving out a shrinking one would only add members). Returns only the
- * accepted entries, as canonical frozen arrays; entries for other names are ignored.
+ * Restore entries independently, retaining defaults for malformed values. When the final
+ * snapshot exceeds the document cap, drop growing entries from the end. Preserve space
+ * released by shrinking entries even if they appear after the entries that grow.
  */
-export function canonicalArrayInputs(program: Program, values: ReadonlyMap<string, unknown>, accept: (name: string, value: readonly number[]) => boolean = () => true): Map<string, readonly number[]> {
-  const inputs = program.arrayInputs ?? [];
-  const accepted = new Map<string, readonly number[]>();
+export function canonicalStructuredInputs(program: Program, values: ReadonlyMap<string, unknown>,
+  accept: (name: string, value: HostArray | HostRecord) => boolean = () => true): Map<string, HostArray | HostRecord> {
+  const inputs = [...program.arrayInputs ?? [], ...program.recordInputs ?? []];
+  const accepted = new Map<string, HostArray | HostRecord>();
+  let total = inputs.reduce((n, input) => n + inputMembers(input.default), 0);
+  let growth = 0;
+  const increases: [string, number][] = [];
   for (const input of inputs) {
     if (!values.has(input.name)) continue;
-    const v = canonicalInputArray(input, values.get(input.name));
-    if (typeof v !== 'string' && accept(input.name, v)) accepted.set(input.name, v);
+    const v = canonicalStructuredInput(input, values.get(input.name));
+    if (typeof v === 'string' || !accept(input.name, v)) continue;
+    const delta = inputMembers(v) - inputMembers(input.default);
+    if (delta > 0) {
+      // Even if all remaining defaults shrink to zero, this prefix cannot fit.
+      if ((growth += delta) > MAX_ARRAY_INPUT_TOTAL) continue;
+      increases.push([input.name, delta]);
+    }
+    total += delta;
+    accepted.set(input.name, v);
   }
-  let total = inputs.reduce((n, input) => n + (accepted.get(input.name) ?? input.default).length, 0);
-  for (let i = inputs.length - 1; i >= 0 && total > MAX_ARRAY_INPUT_TOTAL; i--) {
-    const input = inputs[i]!;
-    const v = accepted.get(input.name);
-    if (!v || v.length <= input.default.length) continue;
-    total += input.default.length - v.length;
-    accepted.delete(input.name);
+  while (total > MAX_ARRAY_INPUT_TOTAL && increases.length) {
+    const [name, delta] = increases.pop()!;
+    accepted.delete(name);
+    total -= delta;
   }
   return accepted;
 }
 
-/** Whether two arrays have the same values in the same order. */
-export function sameMembers(a: readonly number[], b: readonly number[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
+/** Compatibility helper for hosts that only restore flat numeric arrays. */
+export function canonicalArrayInputs(program: Program, values: ReadonlyMap<string, unknown>,
+  accept: (name: string, value: readonly number[]) => boolean = () => true): Map<string, readonly number[]> {
+  const numeric = new Set(program.arrayInputs?.filter(i => !i.type || i.type === 'array').map(i => i.name));
+  return canonicalStructuredInputs(program, values, (name, v) =>
+    numeric.has(name) && accept(name, v as readonly number[])) as Map<string, readonly number[]>;
 }
 
 /** Use the original graph when a host budget could affect constant definitions. */
@@ -708,21 +732,19 @@ export function evaluate(program: Program, values: ReadonlyMap<string, InputValu
   const results = new Map<string, Result>();
   for (const [name, d] of program.broken) results.set(name, { kind: 'error', message: d.message, span: d.span });
   const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
-  // Array inputs (#86): the overrides are checked as one snapshot (see canonicalArrayInputs); an input
-  // without an accepted override has its default.
-  const accepted = canonicalArrayInputs(program, values);
-  const arrays = new Map<string, readonly number[]>((program.arrayInputs ?? []).map(input => [input.name, accepted.get(input.name) ?? input.default]));
+  const accepted = canonicalStructuredInputs(program, values);
+  const arrays = new Map<string, HostArray>();
+  for (const input of program.arrayInputs ?? []) arrays.set(input.name, (accepted.get(input.name) ?? input.default) as HostArray);
   const fields = new Map<string, number>();
   for (const input of program.recordInputs ?? []) {
-    const value = checkedRecord(input.name, input.shape, values.get(input.name));
-    if (typeof value !== 'string') writeFields(input.name, value, fields);
+    writeFields(input.name, (accepted.get(input.name) ?? input.default) as HostRecord, fields, arrays);
   }
   for (const def of program.definitions) results.set(def.name, evaluateDefinition(program, def.name, results, values, budget, arrays, fields));
   return results;
 }
 
 /** @internal A lookup of results that also reads array inputs' current values (#86). */
-export function withArrays(results: ReadonlyMap<string, Result>, arrays: ReadonlyMap<string, readonly number[]>): Lookup {
+export function withArrays(results: ReadonlyMap<string, Result>, arrays: ReadonlyMap<string, HostArray>): Lookup {
   if (!arrays.size) return n => results.get(n);
   return n => {
     const r = results.get(n);
@@ -733,7 +755,7 @@ export function withArrays(results: ReadonlyMap<string, Result>, arrays: Readonl
 }
 
 /** @internal Evaluate one definition given the results so far. */
-export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, Result>, values: ReadonlyMap<string, InputValue>, budget: Budget, arrays: ReadonlyMap<string, readonly number[]> = new Map(), fields?: ReadonlyMap<string, number>): Result {
+export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, Result>, values: ReadonlyMap<string, InputValue>, budget: Budget, arrays: ReadonlyMap<string, HostArray> = new Map(), fields?: ReadonlyMap<string, number>): Result {
   const index = program.names.get(name)?.index ?? -1;
   const def = index >= 0 ? program.definitions[index] : undefined;
   if (!def) return results.get(name) ?? { kind: 'error', message: `unknown name "${name}"` };

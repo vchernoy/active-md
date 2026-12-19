@@ -4,7 +4,7 @@ import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBo
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import { EMPTY_QUIZ_STATE, type QuizState } from './quiz-state.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
-import { MAX_ARRAY_INPUT_LENGTH, canonicalArrayInputs, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
+import { MAX_ARRAY_INPUT_LENGTH, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
@@ -213,7 +213,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   };
 
   const inputNames = new Set(program.inputs.map(input => input.name));
-  const arrayInputNames = new Set((program.arrayInputs ?? []).map(input => input.name));
+  const arrayInputNames = new Set((program.arrayInputs ?? []).filter(input => !input.type || input.type === 'array').map(input => input.name));
   /** Checkbox groups and multiple selects sharing an array input stay in sync. */
   const arrayControls = new Map<string, ArrayControl[]>();
   for (const input of doc.querySelectorAll<Control>('input[data-active-input], select[data-active-input], fieldset[data-active-input]')) {
@@ -288,18 +288,16 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
     if ((controls.get(name) ?? []).some(input => outsideControl(input, value))) continue;
     if (!session.set(name, value)) initialAccepted.add(name);
   }
-  for (const { name } of program.recordInputs ?? []) {
-    const value = options.initialInputs?.get(name);
-    if (value !== undefined && !session.set(name, value)) initialAccepted.add(name);
-  }
-  // Array inputs (#86): the snapshot is checked as a whole, so the document cap applies to its final state.
-  // Shrinking selections are applied before growing ones, so no step on the way exceeds the cap either.
-  if (options.initialInputs && program.arrayInputs?.length) {
-    // A value an array control can't show is left out before the cap is checked, so it can't crowd out others.
-    const accepted = canonicalArrayInputs(program, options.initialInputs, (name, value) => !(arrayControls.get(name) ?? []).some(group => outsideOptions(group, value)));
-    const defaults = new Map(program.arrayInputs.map(input => [input.name, input.default.length]));
-    const order = [...accepted].sort(([a, x], [b, y]) => (x.length - defaults.get(a)!) - (y.length - defaults.get(b)!));
-    for (const [name, value] of order) if (!session.set(name, value)) initialAccepted.add(name);
+  // Validate all structured overrides against their final shared member budget. Apply
+  // shrinking values first, including arrays nested inside records, to avoid transient overflow.
+  if (options.initialInputs && (program.arrayInputs?.length || program.recordInputs?.length)) {
+    const accepted = canonicalStructuredInputs(program, options.initialInputs, (name, value) =>
+      !(arrayControls.get(name) ?? []).some(group => outsideOptions(group, value)));
+    const defaults = session.allInputValues();
+    const order = [...accepted].map(([name, value]) => ({
+      name, value, delta: inputMembers(value) - inputMembers(defaults.get(name)!),
+    })).sort((a, b) => a.delta - b.delta);
+    for (const { name, value } of order) if (!session.set(name, value)) initialAccepted.add(name);
   }
   stopInitialCollection();
   const initialValues = session.inputValues();

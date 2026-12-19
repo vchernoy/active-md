@@ -1,3 +1,5 @@
+import type { InputConstraint } from './input-constraints.js';
+
 /** A position in one calc block (or in a binding expression). Offsets are UTF-16 indices. */
 export type Span = { block: string; start: number; end: number; line: number; column: number };
 
@@ -151,13 +153,13 @@ export type Definition =
   | { kind: 'value'; name: string; expr: Expr; span: Span; deps: ReadonlySet<string> };
 
 /**
- * An input whose value is an array of numbers (#86), declared `input extras = [10] in 0..100`. Its value is
- * an ordered sequence of finite numbers with repeats allowed, -0 written as 0, frozen. `range`, when
- * given, bounds every member; `domain` (#566), when given, lists the values every member must be one of
- * (and `range` is its hull). It is not a `Definition`: `Program.inputs` and `session.inputValues()`
- * stay numeric; session.get returns an ArrayResult (#406).
+ * Frozen, ordered and homogeneous. An omitted type denotes a numeric array (#86).
+ * Only numeric arrays can use an option-selection normalizer.
  */
-export type ArrayInput = { name: string; default: readonly number[]; range?: Range; domain?: readonly number[]; span: Span; normalize?: ArrayNormalizer };
+export type ArrayInput = {
+  name: string; default: HostArray; type?: ArrayType; constraint?: InputConstraint;
+  range?: Range; domain?: readonly number[]; span: Span; normalize?: ArrayNormalizer;
+};
 
 /**
  * Optional host binding rule (#578). Receives a private, bounded copy of finite members.
@@ -167,9 +169,9 @@ export type ArrayInput = { name: string; default: readonly number[]; range?: Ran
 export type ArrayNormalizer = (items: number[]) => { index: number; message: string } | undefined;
 
 /** Record input defaults have a fixed shape with finite numeric leaves (#578). */
-export type InputRecord = { readonly [field: string]: number | InputRecord };
-export type RecordInput = { name: string; default: InputRecord; shape: Shape; span: Span };
-export type InputValue = number | readonly number[] | InputRecord;
+export type InputRecord = HostRecord;
+export type RecordInput = { name: string; default: InputRecord; shape: Shape; constraint?: InputConstraint; span: Span };
+export type InputValue = number | HostArray | InputRecord;
 
 /** The most members an array input's value can have (#86). */
 export const MAX_ARRAY_INPUT_LENGTH = 256;

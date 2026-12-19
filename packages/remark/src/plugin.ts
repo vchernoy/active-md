@@ -794,7 +794,11 @@ export function remarkActive(options: ActiveOptions = {}) {
       const options = node.children.slice(1);
       if (!options.length || options.length > MAX_ARRAY_INPUT_LENGTH) return fail(`${kind} needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`);
       const domain = new Set<number>();
-      const selected = new Set(def.default);
+      if (def.type && def.type !== 'array') return fail(`${kind} requires an array of numbers`);
+      const defaults = def.default as readonly number[];
+      const selected = new Set(defaults);
+      const memberRange = def.constraint?.kind === 'array' && def.constraint.element.kind === 'number'
+        ? def.constraint.element.range : def.range;
       const children: ElementContent[] = [];
       for (const option of options) {
         if (option.type !== 'leafDirective' || option.name !== 'option') return fail(`${kind} children must be ::option[label]{value=number}`);
@@ -804,7 +808,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (typeof found === 'string') return fail(found);
         const value = found === 0 ? 0 : found;
         if (domain.has(value)) return fail(`${kind} option values must be unique`);
-        if (!def.domain && def.range && (value < def.range.min || value > def.range.max)) return fail(`${kind} option is outside the calc input range`);
+        if (!def.domain && memberRange && (value < memberRange.min || value > memberRange.max)) return fail(`${kind} option is outside the calc input range`);
         domain.add(value);
         const text = { type: 'text' as const, value: controlLabel(option, value) };
         if (list) {
@@ -816,7 +820,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           text,
         ] });
       }
-      const missing = def.default.find(value => !domain.has(value));
+      const missing = defaults.find(value => !domain.has(value));
       if (missing !== undefined) return fail(`${kind} options must include every member of the calc default; ${missing} is missing`);
       const outside = checkDomain(node, kind, name, def.domain, domain);
       if (outside) return fail(outside);

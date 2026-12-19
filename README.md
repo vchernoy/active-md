@@ -14,6 +14,10 @@ Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8,
 
 **[Queue recovery demo](https://vchernoy.xyz/active-md/?example=queue-recovery)** · **[View source](examples/queue-recovery.md)** — change worker capacity and watch the recovery equation and explanation update.
 
+## On main since 0.35.0 (unreleased)
+
+Try the [portfolio builder](examples/portfolio-builder.md), [asset allocation](examples/asset-allocation.md), [investment scenarios](examples/investment-scenarios.md), [matrix calculator](examples/matrix-calculator.md) and [array functions written in Calc](examples/calc-standard-library.md). See the [controls guide](docs/CONTROLS.md#structured-data-and-actions-on-main-unreleased) for guarded actions and sorted tables. Check the [migration notes](CHANGELOG.md#unreleased) before using the examples in an embedded reader.
+
 ## Example
 
 ````markdown

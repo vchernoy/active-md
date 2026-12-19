@@ -145,3 +145,61 @@ describe('quiz state in share links (#318)', () => {
     expect(await decodeShare(`${doc}&later=abc`)).toEqual({ text: '# Quiz' });
   });
 });
+
+describe('structured snapshots (#559)', () => {
+  const plain = (state: unknown) => '&s=j.' + btoa(JSON.stringify(state)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+  it('preserves scalar compatibility, order, repeats, empty selections and deeply nested records', async () => {
+    const inputs = new Map<string, import('@vchernoy/calc').InputValue>([
+      ['flag', 0], ['lots', [3, 1, 3]], ['extras', []], ['точка', { t: 7, pos: { y: Number.MIN_VALUE } }],
+    ]);
+    const hash = await encodeDocument('# Doc', inputs);
+    expect(hash).toContain('&in=');
+    expect(hash).toContain('&s=');
+    expect(await decodeShare(hash)).toEqual({ text: '# Doc', inputs });
+    expect((await decodeShare(hash.split('&s=')[0]!))?.inputs).toEqual(new Map([['flag', 0]]));
+    expect(await decodeShare(await encodeDocument('# Doc', new Map([['extras', []]])))).toEqual({
+      text: '# Doc', inputs: new Map([['extras', []]]),
+    });
+  });
+
+  it('round-trips nested wire values independently of the mounted Calc schema', async () => {
+    const tagged = { t: 'rec', fields: { fund: 2, quotes: [[1, 2], []] } };
+    const doc = await encodeDocument('# Doc');
+    const { inputs } = (await decodeShare(doc + plain({ v: 2, values: [['lots', [tagged, tagged]]] })))!;
+    const lot = { fund: 2, quotes: [[1, 2], []] };
+    expect(inputs?.get('lots')).toEqual([lot, lot]);
+    expect((await decodeShare(await encodeDocument('# Doc', inputs)))?.inputs).toEqual(inputs);
+  });
+
+  it('chooses shorter payloads and bounds inflation as well as encoded input length', async () => {
+    const inputs = new Map([['lots', Array(250).fill(1)]]);
+    const hash = await encodeDocument('# Doc', inputs);
+    expect(hash).toContain('&s=d.');
+    expect((await decodeShare(hash))?.inputs).toEqual(inputs);
+    const doc = await encodeDocument('# Doc');
+    const bytes = new Uint8Array(await new Response(new Blob([' '.repeat(500001) + '{"v":2,"values":[]}'])
+      .stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    const bomb = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    expect(await decodeShare(doc + '&s=d.' + bomb)).toEqual({ text: '# Doc', damagedInputs: true });
+    expect((await decodeShare(doc + '&s=j.' + 'A'.repeat(64000)))?.damagedInputs).toBe(true);
+    await expect(encodeDocument('# Doc', new Map([['n'.repeat(500001), [1]]]))).rejects.toBeInstanceOf(ValuesTooLarge);
+  });
+
+  it('skips unknown value tags, rejects invalid envelopes and duplicate names, and preserves quiz state', async () => {
+    const doc = await encodeDocument('# Doc', new Map([['x', 1]]), { version: 1, groups: [] });
+    const partial = { v: 2, values: [['future', { t: 'future' }], ['bad', [null]], ['ok', [1, 2]]] };
+    const shared = await decodeShare(doc + plain(partial));
+    expect(shared?.skippedInputs).toEqual(['future', 'bad']);
+    expect([...shared!.inputs!]).toEqual([['x', 1], ['ok', [1, 2]]]);
+    let nested: unknown = 0;
+    for (let i = 0; i < 201; i++) nested = [nested];
+    for (const state of [
+      { v: 3, values: [] }, { v: 2, values: [['x', []]] }, { v: 2, values: [['a', []], ['a', []]] },
+      { v: 2, values: [['a', nested]] }, { v: 2, values: [['a']] }, { v: 2, values: [[0, 2]] },
+      { v: 2, values: Array.from({length: 1000}, (_, i) => ['a' + i, []]) },
+    ]) {
+      expect(await decodeShare(doc + plain(state))).toEqual({ text: '# Doc', damagedInputs: true, quiz: { version: 1, groups: [] } });
+    }
+  });
+});

@@ -3,9 +3,14 @@
  * The sender may add parts, each `&name=` and base64url (which never contains `&`), so links
  * without them read as before:
  * - `&in=`: their reader values (#293), a JSON object `{ name: number }`;
+ * - `&s=`: structured inputs (#559), a v2 snapshot (j. JSON or d. deflate-raw, then base64url).
  * - `&quiz=`: their quiz state (#318), the runtime's `QuizState` JSON, deflate-raw compressed.
  * Unknown parts are ignored.
  */
+import type { InputValue } from '@vchernoy/calc';
+import { MAX_SNAPSHOT_BYTES, readSnapshot, snapshot, type Restored } from './snapshot';
+
+const STRUCTURED = 's';
 const PREFIX = '#doc=';
 const INPUTS = 'in';
 const QUIZ = 'quiz';
@@ -54,6 +59,37 @@ export class ValuesTooLarge extends Error {
   constructor(readonly count: number) { super('too many reader values to share'); }
 }
 
+async function encodeInputs(inputs: ReadonlyMap<string, InputValue>): Promise<string> {
+  if (inputs.size > MAX_SHARED_INPUTS) throw new ValuesTooLarge(inputs.size);
+  const encoder = new TextEncoder();
+  let parts: ReturnType<typeof snapshot>;
+  try { parts = snapshot(inputs); }
+  catch (error) {
+    if (error instanceof RangeError) throw new ValuesTooLarge(inputs.size);
+    throw error;
+  }
+  const { inputs: numbers, state } = parts;
+  const legacy = Object.keys(numbers).length ? toBase64Url(encoder.encode(JSON.stringify(numbers))) : '';
+  let structured = '';
+  if (state) {
+    const raw = encoder.encode(JSON.stringify(state));
+    if (raw.length > MAX_SNAPSHOT_BYTES) throw new ValuesTooLarge(inputs.size);
+    const packed = await pipe(raw, new CompressionStream('deflate-raw'));
+    structured = packed.length < raw.length ? 'd.' + toBase64Url(packed) : 'j.' + toBase64Url(raw);
+  }
+  if (legacy.length + structured.length > MAX_INPUTS_CHARS) throw new ValuesTooLarge(inputs.size);
+  return (legacy && `&${INPUTS}=${legacy}`) + (structured && `&${STRUCTURED}=${structured}`);
+}
+
+async function decodeStructured(part: string, limit: number): Promise<Restored | undefined> {
+  if (!/^[jd]\.[a-zA-Z0-9_-]+$/.test(part)) return undefined;
+  try {
+    const bytes = fromBase64Url(part.slice(2));
+    const raw = part.startsWith('d.') ? await pipe(bytes, new DecompressionStream('deflate-raw'), MAX_SNAPSHOT_BYTES) : bytes;
+    return readSnapshot(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)), limit);
+  } catch { return undefined; }
+}
+
 /** Quiz state a link may carry: encoded characters, and bytes once inflated. */
 export const MAX_QUIZ_CHARS = 64_000;
 export const MAX_QUIZ_BYTES = 500_000;
@@ -69,12 +105,10 @@ export class QuizTooLarge extends Error {
  * MAX_DOCUMENT_BYTES), ValuesTooLarge for values it couldn't carry whole (see MAX_SHARED_INPUTS,
  * MAX_INPUTS_CHARS) and QuizTooLarge for quiz state over MAX_QUIZ_CHARS.
  */
-export async function encodeDocument(markdown: string, inputs?: ReadonlyMap<string, number>, quiz?: unknown): Promise<string> {
+export async function encodeDocument(markdown: string, inputs?: ReadonlyMap<string, InputValue>, quiz?: unknown): Promise<string> {
   const bytes = new TextEncoder().encode(markdown);
   if (bytes.byteLength > MAX_DOCUMENT_BYTES) throw new DocumentTooLarge(bytes.byteLength);
-  const values = [...inputs ?? []].filter(([, value]) => Number.isFinite(value));
-  const valuesPart = values.length ? toBase64Url(new TextEncoder().encode(JSON.stringify(Object.fromEntries(values)))) : '';
-  if (values.length > MAX_SHARED_INPUTS || valuesPart.length > MAX_INPUTS_CHARS) throw new ValuesTooLarge(values.length);
+  const valuesPart = inputs ? await encodeInputs(inputs) : '';
   let quizPart = '';
   if (quiz !== undefined) {
     const json = new TextEncoder().encode(JSON.stringify(quiz));
@@ -83,13 +117,14 @@ export async function encodeDocument(markdown: string, inputs?: ReadonlyMap<stri
     if (quizPart.length > MAX_QUIZ_CHARS) throw new QuizTooLarge();
   }
   const packed = await pipe(bytes, new CompressionStream('deflate-raw'));
-  return PREFIX + toBase64Url(packed) + (valuesPart && `&${INPUTS}=${valuesPart}`) + (quizPart && `&${QUIZ}=${quizPart}`);
+  return PREFIX + toBase64Url(packed) + valuesPart + (quizPart && `&${QUIZ}=${quizPart}`);
 }
 
 export type SharedDocument = {
   text: string;
   /** The sender's reader values, if the link carries them. */
-  inputs?: Map<string, number>;
+  inputs?: Map<string, InputValue>;
+  skippedInputs?: string[];
   /** The link carried values that could not be read; the document opens with authored defaults. */
   damagedInputs?: true;
   /** The sender's quiz state, untrusted: pass it to `mount(…, { quizState })`, which validates it. */
@@ -133,9 +168,21 @@ export async function decodeShare(hash: string): Promise<SharedDocument | undefi
   const shared: SharedDocument = { text: new TextDecoder('utf-8', { fatal: true }).decode(raw) };
   const part = (name: string) => rest.find(p => p.startsWith(`${name}=`))?.slice(name.length + 1);
   const values = part(INPUTS);
-  if (values !== undefined) {
-    const inputs = decodeInputs(values);
-    if (inputs) shared.inputs = inputs; else shared.damagedInputs = true;
+  const structured = part(STRUCTURED);
+  if (values !== undefined || structured !== undefined) {
+    const size = (values?.length ?? 0) + (structured?.length ?? 0);
+    const legacy = values === undefined ? new Map<string, number>() : decodeInputs(values);
+    const ambiguous = rest.filter(p => p.startsWith('in=')).length > 1 || rest.filter(p => p.startsWith('s=')).length > 1;
+    if (!legacy || size > MAX_INPUTS_CHARS || ambiguous) shared.damagedInputs = true;
+    else if (structured === undefined) shared.inputs = legacy;
+    else {
+      const restored = await decodeStructured(structured, MAX_SHARED_INPUTS - legacy.size);
+      if (!restored || [...restored.inputs.keys(), ...restored.skipped].some(name => legacy.has(name))) shared.damagedInputs = true;
+      else {
+        shared.inputs = new Map<string, InputValue>([...legacy, ...restored.inputs]);
+        if (restored.skipped.length) shared.skippedInputs = restored.skipped;
+      }
+    }
   }
   const quizPart = part(QUIZ);
   if (quizPart !== undefined) {

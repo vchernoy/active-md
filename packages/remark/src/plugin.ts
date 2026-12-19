@@ -136,7 +136,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     file.data.active = { blocks, program, ...(selections.length ? { selections } : {}) };
     let textLimitReported = false;
     const report = (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => {
-      if (d.message === STRING_OUTPUT_LIMIT) {
+      if (d.message.endsWith(STRING_OUTPUT_LIMIT)) {
         if (textLimitReported) return;
         textLimitReported = true;
       }
@@ -2522,7 +2522,20 @@ export function remarkActive(options: ActiveOptions = {}) {
       const expr = labelSource(node, file).trim();
       const format = parseFormat(attrs.format ?? undefined);
       const compiled = session.compileDisplay(expr, 'value');
-      const problem = compiled.string && attrs.format !== undefined ? 'format requires a number'
+      // Markdown ends the label at a `]` inside a string literal, and reads no label after an unbalanced `[` (#595).
+      // Look ahead only when the label already failed, and no further than a literal can reach, so a long
+      // line of valid values is not rescanned once per value.
+      const unterminated = compiled.diagnostics[0]?.message === 'unterminated string literal';
+      const end = node.position?.end.offset;
+      const after = end !== undefined && (unterminated || !node.children.length)
+        ? /^[^\n]*/.exec(String(file.value).slice(end, end + 8192))![0] : '';
+      // Ordered index lookups, not a regex: `[`, then a quote, then another `[`, all before the first `]`.
+      const close = after.indexOf(']');
+      const open = after.startsWith('[') ? after.slice(1, close < 0 ? after.length : close) : '';
+      const quote = open.indexOf('"');
+      const cut = (unterminated && after.includes('"')) || (!node.children.length && quote >= 0 && open.includes('[', quote + 1));
+      const problem = cut ? 'a [ or ] inside a string literal breaks the :value label; define the text as a named Calc value and use :value[name]'
+        : compiled.string && attrs.format !== undefined ? 'format requires a number'
         : typeof format === 'string' ? format : compiled.diagnostics[0]?.message;
       if (problem && isVisible(node)) return showError(node, problem);
       const result: DisplayResult = isVisible(node) ? textOutput.accept(compiled.evaluate()) : { kind: 'value', value: 0 };

@@ -1,6 +1,6 @@
 # Strings and structured data in Calc
 
-S1 is implemented on main (unreleased, #593). [Try the bilingual plan example](../examples/plan-labels.md). S2 and later sections remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
+S1 is implemented on main (unreleased, #593). [Try the bilingual plan example](../examples/plan-labels.md). S2 input data and finite choices are implemented on main (#596). Free-text controls and later sections remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
 
 ## Which labels belong in the document?
 
@@ -33,6 +33,18 @@ The string budget counts decoded UTF-8. Direct text output normalizes carriage r
 
 ## S2 — constrained inputs and persistence
 
+[Working example](../examples/ticker-choice.md). A domain can use named constants or an earlier constant array. A finite domain does not introduce a new nominal type. The field order of a record is irrelevant. Changing one field alone can produce a record outside the domain.
+
+```calc
+Black = {col: 0, name: "Black"}
+Red = {col: 1, name: "Red"}
+input color = Black in [Black, Red]
+input funds = ["VOO", "SPY", "VOO"] in ["VOO", "SPY", "SPYM"]
+input notes = [] in array[..10] of string[1..80]
+```
+
+The list after `in` must be unique. The initial `funds` array can hold the same ticker twice. For a record default containing arrays, write the arrays inline in the default. Use `apply`, session setters or validated host restoration to change these values. Existing text output stays plain. Edit boxes and choice widgets remain numeric.
+
 ```text
 input ticker = "VTI" in ["VTI", "BND"]
 input portfolio = [] in array[..30] of {
@@ -44,7 +56,7 @@ A finite domain constrains membership, a length range only constrains size. The 
 
 Use Unicode scalar counts for `string[1]`, ranges and future `len`, indexing and slicing. “😀” has length 1, “é” with a combining accent has length 2 and “👩‍💻” has length 3. A user-visible grapheme can span several positions. Keep cursor movement and grapheme-aware truncation in the UI. Future indexing would return a one-scalar string. Prefer bounded copies for small slices to avoid retaining large backing strings. Budget scans, including repeated random indexing. Defer indexing until there is a measured need.
 
-Version the share format before accepting text. Old numeric and structured links must still read. Reject invalid Unicode and oversized decoded payloads before committing. Keep free text out of shared URLs by default until authors and readers can see what is included. No implicit conversion of identifiers to numbers. Review privacy separately for saved drafts and exports.
+The Playground uses tagged strings within structured snapshots. Legacy numeric values remain separate. Only include values in a shared link when they are safe for recipients. Embedding apps manage their own persistence.
 
 ## Later decisions
 

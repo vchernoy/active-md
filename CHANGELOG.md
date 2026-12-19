@@ -4,8 +4,11 @@ All three packages share one version.
 
 ## Unreleased
 
+- String inputs (#596) support finite string choices, Unicode length constraints, records and nested arrays. Record domains constrain the entire value. The Playground stores string leaves as tagged values inside structured snapshots. Older readers can skip entries containing unknown tags.
+- **Host migration.** `InputValue` includes strings at any depth. Use `program.textInputs` for scalar text metadata and `allInputValues()` for complete snapshots. Update storage validation before upgrading an embedding app. Numeric `program.inputs` and `inputValues()` retain their previous meaning.
+
 - Calc S1 strings (#593). Double-quoted JSON literals, inferred fields, homogeneous arrays, selection and exact equality. See [bilingual plan labels](examples/plan-labels.md).
-- **TypeScript migration.** Handle `{kind: 'string', value: string}` alongside numbers and errors in `evaluate` and `session.get`. Host records can include strings and an array result can have `element: 'string'`. Use `compileDisplay` for plain text or numbers. Keep `compile` for numeric contexts. Use `InputArray` and `InputRecord` for numeric-leaf snapshots. The input wire format is unchanged.
+- **TypeScript migration.** Handle `{kind: 'string', value: string}` alongside numbers and errors in `evaluate` and `session.get`. Host records can include strings and an array result can have `element: 'string'`. Use `compileDisplay` for plain text or numbers. Keep `compile` for numeric contexts. Use `InputArray` and `InputRecord` for structured inputs.
 
 - Structured inputs (#578, #590) support nested records and homogeneous arrays with per-level size constraints. Declared fixed lengths and provable comparisons against bounds can participate in constant assertions. Existing unannotated empty inputs remain numeric arrays.
 - Hosts upgrading from 0.35.0 should handle recursive values in `InputValue` (number, HostArray or InputRecord). Use `allInputValues()` for complete snapshots. `inputValues()` only captures numbers. Validate the complete replacement, including the combined slot limit, before saving. Keep the Calc, renderer and runtime packages together.

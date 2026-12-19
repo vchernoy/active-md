@@ -6,7 +6,7 @@ export const MAX_SNAPSHOT_BYTES = 500_000;
 const MAX_DEPTH = 200;
 const MAX_NODES = 100_000;
 
-type WireValue = number | WireValue[] | { t: 'rec'; fields: Record<string, WireValue> };
+type WireValue = number | { t: 'str'; value: string } | WireValue[] | { t: 'rec'; fields: Record<string, WireValue> };
 type Envelope = { v: 2; values: [string, WireValue][] };
 
 // Input is either an accepted Calc snapshot or bounded JSON. Host schemas and
@@ -16,6 +16,9 @@ function visitor(encode: boolean) {
   function visit(value: unknown, depth = 0): unknown {
     if (depth > MAX_DEPTH || --remaining < 0) throw new RangeError('Snapshot limit exceeded');
     if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (encode && typeof value === 'string') return { t: 'str', value };
+    if (!encode && value && typeof value === 'object' && 't' in value && value.t === 'str' &&
+        'value' in value && typeof value.value === 'string') return value.value;
     if (!value || typeof value !== 'object') throw new TypeError('Invalid value');
     if (Array.isArray(value)) return value.map(item => visit(item, depth + 1));
     const fields = encode ? value : ('t' in value && value.t === 'rec' && 'fields' in value ? value.fields : undefined);

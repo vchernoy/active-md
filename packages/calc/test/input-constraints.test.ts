@@ -57,7 +57,7 @@ it.each([
   ['input pts = [] in array of 2..1', '2', /empty/],
   ['input pts = [] in array of {x: number, x: 0..1}', 'x: 0', /duplicate/],
   ['input pts = [] in array of {if: number}', 'if', /reserved/],
-  ['input pts = [] in array of string', 'string', /expected/],
+  ['input pts = [] in array of date', 'date', /expected/],
 ] as const)('points at the offending constraint or default in %s', (source, token, message) => {
   const p = program(source + '\nafter = 3');
   const d = p.diagnostics.find(d => d.severity === 'error');

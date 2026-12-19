@@ -2250,9 +2250,26 @@ Double-quoted strings are immutable computed values. The type checker keeps
 strings distinct from numbers through branches, record fields, homogeneous
 arrays and polymorphic calls. Compare by exact decoded equality. Numeric
 positions including action guards, chart coordinates and table sort keys
-reject text. Keep input leaves numeric. Use `compileDisplay` at text sinks
+reject text. Use `compileDisplay` at text sinks
 and `compile` in numeric ones. Generated table columns can opt into text
 through `displayColumns`. See [S1](CALC-STRINGS.md) for limits and examples.
+
+## String and record inputs (#596, unreleased)
+
+A domain is a finite array of constants checked at analysis time. It constrains
+a scalar or a whole record. On flat arrays of strings or numbers it constrains
+each member, preserving repetitions and order. Named constants and inline
+literals have the same decoded equality rules. Require a matching shape and
+unique choices, up to 256, including the default for scalar and record inputs.
+The compiler infers the underlying value type. Assignments in an action
+still target declared inputs only. Validate every replacement before committing.
+
+`string[N]` and `string[min..max]` count Unicode scalar values. Each leaf is
+limited to 4096 UTF-8 bytes and each structured replacement to 256 KiB of text.
+`program.textInputs` lists scalar text inputs. Numeric-only hosts should check
+`structuredInputsRead`. The Playground encodes string leaves in the existing
+v2 envelope as `{t:"str",value:…}`. They are included when a reader chooses
+to share values. Avoid including private text. See [S2](CALC-STRINGS.md).
 
 ## Further design work
 

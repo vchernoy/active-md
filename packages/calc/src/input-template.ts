@@ -7,11 +7,12 @@ import { MAX_ARRAY_INPUT_LENGTH, type ArrayCell, type ArrayType, type Diagnostic
  * leaves are simplified in document scope. Only after validation do we reconstruct
  * and freeze the value. A field below an array index never becomes a document name.
  */
-type Builder = (numbers: readonly number[]) => unknown;
+type Builder = (numbers: readonly (number | string)[]) => unknown;
 export type InputTemplate = {
   type: Shape | ArrayType;
   leaves: [string, Expr][];
   spans: Map<string, Span>;
+  text: Set<number>;
   numeric: Map<string, { index: number; range?: Range }>;
   arrays: Map<string, { type: ArrayType; cell: ArrayCell }>;
   nested: Map<string, Shape>;
@@ -37,16 +38,17 @@ export function inputTemplate(name: string, result: Extract<Resolved, { t: 'arra
   const inferred = result.t === 'array' ? arrayType(result) : result.shape;
   const declared = constraint && constraintType(constraint);
   const mismatch = declared === undefined ? undefined
-    : declared === 'number' ? 'expected a number'
+    : declared === 'string' ? 'expected a string' : declared === 'number' ? 'expected a number'
     : isArrayType(inferred) ? (isArrayType(declared) ? sameArray(inferred, declared) : 'expected a record')
     : isArrayType(declared) ? 'expected an array' : sameShape(inferred, declared);
   const span = result.t === 'array' ? result.expr.span : result.span;
-  if (mismatch !== undefined || declared === 'number') {
+  if (mismatch !== undefined || declared === 'number' || declared === 'string') {
     problems.push({ severity: 'error', span, message: `the default for "${name}" does not match its constraint: ${mismatch}` });
     return;
   }
 
   const leaves: InputTemplate['leaves'] = [], spans = new Map<string, Span>();
+  const text = new Set<number>();
   const numeric: InputTemplate['numeric'] = new Map(), arrays: InputTemplate['arrays'] = new Map();
   const nested = new Map<string, Shape>();
   const invalid = (at: Span, path: string, why: string): Builder => {
@@ -58,8 +60,8 @@ export function inputTemplate(name: string, result: Extract<Resolved, { t: 'arra
   const projected = result.t === 'record' ? new Map(fieldsOf(name, result).map(([path, e]) => [path, e])) : undefined;
   const walk = (path: string, expr: Expr, field: FieldType, named: boolean, c?: InputConstraint): Builder => {
     spans.set(path, expr.span);
-    if (field === 'string' || field === 'strings') return invalid(expr.span, path, 'cannot contain strings in an input');
-    if (field === 'number') {
+    if (field === 'number' || field === 'string') {
+      if (field === 'string') text.add(leaves.length);
       const index = leaves.length;
       leaves.push([path, expr]);
       if (named) numeric.set(path, { index, ...(c?.kind === 'number' && c.range ? { range: c.range } : {}) });
@@ -69,7 +71,7 @@ export function inputTemplate(name: string, result: Extract<Resolved, { t: 'arra
       if (expr.kind !== 'array') return invalid(expr.span, path, 'must be an array literal of constants');
       if (expr.items.length > MAX_ARRAY_INPUT_LENGTH) return invalid(expr.span, path, `can have at most ${MAX_ARRAY_INPUT_LENGTH} members`);
       if (named) arrays.set(path, { type: field, cell: {} });
-      const element = isRows(field) ? field.rows : isArrays(field) ? field.of : 'number';
+      const element = isRows(field) ? field.rows : isArrays(field) ? field.of : field === 'strings' ? 'string' : 'number';
       const items = expr.items.map((item, i) => walk(`${path}[${i}]`, item, element, false));
       return numbers => items.map(make => make(numbers));
     }
@@ -85,5 +87,5 @@ export function inputTemplate(name: string, result: Extract<Resolved, { t: 'arra
   };
   const type = declared ?? closeEmpty(inferred) as Shape | ArrayType;
   const build = walk(name, result.t === 'array' ? result.expr : toExpr(result), type, true, constraint);
-  return { type, leaves, spans, numeric, arrays, nested, build, definitionCount: numeric.size + (isArrayType(type) ? 0 : arrays.size) };
+  return { type, text, leaves, spans, numeric, arrays, nested, build, definitionCount: numeric.size + (isArrayType(type) ? 0 : arrays.size) };
 }

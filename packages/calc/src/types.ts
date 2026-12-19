@@ -145,13 +145,20 @@ export type Range = { min: number; max: number };
 /** The most values a finite input domain (#566) can list. */
 export const MAX_DOMAIN_VALUES = 256;
 
+export type TextInput = {
+  kind: 'input'; name: string; record?: string; default: string; text: true;
+  range?: never; domain?: never; choices?: readonly string[]; constraint?: InputConstraint;
+  span: Span; deps: ReadonlySet<string>;
+};
+
 /**
  * `domain` (#566): `input h = 10 in [10, 15, 20]` lists the only values the input can take, unique
  * numbers in written order. `range` is then the domain's smallest and largest value, so analyses
  * that read ranges (simplification, lengths) see its hull.
  */
 export type Definition =
-  | { kind: 'input'; name: string; record?: string; default: number; range?: Range; domain?: readonly number[]; span: Span; deps: ReadonlySet<string> }
+  | TextInput
+  | { kind: 'input'; name: string; record?: string; text?: never; default: number; range?: Range; domain?: readonly number[]; span: Span; deps: ReadonlySet<string> }
   | { kind: 'value'; string?: true; name: string; expr: Expr; span: Span; deps: ReadonlySet<string> };
 
 /**
@@ -159,7 +166,7 @@ export type Definition =
  * Only numeric arrays can use an option-selection normalizer.
  */
 export type ArrayInput = {
-  name: string; default: InputArray; type?: ArrayType; constraint?: InputConstraint;
+  name: string; default: InputArray; choices?: readonly string[]; type?: ArrayType; constraint?: InputConstraint;
   range?: Range; domain?: readonly number[]; span: Span; normalize?: ArrayNormalizer;
 };
 
@@ -170,11 +177,11 @@ export type ArrayInput = {
  */
 export type ArrayNormalizer = (items: number[]) => { index: number; message: string } | undefined;
 
-/** Record input defaults have a fixed shape with finite numeric leaves (#578). */
-export type InputArray = readonly number[] | readonly InputRecord[] | readonly InputArray[];
-export type InputRecord = { readonly [field: string]: number | InputRecord | InputArray };
-export type RecordInput = { name: string; default: InputRecord; shape: Shape; constraint?: InputConstraint; span: Span };
-export type InputValue = number | InputArray | InputRecord;
+/** Record input defaults have a fixed shape with finite numeric or string leaves (#578). */
+export type InputArray = HostArray;
+export type InputRecord = HostRecord;
+export type RecordInput = { name: string; default: InputRecord; choices?: readonly InputRecord[]; shape: Shape; constraint?: InputConstraint; span: Span };
+export type InputValue = string | number | InputArray | InputRecord;
 
 /** The most members an array input's value can have (#86). */
 export const MAX_ARRAY_INPUT_LENGTH = 256;
@@ -192,7 +199,8 @@ export type Program = {
   source?: Program;
   /** Valid definitions, in document order (which is also a valid evaluation order). */
   definitions: readonly Definition[];
-  inputs: readonly Extract<Definition, { kind: 'input' }>[];
+  inputs: readonly Extract<Definition, { kind: 'input'; default: number }>[];
+  textInputs?: readonly TextInput[];
   /**
    * Record-valued names (#298), including nested ones (`q.state`), with their shapes. A record is
    * not a definition: each numeric field is one, named with dots (`q.state.balance`).

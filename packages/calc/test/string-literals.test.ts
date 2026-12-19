@@ -29,8 +29,8 @@ it('bounds decoded UTF-8 bytes', () => {
 });
 
 it.each(['"abc"', '["A", "B"]', '{s: "A"}', '[{a: ["B"]}]', '[[{a: "B"}]]'])(
-  'rejects string input defaults recursively %s', value => {
-    expect(doc('input data = ' + value).diagnostics.some(d => d.severity === 'error')).toBe(true);
+  'accepts string input defaults recursively %s', value => {
+    expect(doc('input data = ' + value).diagnostics.some(d => d.severity === 'error')).toBe(false);
   });
 
 it('requires explicit text display and supports generic functions on nested fields', () => {

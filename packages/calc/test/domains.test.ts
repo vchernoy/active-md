@@ -63,8 +63,8 @@ describe('finite input domains: declaration', () => {
     expect(errors('input h = 1 in [1, later]\nlater = 2')[0]!.message).toBe('"later" is used before it is defined (line 2)');
   });
 
-  it('rejects a domain on a record input', () => {
-    expect(errors('input r = {a: 1} in [1]')).toEqual([{ message: 'a domain cannot constrain a record input', line: 1, column: 21 }]);
+  it('rejects a numeric domain on a record input', () => {
+    expect(errors('input r = {a: 1} in [1]')).toEqual([{ message: 'a domain cannot constrain a record input unless it lists records of the same shape', line: 1, column: 21 }]);
   });
 
   it('keeps an input that fails to declare a domain an error for its readers', () => {

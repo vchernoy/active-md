@@ -151,6 +151,7 @@ describe('structured snapshots (#559)', () => {
 
   it('preserves scalar compatibility, order, repeats, empty selections and deeply nested records', async () => {
     const inputs = new Map<string, import('@vchernoy/calc').InputValue>([
+      ['ticker', 'SPY'], ['texts', ['😀', 'Привет', '']], ['record', {t:'str', value:'VOO'}],
       ['flag', 0], ['lots', [3, 1, 3]], ['extras', []], ['точка', { t: 7, pos: { y: Number.MIN_VALUE } }],
     ]);
     const hash = await encodeDocument('# Doc', inputs);

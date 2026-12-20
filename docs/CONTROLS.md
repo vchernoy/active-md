@@ -30,6 +30,13 @@ assert len(lots) <= 10
 
 Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Sort keys stay numeric. String inputs can be changed with buttons. For example, declare `SPY = "SPY"` and `input fund = "VOO" in ["VOO", SPY]` on separate lines, then use `::button[SPY]{apply="{fund: SPY}"}`. In 0.36.0, use `::edit[Name]{input=name}` with `input name = "Ada" in string[1..40]`. Up to 64 single-line text edits. Omit numeric attributes and use radio or select for finite domains. String `::option[Fund]{value=VOO}` means literal text, including on list boxes and array checkbox groups. Quote spaces or empty values. CR, LF and NUL are excluded. See `examples/string-controls.md`. See [Calc strings](CALC-STRINGS.md).
 
+For a bounded text field, give the reader a hint before typing. For example,
+`::edit[Fund ticker]{input=code help="Enter 1 to 5 characters"}` matches
+`input code = "VOO" in string[1..5]`. ActiveMD counts Unicode scalar values.
+HTML `maxlength` counts UTF-16 code units, so the editor omits it. A rejected
+draft keeps the previous results and reports the limit using the field label.
+The 4096-byte UTF-8 limit also applies.
+
 ## Notation
 
 | Kind | Meaning |

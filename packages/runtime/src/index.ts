@@ -544,6 +544,8 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
           syncPeers(name);
           return false;
         }
+        if (textNames.has(name) && input.type === 'text' && problem !== input.dataset.activeMessage)
+          problem = textEditFeedback(input, name, problem);
         input.setCustomValidity(problem);
         input.setAttribute('aria-invalid', 'true');
         input.title = problem;
@@ -745,6 +747,22 @@ function watchScrollers(doc: HTMLElement): () => void {
     titles.disconnect();
     for (const el of scrollers) clear(el);
   };
+}
+
+/** Translate only a direct text constraint diagnostic. An action can instead fail on another field. */
+function textEditFeedback(input: HTMLElement, name: string, problem: string): string {
+  const prefix = `"${name}" `;
+  if (!problem.startsWith(prefix)) return problem;
+  const reason = problem.slice(prefix.length);
+  const size = /^has string length \d+, expected (\d+)\.\.(\d+)$/.exec(reason);
+  const label = input.getAttribute('aria-label') || name;
+  if (size) {
+    const [, min, max] = size;
+    const count = min === max ? min : min === '0' ? `up to ${max}` : `${min} to ${max}`;
+    return `${label} needs ${count} ${max === '1' ? 'character' : 'characters'}`;
+  }
+  return reason === 'takes a valid string of up to 4096 UTF-8 bytes'
+    ? `${label} needs valid text of up to 4096 UTF-8 bytes` : problem;
 }
 
 /** A control may narrow the input's range (min/max attributes); the session only knows the model's range. */

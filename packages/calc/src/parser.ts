@@ -6,7 +6,7 @@ import { checkIndexes, checkLengths } from './lengths.js';
 import { Budget, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
@@ -337,6 +337,22 @@ class ExprParser {
       }
     }
     const close = this.expectOp(')');
+    let authored: { name: string; hidden: number } | undefined;
+    if (qualifier) {
+      const instance = this.calculators?.get(qualifier);
+      const helper = instance?.helpers?.get(fn.slice(qualifier.length + 1));
+      if (instance && helper) {
+        if (args.length !== helper.arity) throw new ParseError(`${fn} takes ${helper.arity} arguments, got ${args.length}`, start);
+        const captures = helper.inputs.map((input): Expr => {
+          const name = instance.defaults.get(input);
+          if (typeof name !== 'string') throw new ParseError(`${fn} requires a binding for "${input}"`, start);
+          return { kind: 'ref', name, span: start };
+        });
+        authored = { name: fn, hidden: captures.length };
+        fn = helper.fn;
+        args = [...captures, ...args];
+      }
+    }
     // Named overrides become ordinary positional arguments before type inference.
     const calculator = this.calculators?.get(fn);
     if (calculator) {
@@ -361,7 +377,7 @@ class ExprParser {
     }
     if (RESERVED.has(fn)) throw new ParseError(`"${fn}" is a reserved word`, start);
     const span = join(start, close.span);
-    return this.node({ kind: 'call', fn, args, span, ...(qualifier ? { qualifier } : {}), ...(this.firstLine !== undefined ? { site: this.firstLine + span.line - 1 } : {}) }, ...args);
+    return this.node({ kind: 'call', fn, args, span, ...(authored ? { authored } : {}), ...(qualifier ? { qualifier } : {}), ...(this.firstLine !== undefined ? { site: this.firstLine + span.line - 1 } : {}) }, ...args);
   }
   isOp(t: Token, value: string): boolean { return t.t === 'op' && t.value === value; }
   private isWord(t: Token, value: string): boolean { return t.t === 'name' && t.value === value; }
@@ -777,7 +793,7 @@ function bindModule(p: ExprParser, name: string, nameSpan: Span, start: Span, ca
     const expr: Expr = { kind: 'call', fn: source.target, args: calculatorArgs(defaults, new Map(), nameSpan), span };
     out.push({ kind: 'value', name, nameSpan, expr, span });
   }
-  calculators.set(name, { target: source.target, defaults });
+  calculators.set(name, { ...source, defaults });
   return out;
 }
 
@@ -888,15 +904,88 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   };
   const out: Raw[] = [];
   const locals: LocalDefinition[] = [];
+  const lift = defaults.size > 0 && [...members.values()].some(d => d.kind === 'function');
+  const helpers = new Map<string, CalculatorHelper>();
   const params: string[] = [];
   const paramSpans: Span[] = [];
-  for (const d of members.values()) {
+  if (lift) {
+    // Preserve the value graph as block locals. A helper sees only the earlier
+    // locals it reads, with transitive inputs passed as hidden numeric arguments.
+    const lifted = new Map<string, CalculatorHelper>();
+    const dependencies = new Map<string, Set<string>>();
+    const key = (member: string) => `$${member}`;
+    let expanded = 0;
+    for (const d of members.values()) {
+      if (d.kind === 'input') {
+        params.push(key(d.name));
+        paramSpans.push(d.nameSpan);
+        keys.set(d.name, key(d.name));
+        continue;
+      }
+      const used = new Set<string>();
+      const capture = (member: string, span: Span): Expr => {
+        used.add(member);
+        return { kind: 'ref', name: key(member), span };
+      };
+      const lexical: NameRewrite = {
+        ref(e) {
+          if (keys.has(e.name)) return capture(e.name, e.span);
+          if (lifted.has(e.name)) throw new ParseError(functionAsValue(e.name), e.span);
+          return scope.ref(e);
+        },
+        call(e, bound) {
+          const helper = lifted.get(e.fn);
+          if (!helper) {
+            if (keys.has(e.fn)) throw new ParseError(`"${e.fn}" is not a function`, e.span);
+            return scope.call!(e, bound);
+          }
+          if (bound.has(e.fn)) throw new ParseError(`"${e.fn}" is not a function here`, e.span);
+          if (e.args.length !== helper.arity) throw new ParseError(`wrong argument count for "${e.fn}"`, e.span);
+          const args = [...helper.inputs.map(n => capture(n, e.span)), ...e.args];
+          return { ...e, fn: helper.fn, args, authored: { name: e.fn, hidden: helper.inputs.length } };
+        },
+      };
+      if (d.kind === 'value') {
+        const expr = rewriteNames(d.expr, lexical);
+        locals.push({ name: key(d.name), nameSpan: d.nameSpan, span: d.span, expr });
+        dependencies.set(d.name, used);
+        keys.set(d.name, key(d.name));
+        continue;
+      }
+      const problems: Diagnostic[] = [];
+      functionScope(d, problems);
+      if (problems.length) throw new ParseError(problems[0]!.message, problems[0]!.span!);
+      let expr = rewriteNames(d.body, lexical, new Set(d.params));
+      // Set iteration also visits newly added dependencies. No recursive expansion.
+      for (const member of used) for (const dep of dependencies.get(member) ?? []) used.add(dep);
+      const inputs = [...used].filter(n => defaults.has(n));
+      const defs = locals.filter(v => used.has(v.name.slice(1)));
+      for (const v of defs) {
+        expanded += v.span.end - v.span.start + 1;
+        if (expanded > DEFAULT_LIMITS.maxSourceLength) throw new ParseError('module helper dependencies are too large', d.nameSpan);
+      }
+      // Captured definitions were authored outside parameter scope. Keep a
+      // same-named helper parameter from shadowing their imports or built-ins.
+      const renamed = new Map<string, string>();
+      if (defs.length) for (const arg of d.params) {
+        if (imports.has(arg) || arrayFunction(arg)) renamed.set(arg, `@${arg}`);
+      }
+      if (renamed.size) expr = rewriteNames(expr, { ref: e => ({ ...e, name: renamed.get(e.name) ?? e.name }) });
+      const fn = `${name}::${d.name}`;
+      const helper = { fn, inputs, arity: d.params.length };
+      lifted.set(d.name, helper);
+      if (exports.has(d.name)) helpers.set(d.name, helper);
+      out.push({ kind: 'function', name: fn, nameSpan: d.nameSpan, span: d.span,
+        params: [...inputs.map(key), ...d.params.map(p => renamed.get(p) ?? p)], numericParams: inputs.length,
+        paramSpans: [...inputs.map(input => members.get(input)!.nameSpan), ...d.paramSpans],
+        body: defs.length ? { kind: 'block', defs, result: expr, span: expr.span } : expr });
+    }
+  } else for (const d of members.values()) {
     const key = defaults.size ? d.name : d.kind === 'function' && exports.has(d.name) ? `${name}.${d.name}` : prefix + d.name;
     if (d.kind === 'input') {
       params.push(key);
       paramSpans.push(d.nameSpan);
     } else if (d.kind === 'function') {
-      if (defaults.size) throw new ParseError('put helper functions in a separate imported library', d.nameSpan);
       out.push({ ...d, name: key, body: rewriteNames(d.body, scope, new Set(d.params)) });
     } else {
       const value = { ...d, name: key, expr: rewriteNames(d.expr, scope) };
@@ -913,11 +1002,12 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   const span = join(start, close);
   if (defaults.size) {
     if (arrayFunction(name)) throw new ParseError('calculator name conflicts with an array built-in', id.span);
+    if (!fields.length) throw new ParseError('a calculator must export at least one data value', close);
     if (fields.length > MAX_FIELDS) throw new ParseError(`at most ${MAX_FIELDS} module outputs`, close);
     const result: Expr = { kind: 'record', fields, span };
     const body: Expr = { kind: 'block', defs: locals, result, span };
-    out.push({ kind: 'function', name, nameSpan: id.span, params, paramSpans, body, span, numericParams: params.length, memberCount: members.size });
-    calculators.set(name, { target: name, defaults });
+    out.push({ kind: 'function', name, nameSpan: id.span, params, paramSpans, body, span, numericParams: params.length, memberCount: defaults.size + locals.length });
+    calculators.set(name, { target: name, defaults, helpers });
   } else if (fields.length) out.push({ kind: 'value', name, nameSpan: id.span, span, expr: { kind: 'record', fields, span } });
   modules.add(name);
   declared.add(name);
@@ -2023,7 +2113,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     collectRefs(r.kind === 'function' ? r.body : r.expr, refs, problems, { warnings, locals, calls, ...localContext(r.name), ...(scope ? { scope } : {}) });
     if (r.kind === 'function') {
       r.params.forEach((param, i) => {
-        if (!scope!.used.has(param) && scope!.names.get(param) === r.paramSpans[i])
+        if (!param.startsWith('$') && !scope!.used.has(param) && scope!.names.get(param) === r.paramSpans[i])
           warnings.push({ severity: 'warning', span: r.paramSpans[i]!, message: `the parameter "${param}" is not used by ${r.name}` });
       });
     }
@@ -2168,7 +2258,7 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
 /** Rewrite free names before resolution, respecting parameters, locals and loop variables. */
 type NameRewrite = {
   ref(e: Extract<Expr, { kind: 'ref' }>): Expr;
-  call?(e: Extract<Expr, { kind: 'call' }>, bound: ReadonlySet<string>): string;
+  call?(e: Extract<Expr, { kind: 'call' }>, bound: ReadonlySet<string>): string | Extract<Expr, { kind: 'call' }>;
 };
 function rewriteNames(e: Expr, scope: NameRewrite, bound: ReadonlySet<string> = new Set()): Expr {
   const sub = (x: Expr): Expr => rewriteNames(x, scope, bound);
@@ -2179,7 +2269,11 @@ function rewriteNames(e: Expr, scope: NameRewrite, bound: ReadonlySet<string> = 
     case 'ref': return bound.has(e.name) ? e : scope.ref(e);
     case 'neg':
     case 'not': return { ...e, arg: sub(e.arg) };
-    case 'call': return { ...e, fn: scope.call?.(e, bound) ?? e.fn, args: e.args.map(sub) };
+    case 'call': {
+      const call = { ...e, args: e.args.map(sub) };
+      const target = scope.call?.(call, bound) ?? e.fn;
+      return typeof target === 'string' ? { ...call, fn: target } : target;
+    }
     case 'if': return { ...e, args: e.args.map(sub) };
     case 'bin': return { ...e, left: sub(e.left), right: sub(e.right) };
     case 'record': return { ...e, fields: e.fields.map(f => ({ ...f, expr: sub(f.expr) })) };

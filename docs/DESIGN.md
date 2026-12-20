@@ -209,7 +209,7 @@ This first version accepts up to 64 numeric inputs with signed literal defaults.
 Call with no arguments or one record literal. Unknown or duplicate fields, incompatible
 types, ranges and domains are rejected. Inputs can be exported explicitly. Use
 `investment().total` to select a default result. A module with inputs can import
-earlier libraries and calculators. Put helper functions in an imported library.
+earlier libraries and calculators.
 Nested modules, assertions inside modules and
 external registries remain future work.
 
@@ -231,6 +231,35 @@ Each override lasts one call. Bindings add no editable state. Only fully bound
 instances expose output fields directly in this version. An instance belongs to its
 document and cannot be imported into a library. Instance bindings may build on
 earlier instances. Bind each input to a numeric expression, with no duplicate fields.
+
+#### Functions that read module inputs (#611, unreleased)
+
+```calc
+module savings {
+  input principal = 1000
+  input rate = 5
+  factor = 1 + rate / 100
+  fn project(amount) amount * factor
+  total = project(principal)
+  export {total, project}
+}
+input currentRate = 6
+module plan = savings with {rate: currentRate}
+quote = plan.project(2000)
+alternate = plan({rate: 4}).total
+```
+
+Here `quote` starts at 2120. The function reads only `rate` through `factor`, so
+binding `principal` is optional for this function. Every input referenced directly
+or through earlier values and functions must be bound for a qualified function call.
+Dependencies are determined statically across all branches. The override in
+`alternate` is local to that call. Its result starts at 1040.
+
+The compiler passes captured inputs as extra arguments to private functions.
+Calls share the normal computation budget and may recompute intermediate values.
+An input module must export at least one data value. A calculator call returns only
+data. Functions remain available through the static namespace, never on the record
+returned by the call.
 
 ### 4.2 Definitions and inputs
 

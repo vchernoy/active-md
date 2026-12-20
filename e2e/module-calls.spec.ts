@@ -10,6 +10,9 @@ test('module calls in Calc and ActiveMD compare a reader scenario with fixed def
     await page.locator('#source').fill([
       '```calc', 'module order { input units = 2; input price = 10; cost = units * price; export {cost} }', '```', '',
       '```calc', 'input units = 3', 'basket = order({units: units})', '```', '',
+      '```calc', 'module stock { input n = 1; input price = 2; fn cost(k) k * price; value = cost(n); export {value, cost} }',
+      'module estimate = stock with {price: units}', '```', '',
+      'Quote = :value[estimate.cost(4)]', '',
       '::edit[Units]{input=units}', '',
       'Base = :value[order().cost]', '',
       'Current = :value[basket.cost]', '',
@@ -18,9 +21,11 @@ test('module calls in Calc and ActiveMD compare a reader scenario with fixed def
     await page.locator('#mode-view').click();
     const line = (text: string) => page.getByText(text, { exact: true });
     await expect(line('Base = 20')).toBeVisible();
+    await expect(line('Quote = 12')).toBeVisible();
     await expect(line('Current = 30')).toBeVisible();
     await expect(line('Discount = 24')).toBeVisible();
     await page.getByRole('spinbutton', { name: 'Units' }).fill('5');
+    await expect(line('Quote = 20')).toBeVisible();
     await expect(line('Current = 50')).toBeVisible();
     await expect(line('Discount = 40')).toBeVisible();
     await expect(line('Base = 20')).toBeVisible();

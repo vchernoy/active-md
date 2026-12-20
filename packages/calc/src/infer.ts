@@ -334,7 +334,7 @@ const columnHint = (fn: string, at: Expr, of: Extract<T, { k: 'rec' }>): string 
  * Check a call to a function with a known signature, given its arguments' resolver types. Returns
  * the call's result type and one message per argument that doesn't fit, at that argument.
  */
-export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { result: Type; problems: { index?: number; message: string }[] } {
+export function checkCall(fn: string, sig: Signature, args: readonly Type[], hidden = 0): { result: Type; problems: { index?: number; message: string }[] } {
   const store = new Store();
   const inst = instantiate(store, sig);
   const { params, result } = inst;
@@ -345,7 +345,7 @@ export function checkCall(fn: string, sig: Signature, args: readonly Type[]): { 
       const arg = args[i]!;
       // `[]` (#507): an array whose element type is still open.
       const why = unify(store, p, arg === 'empty' ? { k: 'arr', of: store.fresh() } : fromType(store, arg));
-      if (why) problems.push({ index: i, message: `argument ${i + 1} of ${fn} ${why}` });
+      if (why) problems.push({ index: i, message: `argument ${i + 1 - hidden} of ${fn} ${why}` });
     });
     if (!problems.length) problems.push(...callConstraints(store, fn, sig, inst));
     return { result: problems.length ? 'unknown' : toType(store, result), problems };
@@ -571,7 +571,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         const inst = instantiate(store, sig);
         inst.params.forEach((p, i) => {
           const why = unify(store, p, walked[i]!.t);
-          if (why) fail(e.args[i]!.span, `argument ${i + 1} of ${e.fn} ${why}`);
+          if (why) fail(e.args[i]!.span, `argument ${i + 1 - (e.authored?.hidden ?? 0)} of ${e.authored?.name ?? e.fn} ${why}`);
         });
         calls.push({ fn: e.fn, sig, inst, span: e.span, args: e.args });
         for (const id of sig.numbers ?? []) { const v = inst.vars.get(id); if (v) minMax.push({ t: v, at: e, fn: e.fn, call: true }); }

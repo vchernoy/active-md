@@ -694,7 +694,7 @@ function resolve(e: Expr, cx: Context): Resolved {
       // A function with an error, or a wrong number of arguments: other checks report it.
       if (!sig || sig.params.length !== args.length) return { t: 'unknown', expr };
       // `[]` fits an array of any element type, so it is checked as one (#507).
-      const { result, problems } = checkCall(e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t === 'array' ? arrayType(a) : a.t)));
+      const { result, problems } = checkCall(e.authored?.name ?? e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t === 'array' ? arrayType(a) : a.t)), e.authored?.hidden);
       for (const p of problems) cx.problems.push({ severity: 'error', span: p.index === undefined ? e.span : e.args[p.index]!.span, message: p.message });
       if (problems.length) return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       // A result's fields are counted only where they become names (`tooManyFields`): reading one stays cheap.

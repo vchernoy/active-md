@@ -766,17 +766,26 @@ function patternNames(tokens: Token[]): { value: string; span: Span }[] {
 }
 
 /** Defaults are data, never computations or references to the caller. A literal
- * must determine its entire type, including array element types at every level. */
-function checkModuleLiteral(e: Expr): void {
+ * or its declared shape must determine every array element type. */
+function checkModuleLiteral(e: Expr, shape?: InputConstraint): void {
+  if (shape) {
+    const kind = e.kind === 'str' ? 'string' : e.kind === 'num' || (e.kind === 'neg' && e.arg.kind === 'num') ? 'number' : e.kind;
+    if (shape.kind !== kind) throw new ParseError(`module default must match the declared ${shape.kind} shape`, e.span);
+  }
   if (e.kind === 'str' || e.kind === 'num' || (e.kind === 'neg' && e.arg.kind === 'num')) return;
   if (e.kind === 'array') {
-    if (!e.items.length) throw new ParseError('an empty module default needs an element type', e.span);
+    if (!e.items.length && !shape) throw new ParseError('an empty module default needs an element type', e.span);
     if (e.items.length > MAX_ARRAY_LENGTH) throw new ParseError(`a module default array can have at most ${MAX_ARRAY_LENGTH} elements`, e.span);
-    for (const item of e.items) checkModuleLiteral(item);
+    for (const item of e.items) checkModuleLiteral(item, shape?.kind === 'array' ? shape.element : undefined);
     return;
   }
   if (e.kind === 'record') {
-    for (const field of e.fields) checkModuleLiteral(field.expr);
+    const fields = shape?.kind === 'record' ? shape.fields : undefined;
+    if (fields && e.fields.length !== fields.size) throw new ParseError('module default must have exactly the declared fields', e.span);
+    for (const field of e.fields) {
+      if (fields && !fields.has(field.name)) throw new ParseError(`unexpected field "${field.name}" in module default`, field.nameSpan);
+      checkModuleLiteral(field.expr, fields?.get(field.name));
+    }
     return;
   }
   throw new ParseError('module inputs require literal data', e.span);
@@ -885,23 +894,23 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
       p.expectOp('}');
     } else {
       if (t.t === 'name' && t.value === 'module' && next.t === 'name') throw new ParseError('nested modules are not supported', t.span);
-      const d = parseStatement(p, imports);
+      const d = parseStatement(p, imports, true);
       if (Array.isArray(d) || (d.kind !== 'value' && d.kind !== 'function' && d.kind !== 'input'))
         throw new ParseError('expected a module input, value or function', t.span);
       if (d.kind === 'input') {
         const v = d.default;
         const value = v.kind === 'num' ? v.value : v.kind === 'neg' && v.arg.kind === 'num' ? -v.arg.value : undefined;
-        if (d.range || d.domain || d.constraint)
-          throw new ParseError('module inputs do not yet support constraints', d.default.span);
+        if (d.range || d.domain)
+          throw new ParseError('module inputs do not yet support ranges or domains', d.default.span);
         if (defaults.size >= MAX_FIELDS) throw new ParseError(`at most ${MAX_FIELDS} module inputs`, d.nameSpan);
-        checkModuleLiteral(v);
+        checkModuleLiteral(v, d.constraint);
         if (value !== undefined) defaults.set(d.name, value);
         else {
           // Resolve this value once in document scope. Repeated calls share it
           // even for large nested arrays. The key cannot be authored in Calc.
           const key = `${name}::default::${d.name}`;
           literals.push({ kind: 'value', name: key, nameSpan: d.nameSpan, expr: v, span: d.span });
-          defaults.set(d.name, { key });
+          defaults.set(d.name, d.constraint ? { key, declared: constraintType(d.constraint) } : { key });
         }
       }
       if (members.has(d.name) || imports.has(d.name)) throw new ParseError(`duplicate module member "${d.name}"`, d.nameSpan);
@@ -1046,7 +1055,7 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   return out;
 }
 
-function parseStatement(p: ExprParser, declared: ReadonlySet<string>): Raw | Raw[] {
+function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule = false): Raw | Raw[] {
   if (p.atPattern()) return parseDestructuring(p);
   const first = p.next();
   const start = first.span;
@@ -1067,9 +1076,8 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>): Raw | Raw
       p.continueLine();
       const token = p.peek();
       // Preserve domains and range expressions referencing a prior binding named string.
-      if (token.t === 'name' && token.value === 'string' && !declared.has('string'))
-        constraint = parseConstraint(p, ParseError);
-      else if (startsConstraint(p, def.kind === 'record')) constraint = parseConstraint(p, ParseError);
+      const scalarShape = token.t === 'name' && (token.value === 'string' || (inModule && token.value === 'number')) && !declared.has(token.value);
+      if (scalarShape || startsConstraint(p, def.kind === 'record')) constraint = parseConstraint(p, ParseError, inModule);
       else {
         const min = p.expr();
         p.continueIf(t => t.t === 'op' && t.value === '..');
@@ -1496,7 +1504,7 @@ function arrayTypeOf(program: Program, name: string): Type | undefined {
 function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untyped: Set<string>): Raw[] {
   const types = new Map<string, Type>();
   const doc: DocTypes = name => types.get(name);
-  const literalType = (v: CalculatorLiteral): Type => typeof v === 'number' ? 'number' : doc(v.key) ?? 'unknown';
+  const literalType = (v: CalculatorLiteral): Type => typeof v === 'number' ? 'number' : v.declared ?? doc(v.key) ?? 'unknown';
   // Each array's uses share its cell, which the names pass fills with its checked expression.
   const cells = new Map<string, ArrayCell>();
   const arrays = (name: string): ArrayCell | undefined => cells.get(name);
@@ -1839,7 +1847,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       }
       names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
       // Nothing can be added to an array later (single assignment), so `xs = []` stays empty (#388).
-      if (r.expr.kind === 'array' && !r.expr.items.length && !r.record)
+      // Private module defaults and bindings can be replaced by a call override.
+      if (r.expr.kind === 'array' && !r.expr.items.length && !r.record && !r.name.includes('::'))
         diagnostics.push({ severity: 'warning', name: r.name, span: r.span, message: `"${r.name}" is always an empty array; [] is useful as a branch, such as if c then xs else []` });
       if (problems.length) { for (const d of problems) diagnostics.push({ ...d, name: r.name }); broken.set(r.name, { ...problems[0]!, name: r.name }); }
       else {

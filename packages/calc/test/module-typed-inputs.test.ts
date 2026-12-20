@@ -116,3 +116,92 @@ it('checks each default array length at analysis, including nested arrays', () =
   expect(error?.message).toContain('10000');
   expect(error?.span).toMatchObject({ block: 'page', line: 1, column: 39 });
 });
+
+const emptyPortfolio = `module book {
+  input lots = [] in array of { ticker: string, units: number }
+  fn count(symbol) sum(for lot in lots if lot.ticker == symbol then lot.units)
+  total = count("A")
+  export {lots, count, total}
+}`;
+const book = (text: string) => parse([{ id: 'lib', text: emptyPortfolio }, { id: 'test', text }]);
+
+it('infers shapes from declarations for empty defaults, overrides and captured bindings', () => {
+  const p = book(`input rows = [] in array[..10] of {units: number, ticker: string}
+    module mine = book with {lots: rows}
+    original = book().total
+    fixed = book({lots: [{units: 3, ticker: "A"}]}).total
+    reset = mine({lots: []}).total
+    total = mine.count("A")`);
+  expect(p.diagnostics).toEqual([]);
+  const s = createSession(p);
+  expect(s.get('original')).toEqual(number(0));
+  expect(s.get('fixed')).toEqual(number(3));
+  expect(s.get('total')).toEqual(number(0));
+  expect(s.set('rows', [{ticker: 'A', units: 9}])).toBeUndefined();
+  expect(s.get('total')).toEqual(number(9));
+  expect(s.get('reset')).toEqual(number(0));
+  expect([...s.allInputValues().keys()]).toEqual(['rows']);
+});
+
+it('accepts an empty nested default with a complete shape and a computed override', () => {
+  const p = book(`module nested {
+    input plan = {prices: [[]], names: []} in {names: array of string, prices: array of array of number}
+    labels = plan.names
+    total = sum(for row in plan.prices do sum(row))
+    export {labels, total}
+  }
+  base = nested()
+  args = {plan: {prices: [[2, 4]], names: ["A"]}}
+  other = nested(args)
+  names = base.labels`);
+  expect(p.diagnostics).toEqual([]);
+  const s = createSession(p);
+  expect(s.get('base.total')).toEqual(number(0));
+  expect(s.get('other.total')).toEqual(number(6));
+  expect(s.get('names')).toEqual({kind: 'array', element: 'string', items: []});
+});
+
+it.each([
+  'module invalid = book with {lots: [1]}',
+  'v = book({lots: [{units: "3", ticker: "A"}]})',
+  'v = book({lots: [{units: 2}]})',
+  'args = {lots: ["A"]}; v = book(args)',
+])('rejects incompatible values for typed empty defaults (%s)', text => {
+  expect(book(text).diagnostics.find(d => d.severity === 'error')?.span).toMatchObject({ block: 'test', line: 1 });
+});
+
+it.each([
+  '[] in array[0..10] of number',
+  '[] in array of {units: 0..}',
+  '[] in array of string[2]',
+  '[{units: "3"}] in array of {units: number}',
+  '[{units: 3}] in array of {shares: number}',
+  '[{units: 3}] in array of {units: number, ticker: string}',
+  '[] in string',
+  '1 in array of number',
+])('checks declared module shapes at the input line (%s)', initial => {
+  const p = book(`module invalid {
+    input x = ${initial}
+    export {x}
+  }`);
+  expect(p.diagnostics.find(d => d.severity === 'error')?.span).toMatchObject({ block: 'test', line: 2 });
+});
+
+it('accepts scalar module shapes and preserves document domains named number', () => {
+  const p = book(`module line {
+    input amount = -1 in number
+    input tag = "A" in string
+    export {amount, tag}
+  }
+  number = [1, 2]
+  input choice = 1 in number
+  initial = line().amount
+  other = line({amount: choice}).amount`);
+  expect(p.diagnostics).toEqual([]);
+  const s = createSession(p);
+  expect(s.get('initial')).toEqual(number(-1));
+  expect(s.get('other')).toEqual(number(1));
+  expect(s.set('choice', 3)).toBeDefined();
+  const bad = book('module invalid {input x = "A" in number; export {x}}');
+  expect(bad.diagnostics.find(d => d.severity === 'error')?.span).toMatchObject({block: 'test', line: 1});
+});

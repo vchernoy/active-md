@@ -66,7 +66,7 @@ articles or languages. Every document gets its own program and session.
   Preparation checks syntax and types. Runtime calculation errors still belong
   to evaluation.
 
-## Rendering a public snapshot in ActiveMD (unreleased)
+## Rendering a public snapshot in ActiveMD (0.37.0)
 
 Use the successful `modules` value from the example above. Both `renderActive`
 and the `remarkActive` plugin accept this option.

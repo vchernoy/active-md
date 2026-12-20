@@ -73,3 +73,14 @@ it('removes the effect of return order when withdrawals stop', () => {
   edit('withdrawal', '0');
   expect(value('difference')).toBe(0);
 });
+
+it('updates three mortgage terms together and keeps the 20-year override local', () => {
+  const { edit, value } = example('mortgage-modules');
+  const payments = () => ['short', 'medium', 'long'].map(term => value(term + '.payment'));
+  expect(payments()).toEqual([2531.57, 2149.29, 1798.65]);
+  edit('amount', '360000');
+  edit('annualRate', '0');
+  expect(payments()).toEqual([2000, 1500, 1000]);
+  expect(value('extra')).toBe(1000);
+  expect(value('saved')).toBe(0);
+});

@@ -32,6 +32,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Rebalance three assets](asset-allocation.md) | Compare fixed-length allocation presets and apply a cash deposit | 0.36.0 (array length constraints) |
 | [Compare two investment plans](investment-scenarios.md) | Save and restore a baseline record for a compound growth comparison | 0.36.0 (record inputs) |
 | [Loan payment](loan-payment.md) | Amount, rate and term; monthly payment, a pie of loan against interest, the first payment's split and total interest over other terms in a bar chart | 0.20.0 (`fn`) |
+| [A shorter mortgage or a smaller payment?](mortgage-modules.md) | Compare 15, 20 and 30 years with one calculator bound to the same loan amount and rate | 0.37.0 (local Calc modules, #611) |
 | [Loan schedule](loan-schedule.md) | Amount, rate, term and an extra monthly payment; an amortisation table and stacked bars of interest and principal from one `scan` of the years (`rows=`), one row per year until the loan is paid off, so extra payments remove rows | 0.32.0 (`rows=` on charts); 0.29.0 (record-state fold) |
 | [Income tax by bracket](tax-brackets.md) | Filing status and income; each status is a record holding arrays of bracket rates and starts, the four statuses are one array, a table with one row per bracket (`rows=`), the tax, the effective rate and the rate on the next dollar (a `fold` over rows) | 0.31.0 (records holding arrays, #526) |
 | [Loan decision flow](loan-flow.md) | Credit score and income; a flowchart highlights the path the applicant takes | 0.18.2 (`format=int` box) |
@@ -61,7 +62,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [What do I need on the final?](final-exam.md) | Four quiz scores, the final's weight, a target grade and a passing score; the quiz average, best and worst, how many passed, the score needed on the final, also with the lowest quiz dropped, and the quizzes in a bar chart | 0.23.0 (arrays) |
 | [What an appliance costs to run](electricity-cost.md) | An appliance select with a custom power box shown only when needed, hours a day and price per kWh; yearly costs compared in a bar chart | 0.20.0 (`fn`) |
 | [Budget bars](budget-bars.md) | Income and costs; bar charts on one scale, a negative balance and a fixed `max` | 0.18.2 (`format=int` box) |
-| [A month's budget in one table](household-budget.md) | Pay, an hourly rate and four costs; one table row per budget line, amounts with a `$` in front (costs negative, the sign before the `$`), hours of work with a unit after the number, and a table title kept for screen readers only under a heading | Unreleased (column `prefix`/`suffix`, `caption=hidden`, #607) |
+| [A month's budget in one table](household-budget.md) | Pay, an hourly rate and four costs; one table row per budget line, amounts with a `$` in front (costs negative, the sign before the `$`), hours of work with a unit after the number, and a table title kept for screen readers only under a heading | 0.37.0 (column `prefix`/`suffix`, `caption=hidden`, #607) |
 
 ## Controls and syntax
 

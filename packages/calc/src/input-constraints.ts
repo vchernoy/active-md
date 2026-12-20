@@ -46,7 +46,7 @@ export function startsConstraint(p: Cursor, recordDefault = false): boolean {
 }
 
 /** Composite constraints use literal bounds. Legacy numeric ranges keep their expression parser. */
-export function parseConstraint(p: Cursor, ParseError: new (message: string, span: Span) => Error): InputConstraint {
+export function parseConstraint(p: Cursor, ParseError: new (message: string, span: Span) => Error, shapeOnly = false): InputConstraint {
   const accept = (v: string) => {
     if (!is(p.peek(), v)) return false;
     p.next();
@@ -68,6 +68,7 @@ export function parseConstraint(p: Cursor, ParseError: new (message: string, spa
     return n === 0 ? 0 : n;
   };
   const bounds = (size: boolean, limit = MAX_ARRAY_INPUT_LENGTH): Range => {
+    if (shapeOnly) throw new ParseError('module inputs support shapes only, without sizes or ranges', p.peek().span);
     const at = p.peek().span;
     const min = is(p.peek(), '..') ? (size ? 0 : -Infinity) : endpoint(size, limit);
     if (size && is(p.peek(), ']')) return { min, max: min };

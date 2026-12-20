@@ -208,10 +208,26 @@ In prose, `:value[investment({years: 10}).gain]` uses the same call syntax.
 Declare up to 64 inputs. Each default is a literal number (including a negative
 number), string, record or homogeneous array. Records and arrays can nest. The
 default fixes the exact input type, including every field and array element type.
-Empty arrays anywhere in a default are rejected. An override can use an empty
-array because its element type is already known. Nonnumeric defaults are stored
-once as private document definitions and share the usual limits. Module inputs
-do not yet accept ranges, domains or other constraints.
+If any default array is empty, declare the complete shape of that input with
+`in`. Use `number`, `string`, `array of` and record fields at any supported depth.
+
+```calc
+module book {
+  input lots = [] in array of {ticker: string, units: number}
+  total = sum(for lot in lots do lot.units)
+  export {total}
+}
+emptyBook = book().total
+filledBook = book({lots: [{ticker: "VOO", units: 4}]}).total
+```
+
+The two totals are 0 and 4. The shape is checked for the literal default,
+`with` bindings and call overrides. An override can always supply an empty
+array for an array parameter because the element type is already known.
+Only structural types are supported on module parameters. Explicit sizes,
+ranges and domains still belong on editable document inputs. Module arrays
+use the ordinary computed array limit of 10,000 elements. Nonnumeric defaults
+are stored once as private document definitions and share the usual limits.
 
 Call with no arguments or one record expression with statically known fields.
 

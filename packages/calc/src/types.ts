@@ -201,7 +201,7 @@ export type NameInfo = { kind: 'input' | 'value' | 'function' | 'record' | 'arra
 /** Defaults in positional order for a local calculator's named call syntax. */
 export type CalculatorHelper = { fn: string; inputs: readonly string[]; arity: number };
 /** Numeric literals are immediate. Other defaults are shared private declarations. */
-export type CalculatorLiteral = number | { key: string };
+export type CalculatorLiteral = number | { key: string; declared?: FieldType };
 export type Calculator = {
   declarations: ReadonlyMap<string, CalculatorLiteral>;
   helpers?: ReadonlyMap<string, CalculatorHelper>;

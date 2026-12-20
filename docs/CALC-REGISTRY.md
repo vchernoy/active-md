@@ -66,14 +66,52 @@ articles or languages. Every document gets its own program and session.
   Preparation checks syntax and types. Runtime calculation errors still belong
   to evaluation.
 
+## Rendering a public snapshot in ActiveMD (unreleased)
+
+Use the successful `modules` value from the example above. Both `renderActive`
+and the `remarkActive` plugin accept this option.
+
+```ts
+import { renderActive } from '@vchernoy/remark-active';
+
+const markdown = [
+  '```calc',
+  'input i = 2 in 0..2',
+  'year = sp500.firstYear + i',
+  '```',
+  '',
+  '::edit[Year index]{input=i}',
+  '',
+  'Year :value[year]{format=plain} · Return :value[finance.change(i)]{format=percent}',
+].join('\n');
+
+const page = renderActive(markdown, { modules });
+if (page.messages.some(m => m.severity === 'error')) throw new Error('Invalid article');
+```
+
+The example starts at 2022 and 15%. After inserting the sanitized `page.html`,
+call `mount(root)` from `@vchernoy/active-runtime` as usual. The existing
+`data-active-calc` attribute contains the snapshot followed by the authored
+blocks, so the browser sees the same values without a second data source.
+Pass the same custom `limits` to preparation, rendering and mounting.
+
+**The entire snapshot is public to every reader of this document.** This includes
+unused entries, private helper definitions, comments and data. Only supply
+authorized entries needed by this specific document. The Markdown author can
+access every exported name in them. Never forward client-provided options or
+concatenate data into Markdown, HTML or a script. Build the snapshot with
+`prepareModules` in trusted host code. Pass the original frozen blocks from preparation. Run preparation again after transferring input data across a JSON boundary.
+
+The renderer checks the combined program limits. When a nonempty snapshot
+is present and Calc analysis fails, the renderer returns errors without a
+mountable program. Page errors retain their Markdown positions. Module analysis
+messages include the module ID and generated line and column. The editor option
+`showCalc` shows authored fences only. Omit `modules` for standalone documents.
+
 ## ActivePress integration boundary
 
 [course-platform #254](https://github.com/vchernoy/course-platform/issues/254)
 still needs site-owned allowlists, data validation, cache keys including every
-transitive revision, content checks, and matching browser and server snapshots.
-Private members are a Calc scope rule. Their source is visible to anyone who
-receives the blocks. Only include public data in public pages.
-
-These blocks are for the Calc API. Avoid concatenating them into Markdown,
-HTML or a script. This adapter does not add top-level `import` syntax or change
-ActiveMD rendering, browser mounting or persisted reader state.
+transitive revision, content checks and deployment support for the source files.
+The renderer does not grant any filesystem or network access. This adapter does
+not introduce top-level `import` syntax or change persisted reader state.

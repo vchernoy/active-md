@@ -45,7 +45,7 @@ module quote {
 }
 input units = 2
 module order = quote with {quantity: units}
-total = order.cost
+total = order().cost
 discounted = order({price: 8}).cost
 ```
 

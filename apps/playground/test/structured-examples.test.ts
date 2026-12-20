@@ -97,3 +97,25 @@ it('compounds nominal savings and discounts by the imported annual price factors
   edit('deposit', '0');
   expect(value('last.real')).toBe(0);
 });
+
+it('stores independent drafts, swaps both records atomically and restores all fields', () => {
+  const { click, edit, value } = example('compare-offers');
+  const payments = () => ['draft', 'a', 'b'].map(slot => value('monthly(' + slot + ')'));
+  const original = [2528.27, 2528.27, 3268.33];
+  expect(payments()).toEqual(original);
+  edit('amount', '360000');
+  edit('rate', '0');
+  edit('years', '20');
+  click('Save as A');
+  expect(value('interest(a)')).toBe(0);
+  click('Restore B');
+  expect(payments()).toEqual([3268.33, 1500, 3268.33]);
+  click('Swap A and B');
+  expect(payments()).toEqual([3268.33, 3268.33, 1500]);
+  click('Restore A');
+  edit('amount', '200000');
+  click('Save as B');
+  expect(payments()).toEqual([1634.17, 3268.33, 1634.17]);
+  click('Reset offers');
+  expect(payments()).toEqual(original);
+});

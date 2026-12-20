@@ -23,6 +23,7 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 - [API throughput](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/api-throughput.md) models a rate limit and changing concurrency.
 - [Editable ETF holdings](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/etf-portfolio.md) uses a string catalogue and record arrays to add, edit, remove and sort positions (0.36.0+).
 - [Purchasing power](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/real-growth.md) uses local modules for sample data and financial functions (0.37.0+).
+- [Compare two offers](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/compare-offers.md) stores two independent snapshots and swaps both with one action (0.37.0+).
 - [Mortgage terms](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/mortgage-modules.md) binds one local Calc module to two controls and compares three terms (0.37.0+).
 - [Savings by year](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/savings-years.md) generates a table from a starting balance and recurring contributions.
 - [Percentage quiz](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/percent-quiz.md) demonstrates graded practice questions.

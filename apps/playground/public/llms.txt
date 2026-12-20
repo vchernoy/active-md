@@ -21,6 +21,8 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 - [Build a two-fund portfolio](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/linked-allocation.md) combines grouped results, presets, linked sliders, disabled fields and units (0.34.0+).
 - [Order extras](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/order-extras.md) uses `:::checkbox` with `::option` children to select distinct values in one array input.
 - [API throughput](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/api-throughput.md) models a rate limit and changing concurrency.
+- [Editable ETF holdings](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/etf-portfolio.md) uses a string catalogue and record arrays to add, edit, remove and sort positions (0.36.0+).
+- [Purchasing power](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/real-growth.md) uses local modules for sample data and financial functions (0.37.0+).
 - [Mortgage terms](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/mortgage-modules.md) binds one local Calc module to two controls and compares three terms (0.37.0+).
 - [Savings by year](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/savings-years.md) generates a table from a starting balance and recurring contributions.
 - [Percentage quiz](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/percent-quiz.md) demonstrates graded practice questions.

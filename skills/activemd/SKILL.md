@@ -39,6 +39,10 @@ For free text use `::edit[Name]{input=name}` with a string input. For a catalogu
 
 Use a local module to compare several scenarios with the same calculation. Keep each module inside one Calc fence. Import earlier modules by name at the start and finish with an explicit `export {payment, interest}` list. Imports perform no network or file reads. All source and data in a shared document must be safe to disclose.
 
+For a self-contained example with data, put an illustrative array in a local module and import that module by name into a second module. Export just the functions and values the document uses. State the data units, time interval and source. Keep the example runnable without a file server. Only use external modules if the host explicitly supplies them. See [real growth](https://github.com/vchernoy/active-md/blob/main/examples/real-growth.md).
+
+For financial calculators, specify payment timing and the period of each rate. A 5% input uses 5 with `pct` and 0.05 with `percent`. To test inflation adjustment, set interest equal to inflation and check that purchasing power stays constant. Check an empty position list and an edited quantity in the [editable ETF example](https://github.com/vchernoy/active-md/blob/main/examples/etf-portfolio.md).
+
 Bind controls to document inputs. Use `module loan = mortgage with {principal: amount, rate: annualRate}` to follow edits. Call `loan()` for the default term and `loan({years: 20})` to override it for just one calculation. Only fully bound instances expose results directly as fields. Check both cases after an edit. See [Mortgage terms](https://github.com/vchernoy/active-md/blob/main/examples/mortgage-modules.md).
 
 ## Units in generated tables (after 0.36.0)

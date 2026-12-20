@@ -18,6 +18,8 @@ Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8,
 
 Define a local Calc module, export selected values and functions, and compare scenarios with different inputs. A binding such as `module loan = mortgage with {principal: amount}` follows the reader's changes. A call such as `loan({years: 15})` overrides one value for that calculation.
 
+Open the [interactive gallery](https://vchernoy.xyz/active-md/gallery.html) or try the [savings example](examples/real-growth.md) to see one local module import an inflation series from another.
+
 Try the [mortgage comparison](examples/mortgage-modules.md). See [module syntax](docs/DESIGN.md#local-calc-modules-611-0370) and [sharing libraries and data across documents](docs/CALC-REGISTRY.md). Every module supplied to the renderer is visible to readers, including unused data and helper source.
 
 ## Structured inputs and generated choices (0.36.0)

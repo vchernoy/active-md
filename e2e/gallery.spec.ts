@@ -20,7 +20,7 @@ test('browse examples by keyboard, reset, edit and return on a narrow screen', a
     await page.setViewportSize({ width: 375, height: 720 });
     await expect(page).toHaveURL(home + 'gallery.html');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
-    for (const id of ['api-throughput', 'fees-over-time', 'percent-quiz', 'etf-portfolio', 'mortgage-modules', 'compare-offers', 'real-growth']) {
+    for (const id of ['api-throughput', 'fees-over-time', 'percent-quiz', 'etf-portfolio', 'lot-editor', 'mortgage-modules', 'compare-offers', 'real-growth']) {
       const link = page.locator(`h2 a[href="./?example=${id}"]`);
       const title = await link.innerText();
       await link.press('Enter');

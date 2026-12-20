@@ -13,6 +13,9 @@ function example(id: string) {
   const live = mount(root);
   onTestFinished(() => live.destroy());
   return {
+    rowIds() {
+      return [...root.querySelectorAll('tbody tr')].map(row => row.firstElementChild!.textContent);
+    },
     click(label: string) {
       [...root.querySelectorAll('button')].find(b => b.textContent === label)!.click();
     },
@@ -118,4 +121,45 @@ it('stores independent drafts, swaps both records atomically and restores all fi
   expect(payments()).toEqual([1634.17, 3268.33, 1634.17]);
   click('Reset offers');
   expect(payments()).toEqual(original);
+});
+
+it('loads a stable lot ID, sorts edits and keeps other lots with the same ticker', () => {
+  const { click, edit, value, rowIds } = example('lot-editor');
+  expect(rowIds()).toEqual(['2', '1']);
+  expect(value('total')).toBe(360);
+  click('Load lot');
+  edit('price', '125');
+  click('Save loaded lot');
+  expect(rowIds()).toEqual(['1', '2']);
+  expect(value('total')).toBe(460);
+  click('Remove loaded lot');
+  expect(value('total')).toBe(210);
+  expect(rowIds()).toEqual(['2']);
+  click('Add as new lot');
+  expect(value('editing')).toBe(3);
+  expect(value('total')).toBe(460);
+  edit('lookup', '1');
+  click('Load lot');
+  expect(value('editing')).toBe(3);
+  edit('lookup', '2');
+  click('Load lot');
+  click('Remove loaded lot');
+  expect(value('total')).toBe(250);
+  edit('lookup', '3');
+  click('Load lot');
+  click('Remove loaded lot');
+  expect(value('total')).toBe(0);
+  click('Add as new lot');
+  expect(value('editing')).toBe(4);
+});
+
+it('refuses a ninth purchase without changing the loaded lot or total', () => {
+  const { click, value } = example('lot-editor');
+  for (let i = 0; i < 6; i++) click('Add as new lot');
+  expect(value('editing')).toBe(8);
+  expect(value('total')).toBe(810);
+  click('Add as new lot');
+  expect(value('len(lots)')).toBe(8);
+  expect(value('editing')).toBe(8);
+  expect(value('total')).toBe(810);
 });

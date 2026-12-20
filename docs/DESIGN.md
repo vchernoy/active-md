@@ -2474,7 +2474,7 @@ stay unset.
 ### Featured examples (#540)
 
 The Playground footer opens `gallery.html` in a new tab so unsaved example edits
-stay in the original tab. This static page has seven questions,
+stay in the original tab. This static page has eight questions,
 worked previews and source links. Its relative links open the existing named
 examples in View under the same Pages base path. The gallery has no scripts or
 storage. Its example names, destinations and sources are checked against the
@@ -2575,6 +2575,8 @@ Keep computed columns read-only. In a sorted view resolve edits against the
 original source position and snapshot revision. Reject a stale edit after
 a reorder or deletion. Tickers only identify positions in a unique portfolio.
 Repeated lots need a stable lot ID or an index tied to the snapshot.
+[Edit lots](../examples/lot-editor.md) and the [implementation notes](CALC-LOT-EDITOR.md) demonstrate stable IDs using a draft
+form and sorted read-only rows with existing controls.
 Commit a complete validated replacement once, subject to row and text limits.
 Exercise empty lists, duplicate lots, keyboard focus, invalid drafts and reset
 before considering editable grids with dynamic rows.

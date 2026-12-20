@@ -84,3 +84,16 @@ it('updates three mortgage terms together and keeps the 20-year override local',
   expect(value('extra')).toBe(1000);
   expect(value('saved')).toBe(0);
 });
+
+it('compounds nominal savings and discounts by the imported annual price factors', () => {
+  const { edit, value } = example('real-growth');
+  const prices = 1.05 * 1.08 * 1.02;
+  for (const rate of [5, 0, 12]) {
+    edit('interest', String(rate));
+    const nominal = 10000 * (1 + rate / 100) ** 3;
+    expect(value('last.cash')).toBeCloseTo(nominal, 2);
+    expect(value('last.real')).toBeCloseTo(nominal / prices, 2);
+  }
+  edit('deposit', '0');
+  expect(value('last.real')).toBe(0);
+});

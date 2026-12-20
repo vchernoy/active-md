@@ -1,5 +1,17 @@
 # Preparing shared Calc modules
 
+The [loan comparison](../examples/compare-offers.md) uses a document-local
+`finance` module. Its `pmt(amount, rate, periods)` returns a positive end-of-period
+payment given a positive principal, a nonnegative decimal rate per period and
+a positive whole number of periods. At zero interest it divides the principal
+equally. The document converts annual percentages and years to monthly units.
+
+To share this calculation, supply the **body** of that module (including
+`export {pmt}`) as a Calc entry named `finance`. Remove the local definition
+from each consuming document and keep the qualified calls. Supply the same
+snapshot to the renderer and runtime. Give the module a new name if its
+conventions change, for example if a new function accepts annual percentages.
+
 `prepareModules(entries, limits?)` is an opt-in host adapter for [#611](https://github.com/vchernoy/active-md/issues/611).
 It compiles a host-selected snapshot into ordinary local module blocks. The host
 chooses exactly which libraries each document can see and supplies them in dependency order.

@@ -241,7 +241,10 @@ alternate = portfolio({ticker: "SPY"}).units
 ```
 
 Hosts can provide local modules from a preselected set of Calc sources and JSON
-records through [prepareModules](CALC-REGISTRY.md). The host controls the registry
+records through [prepareModules](CALC-REGISTRY.md). Pass the successful snapshot
+to `renderActive(markdown, { modules })` or the remark plugin. The renderer embeds
+all supplied blocks in the HTML so that `mount` uses the same snapshot. Every
+entry must be safe to disclose to every reader. The host controls the registry
 and permissions. Top-level source imports, nested modules and assertions inside
 modules remain future work.
 

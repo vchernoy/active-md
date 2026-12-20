@@ -8,7 +8,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -25,6 +25,8 @@ import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROW
 type Generator = RowsSource & { until?: string; limit: number; every: number };
 
 export type ActiveOptions = {
+  /** Public, host-authorized snapshot from prepareModules. Every block is sent to readers. */
+  modules?: Extract<PreparedModules, { ok: true }>;
   /** Prepare validated quiz metadata without changing HTML or enabling runtime controls. */
   quizManifest?: boolean;
   /** Locale for formatting values (default: the runtime's). */
@@ -75,6 +77,28 @@ export function remarkActive(options: ActiveOptions = {}) {
     warnStrayFences(tree, file);
     warnUnquotedAttributes(tree, file);
     const blocks: CalcBlock[] = [];
+    // The runtime restores positional calc-N IDs from data-active-calc. Use those same
+    // IDs on the server, keeping module IDs only for the author's diagnostics.
+    const moduleIds = new Map<string, string>();
+    if (options.modules !== undefined) {
+      const snapshot = options.modules;
+      const invalid = (reason = 'Expected a successful public Calc module snapshot from prepareModules') => {
+        const message = file.message(reason);
+        message.source = 'active-md';
+        message.ruleId = 'error';
+        tree.children = [];
+      };
+      if (snapshot?.ok !== true || !Array.isArray(snapshot.blocks) || !Object.isFrozen(snapshot.blocks)) return invalid();
+      if (snapshot.blocks.length > (options.limits ?? DEFAULT_LIMITS).maxDefinitions)
+        return invalid('too many definitions in the module snapshot');
+      for (const block of snapshot.blocks) {
+        if (!Object.isFrozen(block) || typeof block?.id !== 'string' || !block.id.startsWith('module:') || typeof block.text !== 'string' ||
+            !block.text.startsWith(`module ${block.id.slice(7)} {\n`) || !block.text.endsWith('\n}')) return invalid();
+        const id = `calc-${blocks.length + 1}`;
+        blocks.push({ id, text: block.text, line: 1 });
+        moduleIds.set(id, block.id);
+      }
+    }
     const blockStart = new Map<string, number>();
     /** Per block, the number of source characters (indentation, "> ") Markdown removed before each line. */
     const blockIndent = new Map<string, number[]>();
@@ -132,10 +156,6 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
     }
     const program = parse(blocks, options.limits, bindings);
-    const session = createSession(program, options.limits);
-    // Keep invalid selection defaults invalid on mount even when no control was rendered.
-    const selections = [...bindings.keys()].filter(name => program.names.get(name)?.kind === 'array');
-    file.data.active = { blocks, program, ...(selections.length ? { selections } : {}) };
     let textLimitReported = false;
     const report = (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => {
       if (d.message.endsWith(STRING_OUTPUT_LIMIT)) {
@@ -147,6 +167,27 @@ export function remarkActive(options: ActiveOptions = {}) {
       m.ruleId = d.severity;
     };
     for (const d of structural) report({ message: d.message, severity: 'error' }, at(d.node));
+    const reportCalc = (d: Diagnostic) => {
+      const moduleId = moduleIds.get(d.span.block);
+      if (moduleId) {
+        report({ ...d, message: `${moduleId}:${d.span.line}:${d.span.column}: ${d.message}` }, undefined);
+        return;
+      }
+      const start = blockStart.get(d.span.block);
+      const indent = blockIndent.get(d.span.block)?.[d.span.line - 1] ?? 0;
+      report(d, start === undefined ? undefined : { line: start + d.span.line - 1, column: d.span.column + indent });
+    };
+    // Reject the whole snapshot and document together. In particular, never embed
+    // oversized Calc sources for the browser to parse again under different limits.
+    if (moduleIds.size && program.diagnostics.some(d => d.severity === 'error')) {
+      program.diagnostics.forEach(reportCalc);
+      tree.children = [];
+      return;
+    }
+    const session = createSession(program, options.limits);
+    // Keep invalid selection defaults invalid on mount even when no control was rendered.
+    const selections = [...bindings.keys()].filter(name => program.names.get(name)?.kind === 'array');
+    file.data.active = { blocks, program, ...(selections.length ? { selections } : {}) };
     const inputNames = new Set(program.inputs.map(input => input.name));
     const arrayInputNames = new Set((program.arrayInputs ?? []).map(input => input.name));
     const textInputs = new Map(program.textInputs?.map(input => [input.name, input]));
@@ -399,11 +440,7 @@ export function remarkActive(options: ActiveOptions = {}) {
     const omitted: { parent: Parent; node: ContainerDirective }[] = [];
     const conditionErrors: { parent: Parent; node: Directive; error: Paragraph }[] = [];
     const isVisible = (node: object) => (ancestors.get(node) ?? []).every(a => visible.get(a) === true);
-    for (const d of program.diagnostics) {
-      const start = blockStart.get(d.span.block);
-      const indent = blockIndent.get(d.span.block)?.[d.span.line - 1] ?? 0;
-      report(d, start === undefined ? undefined : { line: start + d.span.line - 1, column: d.span.column + indent });
-    }
+    program.diagnostics.forEach(reportCalc);
 
     /** The range of the first control of each input; later controls of the same input must match it. */
     const toggleNames = new Set<string>();

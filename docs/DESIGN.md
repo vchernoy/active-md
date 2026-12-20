@@ -181,8 +181,37 @@ to an earlier fence preserves the result.
 - Module members count toward the same document definition limit, along with
   the public data record and its resolved fields. Calls use the usual evaluation budget.
   The parser resolves imports entirely within the document. It performs no I/O.
-- Module inputs, module calls, instance bindings with `with`, nested modules,
-  assertions inside modules and external registries remain future work.
+
+#### Calculator calls (#611, unreleased)
+
+```calc
+module investment {
+  input principal = 10000
+  input rate = 7
+  input years = 30
+  total = principal * (1 + rate / 100) ^ years
+  gain = total - principal
+  export {total, gain}
+}
+input amount = 50000
+baseline = investment()
+scenario = investment({principal: amount, years: 20})
+difference = scenario.gain - baseline.gain
+```
+
+A module with inputs becomes a pure calculator. Each call returns an immutable record
+of exported values. Omitted fields use their defaults. Override expressions use the
+caller's scope. The reader can edit `amount` without changing `baseline`. Module inputs
+are parameters and never appear in the host's editable or persisted input state.
+In prose, `:value[investment({years: 10}).gain]` uses the same call syntax.
+
+This first version accepts up to 64 numeric inputs with signed literal defaults.
+Call with no arguments or one record literal. Unknown or duplicate fields, incompatible
+types, ranges and domains are rejected. Inputs can be exported explicitly. Use
+`investment().total` to select a default result. A module with inputs can import
+earlier libraries and calculators. Put helper functions in an imported library.
+Instance bindings with `with`, nested modules, assertions inside modules and
+external registries remain future work.
 
 ### 4.2 Definitions and inputs
 

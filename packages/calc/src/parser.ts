@@ -6,7 +6,7 @@ import { checkIndexes, checkLengths } from './lengths.js';
 import { Budget, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
@@ -20,7 +20,7 @@ type Raw =
   /** `record`: the record-valued name this numeric field belongs to (#298). */
   | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string; string?: true }
   /** `signature`: the function's inferred types (#316), set once its records check. */
-  | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span; signature?: Signature }
+  | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span; signature?: Signature; numericParams?: number; memberCount?: number }
   /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
   | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
   /** An array-valued name (#376): not a definition; every use reads `expr` in place. */
@@ -96,7 +96,7 @@ class ExprParser {
    */
   private noIn = false;
   /** `firstLine`: the document line of the block's first line; calls then record their document line (#286). */
-  constructor(private tokens: Token[], readonly maxDepth: number, private firstLine?: number) {}
+  constructor(private tokens: Token[], readonly maxDepth: number, private firstLine?: number, readonly calculators?: ModuleCalls) {}
   peek(): Token { return this.tokens[this.p]!; }
   next(): Token { return this.tokens[this.p++]!; }
   /** Record a new node's height and reject trees deeper than the limit, so later recursive walks stay bounded. */
@@ -327,7 +327,7 @@ class ExprParser {
   }
   private call(fn: string, start: Span, depth: number, qualifier?: string): Expr {
     this.next();
-    const args: Expr[] = [];
+    let args: Expr[] = [];
     if (!(this.peek().t === 'op' && (this.peek() as { value: string }).value === ')')) {
       for (;;) {
         args.push(this.bracketed(() => this.expr(0, depth + 1)));
@@ -337,6 +337,19 @@ class ExprParser {
       }
     }
     const close = this.expectOp(')');
+    // Named overrides become ordinary positional arguments before type inference.
+    const defaults = this.calculators?.get(fn);
+    if (defaults) {
+      const overrides = args[0];
+      if (args.length > 1 || (overrides && overrides.kind !== 'record'))
+        throw new ParseError(`${fn} accepts one literal record of input overrides or no arguments`, (args[1] ?? overrides)!.span);
+      const values = new Map<string, Expr>();
+      for (const field of overrides?.fields ?? []) {
+        if (!defaults.has(field.name)) throw new ParseError(`unknown input "${field.name}" of module "${fn}"`, field.nameSpan);
+        values.set(field.name, field.expr);
+      }
+      args = Array.from(defaults, ([key, value]) => values.get(key) ?? { kind: 'num', value, span: start });
+    }
     if (fn === 'if') {
       if (args.length < 3 || args.length % 2 !== 1) throw new ParseError('if needs an odd number of arguments, at least 3 (including otherwise)', join(start, close.span));
       return this.node({ kind: 'if', args, span: join(start, close.span) }, ...args);
@@ -620,9 +633,9 @@ export type Glue = { block: string; start: number; end: number; line: number; pr
  * token can continue it (#361); a newline or `;` ends it only where nothing can follow. Errors are
  * per statement: after one, parsing resumes at the next newline or `;` outside braces.
  */
-function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>, modules: Set<string>, shadowed: Set<string>): Raw[] {
+function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, ReadonlyMap<string, number>>): Raw[] {
   const tokens = tokenize(block, text);
-  const p = new ExprParser(tokens, limits.maxDepth, firstLine);
+  const p = new ExprParser(tokens, limits.maxDepth, firstLine, calculators);
   const out: Raw[] = [];
   for (;;) {
     while (p.peek().t === 'nl' || p.peek().t === 'sep') p.next();
@@ -633,7 +646,7 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
     try {
       const first = p.peek();
       const isModule = first.t === 'name' && first.value === 'module' && tokens[begin + 1]?.t === 'name';
-      const parsed = isModule ? parseModule(p, tokens, firstLine, declared, modules, shadowed) : parseStatement(p, declared);
+      const parsed = isModule ? parseModule(p, tokens, firstLine, declared, modules, shadowed, calculators) : parseStatement(p, declared);
       const items = Array.isArray(parsed) ? parsed : [parsed];
       for (const d of items) {
         if (!isModule && modules.has(d.name)) throw new ParseError(`"${d.name}" is already a module`, d.nameSpan);
@@ -728,7 +741,7 @@ function patternNames(tokens: Token[]): { value: string; span: Span }[] {
 
 /** Local libraries (#611) lower to ordinary definitions, a record of public data and
  * qualified functions. Private keys cannot be spelled by a Calc expression. */
-function parseModule(outer: ExprParser, tokens: Token[], line: number, declared: Set<string>, modules: Set<string>, shadowed: Set<string>): Raw[] {
+function parseModule(outer: ExprParser, tokens: Token[], line: number, declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, ReadonlyMap<string, number>>): Raw[] {
   const start = outer.next().span;
   const id = outer.next();
   if (id.t !== 'name') throw new ParseError('expected a module name', id.span);
@@ -749,10 +762,12 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   const close = outer.prev().span;
   const body = tokens.slice(begin, outer.pos - 1);
   body.push({ t: 'eof', span: close });
-  const p = new ExprParser(body, outer.maxDepth, line);
+  const linked = new Map<string, ReadonlyMap<string, number>>();
+  const p = new ExprParser(body, outer.maxDepth, line, linked);
   const imports = new Set<string>();
   const exports = new Map<string, Span>();
-  type Member = Extract<Raw, { kind: 'function' | 'value' }>;
+  type Member = Extract<Raw, { kind: 'function' | 'value' | 'input' }>;
+  const defaults = new Map<string, number>();
   const members = new Map<string, Member>();
   for (;;) {
     while (p.peek().t === 'nl' || p.peek().t === 'sep') p.next();
@@ -764,6 +779,8 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
       if (members.size || imports.has(next.value) || !modules.has(next.value))
         throw new ParseError('import an earlier local module once, before definitions', next.span);
       imports.add(next.value);
+      const imported = calculators.get(next.value);
+      if (imported) linked.set(next.value, imported);
       p.pos += 2;
     } else if (t.t === 'name' && t.value === 'export' && p.isOp(next, '{')) {
       p.pos += 2;
@@ -781,8 +798,16 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
     } else {
       if (t.t === 'name' && t.value === 'module' && next.t === 'name') throw new ParseError('nested modules are not supported', t.span);
       const d = parseStatement(p, imports);
-      if (Array.isArray(d) || (d.kind !== 'value' && d.kind !== 'function'))
-        throw new ParseError('local modules support values and functions only', t.span);
+      if (Array.isArray(d) || (d.kind !== 'value' && d.kind !== 'function' && d.kind !== 'input'))
+        throw new ParseError('expected a module input, value or function', t.span);
+      if (d.kind === 'input') {
+        const v = d.default;
+        const value = v.kind === 'num' ? v.value : v.kind === 'neg' && v.arg.kind === 'num' ? -v.arg.value : undefined;
+        if (value === undefined || !Number.isFinite(value) || d.range || d.domain || d.constraint)
+          throw new ParseError('module inputs need a numeric literal default without constraints', d.default.span);
+        if (defaults.size >= MAX_FIELDS) throw new ParseError(`at most ${MAX_FIELDS} module inputs`, d.nameSpan);
+        defaults.set(d.name, value);
+      }
       if (members.has(d.name) || imports.has(d.name)) throw new ParseError(`duplicate module member "${d.name}"`, d.nameSpan);
       members.set(d.name, d);
     }
@@ -807,25 +832,44 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
         const key = keys.get(e.fn);
         if (key) return key;
         if (builtin(e.fn) || (arrayFunction(e.fn) && !shadowed.has(e.fn))) return e.fn;
-        if (e.qualifier && imports.has(root)) return e.fn;
+        if ((e.qualifier || calculators.has(root)) && imports.has(root)) return e.fn;
       }
       throw new ParseError(`unknown function "${e.fn}" in module "${name}"`, e.span);
     },
   };
   const out: Raw[] = [];
+  const locals: LocalDefinition[] = [];
+  const params: string[] = [];
+  const paramSpans: Span[] = [];
   for (const d of members.values()) {
-    const key = d.kind === 'function' && exports.has(d.name) ? `${name}.${d.name}` : prefix + d.name;
-    if (d.kind === 'function') out.push({ ...d, name: key, body: rewriteNames(d.body, scope, new Set(d.params)) });
-    else out.push({ ...d, name: key, expr: rewriteNames(d.expr, scope) });
+    const key = defaults.size ? d.name : d.kind === 'function' && exports.has(d.name) ? `${name}.${d.name}` : prefix + d.name;
+    if (d.kind === 'input') {
+      params.push(key);
+      paramSpans.push(d.nameSpan);
+    } else if (d.kind === 'function') {
+      if (defaults.size) throw new ParseError('put helper functions in a separate imported library', d.nameSpan);
+      out.push({ ...d, name: key, body: rewriteNames(d.body, scope, new Set(d.params)) });
+    } else {
+      const value = { ...d, name: key, expr: rewriteNames(d.expr, scope) };
+      if (defaults.size) locals.push(value);
+      else out.push(value);
+    }
     keys.set(d.name, key);
   }
   const fields: RecordField[] = [];
   for (const [member, span] of exports) {
-    if (members.get(member)!.kind === 'value')
+    if (members.get(member)!.kind !== 'function')
       fields.push({ name: member, nameSpan: span, expr: { kind: 'ref', name: keys.get(member)!, span } });
   }
   const span = join(start, close);
-  if (fields.length) out.push({ kind: 'value', name, nameSpan: id.span, span, expr: { kind: 'record', fields, span } });
+  if (defaults.size) {
+    if (arrayFunction(name)) throw new ParseError('calculator name conflicts with an array built-in', id.span);
+    if (fields.length > MAX_FIELDS) throw new ParseError(`at most ${MAX_FIELDS} module outputs`, close);
+    const result: Expr = { kind: 'record', fields, span };
+    const body: Expr = { kind: 'block', defs: locals, result, span };
+    out.push({ kind: 'function', name, nameSpan: id.span, params, paramSpans, body, span, numericParams: params.length, memberCount: members.size });
+    calculators.set(name, defaults);
+  } else if (fields.length) out.push({ kind: 'value', name, nameSpan: id.span, span, expr: { kind: 'record', fields, span } });
   modules.add(name);
   declared.add(name);
   return out;
@@ -1426,7 +1470,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
     }
     if (r.kind === 'function') {
       // Records in a function stay record values; its signature is checked at each call (#316).
-      const { signature, body, problems: found } = inferFunction(r.name, r.nameSpan, r.params, r.body, doc, sigs, arrays);
+      const { signature, body, problems: found } = inferFunction(r.name, r.nameSpan, r.params, r.body, doc, sigs, arrays, r.numericParams);
       problems.push(...found);
       tooLarge(r, [body], problems);
       if (problems.length || !signature) { failed(r, problems); continue; }
@@ -1515,8 +1559,11 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const declared = new Set<string>();
   const modules = new Set<string>();
   const shadowed = new Set<string>();
-  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues, declared, modules, shadowed)), diagnostics, untyped);
-  const definitionCount = raws.reduce((n, r) => n + 1 + (r.kind === 'input' ? r.template?.definitionCount ?? 0 : 0), 0);
+  const calculators = new Map<string, ReadonlyMap<string, number>>();
+  const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues, declared, modules, shadowed, calculators));
+  const members = parsed.reduce((n, r) => n + (r.kind === 'function' ? r.memberCount ?? 0 : 0), 0);
+  const raws = resolveDocument(parsed, diagnostics, untyped);
+  const definitionCount = raws.reduce((n, r) => n + 1 + (r.kind === 'input' ? r.template?.definitionCount ?? 0 : 0), members);
   if (definitionCount > limits.maxDefinitions) {
     diagnostics.push({ severity: 'error', message: `too many definitions (${definitionCount}, limit ${limits.maxDefinitions})`, span: emptySpan });
     return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
@@ -1982,7 +2029,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     return true;
   };
   const textInputs = definitions.filter((d): d is Extract<Definition, { text: true }> => d.kind === 'input' && !!d.text && !d.record);
-  const program = simplifyProgram({ definitions, ...(textInputs.length ? { textInputs } : {}), inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(strings.size ? { strings } : {}), ...(stringArrays.size ? { stringArrays } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  const program = simplifyProgram({ definitions, ...(calculators.size ? { moduleCalls: calculators } : {}), ...(textInputs.length ? { textInputs } : {}), inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(strings.size ? { strings } : {}), ...(stringArrays.size ? { stringArrays } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
   // Index checks from the length analysis (CALC-NESTED "Checks"): diagnostics only, evaluation is unchanged.
   (program.diagnostics as Diagnostic[]).push(...checkLengths(program));
   for (const a of assertions) (program.diagnostics as Diagnostic[]).push(...checkAssertion(program, a, limits));
@@ -2117,7 +2164,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
     else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
     return t.t !== 'nl' || braces > 0;
   });
-  const p = new ExprParser(tokens, limits.maxDepth);
+  const p = new ExprParser(tokens, limits.maxDepth, undefined, program.moduleCalls);
   let expr: Expr;
   try {
     expr = p.expr();
@@ -2199,7 +2246,7 @@ export function parseRowExpression(program: Program, text: string, options: { id
     else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
     return t.t !== 'nl' || braces > 0;
   });
-  const p = new ExprParser(tokens, limits.maxDepth);
+  const p = new ExprParser(tokens, limits.maxDepth, undefined, program.moduleCalls);
   let expr: Expr;
   try {
     expr = p.expr();

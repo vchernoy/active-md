@@ -198,7 +198,11 @@ export type Diagnostic = { severity: Severity; message: string; span: Span; name
 /** `index` is the position in `definitions`, or -1 for a broken definition, functions (see `Program.functions`) and records (see `Program.records`). */
 export type NameInfo = { kind: 'input' | 'value' | 'function' | 'record' | 'array'; span: Span; index: number };
 
+/** Defaults in positional order for a local calculator's named call syntax. */
+export type ModuleCalls = ReadonlyMap<string, ReadonlyMap<string, number>>;
+
 export type Program = {
+  moduleCalls?: ModuleCalls;
   /** Original dependency graph, retained for restrictive host evaluation budgets. */
   source?: Program;
   /** Valid definitions, in document order (which is also a valid evaluation order). */

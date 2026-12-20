@@ -2526,6 +2526,12 @@ draft stays editable with accessible feedback. Synchronized controls and
 formulas keep the accepted value. Reset restores the default. Limit text
 editors to 64 per document to bound repeated copies of a 4096-byte input.
 
+Reader feedback for a rejected text length uses the field’s accessible label and
+the allowed character count. A custom rejection message takes precedence.
+The numeric limit counts Unicode scalars. Omit HTML `maxlength` because it
+counts UTF-16 code units and would truncate valid drafts. The host API keeps
+Calc diagnostics with input identifiers.
+
 Authoring diagnostics (#603):
 
 - A numeric option's `value=Single` evaluates the constant; a string option's

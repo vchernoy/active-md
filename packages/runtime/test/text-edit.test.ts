@@ -107,3 +107,26 @@ it('respects string choices when a text edit shares the same input', () => {
   expect(edit.value).toBe('001');
   live.destroy();
 });
+
+it('uses the visible field label and scalar limits in reader feedback, preserving host diagnostics', () => {
+  const edit = fixture('input code = "A" in string[1..3]', ':edit[Fund ticker]{input=code}');
+  const live = mount(document.body);
+  expect(live.session.set('code', 'ABCD')).toBe('"code" has string length 4, expected 1..3');
+  enter(edit, 'ABCD');
+  expect(edit.validationMessage).toBe('Fund ticker needs 1 to 3 characters');
+  expect(edit.title).toBe(edit.validationMessage);
+  expect(document.body.textContent).toContain('Fund ticker needs 1 to 3 characters. Results use the last accepted value.');
+  enter(edit, '😀😀😀');
+  expect(shown()).toBe('😀😀😀');
+  enter(edit, 'a'.repeat(4097));
+  expect(edit.validationMessage).toBe('Fund ticker needs valid text of up to 4096 UTF-8 bytes');
+  live.destroy();
+});
+
+it('keeps a custom rejection message', () => {
+  const edit = fixture('input code = "A" in string[1]', '::edit[Fund]{input=code apply="{code:event.value}" require="0" message="Fund unavailable"}');
+  const live = mount(document.body);
+  enter(edit, 'B');
+  expect(edit.validationMessage).toBe('Fund unavailable');
+  live.destroy();
+});

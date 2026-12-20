@@ -210,8 +210,27 @@ Call with no arguments or one record literal. Unknown or duplicate fields, incom
 types, ranges and domains are rejected. Inputs can be exported explicitly. Use
 `investment().total` to select a default result. A module with inputs can import
 earlier libraries and calculators. Put helper functions in an imported library.
-Instance bindings with `with`, nested modules, assertions inside modules and
+Nested modules, assertions inside modules and
 external registries remain future work.
+
+#### Reactive calculator bindings (#611, unreleased)
+
+Continuing the investment example above,
+
+```calc
+module plan = investment with {principal: amount, rate: 6}
+module longTerm = plan with {years: 30}
+baselineGain = plan().gain
+shortGain = plan({years: 10}).gain
+longGain = longTerm.gain
+```
+
+A binding evaluates in the declaring document scope and follows later edits.
+A call's explicit fields take precedence over bindings, followed by literal defaults.
+Each override lasts one call. Bindings add no editable state. Only fully bound
+instances expose output fields directly in this version. An instance belongs to its
+document and cannot be imported into a library. Instance bindings may build on
+earlier instances. Bind each input to a numeric expression, with no duplicate fields.
 
 ### 4.2 Definitions and inputs
 

@@ -6,7 +6,7 @@ import { checkIndexes, checkLengths } from './lengths.js';
 import { Budget, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
 import { arrayFunction, builtin, constant, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 
@@ -18,7 +18,7 @@ type Raw =
   /** `domain` (#566): `in [10, 15, 20]` or `in name`, an array of constants, instead of a range. */
   | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; domain?: Expr; text?: true; span: Span; cell?: ArrayCell; constraint?: InputConstraint; template?: InputTemplate }
   /** `record`: the record-valued name this numeric field belongs to (#298). */
-  | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string; string?: true }
+  | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string; string?: true; numericBinding?: true }
   /** `signature`: the function's inferred types (#316), set once its records check. */
   | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span; signature?: Signature; numericParams?: number; memberCount?: number }
   /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
@@ -338,8 +338,9 @@ class ExprParser {
     }
     const close = this.expectOp(')');
     // Named overrides become ordinary positional arguments before type inference.
-    const defaults = this.calculators?.get(fn);
-    if (defaults) {
+    const calculator = this.calculators?.get(fn);
+    if (calculator) {
+      const { defaults, target } = calculator;
       const overrides = args[0];
       if (args.length > 1 || (overrides && overrides.kind !== 'record'))
         throw new ParseError(`${fn} accepts one literal record of input overrides or no arguments`, (args[1] ?? overrides)!.span);
@@ -348,7 +349,11 @@ class ExprParser {
         if (!defaults.has(field.name)) throw new ParseError(`unknown input "${field.name}" of module "${fn}"`, field.nameSpan);
         values.set(field.name, field.expr);
       }
-      args = Array.from(defaults, ([key, value]) => values.get(key) ?? { kind: 'num', value, span: start });
+      args = calculatorArgs(defaults, values, start);
+      if (target !== fn) {
+        qualifier = fn;
+        fn = target;
+      }
     }
     if (fn === 'if') {
       if (args.length < 3 || args.length % 2 !== 1) throw new ParseError('if needs an odd number of arguments, at least 3 (including otherwise)', join(start, close.span));
@@ -633,7 +638,7 @@ export type Glue = { block: string; start: number; end: number; line: number; pr
  * token can continue it (#361); a newline or `;` ends it only where nothing can follow. Errors are
  * per statement: after one, parsing resumes at the next newline or `;` outside braces.
  */
-function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, ReadonlyMap<string, number>>): Raw[] {
+function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, Calculator>): Raw[] {
   const tokens = tokenize(block, text);
   const p = new ExprParser(tokens, limits.maxDepth, firstLine, calculators);
   const out: Raw[] = [];
@@ -739,9 +744,46 @@ function patternNames(tokens: Token[]): { value: string; span: Span }[] {
   return names;
 }
 
+function calculatorArgs(defaults: Calculator['defaults'], values: ReadonlyMap<string, Expr>, span: Span): Expr[] {
+  return Array.from(defaults, ([key, value]) => values.get(key) ??
+    (typeof value === 'number' ? { kind: 'num', value, span } : { kind: 'ref', name: value, span }));
+}
+
+/** Bind once in document scope. A call reads just the bindings it does not override,
+ * so caller locals cannot capture their expressions or force discarded bindings. */
+function bindModule(p: ExprParser, name: string, nameSpan: Span, start: Span, calculators: Map<string, Calculator>): Raw[] {
+  p.next();
+  p.continueLine();
+  const base = p.next();
+  const source = base.t === 'name' && calculators.get(base.value);
+  if (!source) throw new ParseError('expected an earlier calculator module', base.span);
+  if (arrayFunction(name)) throw new ParseError('instance name conflicts with an array built-in', nameSpan);
+  p.continueLine();
+  const op = p.next();
+  if (op.t !== 'name' || op.value !== 'with') throw new ParseError('expected "with" and a binding record', op.span);
+  const bindings = p.expr();
+  if (bindings.kind !== 'record' || !p.atStatementEnd()) throw new ParseError('expected a literal record of input bindings', bindings.span);
+  const defaults = new Map(source.defaults);
+  const out: Raw[] = [];
+  for (const field of bindings.fields) {
+    if (!defaults.has(field.name)) throw new ParseError(`unknown input "${field.name}" of module "${source.target}"`, field.nameSpan);
+    const key = `${name}::${field.name}`;
+    const span = field.expr.span;
+    out.push({ kind: 'value', name: key, nameSpan: field.nameSpan, expr: field.expr, span, numericBinding: true });
+    defaults.set(field.name, key);
+  }
+  if ([...defaults.values()].every(v => typeof v === 'string')) {
+    const span = join(start, bindings.span);
+    const expr: Expr = { kind: 'call', fn: source.target, args: calculatorArgs(defaults, new Map(), nameSpan), span };
+    out.push({ kind: 'value', name, nameSpan, expr, span });
+  }
+  calculators.set(name, { target: source.target, defaults });
+  return out;
+}
+
 /** Local libraries (#611) lower to ordinary definitions, a record of public data and
  * qualified functions. Private keys cannot be spelled by a Calc expression. */
-function parseModule(outer: ExprParser, tokens: Token[], line: number, declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, ReadonlyMap<string, number>>): Raw[] {
+function parseModule(outer: ExprParser, tokens: Token[], line: number, declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, Calculator>): Raw[] {
   const start = outer.next().span;
   const id = outer.next();
   if (id.t !== 'name') throw new ParseError('expected a module name', id.span);
@@ -749,6 +791,12 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   checkName(name, id.span);
   if (declared.has(name)) throw new ParseError(`"${name}" is already defined`, id.span);
   outer.continueLine();
+  if (outer.isOp(outer.peek(), '=')) {
+    const out = bindModule(outer, name, id.span, start, calculators);
+    modules.add(name);
+    declared.add(name);
+    return out;
+  }
   outer.expectOp('{');
   const begin = outer.pos;
   let depth = 1;
@@ -762,7 +810,7 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   const close = outer.prev().span;
   const body = tokens.slice(begin, outer.pos - 1);
   body.push({ t: 'eof', span: close });
-  const linked = new Map<string, ReadonlyMap<string, number>>();
+  const linked = new Map<string, Calculator>();
   const p = new ExprParser(body, outer.maxDepth, line, linked);
   const imports = new Set<string>();
   const exports = new Map<string, Span>();
@@ -780,6 +828,7 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
         throw new ParseError('import an earlier local module once, before definitions', next.span);
       imports.add(next.value);
       const imported = calculators.get(next.value);
+      if (imported && imported.target !== next.value) throw new ParseError('bound instances belong to the document scope', next.span);
       if (imported) linked.set(next.value, imported);
       p.pos += 2;
     } else if (t.t === 'name' && t.value === 'export' && p.isOp(next, '{')) {
@@ -868,7 +917,7 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
     const result: Expr = { kind: 'record', fields, span };
     const body: Expr = { kind: 'block', defs: locals, result, span };
     out.push({ kind: 'function', name, nameSpan: id.span, params, paramSpans, body, span, numericParams: params.length, memberCount: members.size });
-    calculators.set(name, defaults);
+    calculators.set(name, { target: name, defaults });
   } else if (fields.length) out.push({ kind: 'value', name, nameSpan: id.span, span, expr: { kind: 'record', fields, span } });
   modules.add(name);
   declared.add(name);
@@ -1047,7 +1096,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       const array = arrayFunction(expr.fn);
       if (!b) {
         let local = false;
-        for (let s = context.scope; s && !local; s = s.parent) local = s.names.has(expr.fn);
+        for (let s = context.scope; s && !expr.qualifier && !local; s = s.parent) local = s.names.has(expr.fn);
         if (local) problems.push({ severity: 'error', message: `"${expr.fn}" is a number here, not a function`, span: expr.span });
         // An array function (#376) is checked with the user's functions: a function of the same name, defined above, wins.
         else if (context.calls) context.calls.push({ name: expr.fn, span: expr.span, args: expr.args.length });
@@ -1482,6 +1531,10 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
     const { result, problems: found, warnings } = resolveRecords(r.expr, doc, { current: r.name, sigs, arrays, lengths });
     problems.push(...found);
     for (const w of warnings) diagnostics.push({ ...w, name: r.name });
+    if (r.numericBinding && result.t !== 'number' && result.t !== 'unknown') {
+      failed(r, [{ severity: 'error', span: r.span, message: `binding "${r.name}" must be a number` }]);
+      continue;
+    }
     if (result.t === 'array') {
       // An array-valued name (#376) never becomes a result: its uses evaluate it (an arrayRef).
       tooLarge(r, [result.expr], problems);
@@ -1559,7 +1612,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const declared = new Set<string>();
   const modules = new Set<string>();
   const shadowed = new Set<string>();
-  const calculators = new Map<string, ReadonlyMap<string, number>>();
+  const calculators = new Map<string, Calculator>();
   const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues, declared, modules, shadowed, calculators));
   const members = parsed.reduce((n, r) => n + (r.kind === 'function' ? r.memberCount ?? 0 : 0), 0);
   const raws = resolveDocument(parsed, diagnostics, untyped);

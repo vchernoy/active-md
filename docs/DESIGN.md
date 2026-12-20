@@ -205,11 +205,41 @@ caller's scope. The reader can edit `amount` without changing `baseline`. Module
 are parameters and never appear in the host's editable or persisted input state.
 In prose, `:value[investment({years: 10}).gain]` uses the same call syntax.
 
-This first version accepts up to 64 numeric inputs with signed literal defaults.
-Call with no arguments or one record literal. Unknown or duplicate fields, incompatible
-types, ranges and domains are rejected. Inputs can be exported explicitly. Use
-`investment().total` to select a default result. A module with inputs can import
-earlier libraries and calculators.
+Declare up to 64 inputs. Each default is a literal number (including a negative
+number), string, record or homogeneous array. Records and arrays can nest. The
+default fixes the exact input type, including every field and array element type.
+Empty arrays anywhere in a default are rejected. An override can use an empty
+array because its element type is already known. Nonnumeric defaults are stored
+once as private document definitions and share the usual limits. Module inputs
+do not yet accept ranges, domains or other constraints.
+
+Call with no arguments or one record expression with statically known fields.
+
+```calc
+defaults = {principal: amount, years: 15, rate: 6}
+revised = investment(defaults with {rate: 7})
+```
+
+A named record, a closed record returned by a function, or a loop row with
+known fields also works. Calc rejects duplicate or unknown fields, mismatched
+types and open arguments such as `fn quote(r) investment(r)`. Inputs can be
+exported explicitly. Use `investment().total` to select a default result.
+A module with inputs can import earlier libraries and calculators.
+
+```calc
+module portfolio {
+  input ticker = "VOO"
+  input lots = [{ticker: "VOO", units: 3}, {ticker: "SPY", units: 5}]
+  fn count(symbol) sum(for lot in lots if lot.ticker == symbol then lot.units)
+  units = count(ticker)
+  export {count, units}
+}
+input holdings = [{ticker: "VOO", units: 4}]
+module owned = portfolio with {lots: holdings}
+selected = owned.count("VOO")
+alternate = portfolio({ticker: "SPY"}).units
+```
+
 Hosts can provide local modules from a preselected set of Calc sources and JSON
 records through [prepareModules](CALC-REGISTRY.md). The host controls the registry
 and permissions. Top-level source imports, nested modules and assertions inside
@@ -232,7 +262,7 @@ A call's explicit fields take precedence over bindings, followed by literal defa
 Each override lasts one call. Bindings add no editable state. Only fully bound
 instances expose output fields directly in this version. An instance belongs to its
 document and cannot be imported into a library. Instance bindings may build on
-earlier instances. Bind each input to a numeric expression, with no duplicate fields.
+earlier instances. Bind each input to an expression of its declared type, with no duplicate fields.
 
 #### Functions that read module inputs (#611, unreleased)
 

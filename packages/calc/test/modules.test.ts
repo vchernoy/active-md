@@ -50,7 +50,7 @@ it('keeps existing identifiers, block locals, parameters, constants and loop var
 
 it.each([
   ['x = outer', 'outer'], ['x = helper(1)', 'helper'], ['x = later; later = 4', 'later'],
-  ['input x = [1]', '[1]'], ['module nested { x=1; export {x} }', 'module'],
+  ['input x = []', '[]'], ['module nested { x=1; export {x} }', 'module'],
   ['import missing', 'missing'], ['x = 1; export {y}', 'y'], ['x = 1; export {x, x}', 'x}'],
   ['x = 1; x = 2', 'x = 2'], ['x = earlier.f(1)', 'earlier'],
 ])('rejects %s at the offending source position and recovers outside the module', (body, token) => {

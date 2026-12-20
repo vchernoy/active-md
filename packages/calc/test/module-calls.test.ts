@@ -114,7 +114,7 @@ it('composes explicitly imported calculators and exports selected inputs as nume
   expect(model('module hidden { x = loan().total; export {x} }').diagnostics.some(d => d.severity === 'error')).toBe(true);
 });
 
-it.each(['2 in 1..5', '2 in [1, 2]', '"text"', '[1, 2]', '{rate: 2}'])('rejects unsupported module defaults and domains (%s)', initial => {
+it.each(['2 in 1..5', '2 in [1, 2]', '[]', '[1, 2 + 3]', '{rate: rate}'])('rejects unsupported module defaults and domains (%s)', initial => {
   const p = model(`module invalid {
   input x = ${initial}
   export {x}

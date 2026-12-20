@@ -1,3 +1,4 @@
+import { moduleArguments } from './module-arguments.js';
 import { arrayFunction, builtin, constant } from './builtins.js';
 import { describe, distance, fieldList, unknownDerive, isRows, isArrayType, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
 import type { ArrayCell, ArraysOf, ArrayType, Diagnostic, Expr, FieldType, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
@@ -383,13 +384,12 @@ type Walked = { t: T; e: Expr };
  * Infer a function's signature from its body (#316). Also returns the body rewritten for run time:
  * a document record named in the body becomes a record value built from its numeric fields.
  */
-export function inferFunction(name: string, at: Span, params: readonly string[], body: Expr, doc: DocTypes, sigs: Signatures, arrays?: (name: string) => ArrayCell | undefined, numericParams = 0):
+export function inferFunction(name: string, at: Span, params: readonly string[], body: Expr, doc: DocTypes, sigs: Signatures, arrays?: (name: string) => ArrayCell | undefined, declaredParams: readonly Type[] = []):
   { signature?: Signature; body: Expr; problems: Diagnostic[] } {
   const store = new Store();
   const problems: Diagnostic[] = [];
   /** Names in scope: a type, or null for a block local not defined yet (the parser reports its use). */
-  const scopes: Map<string, T | null>[] = [new Map(params.map((p, i) => [p, i < numericParams ? NUM : store.fresh()]))];
-  const paramTypes = params.map(p => scopes[0]!.get(p)!);
+  const scopes: Map<string, T | null>[] = [new Map()];
   const fail = (span: Span, message: string): void => { problems.push({ severity: 'error', span, message }); };
   const what = (e: Expr): string => { const d = describe(e); return d ? `"${d}"` : 'this value'; };
   const number = (w: Walked, at: Expr, arrayMessage?: string): Expr => {
@@ -564,18 +564,22 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           else if (ot.k === 'var') minMax.push({ t: only.t, at: e.args[0]!, fn: e.fn });
           return { t: NUM, e: { ...e, args: [only.e] } };
         }
-        const walked = e.args.map(walk);
+        const { args: walked, expr } = moduleArguments<T>(e, walk, t => {
+          const type = store.prune(t);
+          return type.k === 'rec' ? type.fields : undefined;
+        }, fail);
+        const at = e.moduleKeys ? walked.map(() => e.args[0]!) : e.args;
         if (builtin(e.fn)) return { t: NUM, e: { ...e, args: walked.map((w, i) => number(w, e.args[i]!)) } };
         const sig = !e.qualifier && lookup(e.fn) !== undefined ? undefined : sigs(e.fn);
-        if (!sig || sig.params.length !== walked.length) return { t: store.unknown(), e: { ...e, args: walked.map(w => w.e) } };
+        if (!sig || sig.params.length !== walked.length) return { t: store.unknown(), e: expr };
         const inst = instantiate(store, sig);
         inst.params.forEach((p, i) => {
           const why = unify(store, p, walked[i]!.t);
-          if (why) fail(e.args[i]!.span, `argument ${i + 1 - (e.authored?.hidden ?? 0)} of ${e.authored?.name ?? e.fn} ${why}`);
+          if (why) fail(at[i]!.span, `argument ${i + 1 - (e.authored?.hidden ?? 0)} of ${e.authored?.name ?? e.fn} ${why}`);
         });
-        calls.push({ fn: e.fn, sig, inst, span: e.span, args: e.args });
+        calls.push({ fn: e.fn, sig, inst, span: e.span, args: at });
         for (const id of sig.numbers ?? []) { const v = inst.vars.get(id); if (v) minMax.push({ t: v, at: e, fn: e.fn, call: true }); }
-        return { t: inst.result, e: { ...e, args: walked.map(w => w.e) } };
+        return { t: inst.result, e: expr };
       }
       case 'block': {
         const scope = new Map<string, T | null>(e.defs.map(d => [d.name, null]));
@@ -682,6 +686,12 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     }
   };
   try {
+    // Keep conversion of nested parameter types inside the usual type budget.
+    const paramTypes = params.map((param, i) => {
+      const t = i < declaredParams.length ? fromType(store, declaredParams[i]!) : store.fresh();
+      scopes[0]!.set(param, t);
+      return t;
+    });
     const w = walk(body);
     // Once types are known: the left side of `in` has the element type (#423, #507), an array for
     // an array of arrays (CALC-NESTED milestone 4c).
@@ -747,12 +757,12 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     }
     const sigIds = new Map<number, number>();
     const memo = new Map<T, SigType>();
-    const params = paramTypes.map(p => toSig(store, p, sigIds, memo));
+    const signatureParams = paramTypes.map(p => toSig(store, p, sigIds, memo));
     const result = toSig(store, w.t, sigIds, memo);
     // Only variables the signature shows can be constrained at a call.
     const ids = (vars: Set<number>): number[] => [...vars].flatMap(v => (sigIds.has(v) ? [sigIds.get(v)!] : []));
     const numbered = ids(numberVars);
-    return { signature: { params, result, ...(numbered.length ? { numbers: numbered } : {}) }, body: w.e, problems };
+    return { signature: { params: signatureParams, result, ...(numbered.length ? { numbers: numbered } : {}) }, body: w.e, problems };
   } catch (e) {
     if (!(e instanceof TooLarge)) throw e;
     return { body, problems: [{ severity: 'error', span: at, message: `the types in ${name} are too large (${LIMIT_MESSAGE})` }] };

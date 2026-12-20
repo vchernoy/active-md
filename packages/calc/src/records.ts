@@ -1,3 +1,4 @@
+import { moduleArguments } from './module-arguments.js';
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { checkCall, recordFromFields, type Signatures } from './infer.js';
 import type { ArrayCell, ArraysOf, ArrayType, Diagnostic, Expr, FieldType, LocalDefinition, RowsOf, Shape, Span } from './types.js';
@@ -688,14 +689,16 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       if (builtin(e.fn)) return { t: 'number', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx)) } };
       // A user function (#316): records and arrays (#406) pass as run-time values, checked against its signature.
-      const args = e.args.map(a => resolve(a, cx));
-      const expr: Expr = { ...e, args: args.map(a => (a.t === 'record' ? toExpr(a) : a.expr)) };
+      const { args, expr } = moduleArguments<Type>(e, arg => {
+        const a = resolve(arg, cx);
+        return { t: a.t === 'record' ? a.shape : a.t === 'array' ? arrayType(a) : a.t, e: checked(a) };
+      }, t => isShape(t) ? t : undefined, (span, message) => cx.problems.push({ severity: 'error', span, message }));
       const sig = cx.sigs(e.fn);
       // A function with an error, or a wrong number of arguments: other checks report it.
       if (!sig || sig.params.length !== args.length) return { t: 'unknown', expr };
       // `[]` fits an array of any element type, so it is checked as one (#507).
-      const { result, problems } = checkCall(e.authored?.name ?? e.fn, sig, args.map(a => (a.t === 'record' ? a.shape : a.t === 'array' ? arrayType(a) : a.t)), e.authored?.hidden);
-      for (const p of problems) cx.problems.push({ severity: 'error', span: p.index === undefined ? e.span : e.args[p.index]!.span, message: p.message });
+      const { result, problems } = checkCall(e.authored?.name ?? e.fn, sig, args.map(a => a.t), e.authored?.hidden);
+      for (const p of problems) cx.problems.push({ severity: 'error', span: p.index === undefined ? e.span : e.moduleKeys ? e.args[0]!.span : e.args[p.index]!.span, message: p.message });
       if (problems.length) return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       // A result's fields are counted only where they become names (`tooManyFields`): reading one stays cheap.
       return ofType(result, expr, e.span);

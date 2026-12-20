@@ -659,6 +659,9 @@ function resolve(e: Expr, cx: Context): Resolved {
       return { t: 'number', expr: { ...e, left: numeric(left, cx), right: numeric(right, cx) } };
     }
     case 'call': {
+      const root = e.qualifier;
+      if (root && (cx.scoped?.has(root) || cx.layers.some(l => l.vars.has(root) || l.declared?.has(root))))
+        cx.problems.push({ severity: 'error', span: e.span, message: `"${root}" is a local name here, not a module` });
       // A record local of the same name hides the function (#298); flattening removes it from later scope checks, so check here.
       for (let i = cx.layers.length - 1; i >= 0; i--) {
         const layer = cx.layers[i]!;

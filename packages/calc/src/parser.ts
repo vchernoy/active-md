@@ -309,33 +309,41 @@ class ExprParser {
     // `if E then E else E` (#222). `if(…)` with a comma at its top level stays the call form.
     if (t.t === 'name' && t.value === 'if' && !this.ifCall()) return this.ifThenElse(t, depth);
     if (t.t === 'name') {
+      // A qualified call names a module export. Plain a.b stays a record read.
+      const member = this.tokens[this.p + 1];
+      if (this.isOp(this.peek(), '.') && member?.t === 'name' && this.isOp(this.tokens[this.p + 2]!, '(')) {
+        if (RESERVED.has(t.value)) throw new ParseError(`"${t.value}" is a reserved word`, t.span);
+        this.p += 2;
+        return this.call(`${t.value}.${member.value}`, t.span, depth, t.value);
+      }
       this.continueIf(n => this.isOp(n, '('));
       const after = this.peek();
-      if (after.t === 'op' && after.value === '(') {
-        this.next();
-        const args: Expr[] = [];
-        if (!(this.peek().t === 'op' && (this.peek() as { value: string }).value === ')')) {
-          for (;;) {
-            args.push(this.bracketed(() => this.expr(0, depth + 1)));
-            const sep = this.peek();
-            if (sep.t === 'op' && sep.value === ',') { this.next(); continue; }
-            break;
-          }
-        }
-        const close = this.expectOp(')');
-        if (t.value === 'if') {
-          if (args.length < 3 || args.length % 2 !== 1) throw new ParseError('if needs an odd number of arguments, at least 3 (including otherwise)', join(t.span, close.span));
-          return this.node({ kind: 'if', args, span: join(t.span, close.span) }, ...args);
-        }
-        if (RESERVED.has(t.value)) throw new ParseError(`"${t.value}" is a reserved word`, t.span);
-        const span = join(t.span, close.span);
-        return this.node({ kind: 'call', fn: t.value, args, span, ...(this.firstLine !== undefined ? { site: this.firstLine + span.line - 1 } : {}) }, ...args);
-      }
+      if (after.t === 'op' && after.value === '(') return this.call(t.value, t.span, depth);
       if (RESERVED.has(t.value)) throw new ParseError(`"${t.value}" is a reserved word`, t.span);
       return { kind: 'ref', name: t.value, span: t.span };
     }
     if (t.t === 'nl' || t.t === 'eof') throw new ParseError('the expression is incomplete', t.span);
     throw new ParseError(`unexpected "${t.value}"`, t.span);
+  }
+  private call(fn: string, start: Span, depth: number, qualifier?: string): Expr {
+    this.next();
+    const args: Expr[] = [];
+    if (!(this.peek().t === 'op' && (this.peek() as { value: string }).value === ')')) {
+      for (;;) {
+        args.push(this.bracketed(() => this.expr(0, depth + 1)));
+        const sep = this.peek();
+        if (sep.t === 'op' && sep.value === ',') { this.next(); continue; }
+        break;
+      }
+    }
+    const close = this.expectOp(')');
+    if (fn === 'if') {
+      if (args.length < 3 || args.length % 2 !== 1) throw new ParseError('if needs an odd number of arguments, at least 3 (including otherwise)', join(start, close.span));
+      return this.node({ kind: 'if', args, span: join(start, close.span) }, ...args);
+    }
+    if (RESERVED.has(fn)) throw new ParseError(`"${fn}" is a reserved word`, start);
+    const span = join(start, close.span);
+    return this.node({ kind: 'call', fn, args, span, ...(qualifier ? { qualifier } : {}), ...(this.firstLine !== undefined ? { site: this.firstLine + span.line - 1 } : {}) }, ...args);
   }
   isOp(t: Token, value: string): boolean { return t.t === 'op' && t.value === value; }
   private isWord(t: Token, value: string): boolean { return t.t === 'name' && t.value === value; }
@@ -612,7 +620,7 @@ export type Glue = { block: string; start: number; end: number; line: number; pr
  * token can continue it (#361); a newline or `;` ends it only where nothing can follow. Errors are
  * per statement: after one, parsing resumes at the next newline or `;` outside braces.
  */
-function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>): Raw[] {
+function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>, modules: Set<string>, shadowed: Set<string>): Raw[] {
   const tokens = tokenize(block, text);
   const p = new ExprParser(tokens, limits.maxDepth, firstLine);
   const out: Raw[] = [];
@@ -623,9 +631,18 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
     const glued = p.glued.length;
     let end: number;
     try {
-      const parsed = parseStatement(p, declared);
-      for (const d of Array.isArray(parsed) ? parsed : [parsed]) declared.add(d.name);
-      if (Array.isArray(parsed)) out.push(...parsed); else out.push(parsed);
+      const first = p.peek();
+      const isModule = first.t === 'name' && first.value === 'module' && tokens[begin + 1]?.t === 'name';
+      const parsed = isModule ? parseModule(p, tokens, firstLine, declared, modules, shadowed) : parseStatement(p, declared);
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      for (const d of items) {
+        if (!isModule && modules.has(d.name)) throw new ParseError(`"${d.name}" is already a module`, d.nameSpan);
+      }
+      for (const d of items) {
+        declared.add(d.name);
+        if (d.kind === 'function' && arrayFunction(d.name)) shadowed.add(d.name);
+        out.push(d);
+      }
       end = p.pos;
     } catch (e) {
       if (!(e instanceof ParseError)) throw e;
@@ -707,6 +724,111 @@ function patternNames(tokens: Token[]): { value: string; span: Span }[] {
     if (!names.some(n => n.value === t.value)) names.push({ value: t.value, span: t.span });
   }
   return names;
+}
+
+/** Local libraries (#611) lower to ordinary definitions, a record of public data and
+ * qualified functions. Private keys cannot be spelled by a Calc expression. */
+function parseModule(outer: ExprParser, tokens: Token[], line: number, declared: Set<string>, modules: Set<string>, shadowed: Set<string>): Raw[] {
+  const start = outer.next().span;
+  const id = outer.next();
+  if (id.t !== 'name') throw new ParseError('expected a module name', id.span);
+  const name = id.value;
+  checkName(name, id.span);
+  if (declared.has(name)) throw new ParseError(`"${name}" is already defined`, id.span);
+  outer.continueLine();
+  outer.expectOp('{');
+  const begin = outer.pos;
+  let depth = 1;
+  while (outer.peek().t !== 'eof') {
+    const t = outer.next();
+    if (outer.isOp(t, '{')) depth++;
+    if (outer.isOp(t, '}') && --depth === 0) break;
+  }
+  if (depth) throw new ParseError('missing "}" after module', id.span);
+  if (!outer.atStatementEnd()) throw new ParseError('expected a new statement after module', outer.peek().span);
+  const close = outer.prev().span;
+  const body = tokens.slice(begin, outer.pos - 1);
+  body.push({ t: 'eof', span: close });
+  const p = new ExprParser(body, outer.maxDepth, line);
+  const imports = new Set<string>();
+  const exports = new Map<string, Span>();
+  type Member = Extract<Raw, { kind: 'function' | 'value' }>;
+  const members = new Map<string, Member>();
+  for (;;) {
+    while (p.peek().t === 'nl' || p.peek().t === 'sep') p.next();
+    const t = p.peek();
+    if (t.t === 'eof') break;
+    const next = body[p.pos + 1]!;
+    if (exports.size) throw new ParseError('export must end the module', t.span);
+    if (t.t === 'name' && t.value === 'import' && next.t === 'name') {
+      if (members.size || imports.has(next.value) || !modules.has(next.value))
+        throw new ParseError('import an earlier local module once, before definitions', next.span);
+      imports.add(next.value);
+      p.pos += 2;
+    } else if (t.t === 'name' && t.value === 'export' && p.isOp(next, '{')) {
+      p.pos += 2;
+      for (;;) {
+        p.continueLine();
+        const key = p.next();
+        if (key.t !== 'name' || !members.has(key.value)) throw new ParseError('expected a defined module member to export', key.span);
+        if (exports.has(key.value)) throw new ParseError(`duplicate export "${key.value}"`, key.span);
+        exports.set(key.value, key.span);
+        p.continueLine();
+        if (!p.isOp(p.peek(), ',')) break;
+        p.next();
+      }
+      p.expectOp('}');
+    } else {
+      if (t.t === 'name' && t.value === 'module' && next.t === 'name') throw new ParseError('nested modules are not supported', t.span);
+      const d = parseStatement(p, imports);
+      if (Array.isArray(d) || (d.kind !== 'value' && d.kind !== 'function'))
+        throw new ParseError('local modules support values and functions only', t.span);
+      if (members.has(d.name) || imports.has(d.name)) throw new ParseError(`duplicate module member "${d.name}"`, d.nameSpan);
+      members.set(d.name, d);
+    }
+    if (!p.atStatementEnd()) throw new ParseError('expected a new statement in module', p.peek().span);
+  }
+  if (!exports.size) throw new ParseError('module needs export { … }', close);
+
+  const keys = new Map<string, string>();
+  const prefix = `@${modules.size}:`;
+  const scope: NameRewrite = {
+    ref(e) {
+      const key = keys.get(e.name);
+      if (key) return { ...e, name: key };
+      if (imports.has(e.name)) return e;
+      const value = constant(e.name);
+      if (value !== undefined) return { kind: 'num', value, span: e.span };
+      throw new ParseError(`unknown name "${e.name}" in module "${name}"`, e.span);
+    },
+    call(e, bound) {
+      const root = e.qualifier ?? e.fn;
+      if (!bound.has(root)) {
+        const key = keys.get(e.fn);
+        if (key) return key;
+        if (builtin(e.fn) || (arrayFunction(e.fn) && !shadowed.has(e.fn))) return e.fn;
+        if (e.qualifier && imports.has(root)) return e.fn;
+      }
+      throw new ParseError(`unknown function "${e.fn}" in module "${name}"`, e.span);
+    },
+  };
+  const out: Raw[] = [];
+  for (const d of members.values()) {
+    const key = d.kind === 'function' && exports.has(d.name) ? `${name}.${d.name}` : prefix + d.name;
+    if (d.kind === 'function') out.push({ ...d, name: key, body: rewriteNames(d.body, scope, new Set(d.params)) });
+    else out.push({ ...d, name: key, expr: rewriteNames(d.expr, scope) });
+    keys.set(d.name, key);
+  }
+  const fields: RecordField[] = [];
+  for (const [member, span] of exports) {
+    if (members.get(member)!.kind === 'value')
+      fields.push({ name: member, nameSpan: span, expr: { kind: 'ref', name: keys.get(member)!, span } });
+  }
+  const span = join(start, close);
+  if (fields.length) out.push({ kind: 'value', name, nameSpan: id.span, span, expr: { kind: 'record', fields, span } });
+  modules.add(name);
+  declared.add(name);
+  return out;
 }
 
 function parseStatement(p: ExprParser, declared: ReadonlySet<string>): Raw | Raw[] {
@@ -1391,7 +1513,9 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const untyped = new Set<string>();
   const glues: Glue[] = [];
   const declared = new Set<string>();
-  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues, declared)), diagnostics, untyped);
+  const modules = new Set<string>();
+  const shadowed = new Set<string>();
+  const raws = resolveDocument(blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues, declared, modules, shadowed)), diagnostics, untyped);
   const definitionCount = raws.reduce((n, r) => n + 1 + (r.kind === 'input' ? r.template?.definitionCount ?? 0 : 0), 0);
   if (definitionCount > limits.maxDefinitions) {
     diagnostics.push({ severity: 'error', message: `too many definitions (${definitionCount}, limit ${limits.maxDefinitions})`, span: emptySpan });
@@ -1941,23 +2065,22 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
   return [{ severity: 'error', span: e.span, message: `assertion failed${detail}` }];
 }
 
-/** Replace free references to scoped constants with their values; block locals shadow them (#217). */
-function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bound: ReadonlySet<string> = new Set()): Expr {
-  const sub = (x: Expr): Expr => substituteConstants(x, constants, bound);
+/** Rewrite free names before resolution, respecting parameters, locals and loop variables. */
+type NameRewrite = {
+  ref(e: Extract<Expr, { kind: 'ref' }>): Expr;
+  call?(e: Extract<Expr, { kind: 'call' }>, bound: ReadonlySet<string>): string;
+};
+function rewriteNames(e: Expr, scope: NameRewrite, bound: ReadonlySet<string> = new Set()): Expr {
+  const sub = (x: Expr): Expr => rewriteNames(x, scope, bound);
   switch (e.kind) {
     case 'str': case 'num':
     case 'skip':
     case 'arrayRef': return e; // the array reads document names, never scoped constants (#376)
-    case 'ref': {
-      const value = bound.has(e.name) ? undefined : constants.get(e.name);
-      if (value === undefined) return e;
-      if (!Number.isFinite(value)) throw new ParseError('scoped constant must be finite', e.span);
-      return { kind: 'num', value, span: e.span };
-    }
+    case 'ref': return bound.has(e.name) ? e : scope.ref(e);
     case 'neg':
     case 'not': return { ...e, arg: sub(e.arg) };
-    case 'if':
-    case 'call': return { ...e, args: e.args.map(sub) };
+    case 'call': return { ...e, fn: scope.call?.(e, bound) ?? e.fn, args: e.args.map(sub) };
+    case 'if': return { ...e, args: e.args.map(sub) };
     case 'bin': return { ...e, left: sub(e.left), right: sub(e.right) };
     case 'record': return { ...e, fields: e.fields.map(f => ({ ...f, expr: sub(f.expr) })) };
     case 'with': return { ...e, base: sub(e.base), rec: sub(e.rec) };
@@ -1966,16 +2089,18 @@ function substituteConstants(e: Expr, constants: ReadonlyMap<string, number>, bo
     case 'array': return { ...e, items: e.items.map(sub) };
     case 'for': {
       const inner = new Set(bound).add(e.name);
-      return { ...e, source: sub(e.source), ...(e.filter ? { filter: substituteConstants(e.filter, constants, inner) } : {}), body: substituteConstants(e.body, constants, inner) };
+      return { ...e, source: sub(e.source), ...(e.filter ? { filter: rewriteNames(e.filter, scope, inner) } : {}), body: rewriteNames(e.body, scope, inner) };
     }
     case 'loop': {
       const inner = new Set(bound).add(e.state).add(e.name);
-      return { ...e, init: sub(e.init), over: sub(e.over), body: substituteConstants(e.body, constants, inner) };
+      return { ...e, init: sub(e.init), over: sub(e.over), body: rewriteNames(e.body, scope, inner) };
     }
     case 'block': {
       const inner = new Set(bound);
-      const defs = e.defs.map(d => { const expr = substituteConstants(d.expr, constants, inner); inner.add(d.name); return { ...d, expr }; });
-      return { ...e, defs, result: substituteConstants(e.result, constants, inner) };
+      // Even a later definition hides the outer name throughout its block.
+      for (const d of e.defs) inner.add(d.name);
+      const defs = e.defs.map(d => ({ ...d, expr: rewriteNames(d.expr, scope, inner) }));
+      return { ...e, defs, result: rewriteNames(e.result, scope, inner) };
     }
   }
 }
@@ -2023,7 +2148,12 @@ export function parseExpression(program: Program, text: string, id = 'expression
   collectRefs(expr, refs, diagnostics, { locals, calls });
   // Scoped constants shadow program names, but not block locals: substitute only free references, after scope checks.
   if (constants && !diagnostics.length) {
-    try { expr = substituteConstants(expr, constants); }
+    try { expr = rewriteNames(expr, { ref(e) {
+      const value = constants.get(e.name);
+      if (value === undefined) return e;
+      if (!Number.isFinite(value)) throw new ParseError('scoped constant must be finite', e.span);
+      return { kind: 'num', value, span: e.span };
+    } }); }
     catch (e) {
       if (!(e instanceof ParseError)) throw e;
       return { deps: new Set(), sourceDeps: new Set(), diagnostics: [{ severity: 'error', message: e.message, span: e.span }] };

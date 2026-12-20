@@ -543,6 +543,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         return { t: of.of, e: { ...e, of: of.e, index: number(walk(e.index), e.index) } };
       }
       case 'call': {
+        if (e.qualifier && lookup(e.qualifier) !== undefined) fail(e.span, `"${e.qualifier}" is a local name here, not a module`);
         // Functions over arrays (#376) unless a function of that name hides them, as at the top level.
         if (arrayFunction(e.fn) && !sigs(e.fn) && lookup(e.fn) === undefined && e.args.length === arrayFunction(e.fn)!.args) {
           if (e.fn === 'range') return { t: ARR, e: { ...e, args: e.args.map(a => number(walk(a), a)) } };

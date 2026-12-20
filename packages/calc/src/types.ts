@@ -24,7 +24,7 @@ export type Expr = Preparation & (
   | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or' | 'in'; left: Expr; right: Expr; span: Span; compareSteps?: number; compareArrays?: true }
   /** A built-in call, or a user function call (#275) when `target` is set. */
   /** `site`: the call's document line, when it is in a calc block whose line the host gave to `parse` (#286). */
-  | { kind: 'call'; fn: string; qualifier?: string; authored?: { name: string; hidden: number }; args: Expr[]; span: Span; target?: UserFunction; site?: number }
+  | { kind: 'call'; fn: string; moduleKeys?: readonly string[]; qualifier?: string; authored?: { name: string; hidden: number }; args: Expr[]; span: Span; target?: UserFunction; site?: number }
   /** `{ defs; result }` (#217): immutable locals visible from their definition to the end of the block. */
   | { kind: 'block'; defs: LocalDefinition[]; result: Expr; span: Span }
   /**
@@ -200,11 +200,14 @@ export type NameInfo = { kind: 'input' | 'value' | 'function' | 'record' | 'arra
 
 /** Defaults in positional order for a local calculator's named call syntax. */
 export type CalculatorHelper = { fn: string; inputs: readonly string[]; arity: number };
+/** Numeric literals are immediate. Other defaults are shared private declarations. */
+export type CalculatorLiteral = number | { key: string };
 export type Calculator = {
+  declarations: ReadonlyMap<string, CalculatorLiteral>;
   helpers?: ReadonlyMap<string, CalculatorHelper>;
   target: string;
   /** Literal defaults or private document keys for reactive bindings. */
-  defaults: ReadonlyMap<string, number | string>;
+  defaults: ReadonlyMap<string, CalculatorLiteral | string>;
 };
 export type ModuleCalls = ReadonlyMap<string, Calculator>;
 

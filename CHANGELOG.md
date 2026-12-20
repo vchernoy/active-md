@@ -7,6 +7,7 @@ All three packages share one version.
 ## 0.37.0
 
 - Local Calc modules support explicit imports and exports, reactive input bindings with `with`, calls with record overrides and functions that read module inputs (#611). A document can define several modules. Calls share the document's analysis and evaluation limits.
+- Module inputs can declare a shape for empty arrays such as `input lots = [] in array of {ticker: string, units: number}`. Keep size limits, ranges and finite choices on editable document inputs.
 - Hosts can prepare Calc libraries and JSON records with `prepareModules` and pass the resulting snapshot to `renderActive` or `remarkActive`. The browser receives every supplied entry. Only include content authorized for every reader. See the [host guide](docs/CALC-REGISTRY.md).
 - Upgrade the three packages together so the renderer and browser interpret the same program.
 

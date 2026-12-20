@@ -139,6 +139,51 @@ A record derive whose operand has an earlier author error propagates that depend
 - **Lists:** `[1, 2, 3]`, from v2.
 - **One definition per line.** A definition may continue onto the next lines while a bracket is still open.
 
+### Local Calc modules (#611, unreleased)
+
+A document can declare several libraries, either in one Calc fence or in separate fences.
+One module must fit inside a single fence. This example uses illustrative prices.
+
+```calc
+module market {
+  prices = [100, 120, 150]
+  export {prices}
+}
+
+module portfolio {
+  import market
+  last = len(market.prices) - 1
+  fn cost(n) n * market.prices[last]
+  export {cost}
+}
+
+input shares = 2
+total = portfolio.cost(shares)
+```
+
+In ActiveMD, `::edit[Shares]{input=shares}` updates both `:value[total]` and
+`:value[portfolio.cost(shares)]`. The initial result is 300. Moving either library
+to an earlier fence preserves the result.
+
+- Declare modules at document scope. Names follow single assignment. The words
+  `module`, `import` and `export` remain usable as ordinary identifiers.
+- Within a module, list any imports first. Each must name an earlier local module.
+  Define values and functions in dependency order. End with one nonempty
+  `export {name, otherName}` list of distinct local members. Other members stay
+  private to Calc source. The host can still inspect the compiled program.
+- Document expressions can use earlier modules directly. A module sees its own
+  earlier definitions, explicit imports and built-ins. It cannot capture a document
+  input or function. Pass reader values as arguments. If a document function already
+  hides an array built-in such as `len`, a module call to that built-in is rejected.
+- Public data form a record with the usual field limits and lazy reads. A qualified
+  function call such as `portfolio.cost(2)` resolves statically. Functions are never
+  record fields. A local variable named `portfolio` hides that qualifier.
+- Module members count toward the same document definition limit, along with
+  the public data record and its resolved fields. Calls use the usual evaluation budget.
+  The parser resolves imports entirely within the document. It performs no I/O.
+- Module inputs, module calls, instance bindings with `with`, nested modules,
+  assertions inside modules and external registries remain future work.
+
 ### 4.2 Definitions and inputs
 
 #### Finite input domains (#566)

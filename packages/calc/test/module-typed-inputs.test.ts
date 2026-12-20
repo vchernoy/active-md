@@ -186,3 +186,22 @@ it.each([
   }`);
   expect(p.diagnostics.find(d => d.severity === 'error')?.span).toMatchObject({ block: 'test', line: 2 });
 });
+
+it('accepts scalar module shapes and preserves document domains named number', () => {
+  const p = book(`module line {
+    input amount = -1 in number
+    input tag = "A" in string
+    export {amount, tag}
+  }
+  number = [1, 2]
+  input choice = 1 in number
+  initial = line().amount
+  other = line({amount: choice}).amount`);
+  expect(p.diagnostics).toEqual([]);
+  const s = createSession(p);
+  expect(s.get('initial')).toEqual(number(-1));
+  expect(s.get('other')).toEqual(number(1));
+  expect(s.set('choice', 3)).toBeDefined();
+  const bad = book('module invalid {input x = "A" in number; export {x}}');
+  expect(bad.diagnostics.find(d => d.severity === 'error')?.span).toMatchObject({block: 'test', line: 1});
+});

@@ -1076,9 +1076,8 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule =
       p.continueLine();
       const token = p.peek();
       // Preserve domains and range expressions referencing a prior binding named string.
-      if (token.t === 'name' && token.value === 'string' && !declared.has('string'))
-        constraint = parseConstraint(p, ParseError, inModule);
-      else if (startsConstraint(p, def.kind === 'record')) constraint = parseConstraint(p, ParseError, inModule);
+      const scalarShape = token.t === 'name' && (token.value === 'string' || (inModule && token.value === 'number')) && !declared.has(token.value);
+      if (scalarShape || startsConstraint(p, def.kind === 'record')) constraint = parseConstraint(p, ParseError, inModule);
       else {
         const min = p.expr();
         p.continueIf(t => t.t === 'op' && t.value === '..');

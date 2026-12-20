@@ -50,7 +50,7 @@ it('keeps existing identifiers, block locals, parameters, constants and loop var
 
 it.each([
   ['x = outer', 'outer'], ['x = helper(1)', 'helper'], ['x = later; later = 4', 'later'],
-  ['input x = 1', 'input'], ['module nested { x=1; export {x} }', 'module'],
+  ['input x = [1]', '[1]'], ['module nested { x=1; export {x} }', 'module'],
   ['import missing', 'missing'], ['x = 1; export {y}', 'y'], ['x = 1; export {x, x}', 'x}'],
   ['x = 1; x = 2', 'x = 2'], ['x = earlier.f(1)', 'earlier'],
 ])('rejects %s at the offending source position and recovers outside the module', (body, token) => {
@@ -93,4 +93,20 @@ it('uses built-in len even when the document has a value named len', () => {
   const p = program('len=2; module m { x=len([1,2,3]); export {x} }; y=m.x');
   expect(p.diagnostics).toEqual([]);
   expect(createSession(p).get('y')).toEqual({ kind: 'value', value: 3 });
+});
+
+it('never applies unimported calculator defaults to a private helper with the same name', () => {
+  const library = 'module m {input x=2; export{x}}; module l {fn m(n) n*2; y=m(';
+  const end = '); export{y}}; v=l.y';
+  const p = program(library + '3' + end);
+  expect(p.diagnostics).toEqual([]);
+  expect(createSession(p).get('v')).toEqual({ kind: 'value', value: 6 });
+  expect(program(library + end).diagnostics.some(d => d.severity === 'error')).toBe(true);
+});
+
+it('counts invalid calculator members and reports author names', () => {
+  const text = 'module m {input x=2; z=x.y; export{z}}';
+  expect(program(text).diagnostics[0]?.message).toContain('"x"');
+  const p = parse([{ id: 'm', text }], { ...DEFAULT_LIMITS, maxDefinitions: 2 });
+  expect(p.diagnostics.some(d => d.message.includes('too many definitions'))).toBe(true);
 });

@@ -383,12 +383,12 @@ type Walked = { t: T; e: Expr };
  * Infer a function's signature from its body (#316). Also returns the body rewritten for run time:
  * a document record named in the body becomes a record value built from its numeric fields.
  */
-export function inferFunction(name: string, at: Span, params: readonly string[], body: Expr, doc: DocTypes, sigs: Signatures, arrays?: (name: string) => ArrayCell | undefined):
+export function inferFunction(name: string, at: Span, params: readonly string[], body: Expr, doc: DocTypes, sigs: Signatures, arrays?: (name: string) => ArrayCell | undefined, numericParams = 0):
   { signature?: Signature; body: Expr; problems: Diagnostic[] } {
   const store = new Store();
   const problems: Diagnostic[] = [];
   /** Names in scope: a type, or null for a block local not defined yet (the parser reports its use). */
-  const scopes: Map<string, T | null>[] = [new Map(params.map(p => [p, store.fresh()]))];
+  const scopes: Map<string, T | null>[] = [new Map(params.map((p, i) => [p, i < numericParams ? NUM : store.fresh()]))];
   const paramTypes = params.map(p => scopes[0]!.get(p)!);
   const fail = (span: Span, message: string): void => { problems.push({ severity: 'error', span, message }); };
   const what = (e: Expr): string => { const d = describe(e); return d ? `"${d}"` : 'this value'; };

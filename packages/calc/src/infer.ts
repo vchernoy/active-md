@@ -566,7 +566,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         }
         const walked = e.args.map(walk);
         if (builtin(e.fn)) return { t: NUM, e: { ...e, args: walked.map((w, i) => number(w, e.args[i]!)) } };
-        const sig = lookup(e.fn) !== undefined ? undefined : sigs(e.fn);
+        const sig = !e.qualifier && lookup(e.fn) !== undefined ? undefined : sigs(e.fn);
         if (!sig || sig.params.length !== walked.length) return { t: store.unknown(), e: { ...e, args: walked.map(w => w.e) } };
         const inst = instantiate(store, sig);
         inst.params.forEach((p, i) => {

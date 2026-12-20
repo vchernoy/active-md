@@ -199,7 +199,12 @@ export type Diagnostic = { severity: Severity; message: string; span: Span; name
 export type NameInfo = { kind: 'input' | 'value' | 'function' | 'record' | 'array'; span: Span; index: number };
 
 /** Defaults in positional order for a local calculator's named call syntax. */
-export type ModuleCalls = ReadonlyMap<string, ReadonlyMap<string, number>>;
+export type Calculator = {
+  target: string;
+  /** Literal defaults or private document keys for reactive bindings. */
+  defaults: ReadonlyMap<string, number | string>;
+};
+export type ModuleCalls = ReadonlyMap<string, Calculator>;
 
 export type Program = {
   moduleCalls?: ModuleCalls;

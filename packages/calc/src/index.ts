@@ -14,3 +14,4 @@ export { scoreQuizGroup, type QuizScoreInput, type ScoredQuestion, type QuizGrou
 export { checkConstraint } from './input-constraints.js';
 export { inputMembers, validText } from './record-input.js';
 export type { InputConstraint } from './input-constraints.js';
+export { prepareModules, type ModuleEntry, type PreparedModules } from './module-registry.js';

@@ -210,8 +210,10 @@ Call with no arguments or one record literal. Unknown or duplicate fields, incom
 types, ranges and domains are rejected. Inputs can be exported explicitly. Use
 `investment().total` to select a default result. A module with inputs can import
 earlier libraries and calculators.
-Nested modules, assertions inside modules and
-external registries remain future work.
+Hosts can provide local modules from a preselected set of Calc sources and JSON
+records through [prepareModules](CALC-REGISTRY.md). The host controls the registry
+and permissions. Top-level source imports, nested modules and assertions inside
+modules remain future work.
 
 #### Reactive calculator bindings (#611, unreleased)
 

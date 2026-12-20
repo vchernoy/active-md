@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.36.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.37.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://vchernoy.xyz/active-md/llms.txt). For one download, use the [full reference](https://vchernoy.xyz/active-md/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit.
 
@@ -13,6 +13,12 @@ For AI-assisted writing, give your assistant the [ActiveMD authoring index](http
 Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8, it stays at 8.3 minutes because the API rate limit is binding. The live demo and its formulas come from the linked Markdown source.
 
 **[Queue recovery demo](https://vchernoy.xyz/active-md/?example=queue-recovery)** · **[View source](examples/queue-recovery.md)** — change worker capacity and watch the recovery equation and explanation update.
+
+## Reusable calculators (0.37.0)
+
+Define a local Calc module, export selected values and functions, and compare scenarios with different inputs. A binding such as `module loan = mortgage with {principal: amount}` follows the reader's changes. A call such as `loan({years: 15})` overrides one value for that calculation.
+
+See [module syntax](docs/DESIGN.md#local-calc-modules-611-0370) and [sharing libraries and data across documents](docs/CALC-REGISTRY.md). Every module supplied to the renderer is visible to readers, including unused data and helper source.
 
 ## Structured inputs and generated choices (0.36.0)
 
@@ -253,7 +259,7 @@ have more rows than `limit` shows.
 :::
 ```
 
-A table column can put a unit around its numbers (unreleased, #607): `prefix` and `suffix` on `::col` are plain text
+A table column can put a unit around its numbers (0.37.0, #607): `prefix` and `suffix` on `::col` are plain text
 of up to 16 characters each, on numeric columns only. A negative number keeps its sign in front of the prefix
 (`-$1,234`, not `$-1,234`), and a failing cell shows only its error. `caption=hidden` on the table keeps the required
 title as the table's name for screen readers without showing it, for a table under a heading that already says what

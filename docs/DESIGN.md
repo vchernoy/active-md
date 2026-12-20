@@ -1,6 +1,6 @@
 # active-md: design
 
-Status: **design intent, partly implemented** (0.36.0 release documentation). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), the record result kind for hosts, phase 5 (0.22.0, #333), and vertical columns, stacked bars and `show=` on chart items (0.23.0, #364), the `if … then … else` form, expression function bodies, destructuring and the newline rule (0.23.0, #222, #356, #357, #361), arrays of numbers, phase 1 (0.23.0, [CALC-ARRAYS.md](CALC-ARRAYS.md), #376), line charts over generated rows, live values in chart titles and labels, the `plain` and `compact` number formats and the empty array `[]` (0.24.0, #365, #240, #144, #388), and `for` bodies that start with `{`, `if` or `for` and can leave an element out (0.25.0, #396), `fold`/`scan` and `in` (0.27.0, #451, #423), and arrays of records with numeric fields and array equality (0.28.0, [CALC-NESTED.md](CALC-NESTED.md) milestone 1, #507), record state for `fold`/`scan` (0.29.0, milestone 2, #482), tables from computed rows, `rows=` (0.30.0, milestone 3, #517), and nested data: `fold`/`scan` over arrays of records, records holding arrays and arrays of arrays (0.31.0, milestone 4, #483).
+Status: **design intent, partly implemented** (0.37.0 release documentation). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), the record result kind for hosts, phase 5 (0.22.0, #333), and vertical columns, stacked bars and `show=` on chart items (0.23.0, #364), the `if … then … else` form, expression function bodies, destructuring and the newline rule (0.23.0, #222, #356, #357, #361), arrays of numbers, phase 1 (0.23.0, [CALC-ARRAYS.md](CALC-ARRAYS.md), #376), line charts over generated rows, live values in chart titles and labels, the `plain` and `compact` number formats and the empty array `[]` (0.24.0, #365, #240, #144, #388), and `for` bodies that start with `{`, `if` or `for` and can leave an element out (0.25.0, #396), `fold`/`scan` and `in` (0.27.0, #451, #423), and arrays of records with numeric fields and array equality (0.28.0, [CALC-NESTED.md](CALC-NESTED.md) milestone 1, #507), record state for `fold`/`scan` (0.29.0, milestone 2, #482), tables from computed rows, `rows=` (0.30.0, milestone 3, #517), and nested data: `fold`/`scan` over arrays of records, records holding arrays and arrays of arrays (0.31.0, milestone 4, #483).
 
 Later additions include generated charts from arrays (0.32.0) and independent numeric checkboxes (0.33.0). Version 0.34.0 adds [calculator groups](CONTROLS.md#labelled-calculator-groups-571), [native list boxes](CONTROLS.md#list-boxes-566), numeric control help and disablement, and [atomic actions](#atomic-input-actions-563). Version 0.35.0 adds [finite input domains](#finite-input-domains-566), [constant assertions](#constant-assertions-553) and the length analysis with index checks ([CALC-NESTED.md](CALC-NESTED.md) "Lengths").
 
@@ -139,7 +139,7 @@ A record derive whose operand has an earlier author error propagates that depend
 - **Lists:** `[1, 2, 3]`, from v2.
 - **One definition per line.** A definition may continue onto the next lines while a bracket is still open.
 
-### Local Calc modules (#611, unreleased)
+### Local Calc modules (#611, 0.37.0)
 
 A document can declare several libraries, either in one Calc fence or in separate fences.
 One module must fit inside a single fence. This example uses illustrative prices.
@@ -182,7 +182,7 @@ to an earlier fence preserves the result.
   the public data record and its resolved fields. Calls use the usual evaluation budget.
   The parser resolves imports entirely within the document. It performs no I/O.
 
-#### Calculator calls (#611, unreleased)
+#### Calculator calls (#611, 0.37.0)
 
 ```calc
 module investment {
@@ -248,7 +248,7 @@ entry must be safe to disclose to every reader. The host controls the registry
 and permissions. Top-level source imports, nested modules and assertions inside
 modules remain future work.
 
-#### Reactive calculator bindings (#611, unreleased)
+#### Reactive calculator bindings (#611, 0.37.0)
 
 Continuing the investment example above,
 
@@ -267,7 +267,7 @@ instances expose output fields directly in this version. An instance belongs to 
 document and cannot be imported into a library. Instance bindings may build on
 earlier instances. Bind each input to an expression of its declared type, with no duplicate fields.
 
-#### Functions that read module inputs (#611, unreleased)
+#### Functions that read module inputs (#611, 0.37.0)
 
 ```calc
 module savings {

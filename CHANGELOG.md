@@ -4,6 +4,12 @@ All three packages share one version.
 
 ## Unreleased
 
+## 0.37.0
+
+- Local Calc modules support explicit imports and exports, reactive input bindings with `with`, calls with record overrides and functions that read module inputs (#611). A document can define several modules. Calls share the document's analysis and evaluation limits.
+- Hosts can prepare Calc libraries and JSON records with `prepareModules` and pass the resulting snapshot to `renderActive` or `remarkActive`. The browser receives every supplied entry. Only include content authorized for every reader. See the [host guide](docs/CALC-REGISTRY.md).
+- Upgrade the three packages together so the renderer and browser interpret the same program.
+
 - `llms-full.txt`, the one-file authoring reference, may now be up to 96 KiB (was 64 KiB): the controls guide and the indexed examples had 19 bytes left. `docs/CONTROLS.md` now describes `prefix`, `suffix` and `caption=hidden` of generated tables in full.
 - Generated tables: `prefix` and `suffix` on `::col` put a unit around each number of a column, e.g. `::col[Amount]{value=row.amount format=int prefix="$"}` (#607). Literal text, up to 16 characters each, on numeric columns only. A negative number keeps its sign in front of the prefix (`-$1,234`). The units survive live updates only with matching renderer and runtime versions. See [A month's budget in one table](examples/household-budget.md).
 - Generated tables: `caption=hidden` on `:::table` keeps the required title for screen readers (the table's caption and accessible name) and does not show it, for a table under a heading that already names it (#607).

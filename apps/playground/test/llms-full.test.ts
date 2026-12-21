@@ -31,7 +31,7 @@ it('checks the local targets of the authoring links and renders each included ex
     } else if (target === 'https://github.com/vchernoy/active-md/blob/main/docs/CONTROLS.md#generated-rows') {
       expect(read('docs/CONTROLS.md')).toContain('## Generated rows');
     } else {
-      expect(['https://vchernoy.xyz/active-md/', 'https://vchernoy.xyz/active-md/llms-full.txt']).toContain(target);
+      expect(['https://activemd.app/', 'https://activemd.app/llms-full.txt']).toContain(target);
     }
   }
   expect(examples.length).toBeGreaterThan(0);
@@ -49,7 +49,7 @@ it('builds both authoring files at the GitHub Pages project root', async () => {
   try {
     await build({ root: playground, base: '/active-md/', logLevel: 'silent', build: { outDir } });
     expect(readFileSync(join(outDir, 'llms.txt'), 'utf8')).toBe(index);
-    expect(index).toContain('https://vchernoy.xyz/active-md/llms-full.txt');
+    expect(index).toContain('https://activemd.app/llms-full.txt');
     expect(readFileSync(join(outDir, 'llms-full.txt'), 'utf8')).toBe(fullReference());
   } finally {
     rmSync(outDir, { recursive: true, force: true });

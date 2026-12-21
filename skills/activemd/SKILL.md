@@ -37,6 +37,8 @@ Check the target package versions first. Give empty typed arrays a shape, e.g. `
 
 For free text use `::edit[Name]{input=name}` with a string input. For a catalogue, declare a constant array of records named funds with string ticker and name fields. Declare `tickers = for f in funds do f.ticker` and `input fund = "VOO" in tickers` if VOO is a member. Use `:::select[Fund]{input=fund options=funds}` with one `::option{value=row.ticker label=row.name}` and close with `:::`. The same template supports radio, array checkbox groups and list boxes. Avoid live catalogue dependencies. Use examples/etf-portfolio.md for unique positions and examples/etf-lots.md for repeated purchases. Test empty state, row deletion and restored inputs.
 
+For [editing a sorted table](https://github.com/vchernoy/active-md/blob/main/examples/lot-editor.md), use a draft form outside the generated rows. Give each purchase a stable ID. Guard load, save and delete with a unique match. Allocate the next ID in the same action that appends the lot. Verify that editing changes its sort position, deleting a matching ticker leaves its other lots intact and adding after removal gives a fresh ID.
+
 ## Local Calc modules (0.37.0+)
 
 Use a local module to compare several scenarios with the same calculation. Keep each module inside one Calc fence. Import earlier modules by name at the start and finish with an explicit `export {payment, interest}` list. Imports perform no network or file reads. All source and data in a shared document must be safe to disclose.

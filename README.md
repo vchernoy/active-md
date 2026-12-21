@@ -4,21 +4,21 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.37.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://vchernoy.xyz/active-md/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.37.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
-For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://vchernoy.xyz/active-md/llms.txt). For one download, use the [full reference](https://vchernoy.xyz/active-md/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit.
+For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://activemd.app/llms.txt). For one download, use the [full reference](https://activemd.app/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit.
 
-**[Try it live: How long will it take to fetch 1 million records?](https://vchernoy.xyz/active-md/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
+**[Try it live: How long will it take to fetch 1 million records?](https://activemd.app/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 
 Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8, it stays at 8.3 minutes because the API rate limit is binding. The live demo and its formulas come from the linked Markdown source.
 
-**[Queue recovery demo](https://vchernoy.xyz/active-md/?example=queue-recovery)** · **[View source](examples/queue-recovery.md)** — change worker capacity and watch the recovery equation and explanation update.
+**[Queue recovery demo](https://activemd.app/?example=queue-recovery)** · **[View source](examples/queue-recovery.md)** — change worker capacity and watch the recovery equation and explanation update.
 
 ## Reusable calculators (0.37.0)
 
 Define a local Calc module, export selected values and functions, and compare scenarios with different inputs. A binding such as `module loan = mortgage with {principal: amount}` follows the reader's changes. A call such as `loan({years: 15})` overrides one value for that calculation.
 
-Open the [interactive gallery](https://vchernoy.xyz/active-md/gallery.html) or try the [savings example](examples/real-growth.md) to see one local module import an inflation series from another.
+Open the [interactive gallery](https://activemd.app/gallery.html) or try the [savings example](examples/real-growth.md) to see one local module import an inflation series from another.
 
 Try the [mortgage comparison](examples/mortgage-modules.md). See [module syntax](docs/DESIGN.md#local-calc-modules-611-0370) and [sharing libraries and data across documents](docs/CALC-REGISTRY.md). Every module supplied to the renderer is visible to readers, including unused data and helper source.
 

@@ -22,7 +22,7 @@ it('copies only static guidance even with sharing enabled and falls back to the 
   button.click();
   await vi.waitFor(() => expect(say).toHaveBeenCalledWith(expect.stringContaining('copied')));
   const prompt = writeText.mock.calls[0]![0];
-  expect(prompt).toContain('https://vchernoy.xyz/active-md/llms.txt');
+  expect(prompt).toContain('https://activemd.app/llms.txt');
   expect(dialog.open).toBe(false);
 
   history.replaceState(null, '', '/active-md/?example=custom#private-fragment');

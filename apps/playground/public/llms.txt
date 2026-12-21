@@ -1,6 +1,6 @@
 # ActiveMD
 
-> ActiveMD adds live calculations, reader controls, charts and quizzes to Markdown and LaTeX. Use this index to write a document for the [Playground](https://vchernoy.xyz/active-md/). The linked sources track the main branch.
+> ActiveMD adds live calculations, reader controls, charts and quizzes to Markdown and LaTeX. Use this index to write a document for the [Playground](https://activemd.app/). The linked sources track the main branch.
 
 Write ordinary Markdown with fenced `calc` blocks. Define each name once, before use. Declare reader-adjustable values with `input`. Place controls and displayed results outside the fence. Give each control a meaningful label in brackets and visible wording in the prose. Use Calc and documented directives only. Omit JavaScript, JSX and raw HTML.
 
@@ -8,7 +8,7 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 
 ## Authoring references
 
-- [Full reference](https://vchernoy.xyz/active-md/llms-full.txt) combines the controls reference and the example documents below in one file.
+- [Full reference](https://activemd.app/llms-full.txt) combines the controls reference and the example documents below in one file.
 - [ActiveMD overview](https://raw.githubusercontent.com/vchernoy/active-md/main/README.md) covers Calc expressions, functions, records, arrays and Markdown syntax.
 - [Controls and directives](https://raw.githubusercontent.com/vchernoy/active-md/main/docs/CONTROLS.md) lists accepted attributes, formatting options and chart syntax.
 - [Example catalog](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/README.md) maps worked examples to features and minimum versions.

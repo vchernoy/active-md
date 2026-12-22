@@ -19,7 +19,7 @@ import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
-import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, cellUnits, unitFits, unitText, type BarsTemplate, type CellUnits, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
+import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, cellText, cellUnits, unitFits, unitText, type BarsTemplate, type CellUnits, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
 
 /** A generated control's attributes, checked (#365, #517). */
 type Generator = RowsSource & { until?: string; limit: number; every: number };
@@ -58,6 +58,8 @@ type Directive = TextDirective | LeafDirective | ContainerDirective;
 type ChartLabel = { text: string; name: string; key: string; content: ElementContent[] };
 type ControlDirective = Directive;
 
+/** The attributes :value reads (#635); others are reported and ignored. */
+const VALUE_KEYS = ['format', 'prefix', 'suffix', 'good', 'bad'];
 const isChoice = (node: { type: string; name?: string }) => node.type === 'containerDirective' && (node.name === 'select' || node.name === 'radio' || node.name === 'checkbox');
 const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'label' || node.data?.hName === 'fieldset'
   || (node.data?.hName === 'p' && (node.data.hProperties?.className as string[] | undefined)?.includes('active-control') === true);
@@ -2637,9 +2639,19 @@ export function remarkActive(options: ActiveOptions = {}) {
       const open = after.startsWith('[') ? after.slice(1, close < 0 ? after.length : close) : '';
       const quote = open.indexOf('"');
       const cut = (unterminated && after.includes('"')) || (!node.children.length && quote >= 0 && open.includes('[', quote + 1));
+      // Units (#635): literal text around a number, with the rules of a table column's (#607).
+      const unitProblem = (['prefix', 'suffix'] as const).map(name => {
+        const text = unitText(attrs[name]);
+        return text !== undefined && !unitFits(text) ? `${name} can have at most ${MAX_UNIT_LENGTH} characters`
+          : text !== undefined && compiled.string ? `${name} requires a number` : undefined;
+      }).find(Boolean);
+      const units = cellUnits(attrs.prefix, attrs.suffix);
       const problem = cut ? 'a [ or ] inside a string literal breaks the :value label; define the text as a named Calc value and use :value[name]'
         : compiled.string && attrs.format !== undefined ? 'format requires a number'
-        : typeof format === 'string' ? format : compiled.diagnostics[0]?.message;
+        : typeof format === 'string' ? format : unitProblem ?? compiled.diagnostics[0]?.message;
+      // Other attributes were always ignored; say so, without changing what the page shows.
+      const unknown = Object.keys(attrs).filter(key => !VALUE_KEYS.includes(key));
+      if (unknown.length && isVisible(node)) report({ message: `value accepts only format, prefix, suffix, good and bad; ${unknown.map(key => `"${key}"`).join(', ')} ${unknown.length === 1 ? 'is' : 'are'} ignored`, severity: 'warning' }, at(node));
       if (problem && isVisible(node)) return showError(node, problem);
       const result: DisplayResult = isVisible(node) ? textOutput.accept(compiled.evaluate()) : { kind: 'value', value: 0 };
       if (compiled.string && result.kind === 'error') report({ message: result.message, severity: 'error' }, at(node));
@@ -2663,15 +2675,16 @@ export function remarkActive(options: ActiveOptions = {}) {
           className: ['active-value', ...(result.kind === 'error' ? ['active-error'] : []), ...(result.kind === 'error' && result.message === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : []), ...(tone && result.kind !== 'error' ? [`active-tone-${tone}`] : [])],
           ...(result.kind === 'string' ? { dir: 'auto' } : {}),
           dataActiveValue: expr, ...(attrs.format ? { dataActiveFormat: attrs.format } : {}),
+          ...(units?.prefix !== undefined ? { dataActiveValuePrefix: units.prefix } : {}), ...(units?.suffix !== undefined ? { dataActiveValueSuffix: units.suffix } : {}),
           ...(attrs.good?.trim() ? { dataActiveGood: attrs.good.trim() } : {}), ...(attrs.bad?.trim() ? { dataActiveBad: attrs.bad.trim() } : {}),
           ariaLive: 'polite',
         },
-        hChildren: [{ type: 'text', value: isVisible(node) ? show(result, format as Format) : '' }],
+        hChildren: [{ type: 'text', value: isVisible(node) ? show(result, format as Format, units) : '' }],
       };
     }
 
-    function show(result: DisplayResult, format: Format): string {
-      return result.kind === 'string' ? result.value : result.kind === 'value' ? formatNumber(result.value, format, options.locale) : `⚠ ${result.message}`;
+    function show(result: DisplayResult, format: Format, units?: CellUnits): string {
+      return result.kind === 'string' ? result.value : result.kind === 'value' ? cellText(result.value, format, options.locale, units) : `⚠ ${result.message}`;
     }
 
     function container(node: ContainerDirective): void {

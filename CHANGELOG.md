@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- `:value` takes `prefix` and `suffix`, with the rules of a table column (#635). For example, `:value[net]{format=int prefix="$"}` shows `-$833` instead of the hand-written `\$:value[net]` giving `$-833`. Literal text, up to 16 characters each, numbers only. Other attributes on `:value` were always ignored; they now give a warning. The units survive live updates only with matching renderer and runtime versions.
+
 - Docs: README, AGENTS.md, the agent skill, `llms.txt`, docs/DESIGN.md, docs/CONTROLS.md and the CALC-* notes now match 0.37.0 (#633). Shipped features are no longer described as proposals, the DESIGN §14 example passes `npm run check`, the limits and directive tables list every enforced limit and attribute, and CONTROLS.md covers local Calc modules.
 
 ## 0.37.0

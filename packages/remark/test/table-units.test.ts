@@ -241,9 +241,9 @@ describe('::col prefix and suffix', () => {
     expect(messages(':::line[Net]{from=y0 next="step(row)" limit=3}\n::series[Net]{value=row.net prefix="$"}\n:::\n')).toEqual([[9, 'error', 'each series needs value= with a calc expression over row, and optionally color= and show=']]);
     expect(messages(':::bars[Net]{from=y0 next="step(row)" limit=3}\n::bar[Year {{row.year}}]{value=row.net suffix=" %"}\n:::\n')).toEqual([[9, 'error', 'the ::bar line needs value= with a calc expression over row, and optionally color= and show=']]);
     expect(messages(':::bars[Net]\n::bar[Now]{value=years prefix="$"}\n:::\n')).toEqual([[8, 'error', 'each bar needs value= with a calc expression, and optionally color= and show=']]);
-    // :value has no units: the attributes change nothing there, as before.
+    // :value has the same units since #635 (value-units.test.ts).
     const value = render(':value[y0.net]{format=int prefix="$" suffix=" %"}');
-    expect(dom(value.html).querySelector('output')!.textContent).toBe('1,235');
+    expect(dom(value.html).querySelector('output')!.textContent).toBe('$1,235 %');
     // ::col outside a table is not a directive of its own.
     expect(render('::col[Net]{value=years prefix="$"}').html).toContain('<p>::col[Net]{value=years prefix="$"}</p>');
   });

@@ -1,6 +1,8 @@
 # Calc nested data: arrays of records, arrays of arrays, records holding arrays
 
-Status: **design** (#492). Milestone 1, arrays of records with numeric fields, is **implemented in
+Status: **implemented** (#492): milestones 1–4 (0.28.0–0.31.0) and the length analysis (0.32.0,
+0.35.0). Still open: the evaluation shortcuts and the "can be empty" warning in "Lengths", and the
+open questions below. The note was written as the design; the details follow. Milestone 1, arrays of records with numeric fields, is **implemented in
 0.28.0 (#507)**. Milestone 2, record state for `fold` and `scan`, is **implemented in 0.29.0
 (#482)**: the 530A acceptance test compares one `scan` with the 39 names it replaces. Milestone 3,
 tables from computed rows, is **implemented in 0.30.0 (#517)**, and extended to generated bar and
@@ -15,8 +17,8 @@ that give arrays, `fold`/`scan` with an array state, functions, `==` and `in` on
 results (`element: 'array'`). Milestone 1 shows the "always 0" length warning only for lengths known from the text
 (literals, `for` without a filter over one, and names of such arrays). The part of the analysis of
 possible lengths in "Lengths" that `rows=` needs is implemented (0.32.0; see "What is built"
-there); the general analysis, with its index checks, narrowing and evaluation shortcuts, is not
-implemented yet. The rest is design. It builds on
+there). Index checks and narrowing on `len(xs)` are implemented too (0.35.0; same section);
+the evaluation shortcuts are not. It builds on
 [CALC-ARRAYS.md](CALC-ARRAYS.md) (arrays of numbers, phase 1), [CALC-RECORDS.md](CALC-RECORDS.md)
 (records, phases 1–5) and [CALC-LOOPS.md](CALC-LOOPS.md) (`fold`/`scan` as syntax, no functions as
 values). It turns CALC-ARRAYS' "A first slice" into a specification and organizes it into
@@ -38,8 +40,8 @@ spell each one out by hand:
 
 ## The rules in one place
 
-1. **Types.** A value is a number, a record or an array. A record's fields and an array's
-   elements can be any of the three, nested. Every element of one array has the **same type**:
+1. **Types.** A value is a number, a string (0.36.0), a record or an array. A record's fields and
+   an array's elements can be any of these, nested. Every element of one array has the **same type**:
    numbers, records of one exact shape, or arrays whose elements share a type. Length is not part
    of the type, so arrays of arrays may be ragged (`[[1, 2], [3]]`).
    **But the analysis knows every length an array can have** (see "Lengths"): a use that fails
@@ -50,7 +52,9 @@ spell each one out by hand:
 3. **Access chains.** `xs[i]`, `r.f`, and any chain of them: `rows[i].bal`, `m[i][j]`,
    `b.starts[2]`, `statuses[filing].starts[k]`.
 4. **Inputs stay numbers or arrays of numbers.** Nested data is computed, never typed in by a
-   reader.
+   reader. (Superseded in 0.36.0: string, record and structured inputs, such as
+   `input lots = [] in array[..10] of {fund: 1..5, qty: 1..100}`, are described in
+   [DESIGN.md](DESIGN.md) §4.8, "Structured input constraints".)
 5. **Numeric sites stay numeric.** `:value`, `when`, attributes and charts still need a number:
    `:value[rows[0].bal]`, not `:value[rows]`.
 
@@ -363,8 +367,8 @@ lengths only to know their result early (see "Operations").
     whatever the shape.
 - A document record holding an array: `get('b')` is `{ kind: 'record', fields: ['rates', 'n'] }`
   as now, and `get('b.rates')` is an `ArrayResult`.
-- Bindings (`compile(...).evaluate()`), `evaluate()` and `evaluateExpr` still give numbers or
-  errors. A whole array or record in a binding stays a positioned error.
+- Bindings (`compile(...).evaluate()`), `evaluate()` and `evaluateExpr` give numbers or
+  errors (and, since 0.36.0, strings through `evaluate()` and `compileDisplay`). A whole array or record in a binding stays a positioned error.
 - `subscribe` change sets include an array name when its value changes, as #413 asks for arrays
   of numbers.
 

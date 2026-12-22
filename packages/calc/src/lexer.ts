@@ -12,6 +12,12 @@ export type Token =
 
 const NAME_START = /[A-Za-z_Ѐ-ӿ]/;
 const NAME_PART = /[A-Za-z0-9_Ѐ-ӿ]/;
+/** Characters that look like an operator or a quote, and what to write instead. */
+const LOOKALIKES: Record<string, string> = {
+  '≤': '"<="', '≥': '">="', '≠': '"!="', '−': '"-" (a plain hyphen-minus)', '–': '"-" (a plain hyphen-minus)',
+  '“': 'straight double quotes "…"', '”': 'straight double quotes "…"', '‘': 'straight double quotes "…"', '’': 'straight double quotes "…"',
+};
+
 const OPS = ['==', '!=', '<=', '>=', '<', '>', '..', '(', ')', '{', '}', '[', ']', ':', ',', '=', '+', '-', '*', '/', '%', '^', '×', '÷'];
 
 /**
@@ -100,8 +106,12 @@ export function tokenize(block: string, text: string): Token[] {
       i += op.length;
       continue;
     }
-    tokens.push({ t: 'bad', message: `unexpected character "${c}"`, span: span(i, i + 1) });
-    i++;
+    // One whole character, an emoji or other astral character included, with a hint for the
+    // typographic forms of operators and quotes that documents often contain (#635).
+    const ch = String.fromCodePoint(text.codePointAt(i)!);
+    const hint = LOOKALIKES[ch];
+    tokens.push({ t: 'bad', message: `unexpected character "${ch}"${hint ? `; use ${hint}` : ''}`, span: span(i, i + ch.length) });
+    i += ch.length;
   }
   tokens.push({ t: 'eof', span: span(i, i) });
   return tokens;

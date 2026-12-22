@@ -5,6 +5,10 @@ All three packages share one version.
 ## Unreleased
 
 - `:value` takes `prefix` and `suffix`, with the rules of a table column (#635). For example, `:value[net]{format=int prefix="$"}` shows `-$833` instead of the hand-written `\$:value[net]` giving `$-833`. Literal text, up to 16 characters each, numbers only. Other attributes on `:value` were always ignored; they now give a warning. The units survive live updates only with matching renderer and runtime versions.
+- Clearer diagnostics (#635):
+  - An unknown character in Calc is named instead of printed as an empty token, such as `unexpected character "≤"; use "<="`. Typographic `≥`, `≠`, minus or dash signs, and curly quotes get the same hint. An emoji is reported whole.
+  - A string after an expression reads `unexpected string after the expression`.
+  - `:::else`, `:::elif`, `:::elseif` and `:::otherwise` now give a warning. There is no such container, so its text still shows on the page. Right after a `:::when`, the warning suggests the negated condition, such as `:::when[not (a > 3)]`; for `:::elif[c]` it adds `and (c)`.
 
 - Docs: README, AGENTS.md, the agent skill, `llms.txt`, docs/DESIGN.md, docs/CONTROLS.md and the CALC-* notes now match 0.37.0 (#633). Shipped features are no longer described as proposals, the DESIGN §14 example passes `npm run check`, the limits and directive tables list every enforced limit and attribute, and CONTROLS.md covers local Calc modules.
 

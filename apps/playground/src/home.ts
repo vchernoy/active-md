@@ -116,7 +116,7 @@ function group(name: string, address: string, index: number): HTMLElement {
       toggle.setAttribute('aria-label', `${toggle.textContent}: ${name}`);
     };
     show(false);
-    toggle.addEventListener('click', () => show(list.hidden));
+    toggle.addEventListener('click', () => show(toggle.getAttribute('aria-expanded') !== 'true'));
     head.append(toggle);
     section.append(list);
   }

@@ -58,6 +58,8 @@ type Directive = TextDirective | LeafDirective | ContainerDirective;
 type ChartLabel = { text: string; name: string; key: string; content: ElementContent[] };
 type ControlDirective = Directive;
 
+/** Container names an author may expect after :::when; none of them exists (#635). */
+const ELSE_NAMES = new Set(['else', 'elif', 'elseif', 'otherwise']);
 const isChoice = (node: { type: string; name?: string }) => node.type === 'containerDirective' && (node.name === 'select' || node.name === 'radio' || node.name === 'checkbox');
 const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'label' || node.data?.hName === 'fieldset'
   || (node.data?.hName === 'p' && (node.data.hProperties?.className as string[] | undefined)?.includes('active-control') === true);
@@ -715,6 +717,13 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       if (node.name === 'radio' && node.type !== 'containerDirective') {
         report({ message: `${node.name} controls need the :::${node.name} container form with ::option children`, severity: 'warning' }, at(node));
+      }
+      // There is no :::else (#635): say so instead of leaving its fences on the page as text.
+      if (node.type === 'containerDirective' && ELSE_NAMES.has(node.name)) {
+        const previous = parent.children.slice(0, index).reverse().find(sibling => sibling.type !== 'html');
+        const condition = previous?.type === 'containerDirective' && previous.name === 'when' ? whenExpressions.get(previous) : undefined;
+        const example = condition ? `:::when[not (${condition})]` : ':::when[not (condition)]';
+        report({ message: `there is no :::${node.name}; add a second :::when with the negated condition, such as ${example}`, severity: 'warning' }, at(node));
       }
       // Anything else (":30" in "10:30" is not a directive, but "Note:this" is) goes back to its source text.
       return restoreSource(node, parent, index);

@@ -125,7 +125,8 @@ test('optional math stack uses only local fonts and stays scoped without request
   const outside = await page.locator('#outside-math').evaluate(el => getComputedStyle(el).fontFamily);
   await page.addStyleTag({ content: css });
   const family = await page.locator('.active-doc math').evaluate(el => getComputedStyle(el).fontFamily);
-  expect(family).toBe('"STIX Two Math", "Cambria Math", "Latin Modern Math", math');
+  // Browsers differ in whether they quote family names when serializing (Firefox 162 doesn't).
+  expect(family.split(',').map(name => name.trim().replace(/^"(.*)"$/, '$1'))).toEqual(['STIX Two Math', 'Cambria Math', 'Latin Modern Math', 'math']);
   expect(await page.locator('#outside-math').evaluate(el => getComputedStyle(el).fontFamily)).toBe(outside);
   await page.evaluate(() => document.fonts.ready);
   expect(requests).toEqual([]);

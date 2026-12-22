@@ -1,6 +1,6 @@
 # ActiveMD
 
-> ActiveMD adds live calculations, reader controls, charts and quizzes to Markdown and LaTeX. Use this index to write a document for the [Playground](https://vchernoy.xyz/active-md/). The linked sources track the main branch.
+> ActiveMD adds live calculations, reader controls, charts and quizzes to Markdown and LaTeX. Use this index to write a document for the [Playground](https://activemd.app/). The linked sources track the main branch.
 
 Write ordinary Markdown with fenced `calc` blocks. Define each name once, before use. Declare reader-adjustable values with `input`. Place controls and displayed results outside the fence. Give each control a meaningful label in brackets and visible wording in the prose. Use Calc and documented directives only. Omit JavaScript, JSX and raw HTML.
 
@@ -8,7 +8,7 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 
 ## Authoring references
 
-- [Full reference](https://vchernoy.xyz/active-md/llms-full.txt) combines the controls reference and the example documents below in one file.
+- [Full reference](https://activemd.app/llms-full.txt) combines the controls reference and the example documents below in one file.
 - [ActiveMD overview](https://raw.githubusercontent.com/vchernoy/active-md/main/README.md) covers Calc expressions, functions, records, arrays and Markdown syntax.
 - [Controls and directives](https://raw.githubusercontent.com/vchernoy/active-md/main/docs/CONTROLS.md) lists accepted attributes, formatting options and chart syntax.
 - [Example catalog](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/README.md) maps worked examples to features and minimum versions.
@@ -22,15 +22,19 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 - [Order extras](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/order-extras.md) uses `:::checkbox` with `::option` children to select distinct values in one array input.
 - [API throughput](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/api-throughput.md) models a rate limit and changing concurrency.
 - [Editable ETF holdings](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/etf-portfolio.md) uses a string catalogue and record arrays to add, edit, remove and sort positions (0.36.0+).
-- [Edit sorted purchases](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/lot-editor.md) uses a bounded array, stable IDs and guarded actions to edit lots of the same ETF.
+- [Edit sorted purchases](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/lot-editor.md) uses a bounded array, stable IDs and guarded actions to edit lots of the same ETF (0.36.0+).
 - [Purchasing power](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/real-growth.md) uses local modules for sample data and financial functions (0.37.0+).
 - [Compare two offers](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/compare-offers.md) stores two independent snapshots and swaps both with one action (0.37.0+).
 - [Mortgage terms](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/mortgage-modules.md) binds one local Calc module to two controls and compares three terms (0.37.0+).
 - [Savings by year](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/savings-years.md) generates a table from a starting balance and recurring contributions.
 - [Percentage quiz](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/percent-quiz.md) demonstrates graded practice questions.
-- [Portfolio Builder](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/portfolio-builder.md)
-- [Investment Scenarios](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/investment-scenarios.md)
-
-- [Matrix Calculator](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/matrix-calculator.md)
-- [Asset Allocation](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/asset-allocation.md)
-- [Calc Standard Library](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/calc-standard-library.md)
+- [Portfolio builder](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/portfolio-builder.md) adds and undoes lots in an ordered array of records (0.36.0+).
+- [Investment scenarios](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/investment-scenarios.md) saves and restores a baseline record to compare compound growth (0.36.0+).
+- [Matrix calculator](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/matrix-calculator.md) applies a two-by-two matrix from a nested array input to a point (0.36.0+).
+- [Asset allocation](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/asset-allocation.md) compares fixed-length allocation presets and applies a cash deposit (0.36.0+).
+- [Calc standard library](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/calc-standard-library.md) reuses four local functions to compare return orders for withdrawals (0.34.0+).
+- [Watchlist](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/string-controls.md) uses string edits and single and multiple string selection (0.36.0+).
+- [Ticker and label color](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/ticker-choice.md) uses string and record inputs with finite domains, changed by buttons (0.36.0+).
+- [Plan labels](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/plan-labels.md) shows bilingual string labels in values and a sorted table (0.36.0+).
+- [Deposit terms](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/deposit-terms.md) binds a finite input domain to a radio and checks a rate table with `assert` (0.35.0+).
+- [Household budget](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/household-budget.md) puts `$` and units around table columns with `prefix`/`suffix` and hides a caption with `caption=hidden` (0.37.0+).

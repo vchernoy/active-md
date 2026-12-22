@@ -28,7 +28,7 @@ assert len(lots) <= 10
 
 ## Text results (0.36.0)
 
-Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Sort keys stay numeric. String inputs can be changed with buttons. For example, declare `SPY = "SPY"` and `input fund = "VOO" in ["VOO", SPY]` on separate lines, then use `::button[SPY]{apply="{fund: SPY}"}`. In 0.36.0, use `::edit[Name]{input=name}` with `input name = "Ada" in string[1..40]`. Up to 64 single-line text edits. Omit numeric attributes and use radio or select for finite domains. String `::option[Fund]{value=VOO}` means literal text, including on list boxes and array checkbox groups. Quote spaces or empty values. CR, LF and NUL are excluded. See `examples/string-controls.md`. See [Calc strings](CALC-STRINGS.md).
+Define `label = if annual then "Annual" else "Monthly"` in Calc with a numeric input named `annual`. Show `:value[label]` or use a string field in a generated table column, e.g. `::col[Plan]{value=row.label}`. Use double quotes and JSON escapes in Calc. Output is plain text. Omit numeric formats on string results. Sort keys stay numeric. String inputs can be changed with buttons. For example, declare `SPY = "SPY"` and `input fund = "VOO" in ["VOO", SPY]` on separate lines, then use `::button[SPY]{apply="{fund: SPY}"}`. In 0.36.0, use `::edit[Name]{input=name}` with `input name = "Ada" in string[1..40]`. Up to 64 single-line text edits. On a text edit, `min`, `max`, `step` and `format` are errors ("min, max, step and format require a number; use string length constraints in Calc for text"), and a string input with a finite domain can't take an edit ("fund takes only listed strings; bind it with :::radio or :::select"). String `::option[Fund]{value=VOO}` means literal text, including on list boxes and array checkbox groups. Quote spaces or empty values. CR, LF and NUL are excluded. See `examples/string-controls.md`. See [Calc strings](CALC-STRINGS.md).
 
 For a bounded text field, give the reader a hint before typing. For example,
 `::edit[Fund ticker]{input=code help="Enter 1 to 5 characters"}` matches
@@ -78,6 +78,47 @@ fn name(param, …) { local = expr; expr }
 - Definitions are single assignment and define-before-use. Statements are separated by newlines or `;`.
 - Blocks (0.19.0): `{ defs; result }` is an expression with immutable local definitions and exactly one result, usable wherever an expression is (definitions, `:value[…]`, `when`, quoted attributes, `{{ … }}`). Locals are visible from their definition to the end of the block. In `{{…}}` put a space before a block: `{{ { y = 2; y } }}`. See [CALC-BLOCKS.md](CALC-BLOCKS.md).
 - Functions (0.20.0): `fn name(params) { … }` is a top-level statement; its body is a block. A call, `name(args)`, is an expression valid in later definitions and in bindings; it must be constant where the site needs a `constexpr`. A body sees its parameters and names defined above the `fn`, and calls only functions defined above it. See [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md).
+- Strings (0.36.0): `"text"` with double quotes and JSON escapes; strings take only `==`, `!=` and `in`. `input name = "Ada" in string[1..40]` is a text input, `input fund = "VOO" in ["VOO", "SPY"]` a choice. See [CALC-STRINGS.md](CALC-STRINGS.md).
+- Records: `{ age: 25, income: 100000 }`, `r.age`, `r with { age: 26 }` (replace), `r with new { city: 1 }` (add), `==`. See [CALC-RECORDS.md](CALC-RECORDS.md).
+- Arrays: `[1, 2, 3]`, `xs[i]` from 0, `range(a, b)` (a to b), `sum`, `len`, `mean`, `min`, `max`, `for x in xs do e` (map), `for x in xs if c then e` (filter), `x in xs`, and `fold s = init for x in xs do e` / `scan …` to carry a state. Elements can be records or arrays. See [CALC-ARRAYS.md](CALC-ARRAYS.md), [CALC-LOOPS.md](CALC-LOOPS.md), [CALC-NESTED.md](CALC-NESTED.md).
+- Structured inputs (0.36.0): `in array[N] of a..b`, `in array[..N] of {fund: 1..5, qty: number}`, a record shape, or a finite list. An array input keeps its order and repeats; only a checkbox group or multiple select stores a sorted, distinct selection. See "Structured data and actions" above.
+- Modules (0.37.0): `module`, `import`, `export`; see "Local Calc modules" below.
+
+### Local Calc modules (0.37.0)
+
+````markdown
+```calc
+module finance {
+  fn pmt(amount, rate, periods) if rate == 0 then amount / periods else amount * rate / (1 - (1 + rate) ^ -periods)
+  export {pmt}
+}
+
+module savings {
+  input monthly = 100
+  input years = 10
+  input extras = [] in array of {label: string, amount: number}
+  total = monthly * 12 * years + sum(for e in extras do e.amount)
+  export {total}
+}
+
+input loan = 200000 in 10000..1000000
+input deposit = 200 in 0..1000
+payment = finance.pmt(loan, 0.06 / 12, 360)
+short = savings({years: 5}).total
+module mine = savings with {monthly: deposit}
+```
+
+::edit[Loan]{input=loan format=int}
+::slider[Monthly deposit]{input=deposit step=10}
+
+Payment :value[payment]{format=fixed:2}; 100 a month for 5 years :value[short]; your deposit for 10 years :value[mine().total].
+````
+
+- `module name { … }` sits at document scope inside one fence. List `import other` lines first (earlier modules only), then definitions in dependency order, then one nonempty `export {a, b}`. Unexported members are private to Calc, but every module is in the page source.
+- A module sees only its own definitions, its imports and built-ins, never document inputs or functions: pass reader values as arguments. Later document code, `:value` and attributes use qualified names: `finance.pmt(…)` for a function, `m.name` for an exported value.
+- A module with `input` lines is a calculator. `savings()` returns a record of its exports with the defaults; `savings({years: 5})` overrides some inputs for one call (a record with known fields). `module mine = savings with {monthly: deposit}` binds inputs to live document expressions: read `mine().total`, or `mine.total` once every input is bound.
+- Module inputs are parameters: up to 64, literal defaults, an empty array declared with its shape (`in array of {…}`), no ranges or domains. They never get controls and are never saved; put controls on document inputs.
+- Hosts can supply shared modules and data with `prepareModules`: see [CALC-REGISTRY.md](CALC-REGISTRY.md). No nested modules, file imports or `assert` inside modules.
 
 ## Showing values
 
@@ -95,8 +136,8 @@ $$ … {{expr | fmt?}} … $$
 ## Numeric controls
 
 ```markdown
-:edit[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  format=int|fixed:N? prefix=text? suffix=text? help=text? disabled=expr? apply=action?}
-:slider[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  output=none?  format=fmt? disabled=expr? apply=action?}
+:edit[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  format=int|fixed:N? prefix=text? suffix=text? help=text? disabled=expr? apply=action? require=expr? message=text?}
+:slider[Label {{constexpr | fmt}}?]{input=inputname  min=constexpr?  max=constexpr?  step=constexpr?  output=none?  format=fmt? disabled=expr? apply=action? require=expr? message=text?}
 ```
 
 - Inline `:edit`/`:slider`: the bracket text is the accessible name only. Standalone `::edit`/`::slider` (its own block): it is a visible label.
@@ -188,14 +229,16 @@ Total (USD): :value[total]{format=fixed:2}
 
 In 0.36.0, add `options=funds` on select, radio or a checkbox group. Use one `::option{value=row.ticker label=row.name}` for a constant record array named funds. Use direct fields and a string label. See examples/etf-portfolio.md.
 
+- `options=` names a constant array of records that reads no input. The group holds exactly one `::option{value=row.field label=row.field}` template with no bracket label; `value` reads a number or string field (matching the input), `label` a nonempty string field without NUL. 1–256 records per control; per document at most 64 controls with `options=`, 2,048 generated options and 256 KiB of option text.
+
 
 ```markdown
-:::radio[Visible label {{constexpr}}]{input=inputname}
+:::radio[Visible label {{constexpr}}]{input=inputname  options=name?  apply=action?  require=expr?  message=text?}
 ::option[Label {{value}} {{constexpr}}]{value=constexpr}
 :::
 ```
 
-- `:::select` has the same syntax and renders a dropdown.
+- `:::select` has the same syntax plus `size=1..256?` and `multiple?`, and renders a dropdown.
 - 1–256 options. Values are unique, lie in the input's range, and include its calc default.
 - With a finite calc domain (`input h = 10 in [10, 15, 20]`, #566), every option must be in it ("radio option 12 is not in the calc domain of h, [10, 15, 20]"), and a domain value that no option offers is a warning ("radio offers no option for [15] in the calc domain of h; readers can't choose it here"). The domain holds without any control: `session.set`, actions and restored values outside it are skipped too.
 - Inside an option label, `{{value}}` is that option's own value.
@@ -252,7 +295,7 @@ input fees = 0
 Fees enabled (0 or 1): :value[fees]
 ````
 
-- Each control accepts `input=` and optional `apply=`. Checked means 1, unchecked means 0. The declared default must be 0 or 1, and any declared range must allow both. For example, `input fees = 0.5` produces “checkbox default must be 0 or 1”.
+- Each control accepts `input=` and optional `apply=`, `require=` and `message=`. Checked means 1, unchecked means 0. The declared default must be 0 or 1, and any declared range must allow both. For example, `input fees = 0.5` produces “checkbox default must be 0 or 1”.
 - Use nonempty, visible bracket labels. Labels and legends support fixed `{{constant}}` expressions just like radio controls. Tab moves between boxes and Space toggles the focused box. Clicking the label works too.
 - `:::checkboxes` accepts a legend and 1–256 direct `::checkbox` children, with no attributes on the container. A misplaced leaf stays literal with a warning. For one array input use the singular container below.
 - Bind the same input more than once to keep the boxes synchronized. A radio or select peer must offer exactly 0 and 1. An edit box or slider must have range 0..1 and step 1, e.g. `:slider[Include fees]{input=fees min=0 max=1 step=1}`. Other settings remain independent.
@@ -261,7 +304,7 @@ Fees enabled (0 or 1): :value[fees]
 ## Checkbox groups
 
 ```markdown
-:::checkbox[Visible label {{constexpr}}]{input=arrayinput}
+:::checkbox[Visible label {{constexpr}}]{input=arrayinput  options=name?  apply=action?  require=expr?  message=text?}
 ::option[Label {{value}} {{constexpr}}]{value=constexpr}
 :::
 ```
@@ -281,7 +324,11 @@ Fees enabled (0 or 1): :value[fees]
 
 Use matching 0.34.0+ packages. Put one `apply` on a button, an edit, a slider, a numeric checkbox or the parent of a radio, select or array checkbox group. An individual `::option` cannot have its own action.
 
-A button applies one Calc expression that returns a record. Its field names must be declared inputs in this document. The fields may hold numbers or numeric arrays, as required by the target inputs. Ordinary definitions and misspelled names are errors. Any invalid field rejects the whole change.
+```markdown
+::button[Label]{apply=action  require=expr?  message=text?}
+```
+
+A button applies one Calc expression that returns a record. Its field names must be declared inputs in this document. The fields may hold any value the target input accepts: numbers, strings, arrays or records. On any control, `require` and `message` must be given together, and only with `apply`. Ordinary definitions and misspelled names are errors. Any invalid field rejects the whole change.
 
 ````markdown
 ```calc
@@ -300,7 +347,7 @@ fn allocation(s) { {stocks: s, bonds: 100 - s} }
 The two sliders are independent inputs. Moving Stocks to 75 sets Bonds to 25. That update does not fire the Bonds action. Swap reads both original values before writing either.
 
 - Use one `apply` per control. To share logic, define a Calc function and call it from each control. Use `with` to replace existing fields and `with new` for disjoint additions. Neither operator changes its arguments.
-- A button reads the current state. On an edit, slider, radio, select or checkbox, all input names and formulas still refer to the last accepted state. Read the proposed number or array as `event.value`. Pass it explicitly to a function, e.g. `apply="allocation(event.value)"`. The triggering input receives the proposed value unless the record explicitly supplies a replacement for it. Buttons have no proposed value. A rejected action leaves the prior model values in place. A number being typed may remain visible with an error until corrected. Avoid a document name `event` if using the local event binding.
+- A button reads the current state. On an edit, slider, radio, select or checkbox, all input names and formulas still refer to the last accepted state. Read the proposed value (number, string or array) as `event.value`. Pass it explicitly to a function, e.g. `apply="allocation(event.value)"`. The triggering input receives the proposed value unless the record explicitly supplies a replacement for it. Buttons have no proposed value. A rejected action leaves the prior model values in place. A number being typed may remain visible with an error until corrected. Avoid a document name `event` if using the local event binding.
 - For a checkbox array, put the action on the whole group. A button can select or clear several options at once, for example `::button[Clear extras]{apply="{extras: []}"}`. Supply distinct allowed option values.
 - A constant outside an input's finite domain (#566) is rejected when the page renders: `apply="{h: 12}"` with `input h = 10 in [10, 15, 20]` gives `apply: "h" takes one of [10, 15, 20], not 12`.
 - Loading a document, restoring a snapshot, resetting, changing an input through the host and receiving a change from another action do not fire actions. Disablement controls editing of a widget. Its underlying input can still be set by a preset.
@@ -383,11 +430,11 @@ Change in selection count: :value[change]
 A `:::table`, a `:::bars` with `from` and `next` (or `rows`), or a `:::line` makes its rows from a first row and a step, or from an array computed in calc (`rows=`), instead of listing them. Pies have no generated form.
 
 ```markdown
-:::table[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  caption=hidden?}
+:::table[Title {{constexpr}}]{from=expr  next=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  caption=hidden?  sortBy=expr?  order=asc|desc?}
 ::col[Header {{constexpr}}]{value=expr  format=fmt?  prefix=text?  suffix=text?}
 :::
 
-:::table[Title {{constexpr}}]{from=expr?  rows=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  caption=hidden?}
+:::table[Title {{constexpr}}]{from=expr?  rows=expr  until=expr?  limit=constexpr  every=constexpr?  format=fmt?  caption=hidden?  sortBy=expr?  order=asc|desc?}
 ::col[Header {{constexpr}}]{value=expr  format=fmt?  prefix=text?  suffix=text?}
 :::
 

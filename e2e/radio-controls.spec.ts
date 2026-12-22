@@ -9,7 +9,7 @@ test.afterAll(async () => { await server?.close(); });
 
 test('native radios support keyboard, visible labels and independent groups at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const source = (await readFile(new URL('../examples/radio-control.md', import.meta.url), 'utf8'))
     .replace('[Express (+{{value}})]', '[Express (+{{value}}) — Доставка 🚚 with a long shipping option description]');
   const paths = {

@@ -5,7 +5,7 @@ test('module calls in Calc and ActiveMD compare a reader scenario with fixed def
   const server = await createPlaygroundServer();
   try {
     await server.listen();
-    await page.goto(server.resolvedUrls!.local[0]!);
+    await page.goto(server.resolvedUrls!.local[0]! + '?playground');
     await page.locator('#mode-edit').click();
     await page.locator('#source').fill([
       '```calc', 'module order { input units = 2; input price = 10; cost = units * price; export {cost} }', '```', '',

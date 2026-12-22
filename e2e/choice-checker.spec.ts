@@ -9,7 +9,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await server?.close(); });
 test('pure choice checker works in browsers with stable identities after reorder', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   const modulePath = '/@fs' + new URL('../packages/calc/src/index.ts', import.meta.url).pathname;
   const result = await page.evaluate(async path => {
     const { checkChoiceAnswer } = await import(path) as typeof import('../packages/calc/src/index.js');
@@ -25,7 +25,7 @@ test('pure choice checker works in browsers with stable identities after reorder
 });
 
 test('seeded choice ordering has identical v1 vectors across browsers', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   const modulePath = '/@fs' + new URL('../packages/calc/src/index.ts', import.meta.url).pathname;
   const result = await page.evaluate(async path => {
     const { shuffleChoiceIds } = await import(path) as typeof import('../packages/calc/src/index.js');
@@ -41,7 +41,7 @@ test('seeded choice ordering has identical v1 vectors across browsers', async ({
 });
 
 test('pure quiz group scoring aggregates checked answers in browsers', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   const modulePath = '/@fs' + new URL('../packages/calc/src/index.ts', import.meta.url).pathname;
   const result = await page.evaluate(async path => {
     const { scoreQuizGroup, checkAnswer, checkChoiceAnswer } = await import(path) as typeof import('../packages/calc/src/index.js');

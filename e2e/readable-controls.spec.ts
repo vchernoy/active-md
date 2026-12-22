@@ -5,7 +5,7 @@ let server: ViteDevServer, url: string;
 test.beforeAll(async () => { server = await createPlaygroundServer(); await server.listen(); url = server.resolvedUrls!.local[0]!; });
 test.afterAll(async () => { await server?.close(); });
 test('readable controls preserve names, prose, keyboard, restore and independent mounts', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 800 }); await page.goto(url);
+  await page.setViewportSize({ width: 320, height: 800 }); await page.goto(url + '?playground');
   const paths = { remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
     runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname };
   const initial = await page.evaluate(async paths => {

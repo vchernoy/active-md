@@ -6,7 +6,7 @@ let url: string;
 test.beforeAll(async () => { server = await createPlaygroundServer(); await server.listen(); url = server.resolvedUrls!.local[0]!; });
 test.afterAll(async () => { await server?.close(); });
 test('opt-in quiz metadata preserves hidden source groups without changing HTML or seed defaults', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   const path = '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname;
   const source = '```calc\ninput seed = 1\n```\n\n:::::when[0]\n:::question{type=number points=0.5}\n:answer[2*3*4]{tolerance=0.1 relative}\n:::\n\n::quiz-submit[Check]{seed=seed}\n:::::';
   const result = await page.evaluate(async ({ path, source }) => {
@@ -22,7 +22,7 @@ test('opt-in quiz metadata preserves hidden source groups without changing HTML 
 });
 
 test('hidden labelless when paragraphs cannot become quiz conditions', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   const path = '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname;
   const source = '::::::when[0]\n:::::when\n1\n\n:::question{type=number}\n:answer[10]\n:::\n\n::quiz-submit[Check]\n:::::\n::::::';
   const result = await page.evaluate(async ({ path, source }) => {
@@ -39,7 +39,7 @@ test('hidden labelless when paragraphs cannot become quiz conditions', async ({ 
 });
 
 test('runtime inspection copies compiler metadata and rejects tampering without DOM changes', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   const remarkPath = '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname;
   const runtimePath = '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname;
   const result = await page.evaluate(async ({ remarkPath, runtimePath }) => {
@@ -59,7 +59,7 @@ test('runtime inspection copies compiler metadata and rejects tampering without 
 });
 
 test('quiz compilation binds expressions to the live session without changing inputs or DOM', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   const paths = { remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
     runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname,
     calc: '/@fs' + new URL('../packages/calc/src/index.ts', import.meta.url).pathname };
@@ -85,7 +85,7 @@ test('quiz compilation binds expressions to the live session without changing in
 });
 
 test('group self-checks use live answers, skip hidden groups and leave inputs and DOM alone', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   const paths = { remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
     runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname,
     calc: '/@fs' + new URL('../packages/calc/src/index.ts', import.meta.url).pathname };

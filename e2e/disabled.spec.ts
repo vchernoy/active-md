@@ -7,7 +7,7 @@ test.beforeAll(async () => { server = await createPlaygroundServer(); await serv
 test.afterAll(async () => { await server?.close(); });
 
 test('disabled edits, steppers and sliders skip tab order and preserve the last value', async ({ page }) => {
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const source = [
     '```calc', 'input enabled = 0 in 0..1', 'input amount = 5 in 0..10', '```', '',
     ':checkbox[Use amount]{input=enabled}', '',

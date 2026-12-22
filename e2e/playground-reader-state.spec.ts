@@ -11,7 +11,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server?.close(); });
 
 test('mode switches preserve accepted values; reset and recipients use authored defaults unless values are included', async ({ page, context }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   const source = await page.locator('#source').inputValue();
   await page.locator('#mode-view').click();
@@ -59,7 +59,7 @@ test('mode switches preserve accepted values; reset and recipients use authored 
 });
 
 test('values-sharing consent survives a view switch but resets for new source (#352)', async ({ page, context }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   const source = await page.locator('#source').inputValue();
   await page.locator('#mode-view').click();
@@ -96,7 +96,7 @@ test('values-sharing consent survives a view switch but resets for new source (#
 });
 
 test('replacing source with the in-place example clears values-sharing consent (#352)', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill((await page.locator('#source').inputValue()) + '\n\nEdited');
@@ -125,7 +125,7 @@ test('nested portfolio rows survive reload and share, scroll locally on mobile a
     '::col[Total]{value="sum(row.trades)"}',
     ':::',
   ].join('\n');
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(source);

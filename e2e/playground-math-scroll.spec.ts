@@ -12,7 +12,7 @@ test.afterAll(async () => { await server?.close(); });
 
 test('wide display formulas advertise scrolling at 390px and support keyboard access', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();

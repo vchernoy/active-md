@@ -2297,7 +2297,7 @@ and an unknown `?example=` name resolves to nothing. Labels, order and groups co
 its label, and the `##` heading it is listed under is its group, shown as a labelled
 `<optgroup>` separator (Tech, Finance, Math and science, Toy examples, then Controls and
 syntax). The default, `examples/compound-interest.md` (in Finance), is not listed first,
-but it is what a first visit shows; there is no separate built-in sample. The earlier names `?example=sample` and
+but it is what the Playground shows without a draft; there is no separate built-in sample. The earlier names `?example=sample` and
 `?example=api-rate-limit` still resolve. On the regular Playground the default example
 replaces the draft in place after confirmation, as the old Example button did. Any other
 example opens at its own `?example=` address, so the regular draft
@@ -2581,6 +2581,23 @@ stay unset.
 `?example=api-rate-limit` selects a known bundled example in the existing Playground; `/demo/` remains an alias serving the same shell. Unknown example IDs fall back to the ordinary Playground (including its saved draft). The recognized entry opens `examples/api-throughput.md` in View. It ignores the regular saved draft and keeps demo source edits in memory only, including shared-link edits on this route. Returning to the regular Playground restores its saved draft. Share link can retain a demo edit explicitly. Visiting or reloading the demo always starts from the canonical example (unless a share fragment supplies a document).
 
 `?example=queue-recovery` opens `examples/queue-recovery.md` with the same draft-safe behavior. Its backlog and spare-capacity equations always show; the recovery-time equation and output appear only for positive spare capacity. At zero or negative spare capacity, prose explains that the backlog stays flat or grows.
+
+### Playground start page (#540)
+
+A visit that brings nothing with it opens a start page in place of the Playground: one live calculation, **Write your
+own**, **Copy AI instructions**, and every bundled example under its index heading. Featured examples are cards with a
+small picture; the others of a group open with **All N**. A visit brings something when it has a saved draft, reader
+values saved for the draft, a share fragment, `?example=` or `/demo/`; those open the Playground as before.
+
+- `?playground` is the direct entry point: it never shows the start page, and without a draft it opens the default
+  example in View. `?playground=edit`, behind **Write your own**, opens the source. Share links leave the parameter out.
+- `?home` shows the start page even over a saved draft, which it keeps and offers to continue. The name in the
+  Playground's header leads there, asking first when edits to a named example would be lost.
+
+The start page is part of `index.html` (a `<template>` that `home.ts` fills), so it has the same bundle, CSP and themes.
+Its calculation is an ordinary ActiveMD document. It reads no storage beyond the check above and saves nothing. Example
+names, groups and counts come from the bundled catalogue; `home.ts` lists only which ones are cards, their one-line
+descriptions and pictures.
 
 ### Featured examples (#540)
 

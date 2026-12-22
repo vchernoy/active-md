@@ -11,7 +11,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server?.close(); });
 
 test('quiz grouping diagnostics precede hidden pruning and navigate to the original source', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
@@ -30,7 +30,7 @@ test('quiz grouping diagnostics precede hidden pruning and navigate to the origi
 });
 
 test('hidden question control diagnostics keep source positions and disappear after correction', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
@@ -49,7 +49,7 @@ test('hidden question control diagnostics keep source positions and disappear af
 });
 
 test('hidden quiz answer expression errors navigate to the answer and clear after correction', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
@@ -65,7 +65,7 @@ test('hidden quiz answer expression errors navigate to the answer and clear afte
 });
 
 test('hidden quiz seed binding diagnostics navigate to the submit and clear after a declared binding', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
@@ -81,7 +81,7 @@ test('hidden quiz seed binding diagnostics navigate to the submit and clear afte
 });
 
 test('hidden single-choice acceptance diagnostics navigate to the question and clear after correction', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
@@ -97,7 +97,7 @@ test('hidden single-choice acceptance diagnostics navigate to the question and c
 });
 
 test('hidden quiz tolerance diagnostics navigate to the answer and clear after correction', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();
@@ -113,7 +113,7 @@ test('hidden quiz tolerance diagnostics navigate to the answer and clear after c
 });
 
 test('hidden question points diagnostics navigate to the declaration and clear after correction', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   // A first visit opens the example as a page; switch to the source to edit it.
   await page.locator('#mode-edit').click();

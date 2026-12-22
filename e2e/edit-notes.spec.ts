@@ -6,7 +6,7 @@ test('edit descriptions stay with their own controls through formatting, validat
   const server = await createPlaygroundServer();
   try {
     await server.listen();
-    await page.goto(server.resolvedUrls!.local[0]!);
+    await page.goto(server.resolvedUrls!.local[0]! + '?playground');
     await page.locator('#mode-edit').click();
     await page.locator('#source').fill('```calc\ninput cost = 10 in 0..100\n```\n\n'
       + 'Inline :edit[Percent]{input=cost suffix="%" help="Whole percentages."}\n\n'

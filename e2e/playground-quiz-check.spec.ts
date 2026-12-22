@@ -17,7 +17,7 @@ const quiz = '```calc\ninput a = 3\n```\n\n:::question{type=number}\nIf a = :val
   ':::question{type=single points=2}\nWhich is larger?\n\n::choice[$2^{10}$]{correct}\n::choice[$10^3$]\n:::\n\n::quiz-submit[Check]\n';
 
 test('a reader starts and checks a quiz, sees the score and per-question feedback, then retakes', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(quiz);
@@ -58,7 +58,7 @@ test('a seeded quiz draws its variant at Start and a new one on Retake (#48, #30
   });
   const seeded = '```calc\ninput variant = 1 in 1..1000\na = randInt(variant, 2, 9)\nb = randInt(variant, 2, 9, 1)\n```\n\n' +
     ':::question{type=number}\nVariant :value[variant]: what is :value[a] × :value[b]?\n\n:answer[a * b]\n:::\n\n::quiz-submit[Check]{seed=variant}\n';
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(seeded);
@@ -91,7 +91,7 @@ test('a share link can carry the same questions and answers, checked or not, onl
   const seeded = '```calc\ninput variant = 1 in 1..1000\na = randInt(variant, 2, 9)\nb = randInt(variant, 2, 9, 1)\n```\n\n' +
     ':::question{type=number}\nVariant :value[variant]: what is :value[a] × :value[b]?\n\n:answer[a * b]\n:::\n\n' +
     ':::question{type=single}\nWhich is larger?\n\n::choice[$2^{10}$]{correct}\n::choice[$10^3$]\n:::\n\n::quiz-submit[Check]{seed=variant}\n';
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(seeded);
@@ -145,7 +145,7 @@ test('a share link can carry the same questions and answers, checked or not, onl
 
 
 test('quiz-sharing consent survives a view switch but resets for new source (#338)', async ({ page, context }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(quiz);
@@ -184,7 +184,7 @@ test('quiz-sharing consent survives a view switch but resets for new source (#33
 });
 
 test('replacing source with the in-place example clears quiz-sharing consent (#338)', async ({ page }) => {
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(quiz);

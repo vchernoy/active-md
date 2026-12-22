@@ -13,8 +13,8 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 });
 
-/** Open the Playground as a fresh page load at `url`; localStorage carries over like a reload. */
-async function open(url = '/'): Promise<void> {
+/** Open the Playground as a fresh page load at `url`, past the start page (home.test.ts); localStorage carries over like a reload. */
+async function open(url = '/?playground'): Promise<void> {
   vi.resetModules();
   history.replaceState(null, '', url);
   document.documentElement.innerHTML = html;
@@ -98,7 +98,7 @@ it('keeps named examples isolated from each other and from the draft', async () 
   setControl('capacity', '300');
   await open('/?example=api-rate-limit');
   setControl('concurrency', '4');
-  await open('/');
+  await open('/?playground');
   expect(control('years').value).toBe('10');
   await open('/?example=queue-recovery');
   expect(control('capacity').value).toBe('300');

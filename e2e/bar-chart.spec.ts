@@ -10,7 +10,7 @@ test.afterAll(async () => { await server?.close(); });
 for (const style of ['', 'chalkboard']) {
   test(`bar charts draw on one scale, update and fit at 320px${style ? ` (${style})` : ''}`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 900 });
-    await page.goto(server.resolvedUrls!.local[0]!);
+    await page.goto(server.resolvedUrls!.local[0]! + '?playground');
     const source = await readFile(new URL('../examples/budget-bars.md', import.meta.url), 'utf8');
     const paths = {
       remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
@@ -50,7 +50,7 @@ for (const style of ['', 'chalkboard']) {
 
 test('a long error on a bar wraps instead of widening the page at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 600 });
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const source = '```calc\ninput x = -8 in -10..10\n```\n\n:::bars[Powers]\n::bar[Cube root of a negative number]{value="x ^ (1/3)"}\n::bar[Square]{value="x ^ 2"}\n:::\n';
   const paths = {
     remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,

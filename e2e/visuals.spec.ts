@@ -10,7 +10,7 @@ test.afterAll(async () => { await server?.close(); });
 for (const style of ['', 'chalkboard']) {
   test(`visuals render, update and fit at 320px${style ? ` (${style})` : ''}`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 900 });
-    await page.goto(server.resolvedUrls!.local[0]!);
+    await page.goto(server.resolvedUrls!.local[0]! + '?playground');
     const source = await readFile(new URL('../examples/visuals.md', import.meta.url), 'utf8');
     const paths = {
       remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,

@@ -50,7 +50,20 @@ it('opens on request over a saved draft, keeps the draft and offers to continue 
   expect(write.textContent).toBe('Continue your document');
   expect(write.getAttribute('href')).toBe('/?playground=edit');
   expect(await open('/?playground=edit')).toBe('edit');
+  expect(document.getElementById('status')!.textContent).toBe('');
   expect((document.getElementById('source') as HTMLTextAreaElement).value).toBe('# Mine');
+});
+
+it('says that Write your own starts from an example, until the first edit', async () => {
+  expect(await open('/?playground=edit')).toBe('edit');
+  const status = document.getElementById('status')!;
+  expect(status.textContent).toContain('This is an example to start from.');
+  const source = document.getElementById('source') as HTMLTextAreaElement;
+  source.value = '# Mine';
+  source.dispatchEvent(new Event('input'));
+  expect(status.textContent).toBe('');
+  expect(await open('/?example=queue-recovery&playground=edit')).toBe('view');
+  expect(document.getElementById('status')!.textContent).toContain('Demo edits stay in this tab.');
 });
 
 it('has a live calculation that renders cleanly, updates and saves nothing', async () => {
@@ -59,6 +72,9 @@ it('has a live calculation that renders cleanly, updates and saves nothing', asy
   const live = document.getElementById('home-live')!;
   expect(live.querySelector('.active-doc > p')!.textContent).toBe('After 10 years you have $21,589.25');
   expect(live.querySelector('.active-bars-key')!.textContent).toMatch(/Deposit 46\.3%.*Interest 53\.7%/);
+  // Screen readers get the bar's parts and total as money, not as raw numbers.
+  expect(live.querySelector('.active-bars-list')!.textContent).toContain('11,589.25');
+  expect(live.textContent).not.toMatch(/\.\d{3,}/);
   const years = live.querySelector<HTMLInputElement>('[data-active-input="years"]')!;
   years.value = '20';
   years.dispatchEvent(new Event('input'));

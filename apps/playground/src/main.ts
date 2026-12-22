@@ -437,7 +437,8 @@ async function start(): Promise<void> {
   // A shared link and a first visit (the example) open as a page, so newcomers see the
   // document working before its source; a document you saved in this browser opens for editing.
   // "Write your own" on the start page (?playground=edit) asks for the source.
-  setMode(fromLink !== undefined || (saved === null && params.get('playground') !== 'edit') ? 'view' : 'edit', false);
+  const writing = !isDemo && params.get('playground') === 'edit';
+  setMode(fromLink !== undefined || (saved === null && !writing) ? 'view' : 'edit', false);
   // The runtime drops quiz state that doesn't fit the document; then every quiz is still Not started.
   const quizRestored = sharedQuiz !== undefined && currentQuiz() !== undefined;
   if (sharedInputs && live) {
@@ -452,7 +453,11 @@ async function start(): Promise<void> {
     : damagedInputs ? ' Its values are damaged, so it shows the authored defaults.' : '')
     + (quizRestored ? ' It shows the sender\'s quiz questions and answers; Reset values starts the quizzes fresh.'
       : sharedQuiz !== undefined || damagedQuiz ? ' Its quiz answers could not be restored, so quizzes start fresh.' : '');
-  if (isDemo && !damagedLink) say(`Demo edits stay in this tab. Your regular Playground draft is kept. Use Share link to keep a copy.${values}`);
+  if (writing && saved === null && fromLink === undefined && !damagedLink) {
+    const hint = 'This is an example to start from. Change it, or delete it and write your own. Your text is saved in this browser.';
+    say(hint);
+    source.addEventListener('input', () => { if (status.textContent === hint) say(''); }, { once: true });
+  } else if (isDemo && !damagedLink) say(`Demo edits stay in this tab. Your regular Playground draft is kept. Use Share link to keep a copy.${values}`);
   else if (fromLink !== undefined) say(`Opened a shared document. Editing it replaces the document saved in this browser.${values}`);
 }
 

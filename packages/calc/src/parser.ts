@@ -52,6 +52,17 @@ function canStart(t: Token): boolean {
   return t.t === 'op' && ['(', '-', '+', '{'].includes(t.value);
 }
 
+/**
+ * The error for a token that can't continue the statement (`where`: "after the expression", …).
+ * A token the lexer already rejected keeps its own message, such as `unexpected character "≤"`
+ * (#635); a string or the end of the line is named instead of printing an empty `""`.
+ */
+function unexpectedToken(t: Token, where: string): ParseError {
+  if (t.t === 'bad') return new ParseError(t.message, t.span);
+  const what = t.t === 'op' || t.t === 'name' ? `"${t.value}"` : t.t === 'num' ? `"${String(t.value)}"` : t.t === 'sep' ? '";"' : t.t === 'str' ? 'string' : 'end of the line';
+  return new ParseError(`unexpected ${what} ${where}`, t.span);
+}
+
 const SKIP_HERE = 'if needs else here; an element can be skipped only by the result of the for body';
 /**
  * Reject a skip (an `if` with no else in a `for` body, #396) anywhere but the body's result: the
@@ -645,7 +656,7 @@ class ExprParser {
   private endOfStatement(): void {
     const t = this.peek();
     if (t.t === 'nl' || t.t === 'sep' || this.isOp(t, '}') || t.t === 'eof') return;
-    throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" in the block`, t.span);
+    throw unexpectedToken(t, `in the block`);
   }
 }
 
@@ -1113,7 +1124,7 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule =
     const expr = p.expr();
     if (!p.atStatementEnd()) {
       const t = p.peek();
-      throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the assertion`, t.span);
+      throw unexpectedToken(t, `after the assertion`);
     }
     // The statement ends at its last token, a closing parenthesis included.
     return { kind: 'assert', name: `\0assert:${first.span.block}:${first.span.start}`, nameSpan: first.span, expr, span: join(start, p.prev().span) };
@@ -1128,7 +1139,7 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule =
   const expr = p.expr();
   if (!p.atStatementEnd()) {
     const t = p.peek();
-    throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the expression`, t.span);
+    throw unexpectedToken(t, `after the expression`);
   }
   return { kind: 'value', name: first.value, nameSpan: first.span, expr, span: join(start, expr.span) };
 }
@@ -1142,7 +1153,7 @@ function parseDestructuring(p: ExprParser): Raw[] {
   const { open, fields, expr } = p.destructure(0);
   if (!p.atStatementEnd()) {
     const t = p.peek();
-    throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the expression`, t.span);
+    throw unexpectedToken(t, `after the expression`);
   }
   return fields.map(f => ({ kind: 'value', name: f.name, nameSpan: f.nameSpan, expr: p.fieldOf(expr, f), span: join(open.span, expr.span) }));
 }
@@ -1179,7 +1190,7 @@ function parseFunction(p: ExprParser, start: Span): Raw {
   const expr = p.expr();
   if (!p.atStatementEnd()) {
     const t = p.peek();
-    throw new ParseError(`unexpected "${t.t === 'op' || t.t === 'name' ? t.value : t.t === 'num' ? String(t.value) : ''}" after the body of ${name.value}`, t.span);
+    throw unexpectedToken(t, `after the body of ${name.value}`);
   }
   const body = expr.kind === 'block' ? expr : p.asBlock(expr);
   return { kind: 'function', name: name.value, nameSpan: name.span, params, paramSpans, body, span: join(start, p.prev().span) };

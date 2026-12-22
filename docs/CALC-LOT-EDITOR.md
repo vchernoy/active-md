@@ -1,8 +1,14 @@
 # Editing purchases with existing Calc controls
 
-[Open the lot editor](https://vchernoy.xyz/active-md/?example=lot-editor) or
+[Open the lot editor](https://activemd.app/?example=lot-editor) or
 [read the example](../examples/lot-editor.md). The document uses the public
-0.37.0 API. The library packaging and language changes below are proposals.
+0.37.0 API.
+
+Status: the example is shipped. Local Calc modules (`module`, `import`,
+`export`) and the `prepareModules` host adapter shipped in 0.37.0 and cover the
+core of "Reusable libraries" below: see [CALC-REGISTRY.md](CALC-REGISTRY.md).
+The grid, the catalogue modules and recording library versions with a
+document are still proposals.
 
 ## Row identity (#567)
 
@@ -22,6 +28,14 @@ A purchase ledger needs repeated tickers. The host must validate restored data
 against the same invariants if it accepts externally supplied rows.
 
 ## Reusable libraries (#611)
+
+Shipped in 0.37.0: a host passes an explicit, ordered snapshot of Calc module
+bodies and data to `prepareModules` and gives the result to parsing,
+rendering (`renderActive(md, { modules })`) and the runtime. A duplicate entry
+name is rejected (`"a" is already defined`), and an import can name only an
+earlier entry, so there are no cycles. All modules share the document's
+evaluation limits; nothing is fetched. Version pinning, fingerprints and
+catalogues stay host-side. The original proposal follows.
 
 Start with a versioned catalogue of Calc source files. Resolve an explicit
 allowlist in each host before rendering. Pin a single version of each library,

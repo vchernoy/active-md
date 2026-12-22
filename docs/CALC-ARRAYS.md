@@ -1,7 +1,10 @@
 # Calc arrays, lambdas and types: research note
 
-Status: **research**, except phase 1, which is **implemented in 0.23.0 (#376)**; see
-"Phase 1: arrays of numbers" below. The rest of the note looks at how arrays
+Status: **research**, except three parts that are **implemented**: phase 1 (arrays of numbers,
+0.23.0, #376), phase 2a (indexing, arrays in functions, a host result, 0.26.0, #406) and
+membership `e in xs` (0.27.0, #423); see those sections below. Arrays of records and of arrays,
+records holding arrays and array `==` came later with [CALC-NESTED.md](CALC-NESTED.md)
+(0.28.0–0.31.0), and `fold`/`scan` with [CALC-LOOPS.md](CALC-LOOPS.md). The rest of the note looks at how arrays
 (#108) and lambdas can be type-checked without annotations, when an array holds values of
 different types and a function or lambda is applied to each element. It builds on records
 ([CALC-RECORDS.md](CALC-RECORDS.md), #216), functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md))
@@ -288,7 +291,10 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
 - **Hosts:** `names` lists an array name with kind `'array'` and `Program.arrays` holds its
   expression. Since phase 2a, `session.get` returns its elements (below).
 - **Array inputs (#86, 0.26.0):** `input extras = [10] in 0..100` declares an input whose value is
-  a canonical array of distinct numbers (sorted, `-0` as `0`). It is read like any document array;
+  an array of numbers. In 0.26.0 the value was canonical (sorted, distinct, `-0` as `0`); since
+  0.35.0 (#579) an array input keeps its order and repetitions (`input extras = [20, 10, 10] in 0..100`
+  gives `extras[0]` = 20 and `len(extras)` = 3). Only an input bound to a checkbox group or a
+  multiple select stores its selection sorted and distinct. It is read like any document array;
   hosts set it with `session.set` and read it with `session.allInputValues()`. See DESIGN §4.8,
   "Array inputs".
 
@@ -316,10 +322,10 @@ total = sum(top)                       // 42
   `range`, the aggregates, indexing, `[]`, and document arrays, which a body reads in document
   scope. Inference adds an array type to the record and number types: a parameter used as an
   array (`sum(xs)`, `for x in xs`, `xs[i]`) needs an array argument, and a call whose result is
-  an array is an array where it is called, so it can name a document array. A record still can't
-  hold an array, also through a generic function (`fn rec(x) { a: x }` called with an array is an
-  error at the call). `==` on arrays is an error where the types are known; a generic comparison
-  (`fn same(a, b) a == b` called with arrays) is an error value when it runs.
+  an array is an array where it is called, so it can name a document array. (In 0.26.0 a record could not hold
+  an array and `==` on arrays was an error; both work since 0.31.0, see
+  [CALC-NESTED.md](CALC-NESTED.md): `fn rec(x) { a: x }` called with `[1, 2]` gives a record whose
+  `a` is an array, and `[1, 2] == [1, 2]` is 1.)
 - **Host result:** `session.get('xs')` returns `{ kind: 'array', items }`, frozen, evaluated
   when asked for with the session's limits, or an error result (a broken array, one too long).
 
@@ -346,9 +352,9 @@ plain = 20 not in extras               // not (20 in extras)
   In function bodies, membership checks the inferred type after the whole body, so a parameter used
   as a record is diagnosed at membership even when its field access appears later (#425).
   A left side whose type can
-  never equal the element type is an error at the `in`, never a silent 0: today a record or an array
-  against an array of numbers. When arrays of records or of arrays land, `in` follows the element type
-  with no new rule: a number against an array of records, or records of different shapes, are errors
+  never equal the element type is an error at the `in`, never a silent 0, such as a record or an array
+  against an array of numbers. For arrays of records, of arrays and of strings, `in` follows the
+  element type with no new rule: a number against an array of records, or records of different shapes, are errors
   for the same reason they are for `==`. A function parameter compared with `in` takes the element type.
 - **Precedence** is `==`'s, and like the other comparisons `in` is non-associative. After
   `input x = …` a top-level `in` still starts the range; after `for`, `in` still follows the name.

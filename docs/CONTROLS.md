@@ -381,6 +381,7 @@ Change in selection count: :value[change]
 
 - Shown when `expr` is nonzero. Up to 8 nested levels. Content inside a hidden `when` is not evaluated until shown.
 - An outer container needs a longer fence than the ones inside it (`::::when` around `:::note`).
+- There is no `:::else`: write a second `:::when` with the negated condition, such as `:::when[not (a > 3)]`. `:::else` gives a warning, and its text stays on the page.
 
 ## Charts
 

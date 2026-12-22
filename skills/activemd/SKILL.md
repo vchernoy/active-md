@@ -11,7 +11,7 @@ Deliver a standalone Markdown file unless the user requests a different host for
 
 1. Identify the question a reader wants to answer. State units, assumptions, and what the model leaves out. Choose a small case with a known answer.
 2. Put editable quantities in a fenced `calc` block as `input` declarations with realistic defaults and ranges. Define names once, before use. Keep formulas in Calc. Do not add scripts, JSX, or raw HTML.
-3. Bind controls to input names. Inline bracket labels provide accessible names, so include visible units and context in the sentence. Show the slider's current value with `:value`. Explain the result in words.
+3. Bind controls to input names. Inline bracket labels provide accessible names, so include visible units and context in the sentence. A slider shows its own number; add `output=none` only if you show the value elsewhere with `:value`. Explain the result in words.
 4. Guard domain errors such as division by zero with `if … then … else …`. Both branches need compatible types. When a result is undefined, explain why and avoid presenting zero as an observed value.
 5. Check the document and report what you verified. Keep private data local. Share or upload only when requested.
 
@@ -33,7 +33,7 @@ For [two saved offers](https://github.com/vchernoy/active-md/blob/main/examples/
 
 ## Structured data (0.36.0+)
 
-Check the target package versions first. Give empty typed arrays a shape, e.g. `input lots = [] in array[..10] of {fund: number, qty: 1..}`. Use whole-input patches. Keep order and repeated purchases. Use `assert` for declared bounds, never to validate live reader choices. For live feedback pair `require` and a literal `message` on the owner of `apply`. An edit sees the proposal as `event.value`. For stable display ordering add `sortBy=row.qty order=desc` to a generated table. Test ties, rejection, reset and restored state. See examples/portfolio-builder.md and examples/calc-standard-library.md. For bilingual labels use a string result such as `label = if ru then "Да" else "Yes"` and `:value[label]` or a table cell without numeric formatting. Use buttons for string or record choices as in examples/ticker-choice.md. Bind numeric controls to numbers only. See examples/plan-labels.md.
+Check the target package versions first. Give empty typed arrays a shape, e.g. `input lots = [] in array[..10] of {fund: number, qty: 1..}`. Use whole-input patches. Keep order and repeated purchases. Use `assert` for declared bounds, never to validate live reader choices. For live feedback pair `require` and a literal `message` on the owner of `apply`. An edit sees the proposal as `event.value`. For stable display ordering add `sortBy=row.qty order=desc` to a generated table. Test ties, rejection, reset and restored state. See examples/etf-lots.md and examples/lot-editor.md for guarded actions, and examples/etf-portfolio.md and examples/plan-labels.md for sorted tables. For bilingual labels use a string result such as `label = if ru then "Да" else "Yes"` and `:value[label]` or a table cell without numeric formatting. Bind string choices to a radio, select, checkbox group or list box. Use buttons for record choices as in examples/ticker-choice.md. Bind numeric controls to numbers only. See examples/plan-labels.md.
 
 For free text use `::edit[Name]{input=name}` with a string input. For a catalogue, declare a constant array of records named funds with string ticker and name fields. Declare `tickers = for f in funds do f.ticker` and `input fund = "VOO" in tickers` if VOO is a member. Use `:::select[Fund]{input=fund options=funds}` with one `::option{value=row.ticker label=row.name}` and close with `:::`. The same template supports radio, array checkbox groups and list boxes. Avoid live catalogue dependencies. Use examples/etf-portfolio.md for unique positions and examples/etf-lots.md for repeated purchases. Test empty state, row deletion and restored inputs.
 
@@ -49,9 +49,9 @@ For financial calculators, specify payment timing and the period of each rate. A
 
 Bind controls to document inputs. Use `module loan = mortgage with {principal: amount, rate: annualRate}` to follow edits. Call `loan()` for the default term and `loan({years: 20})` to override it for just one calculation. Only fully bound instances expose results directly as fields. Check both cases after an edit. See [Mortgage terms](https://github.com/vchernoy/active-md/blob/main/examples/mortgage-modules.md).
 
-## Units in generated tables (after 0.36.0)
+## Units in generated tables (0.37.0+)
 
-These need a renderer and runtime newer than 0.36.0; on older versions the attributes are errors, so keep the unit in the column header there. Put a unit around the numbers of a generated table column with `prefix` and `suffix` on `::col`, e.g. `::col[Amount]{value=row.amount format=int prefix="$"}` or `suffix=" %"`. Both are literal text of up to 16 characters, for numeric columns only. A negative number reads `-$1,234`. When a heading right above a generated table already names it, add `caption=hidden` to `:::table`: the bracket title is still required and stays the table's name for screen readers. See examples/household-budget.md.
+These need a renderer and runtime of 0.37.0 or later; on older versions the attributes are errors, so keep the unit in the column header there. Put a unit around the numbers of a generated table column with `prefix` and `suffix` on `::col`, e.g. `::col[Amount]{value=row.amount format=int prefix="$"}` or `suffix=" %"`. Both are literal text of up to 16 characters, for numeric columns only. A negative number reads `-$1,234`. When a heading right above a generated table already names it, add `caption=hidden` to `:::table`: the bracket title is still required and stays the table's name for screen readers. See examples/household-budget.md.
 
 ## Worked example
 
@@ -70,7 +70,7 @@ seconds = size * 8 / speed
 
 File size: :edit[File size in MB]{input=size} MB.
 
-Speed: :slider[Speed in Mbps]{input=speed step=1} :value[speed] Mbps.
+Speed: :slider[Speed in Mbps]{input=speed step=1} Mbps.
 
 The download takes **:value[seconds]{format=fixed:1} seconds**.
 Each megabyte contains eight megabits. Doubling the speed halves the time.

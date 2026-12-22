@@ -2,8 +2,9 @@
 
 Status: **implemented** (decisions D1–D5 below). The Calc core (lexer, parser, scope rules, lazy
 locals, constancy) landed in #224; `{{…}}` placeholders in math and labels share one scanner
-(`scanPlaceholders`, D1) and accept blocks since #234. Records are designed in #216; this note uses
-the brace spelling proposed there (`{ name: value }`) and depends on it for record-valued results.
+(`scanPlaceholders`, D1) and accept blocks since #234. Records were designed in #216 and shipped in
+0.21.0 ([CALC-RECORDS.md](CALC-RECORDS.md)); this note uses their brace spelling (`{ name: value }`),
+and a block can return a record.
 Statement separators follow #218 (merged in #219). Released in 0.19.0. The note was written as the
 design before the implementation; passages about the code before blocks are in the past tense.
 
@@ -85,8 +86,8 @@ is not proposed. Rename the local instead.
 
 ## Values, types and evaluation
 
-- A block's result type is its final expression's type: a number today, and later a record
-  (#216) or another block's result. No annotations are needed.
+- A block's result type is its final expression's type: a number, a string, a record, an array
+  or another block's result. No annotations are needed.
 - Dependencies are the block's **free names**: document names read by any local or by the result,
   directly or through nested blocks. Local names never appear in `Definition.deps`. Changing an
   input recomputes exactly the definitions and directives that depend on it, as for any definition.
@@ -94,8 +95,8 @@ is not proposed. Rename the local instead.
   need is not evaluated, so a failing unused local does not fail the block. This matches the top
   level, where an error spreads only to the names that use it. An unused local gets a warning.
 - Lazy `if(...)` keeps working: in `if(c, { … }, { … })` only the chosen branch's block is
-  evaluated. Both branches must yield compatible types (both numbers now; same record shape with
-  #216). No Missing value fills in for an absent branch.
+  evaluated. Both branches must yield compatible types (both numbers, both strings, or records with the
+  same fields). No Missing value fills in for an absent branch.
 - Steps and `maxDepth` count block nesting and local evaluation like any other expression nodes.
 
 ### Constancy
@@ -128,7 +129,7 @@ applies to the whole expression, block included.
 In `when`, a block can be the whole condition (`{ a = x + 2; a > 5 }`), the result can be used
 as a number (`{ a = x - 3; a }` is true unless `x` is 3), or a block can be an operand of the
 outer comparison (`{ a = x + 2; a } > 5`). A record-valued condition is a type error at the
-condition's position (once #216 exists). For user-facing examples, prefer a named definition in
+condition's position. For user-facing examples, prefer a named definition in
 a calc block and a short reference in `when` or a placeholder.
 
 In an option label, `value` keeps its meaning inside blocks. A local named `value` shadows it,
@@ -220,7 +221,7 @@ area = {
 }
 ```
 
-**Record-valued result (needs #216)**
+**Record-valued result**
 
 ```calc
 year = {
@@ -242,8 +243,8 @@ More than five after adjustment.
 four top-level names (`taxable`, `low`, `middle`, `high`) with one. A reader of the calc block
 sees one result with its steps grouped. A second year still needs a second block with the same
 steps; scopes alone don't remove that repetition. User functions do: `fn` with a block body
-([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275; released in 0.20.0).
-Lambdas for arrays are #108.
+([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275; released in 0.20.0). Arrays and loops later
+shipped as syntax, with no lambdas ([CALC-ARRAYS.md](CALC-ARRAYS.md), [CALC-LOOPS.md](CALC-LOOPS.md)).
 
 ## Decisions
 
@@ -266,7 +267,8 @@ Keep a block's rules reusable as a function or lambda body: a call would add imm
 bindings in a new scope and then evaluate the block. That leaves room for user functions, `match`
 or `case` branches, and lambdas for array operations (#108). User-defined functions were out of
 scope here; they were since built this way ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275;
-released in 0.20.0). Still out of scope: arrays, loops/scan, optional types.
+released in 0.20.0). Arrays and loops (`for`, `fold`, `scan`) later shipped too, with no lambdas
+([CALC-ARRAYS.md](CALC-ARRAYS.md), [CALC-LOOPS.md](CALC-LOOPS.md)). Still out of scope: optional types.
 
 ## Test plan (historical)
 

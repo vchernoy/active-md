@@ -49,7 +49,7 @@ calc block for `fn` (F1).
    it, even if every call comes later:
 
    ```calc
-   fn h(x) { x + later }   // error: "later" is used before its definition
+   fn h(x) { x + later }   // error: "later" is used before it is defined (line 2)
    later = 1
    ```
 
@@ -79,13 +79,16 @@ calc block for `fn` (F1).
 
 ## Types
 
-Calc values are all numbers today, so every parameter and every result is a number, and type
-inference reduces to three checks: arity (`f2()` is "f2 takes 1 argument, got 0"), function versus
-value (rule 5), and the existing numeric checks inside the body.
+Implemented (#316, 0.22.0; `infer.ts`): Calc has numbers, strings, records and arrays, and
+function signatures are inferred from their bodies, with no annotations. Besides the inferred
+types, calls check arity (`f2()` is "f2 takes 1 argument, got 0") and function versus value
+(rule 5). Arithmetic in a body fixes a parameter to a number: with `fn h(x) { x * 3 }`, the call
+`h({age: 1})` is "argument 1 of h is a record { age }, but a number is needed". A parameter that
+is only passed through stays generic, so `fn pick(c, a, b) if c then a else b` works with numbers,
+strings and records alike.
 
-Plan, not implemented: once there is more than one type, the inference should be a real pass,
-so that typed inputs (`bool`, `text`, DESIGN §4.3) and records (#216, [CALC-RECORDS.md](CALC-RECORDS.md)) can be added without
-redoing it:
+The design, written when every value was a number (records: [CALC-RECORDS.md](CALC-RECORDS.md),
+#216), and implemented as described:
 
 - Constraints come from the body: arithmetic and comparisons need numbers, `and`/`or`/`not` need
   booleans once there is a separate bool type, `r.field` needs a record with that field, and both
@@ -216,7 +219,7 @@ All positioned:
 - Names: duplicate parameter; a parameter or function named after a reserved word or built-in;
   a function name already defined.
 - Order: a body using a name defined later; calling a function defined later, which covers
-  recursion: "`f` can't call itself; functions can call only functions defined above them".
+  recursion: "`f` can't call itself; a function can call only functions defined above it".
 - Arity; a function used as a value; a value used as a function.
 - Nesting: a function, or a call, that would nest more than 1000 levels through the functions it
   calls (see "Limits").
@@ -242,9 +245,11 @@ F1–F5 were taken as recommended. F6 is implemented with records phase 2 (#316)
 - **F4, local functions:** only at the top level in the first version. A `fn` inside a block
   would capture that block's locals, a closure, and is a small step later.
 - **F5, first-class functions:** not in the first version. Making functions values brings in
-  function types, closures as data and higher-order inference. It belongs with lists and lambdas
-  (DESIGN §4.8, #108), where `map(xs, (x) => …)` needs it anyway. Until then, functions are
-  second-order: they are called by name, and the call graph is known statically.
+  function types, closures as data and higher-order inference. It belonged with lists and lambdas
+  (DESIGN §4.8, #108), where `map(xs, (x) => …)` would need it. Superseded by
+  [CALC-LOOPS.md](CALC-LOOPS.md) (#451): there are no lambdas, and map, filter and fold are
+  syntax (`for`, `fold … for`, `scan … for`). Functions stay second-order: they are called by
+  name, and the call graph is known statically.
 - **F6, polymorphism (once there is more than one type):** decided: HM-style let-polymorphism
   over the closed set of Calc constraints, with open field requirements on record parameters.
   Each call is checked with fresh copies of the function's inferred type variables. See

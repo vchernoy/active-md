@@ -32,8 +32,8 @@ returning and choosing functions, with type checking of every function passed (C
   ordinary expression that sees the state and the element.
 
 So calc keeps its current function rules: functions are defined at the top level, called by name,
-and never passed, stored or returned. There is no function type, no lambda, and type inference
-still sees only numbers, records and arrays of numbers. This supersedes the lambda-based
+and never passed, stored or returned. There is no function type and no lambda; type inference
+sees only numbers, strings, records and arrays. This supersedes the lambda-based
 `map`/`filter`/`reduce`/`scan` built-ins proposed in DESIGN §4.8 and CALC-ARRAYS; those notes now
 point here.
 
@@ -95,8 +95,8 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
 
 ### Types (this slice)
 
-- The element is a **number**, or, since CALC-NESTED milestone 4a, a **record** of an array of
-  records: a run-time record with lazy fields, as a `for` element. The initial value, the state
+- The element is a **number**, or, since CALC-NESTED milestone 4a, a **record** (an element of an
+  array of records): a run-time record with lazy fields, as a `for` element. The initial value, the state
   and the body are numbers, or, since
   #482 (CALC-NESTED milestone 2), records with the same fields: the body must give the initial
   value's type. Since CALC-NESTED milestone 4c the state can also be an array of one type at
@@ -169,7 +169,8 @@ No other package switches on expression kinds, so remark and runtime need no cha
   and in a block, `scan` indexed and passed to `sum`/`len`.
 - Scope: the state and element aren't visible outside the body, the initial value and source can't
   see them, equal names are an error, a local of the same name outside is shadowed in the body.
-- Types: a record or array initial value or body is an error; a non-array source is an error.
+- Types: a non-array source is an error. (The first-slice plan also made a record or array initial
+  value or body an error; record state (#482) and array state (CALC-NESTED 4c) later lifted that.)
 - Names: `fold` and `scan` still work as ordinary names and as user function names.
 - Limits: the cost estimate and the step budget stop a loop over 10,000 elements with a costly body;
   a `scan` result counts toward the array limit.

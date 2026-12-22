@@ -1,6 +1,6 @@
 # Extensions (proposal)
 
-**Status: proposal for #9. Nothing here is implemented yet.** It turns the boundaries agreed in #9 into concrete APIs, so hosts such as course-platform can add their own directives, controls, functions and formats without changing active-md.
+**Status: proposal for #9, unscheduled. Nothing here is implemented** (as of 0.37.0 there is no `defineCalc`, `defineExtension`, `defineBehavior`, `trust` option or `onEvent`). Two needs it names were met another way: quizzes ship as built-in directives (`:::question`, `:answer`, `::quiz-submit`; rendered since 0.7.0) with the host hooks `onQuizState` and `onQuizAttempt`, and Calc-written helpers can come from the host as modules through `prepareModules` (0.37.0, [CALC-REGISTRY.md](CALC-REGISTRY.md)). It turns the boundaries agreed in #9 into concrete APIs, so hosts such as course-platform can add their own directives, controls, functions and formats without changing active-md.
 
 ## 1. Principles
 
@@ -181,13 +181,15 @@ Answers and progress have to survive edits to the document, so every interactive
 | `VideoPlayer`, `ResourceLink`, `DownloadFile` | `directives` with `jsx` output (its existing React components), `asset` attribute validated against its registry |
 | `CourseImage`, `SiteImage` | a directive, or an image resolver hook for course-relative paths |
 | Custom question types | `directives` + `controls` (or React components), reporting through `ctx.answer(…)` |
-| Finance helpers (`pmt`, `fv`) | `functions` |
+| Finance helpers (`pmt`, `fv`) | since 0.37.0 a host module through `prepareModules` (CALC-REGISTRY's `finance.pmt`), no extension needed; native `functions` only for what Calc can't express |
 | `currency:RUB`, dates | `formats` |
-| Quiz storage, scores, unlocking | `onEvent` in the host |
+| Quiz storage, scores, unlocking | `onEvent` in the host (today: `onQuizState` and `onQuizAttempt` on `mount`) |
 
-The quiz itself (`:answer[expr]{tolerance points}`, `:::quiz`) ships in active-md as a built-in extension (`untrusted: true`), so TypeBridge documents can have questions too.
+The quiz itself ships in active-md as built-in directives (rendered since 0.7.0) (`:::question`, `:answer[expr]{tolerance}`, `::choice`, `::quiz-submit`; see [CONTROLS.md](CONTROLS.md)), not over an extension API, so TypeBridge documents can have questions too. Moving it onto the registries below stays a possible refactor.
 
 ## 9. Plan
+
+Unscheduled. The version targets below (0.2, 0.3) are from the original proposal and have passed without this work.
 
 1. **0.2:** the registries in `remark-active` (directives) and `active-runtime` (controls, events), with `:input` and `:value` moved onto them, plus `defineExtension` / `defineBehavior` and tests that a host extension renders, validates and runs.
 2. **0.2:** `defineCalc` (functions, formats), accepted by `parse`, `evaluate`, `createSession`, the renderer and `mount`. Acceptance test: a document using a custom function and a custom format, rendered on the server, mounted, then an input changed. The live values must match a fresh server render, and a `mount` without the extension must show an error, not a wrong value.

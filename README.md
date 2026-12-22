@@ -6,7 +6,7 @@ It's built for authors writing prose. Many interactive-document tools run the do
 
 **Status:** 0.37.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
-For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://activemd.app/llms.txt). For one download, use the [full reference](https://activemd.app/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit.
+For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://activemd.app/llms.txt). For one download, use the [full reference](https://activemd.app/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit. The Calc language itself is described in this README. Agents that load skills can copy [skills/activemd](skills/activemd/SKILL.md), a bundled skill for writing and checking ActiveMD documents.
 
 **[Try it live: How long will it take to fetch 1 million records?](https://activemd.app/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 
@@ -26,12 +26,43 @@ Try the [mortgage comparison](examples/mortgage-modules.md). See [module syntax]
 
 [Build an ETF portfolio](examples/etf-portfolio.md) from one catalogue. Use `options=funds` and `::option{value=row.ticker label=row.name}` to share data between formulas and controls. For repeated purchases, [track lots](examples/etf-lots.md) and reuse the four array functions.
 
-
 [Pick a ticker and a label color](examples/ticker-choice.md) uses string and record inputs with finite domains. Buttons update the choices through `apply`.
 
 [Which plan costs less?](examples/plan-labels.md) demonstrates [Calc strings](docs/CALC-STRINGS.md). Change the number of visits and switch between English and Russian plan names. String values can appear in `:value` and generated table columns.
 
 Try the [portfolio builder](examples/portfolio-builder.md), [asset allocation](examples/asset-allocation.md), [investment scenarios](examples/investment-scenarios.md), [matrix calculator](examples/matrix-calculator.md) and [array functions written in Calc](examples/calc-standard-library.md). See the [controls guide](docs/CONTROLS.md#structured-data-and-actions-0360) for guarded actions and sorted tables. Check the [migration notes](CHANGELOG.md#0360) before using the examples in an embedded reader.
+
+The new input forms in one document:
+
+````markdown
+```calc
+input lots = [] in array[..10] of {id: number, qty: 1..}
+input fund = "VOO" in ["VOO", "SPY"]
+input note = "core" in string[1..20]
+fn append(xs, x) for i in range(0, len(xs)) do if i == len(xs) then x else xs[i]
+```
+
+:::radio[Fund]{input=fund}
+::option[VOO]{value=VOO}
+::option[SPY]{value=SPY}
+:::
+
+::edit[Note]{input=note help="Up to 20 characters"}
+
+::button[Add a lot]{apply="{lots: append(lots, {id: len(lots) + 1, qty: 1})}" require="len(lots) < 10" message="The list already has ten lots."}
+
+:::table[Lots]{rows=lots limit=10 sortBy=row.id order=desc}
+::col[Lot]{value=row.id}
+::col[Shares]{value=row.qty}
+:::
+
+Fund: :value[fund]. Note: :value[note].
+````
+
+`array[..10] of {…}` gives the empty array its shape and allows 0 to 10 lots; `1..` is a range with only a lower
+bound. `string[1..20]` is text of 1 to 20 characters, edited with `::edit`. A string input with a list of values binds to
+a radio, select, checkbox group or list box. `require` with a literal `message` rejects the whole action while the
+condition is 0. `sortBy` with `order=asc` (default) or `desc` sorts a generated table; ties keep their order.
 
 ## Example
 
@@ -51,6 +82,10 @@ $$ P_n = {{principal}} \cdot (1 + {{rate}}/100)^{ {{years}} } = {{final | fixed:
 
 More: **[examples/](examples/)** contains complete calculators using readable controls, radio groups and dropdowns, plus an explicit compatibility comparison. Every example is rendered in CI.
 
+### Number formats
+
+In math, `{{expr}}` retains its original numeric TeX output; `{{expr | fixed:2}}` uses locale-aware formatting, like `:value[expr]{format=fixed:2}`. Supported specs are `auto`, `int`, `fixed` (short for `fixed:0`), `fixed:N`, `percent:N` for a fraction (0.08 → 8%), `pct:N` for a number already in percent (8 → 8%), `plain` and `plain:N` (like `auto` and `fixed:N`, without digit grouping: a year reads 2026) and `compact` or `compact:N` for short large numbers in the locale's words (1.2K, 3.4M, with N significant digits, 2 by default; scientific notation such as 1.2E-7 below 0.000001 and from 10¹⁵); `percent` and `pct` alone mean N = 0 (N: 0–15; 1–15 for `compact`). The same specs work in `:value`, `{{…}}`, slider readouts and pie labels. Commas and percent signs are TeX-escaped, locale spacing becomes a thin space. Invalid specs show a red `?` with a positioned renderer diagnostic. Only placeholders are live; literal numbers stay as authored. In a directive label inside a Markdown table cell, write the pipe as `\|`, because a bare `|` ends the cell: `:edit[Price in {{last \| plain}}]{input=p}` (0.37.0).
+
 ## How Calc checks your formulas
 
 Calc is **statically typed**. It infers types from expressions, so you can write **generic functions** without type annotations. Each name has one definition in its scope. When a reader changes an `input`, Calc recomputes dependent results from the same definitions.
@@ -64,7 +99,7 @@ basic = first([{ fee: 10, limit: 5 }, { fee: 25, limit: 40 }])
 monthly = price(basic)
 ```
 
-Calc checks each call to `first` separately. It returns a number for the first array and a record for the second. The `price` function accepts any record with a `fee` field, including one with an extra `limit` field. Calling `price({ limit: 5 })` gives a type error before evaluation. An index outside an array's bounds produces an error when evaluated.
+Calc checks each call to `first` separately. It returns a number for the first array and a record for the second. The `price` function accepts any record with a `fee` field, including one with an extra `limit` field. Calling `price({ limit: 5 })` gives a type error before evaluation. An index outside an array's bounds produces an error when evaluated, and Calc reports an index that is always outside (an error) or can be outside (a warning) before anything runs.
 
 ## Readable controls (0.6.0)
 
@@ -82,6 +117,60 @@ the `:value` specs: `:slider{input=share format=percent:0}` (0.14.0, #142).
 Existing `:input[principal]` and `:input[rate]{widget=slider}` remain supported
 with identical behavior, including the legacy visible `label` attribute. No
 migration or source rewriting is required. See [the readable controls example](examples/readable-controls.md).
+
+Since 0.34.0 a numeric edit takes `prefix`, `suffix` and `help`, plain text around and under the box, and an edit
+or slider takes `disabled=expr`, which disables it while the expression is nonzero:
+
+````markdown
+```calc
+input fee = 1 in 0..1
+input cost = 1200 in 0..100000
+```
+
+:checkbox[Pay a yearly fee]{input=fee}
+
+:edit[Annual fee]{input=cost prefix="$" suffix=" per year" help="Include recurring fees." disabled="not fee"}
+````
+
+A disabled control keeps its value, so gate it in the formula too. See
+[units and help](docs/CONTROLS.md#units-and-help-on-edit-boxes) and
+[disabling a control](docs/CONTROLS.md#disabling-a-numeric-control).
+
+## Numeric select lists (0.6.0)
+
+Use `:::select[Delivery]{input=delivery}` with direct
+`::option[Standard]{value=10}` children and a closing `:::`. Declare the default in
+calc, matching one of the finite numeric option values. Labels are visible text;
+exactly one option is selected. See [the delivery example](examples/select-control.md).
+Controls sharing the binding stay synchronized; unlisted values are rejected by the
+mounted session and incompatible restored values keep the authored default. Pure calc
+sessions retain their model ranges. Use version 0.6.0 or later.
+
+````markdown
+```calc
+input delivery = 10 in 0..25
+```
+
+:::select[Delivery]{input=delivery}
+::option[Standard]{value=10}
+::option[Express]{value=25}
+::option[Pickup]{value=0}
+:::
+
+Delivery costs :value[delivery].
+````
+
+From 0.34.0, use `size=3` for a three-row list box. To edit an array of selected values,
+use `:::select[Extras]{input=extras multiple size=3}`. See [list boxes](docs/CONTROLS.md#list-boxes-566).
+
+Inline edit/slider brackets are optional accessible names, without extra visible prose.
+Select brackets and option brackets are visible labels. Defaults always belong in
+calc. Keep `:value[expression]` for outputs. Existing `:input[name]` and its visible
+`label` attribute remain supported; no document migration is required.
+
+Use `:::radio[Delivery]{input=delivery}` with the same options for native radio
+buttons under a visible legend. Both choice controls use calc defaults for reset
+and for saved values no longer offered. Version 0.9.0 accepts proven constant expressions in input defaults, range endpoints, option values and numeric control attributes. Version 0.10.0 also accepts constant `{{expression}}` in bracket labels. Control labels also accept the same optional format suffix as math, for example `{{base | fixed:2}}`. Inside an option label, `{{value}}` refers to that option’s declared number. See the [radio example](examples/radio-control.md) and [trip-splitting example](examples/splitting-trip.md).
 
 ## Finite domains and assertions (0.35.0)
 
@@ -108,7 +197,9 @@ A control, button, saved state or host write can't set `term` to a value outside
 radio option outside it is an error at render. Terms the radio doesn't offer (6 and 24 here) get a
 warning. An assertion that fails is a positioned error; readers never run assertions. Calc also
 bounds the length of every array, folds `len(xs)` when it is known, and reports an index that is
-always outside its array. See [DESIGN §4.2](docs/DESIGN.md#42-definitions-and-inputs),
+always outside its array. Since 0.36.0 a domain can also list strings (`input fund = "VOO" in ["VOO", "SPY"]`)
+or records (`input color = Black in [Black, Red]`), and a record domain constrains the whole value. A domain lists 1 to
+256 values. See [DESIGN §4.2](docs/DESIGN.md#42-definitions-and-inputs),
 [CALC-NESTED "Lengths"](docs/CALC-NESTED.md) and [Which deposit term?](examples/deposit-terms.md).
 
 ## Presets and linked controls (0.34.0)
@@ -219,6 +310,7 @@ plain text, so screen readers read the numbers; the SVG is drawn from numbers on
 ````
 
 Every bar has the same segments in the same order (up to 8, one legend); `stack=percent` makes each bar 100%.
+A stacked bar shows its total (`labels=total`, the default); `labels=value` shows each segment and `none` hides the text.
 `show=expr` on a bar, segment or pie slice hides it while it is 0. See
 [the stacked example](examples/stacked-bars.md) and the [syntax reference](docs/CONTROLS.md#charts).
 
@@ -288,7 +380,7 @@ A line chart draws one line per `::series` over the same kind of rows (0.24.0):
 :::
 ```
 
-Its value axis includes 0 (or starts at `min`) and gets round, labeled gridlines; `x` labels the rows. Screen readers get a
+Its value axis includes 0 (or starts at `min` and ends at `max`) and gets round, labeled gridlines; `x` labels the rows, formatted with `xformat` (`xformat=plain` for years). Screen readers get a
 data table with the same numbers, which "Show data" also shows on screen. See [the savings example](examples/savings-years.md),
 [what fees cost over time](examples/fees-over-time.md), the [loan schedule](examples/loan-schedule.md) and the
 [syntax reference](docs/CONTROLS.md#generated-rows).
@@ -329,9 +421,65 @@ layer; a wide flow scrolls inside itself on narrow screens. See [the loan exampl
 Error: :value[guess - 0.375]{good="abs(guess - 0.375) < 0.05" bad="abs(guess - 0.375) > 0.2"}
 ````
 
-The axis, ranges and cell counts are constants; the values are live. Every visual has a text version: the list of
+`::rect[Title]{width=… height=…}` and `::circle[Title]{r=…}` draw other shapes to scale. The axis, ranges and cell counts are constants; the values are live. Every visual has a text version: the list of
 marks, the value next to the meter, "30 of 100", or "a = 3, b = 4, c = 5, angle 90°". See
 [the visuals example](examples/visuals.md) and [docs/CONTROLS.md](docs/CONTROLS.md#visuals).
+
+## Quizzes
+
+A quiz is a group of questions closed by `::quiz-submit`. A `number` question has one `:answer` with an optional
+`tolerance`; `single` and `multiple` questions have `::choice` lines with the right ones marked `correct`.
+
+````markdown
+```calc
+input variant = 1 in 1..100000
+p = randInt(variant, 4, 40) * 5
+```
+
+:::question{type=number}
+What is 25% of :value[p]?
+
+:answer[p * 0.25]{tolerance=0.01}
+:::
+
+:::question{type=single}
+Which is larger?
+
+::choice[1/4]
+::choice[0.3]{correct}
+:::
+
+::quiz-submit[Check]{seed=variant}
+````
+
+One button per group moves through Start, Check and Retake (0.21.0). At Start the group takes its own snapshot of
+the inputs it reads, so later changes don't affect a started quiz. `seed` names an input without a control; Start and
+Retake draw a new value for it into the snapshot, so `randInt` gives new numbers. Quiz groups read numeric inputs
+only, not array, record or string inputs.
+
+Quizzes render as controls only when the host passes `quizManifest: true` to `renderActive` and the manifest to
+`mount(…, { quiz })`. Hosts can save and restore quiz state with `quizState()`, `onQuizState` and
+`mount(…, { quizState })` (#301), and `onQuizAttempt` reports each completed check. See
+[the percentages quiz](examples/percent-quiz.md) and the [quiz syntax](docs/CONTROLS.md#quizzes).
+
+## Callouts and details
+
+`:::note`, `:::tip`, `:::warning`, `:::danger`, `:::important` and `:::exercise` are callouts with an optional title
+in brackets. `:::details[Summary]` is a collapsible section. `:mark[text]{color=green}` highlights words in red,
+green, blue, orange, purple or gray.
+
+````markdown
+:::tip[Rule of 72]
+Divide 72 by the yearly rate in percent to estimate the years it takes to double.
+:::
+
+:::details[Why it works]
+$\ln 2 \approx 0.69$, and small rates compound almost linearly.
+:::
+````
+
+Inside a `when`, give the outer container more colons (see [Conditions](#conditions-02)). See
+[text and containers](docs/CONTROLS.md#text-and-containers).
 
 ## Conditions (0.2)
 
@@ -343,7 +491,7 @@ The reciprocal is :value[1/x].
 :::
 ```
 
-Declare calc outside these containers. Calc prepares immutable constants and range-proven comparisons before rendering. Proven-false conditional subtrees are omitted from HTML, including their runtime bindings. Conditions that can change remain in HTML with `hidden` when false, and their content is not evaluated until visible. Source and the global calc program remain available; this is not an authorization boundary. Nested blocks require every enclosing condition (maximum depth 8). Hidden controls keep their values: gate their contribution with `if(useExtra, extra, 0)`. Keep a control outside any condition that depends on that input; self-hiding controls are errors and cross-block control cycles are warnings. See [powers and roots](examples/powers-and-roots.md) and [the design](docs/DESIGN.md) for the full rules. No `else` or `choose` in this release.
+Declare calc outside these containers. Calc prepares immutable constants and range-proven comparisons before rendering. Proven-false conditional subtrees are omitted from HTML, including their runtime bindings. Conditions that can change remain in HTML with `hidden` when false, and their content is not evaluated until visible. Source and the global calc program remain available; this is not an authorization boundary. Nested blocks require every enclosing condition (maximum depth 8). Hidden controls keep their values: gate their contribution with `if(useExtra, extra, 0)`. Keep a control outside any condition that depends on that input; self-hiding controls are errors and cross-block control cycles are warnings. See [powers and roots](examples/powers-and-roots.md) and [the design](docs/DESIGN.md) for the full rules. There is no `:::else` or `choose` container; use a second `:::when` with the opposite condition. In Calc, `if c then a else b` chooses between values (below).
 
 
 Prefer one condition, such as `:::when[rate > 0 and years > 5]`, over two nested `when` blocks when both conditions gate the same content. A callout or `details` directly inside a `when` needs only one extra colon on the outer `when` (`::::when` around `:::note`); only a `when` inside another `when` adds another conditional level. Increase outer fences for each container level, including callouts/details.
@@ -444,11 +592,11 @@ After 3 years: \$:value[y3.balance]{format=fixed:0}, of which \$:value[y3.balanc
 - **Hosts:** each numeric field is its own name (`session.get('y3.balance')`), and `session.get('y3')` returns `{ kind: 'record', fields: ['balance', 'paid'] }`.
 - **Destructuring** (0.23.0): `{ balance, paid } = y3` defines `balance = y3.balance` and `paid = y3.paid`. `{ balance: b } = y3` renames, and it works in blocks and function bodies too: `fn growth(s) { { balance, paid } = s; balance - paid }`. The fields of one call are computed once, however many of them are read.
 
-`with` and `new` are reserved words. Lists of numbers are [arrays](#arrays-0230), and arrays can hold records too ([0.28.0](#arrays-of-records-0280)). See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
+`with` and `new` are reserved words. Lists of values are [arrays](#arrays-0230), and arrays can hold records too ([0.28.0](#arrays-of-records-0280)). See [docs/CALC-RECORDS.md](docs/CALC-RECORDS.md).
 
 ## Arrays (0.23.0)
 
-An array is a list of numbers: write one with `[…]` or `range(a, b)`, make one from another with `for … in … do`, and get a number back with `sum`, `len`, `mean`, `min` or `max`.
+An array is a list of values of one type (numbers, strings, records or arrays). A list of numbers is the simplest: write one with `[…]` or `range(a, b)`, make one from another with `for … in … do`, and get a number back with `sum`, `len`, `mean`, `min` or `max`.
 
 ````markdown
 ```calc
@@ -503,7 +651,7 @@ The second plan includes :value[plans[1].included] GB; the cheapest bill is :val
 | Package | What it is |
 |---|---|
 | `@vchernoy/calc` | The calc language: parse, evaluate, sessions. Pure TypeScript, no dependencies, no DOM. |
-| `@vchernoy/remark-active` | A remark plugin: calc blocks, `:input`, `:value`, `{{…}}` in math |
+| `@vchernoy/remark-active` | A remark plugin and `renderActive`: calc blocks, controls, values, charts, tables and quizzes to sanitized HTML |
 | `@vchernoy/active-runtime` | A browser runtime that makes the rendered page live |
 
 `apps/playground` is the GitHub Pages app: `npm run dev -w apps/playground`.
@@ -517,10 +665,26 @@ npm install --save-exact @vchernoy/remark-active @vchernoy/active-runtime
 ```ts
 import { renderActive } from '@vchernoy/remark-active';
 import { mount } from '@vchernoy/active-runtime';
+import '@vchernoy/active-runtime/style.css'; // control and math layout
 
-container.innerHTML = renderActive(markdown).html; // sanitized, default values filled in
-mount(container);                                   // make it live
+const locale = 'en-US';
+const { html, quiz } = renderActive(markdown, { locale, quizManifest: true });
+container.innerHTML = html;          // sanitized, default values filled in
+mount(container, { locale, quiz });  // make it live
 ```
+
+Pass the same `locale` to both, so updated numbers match the first render. Leave out `quizManifest` and `quiz` if you
+don't show [quizzes](#quizzes). Formulas render as MathML; load KaTeX's CSS only if you pass `output: 'htmlAndMathml'` to both.
+See the [runtime README](packages/runtime/README.md).
+
+### Read and save state
+
+`mount` returns the Calc `session` and `program`. `session.get(name)` returns `{ kind: 'value', value }` for a number and, since
+0.36.0, `{ kind: 'string', value }` for text; an array of strings has `element: 'string'`. Records and arrays are
+described above. To save a reader's inputs, use `session.allInputValues()`: `inputValues()` returns numeric inputs
+only and misses arrays, records and strings. `program.textInputs` lists the string inputs, and `compileDisplay`
+compiles an expression whose result may be text. See [the Calc package](packages/calc/README.md#session-compatibility-for-hosts-and-mocks)
+and the [0.36.0 migration notes](CHANGELOG.md#0360).
 
 ### Check a document locally
 
@@ -544,7 +708,7 @@ and run it again. Use `-` for stdin or supply one file. With `--json`, use npm's
 
 ### Releasing
 
-All packages share one version. Set it in each `packages/*/package.json` (and the internal dependencies), update `CHANGELOG.md`, run `npm run build && npm run release:check` and merge. Then start the `release` workflow: **Actions → release → Run workflow** on `main` with the version (for example `0.1.2`), or push a tag yourself (`git tag v0.1.2 && git push origin v0.1.2`). The workflow tests, checks and publishes to npm with provenance; a run started from Actions then tags the published commit.
+All packages share one version. Set it in each `packages/*/package.json` (and the internal dependencies) and in the `@vchernoy/*` pins of `apps/playground/package.json`, update `CHANGELOG.md`, run `npm run build && npm run release:check` and merge. Then start the `release` workflow: **Actions → release → Run workflow** on `main` with the version (for example `0.1.2`), or push a tag yourself (`git tag v0.1.2 && git push origin v0.1.2`). The workflow tests, checks and publishes to npm with provenance; a run started from Actions then tags the published commit.
 
 Before publishing any package, the workflow checks all existing versions on npm. It skips a version only when its `gitHead` matches the exact release commit. To resume a partial release, re-run the original failed workflow on its original commit; starting a new run from a later `main` commit is refused even if the package versions are unchanged. Missing source metadata or registry lookup failures also stop the release before publishing or tagging; investigate these manually rather than bypassing the check.
 
@@ -555,51 +719,6 @@ Publishing uses **npm trusted publishing** (OIDC). No npm token or secret is sto
 - [TypeBridge](https://github.com/vchernoy/typebridge): uses ActiveMD for rendered Markdown documents and shareable pages with live calculations and controls. See its [current package pins](https://github.com/vchernoy/typebridge/blob/main/package.json).
 - [course-platform](https://github.com/vchernoy/course-platform): renders ActiveMD in lessons, site pages and admin previews (`renderActive` on the server, `mount` in the browser). See its [current package pins](https://github.com/vchernoy/course-platform/blob/main/package.json).
 
-Version 0.6.0 includes additional quiz authoring checks and pure quiz helpers. Version 0.7.0 renders quizzes with Check / Retry (opt-in `quizManifest`), and 0.8.0 adds seeded variants drawn on each attempt with seed-ordered choices. Version 0.9.0 adds an `onQuizAttempt` completed self-check notification; draft/checked-attempt restore remains planned in [#48](https://github.com/vchernoy/active-md/issues/48).
-
 ## License
 
 MIT
-
-In math, `{{expr}}` retains its original numeric TeX output; `{{expr | fixed:2}}` uses locale-aware formatting, like `:value[expr]{format=fixed:2}`. Supported specs are `auto`, `int`, `fixed` (short for `fixed:0`), `fixed:N`, `percent:N` for a fraction (0.08 → 8%), `pct:N` for a number already in percent (8 → 8%), `plain` and `plain:N` (like `auto` and `fixed:N`, without digit grouping: a year reads 2026) and `compact` or `compact:N` for short large numbers in the locale's words (1.2K, 3.4M, with N significant digits, 2 by default; scientific notation such as 1.2E-7 below 0.000001 and from 10¹⁵); `percent` and `pct` alone mean N = 0 (N: 0–15; 1–15 for `compact`). The same specs work in `:value`, `{{…}}`, slider readouts and pie labels. Commas and percent signs are TeX-escaped, locale spacing becomes a thin space. Invalid specs show a red `?` with a positioned renderer diagnostic. Only placeholders are live; literal numbers stay as authored.
-
-## Numeric select lists (0.6.0)
-
-Use `:::select[Delivery]{input=delivery}` with direct
-`::option[Standard]{value=10}` children and a closing `:::`. Declare the default in
-calc, matching one of the finite numeric option values. Labels are visible text;
-exactly one option is selected. See [the delivery example](examples/select-control.md).
-Controls sharing the binding stay synchronized; unlisted values are rejected by the
-mounted session and incompatible restored values keep the authored default. Pure calc
-sessions retain their model ranges. Use version 0.6.0 or later.
-
-
-````markdown
-```calc
-input delivery = 10 in 0..25
-```
-
-:::select[Delivery]{input=delivery}
-::option[Standard]{value=10}
-::option[Express]{value=25}
-::option[Pickup]{value=0}
-:::
-
-Delivery costs :value[delivery].
-````
-
-From 0.34.0, use `size=3` for a three-row list box. To edit an array of selected values,
-use `:::select[Extras]{input=extras multiple size=3}`. See [list boxes](docs/CONTROLS.md#list-boxes-566).
-
-Inline edit/slider brackets are optional accessible names, without extra visible prose.
-Select brackets and option brackets are visible labels. Defaults always belong in
-calc. Keep `:value[expression]` for outputs. Existing `:input[name]` and its visible
-`label` attribute remain supported; no document migration is required.
-
-Use `:::radio[Delivery]{input=delivery}` with the same options for native radio
-buttons under a visible legend. Both choice controls use calc defaults for reset
-and for saved values no longer offered. Version 0.9.0 accepts proven constant expressions in input defaults, range endpoints, option values and numeric control attributes. Version 0.10.0 also accepts constant `{{expression}}` in bracket labels. Control labels also accept the same optional format suffix as math, for example `{{base | fixed:2}}`. Inside an option label, `{{value}}` refers to that option’s declared number. See the [radio example](examples/radio-control.md) and [trip-splitting example](examples/splitting-trip.md).
-
-Checkbox collections and button assignment actions remain proposals. Quizzes have Check / Retry
-since 0.7.0; since 0.21.0 each group has Start / Check / Retake with its own snapshot of the inputs it
-reads, and hosts can save and restore quiz state (#301).

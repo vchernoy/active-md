@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- Docs: README, AGENTS.md, the agent skill, `llms.txt`, docs/DESIGN.md, docs/CONTROLS.md and the CALC-* notes now match 0.37.0 (#633). Shipped features are no longer described as proposals, the DESIGN §14 example passes `npm run check`, the limits and directive tables list every enforced limit and attribute, and CONTROLS.md covers local Calc modules.
+
 ## 0.37.0
 
 - Local Calc modules support explicit imports and exports, reactive input bindings with `with`, calls with record overrides and functions that read module inputs (#611). A document can define several modules. Calls share the document's analysis and evaluation limits.
@@ -73,7 +75,7 @@ All three packages share one version.
 - Calculator groups (#572). `:::controls[Title]` groups labelled edits, sliders, numeric checkboxes and read-only results in a native fieldset.
 - List boxes (#573). Add `size=3` to `:::select` for three visible rows. Add `multiple` to edit an array of selected values. A multiple select and a checkbox group can share an array when their options have the same values.
 - Numeric controls (#568, #569). Edits support plain text `prefix`, `suffix` and `help`. A reactive `disabled` condition on an edit or slider preserves its input value while preventing edits through that control.
-- Examples and authoring tools. [Compare two fund fees](examples/compare-fees.md) and [link two portfolio sliders](examples/linked-allocation.md). [Bike rental](examples/numeric-checkboxes.md) demonstrates independent numeric checkboxes (#565). The Playground now provides a single [offline authoring reference](https://vchernoy.xyz/active-md/llms-full.txt) (#570).
+- Examples and authoring tools. [Compare two fund fees](examples/compare-fees.md) and [link two portfolio sliders](examples/linked-allocation.md). [Bike rental](examples/numeric-checkboxes.md) demonstrates independent numeric checkboxes (#565). The Playground now provides a single [offline authoring reference](https://activemd.app/llms-full.txt) (#570).
 
 ## 0.33.0
 

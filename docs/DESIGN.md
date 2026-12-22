@@ -2,10 +2,19 @@
 
 Status: **design intent, partly implemented** (0.37.0 release documentation). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), the record result kind for hosts, phase 5 (0.22.0, #333), and vertical columns, stacked bars and `show=` on chart items (0.23.0, #364), the `if … then … else` form, expression function bodies, destructuring and the newline rule (0.23.0, #222, #356, #357, #361), arrays of numbers, phase 1 (0.23.0, [CALC-ARRAYS.md](CALC-ARRAYS.md), #376), line charts over generated rows, live values in chart titles and labels, the `plain` and `compact` number formats and the empty array `[]` (0.24.0, #365, #240, #144, #388), and `for` bodies that start with `{`, `if` or `for` and can leave an element out (0.25.0, #396), `fold`/`scan` and `in` (0.27.0, #451, #423), and arrays of records with numeric fields and array equality (0.28.0, [CALC-NESTED.md](CALC-NESTED.md) milestone 1, #507), record state for `fold`/`scan` (0.29.0, milestone 2, #482), tables from computed rows, `rows=` (0.30.0, milestone 3, #517), and nested data: `fold`/`scan` over arrays of records, records holding arrays and arrays of arrays (0.31.0, milestone 4, #483).
 
-Later additions include generated charts from arrays (0.32.0) and independent numeric checkboxes (0.33.0). Version 0.34.0 adds [calculator groups](CONTROLS.md#labelled-calculator-groups-571), [native list boxes](CONTROLS.md#list-boxes-566), numeric control help and disablement, and [atomic actions](#atomic-input-actions-563). Version 0.35.0 adds [finite input domains](#finite-input-domains-566), [constant assertions](#constant-assertions-553) and the length analysis with index checks ([CALC-NESTED.md](CALC-NESTED.md) "Lengths").
+Later additions include checkbox groups on array inputs (0.26.0), generated charts from arrays (0.32.0) and independent numeric checkboxes (0.33.0). Version 0.34.0 adds [calculator groups](CONTROLS.md#labelled-calculator-groups-571), [native list boxes](CONTROLS.md#list-boxes-566), numeric control help and disablement, and [atomic actions](#atomic-input-actions-563). Version 0.35.0 adds [finite input domains](#finite-input-domains-566), [constant assertions](#constant-assertions-553) and the length analysis with index checks ([CALC-NESTED.md](CALC-NESTED.md) "Lengths"). Version 0.36.0 adds [string results](#string-results-593-0360), [string, record and structured inputs](#string-and-record-inputs-596-0360) ([structured input constraints](#structured-input-constraints-578-0360)), [string controls](#string-controls-598-0360), `require` and `message` guards on actions, `sortBy` on generated tables and [generated options](#generated-options-600-0360) (`options=`). Version 0.37.0 adds [local Calc modules](#local-calc-modules-611-0370) with calculator calls, `prepareModules` for host-supplied modules ([CALC-REGISTRY.md](CALC-REGISTRY.md)), and `prefix`/`suffix` on `::col` with `caption=hidden` on `:::table` ([column units](#column-units-and-a-hidden-caption-607)).
 
-Still **proposals**, marked "Status: proposal" where they appear: typed inputs (bool, `int`) and missing values, function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), lists beyond arrays of numbers and generated tables (§4.8, `:::table`), the v1–v3 built-ins not listed as implemented in §4.9, checkbox collections ([CHECKBOX-COLLECTIONS.md](CHECKBOX-COLLECTIONS.md)), host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10), and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
+Still **proposals**, marked "Status: proposal" where they appear: typed input declarations (`bool`, `int`), inputs without a default and missing values (§4.2, §4.3), function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), `:::table{for=…}` with a Markdown template row (§6; generated tables with `from`/`next`/`rows` and `::col` are implemented), the built-ins in §4.9 that are not in its table of implemented ones, host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10) and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
+
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
+
+**Contents beyond the numbered sections.** Several unnumbered sections hold reference material for earlier sections:
+
+- Calc (§4): [Local Calc modules](#local-calc-modules-611-0370) (after §4.1), [String results](#string-results-593-0360), [String and record inputs](#string-and-record-inputs-596-0360).
+- Controls (§6): [Numeric select controls](#numeric-select-controls-87-060), [Numeric radio controls](#numeric-radio-controls-85-060), [Compile-time numeric control attributes](#compile-time-numeric-control-attributes-123), [Constant control labels](#constant-control-labels-128), [Live values in chart titles and labels](#live-values-in-chart-titles-and-labels-240), [Named prose colors](#named-prose-colors-9-050), [String controls](#string-controls-598-0360), [Generated options](#generated-options-600-0360).
+- Quizzes (§7, §8): [Runtime quiz expression compilation](#runtime-quiz-expression-compilation-48-prerequisite-060), [Runtime group self-checking](#runtime-group-self-checking-48-prerequisite-060).
+- Playground: [Playground reader state](#playground-reader-state-8), [Content Security Policy](#playground-content-security-policy-321), [Demo entry](#playground-demo-entry-181), [Featured examples](#featured-examples-540).
+- Later work: [Live catalogues and editable rows](#live-catalogues-and-editable-rows-design-only-567), [Further design work](#further-design-work).
 
 ## 0. Version 0 (first release)
 
@@ -94,7 +103,7 @@ It's built for authors writing prose, not for programmers writing code.
 | Concept | Defined in | Notes |
 |---|---|---|
 | **Model** | `calc` blocks, read in document order | The program: inputs, definitions, functions |
-| **Input** | `input x: number = 100 in 0..1000` | The reader can change its value. It has a type, an optional default, an optional range and an optional "may be missing". |
+| **Input** | `input x = 100 in 0..1000` | The reader can change its value. The default is required and fixes the type: a number, a string, a record or an array (§4.2). A range `in a..b`, a finite domain `in [...]` or a structural constraint is optional. Typed declarations (`input x: int`) and inputs that may be missing are proposals (§4.2, §4.3). |
 | **Definition** | `y = 10 * x` | An immutable value, recomputed when what it depends on changes |
 | **Function** | `fn f(a, b) a * b + rate` or `fn f(a, b) { t = a * b; t + rate }` | Pure; the body is any Calc expression, a block or a record (#356). Can use names defined above it and call only functions defined above it. Since 0.20.0 ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)). |
 | **Record** | `student = { age: 25, income: 100000 }`, `student.age` | Immutable named fields; read through a field wherever a number is needed. Phase 1 (0.21.0, #298): literals, access, records in definitions, block locals and `if` branches. Phase 2 (0.22.0, #316): records as function arguments and results, with types inferred from function bodies. Phase 3 (0.22.0, #323): `base with { f: … }` replaces fields and `base with new { g: … }` adds them. Phase 4 (0.22.0, #327): structural `==` and `!=`; hashing waits for sets and dictionaries. Phase 5 (0.22.0, #333): `session.get` returns `{ kind: 'record', fields }` for a record-valued name ([CALC-RECORDS.md](CALC-RECORDS.md)). Destructuring (#357): `{ x, y: name } = p` defines one name per field, at the top level and in blocks. |
@@ -108,7 +117,7 @@ It's built for authors writing prose, not for programmers writing code.
 2. **Define before use.** Inside the model, an expression may use only names defined **above** it, in the same or an earlier calc block. Cycles are therefore impossible. The exception is a function referring to itself (v3, §4.7).
 3. **Bindings may refer to anything.** The text is rendered after the whole model is evaluated, so "**Total:** :value[total]" may come before `total` is defined.
 4. **An input may have several controls,** for example a number box and a slider. They all edit the same value and stay in sync, so they must use the same range (their steps may differ). Read-only views of an input are allowed anywhere.
-5. **An input without a control** keeps its default, or stays missing.
+5. **An input without a control** keeps its default. (A missing state is a proposal, §4.3.)
 6. **Conditional content does not scope definitions.** Calc blocks inside `when` are errors: the global program always exists. Hidden controls keep their last value; explicitly gate their contribution with `if(useExtra, extra, 0)`.
 7. **Control reachability is checked statically.** Through all transitive definitions and enclosing conditions, an input that can hide every one of its controls is an error. A control outside the gating block makes it valid. Cross-block cycles are warnings; the check does not prove conditions satisfiable.
 8. **Prefer values to zero-parameter functions.** `fn y() { … }` is allowed, but `y = …` means the same thing: values are already live.
@@ -121,23 +130,25 @@ A record derive whose operand has an earlier author error propagates that depend
 
 ### 4.1 Lexical rules
 
-- **Statements:** top-level input declarations, computed definitions and assertions (`assert expr`, #553, §4.2) are separated by newlines or `;`, and both may be mixed. Empty segments (including leading, repeated and trailing semicolons) are ignored like blank lines. For example, `input n = 5; x = n * 2; y = x + 1` is three ordered statements. **One newline rule (#361):** a statement continues across a newline for as long as the next token can continue it, so a newline ends a statement only where nothing can follow. A line that ends with an operator, `=`, `with` or `fn f(…)` continues onto the next. So does a next line that starts with a binary operator (`-` and `+` included), `with`, `in`, `..`, `=`, or the `(` of a call after a name. Inside parentheses and records no statement can end, so newlines there are spaces. The rule is the same at the top level, in blocks and in function bodies. An error where a newline was read as a space adds "(line N was read as a continuation of line M; end line M with ";" to start a new statement)". `;` always ends a statement where one can end; semicolons inside parentheses are errors, not argument separators. Bindings still accept exactly one expression, without semicolons.
+- **Statements:** the top-level statement forms are input declarations (`input x = 5`, §4.2), definitions (`y = expr`), destructuring (`{ a, b: name } = record`, #357), functions (`fn f(a) expr`, §3), `fold`/`scan` definitions (`total = fold s = 0 for x in xs do s + x`, [CALC-LOOPS.md](CALC-LOOPS.md)), assertions (`assert expr`, #553, §4.2), modules (`module m { … }`) and module instances (`module plan = calc with {…}`, see "Local Calc modules" below). They are separated by newlines or `;`, and both may be mixed. Empty segments (including leading, repeated and trailing semicolons) are ignored like blank lines. For example, `input n = 5; x = n * 2; y = x + 1` is three ordered statements. **One newline rule (#361):** a statement continues across a newline for as long as the next token can continue it, so a newline ends a statement only where nothing can follow. A line that ends with an operator, `=`, `with` or `fn f(…)` continues onto the next. So does a next line that starts with a binary operator (`-` and `+` included), `with`, `in`, `..`, `=`, or the `(` of a call after a name. Inside parentheses, array brackets `[ ]` and records no statement can end, so newlines there are spaces. The rule is the same at the top level, in blocks and in function bodies. An error where a newline was read as a space adds "(line N was read as a continuation of line M; end line M with ";" to start a new statement)". `;` always ends a statement where one can end; semicolons inside parentheses are errors, not argument separators. Bindings still accept exactly one expression, without semicolons.
 - **Comments:** `// to end of the physical line`; semicolons in comments do not start another statement.
 - **Names:**
   - letters (Latin and Cyrillic), digits and `_`, not starting with a digit;
   - case-sensitive;
-  - keywords are reserved: `input`, `in`, `if`, `then`, `else`, `and`, `or`, `not`, `fn`, `with` and `new`, and, for future features, `cond`, `true`, `false`, `nil`, `none`, `missing`, `end`, `def`, `for`, `do` and `const` (`RESERVED` in `packages/calc/src/builtins.ts`; `fn` since 0.20.0, `then` and `else` since #222, the future words since #367). A reserved word can't name a value, an input, a function, a parameter, a local, a destructured name or a record field; a name that only contains one, such as `done` or `format`, is fine.
+  - keywords are reserved: `input`, `in`, `if`, `then`, `else`, `and`, `or`, `not`, `fn`, `with`, `new`, `for` and `do` (the loop `for x in A do E`, 0.23.0), and, for future features, `cond`, `true`, `false`, `nil`, `none`, `missing`, `end`, `def` and `const` (`RESERVED` in `packages/calc/src/builtins.ts`; `fn` since 0.20.0, `then` and `else` since #222, the future words since #367). A reserved word can't name a value, an input, a function, a parameter, a local, a destructured name or a record field; a name that only contains one, such as `done` or `format`, is fine;
+  - some words are keywords only in one position and ordinary names elsewhere: `fold` and `scan` before `name =`, `assert` at the start of a top-level statement, and `module`, `import` and `export` in module syntax.
 - **Numbers in source:**
   - a `.` decimal point: `1500.5`;
   - optional `_` separators: `1_500_000`;
   - exponents: `1e-3`.
 
   Locale formats like `1 500,5` apply only to **display and reader input**, never to source.
-- **Text:**
+- **Strings** (0.36.0, #593):
   - double quotes: `"Москва"`;
-  - escapes: `\"`, `\\`, `\n`.
-- **Lists:** `[1, 2, 3]`, from v2.
-- **One definition per line.** A definition may continue onto the next lines while a bracket is still open.
+  - a literal is a JSON string: every JSON escape works (`\"`, `\\`, `\n`, `\t`, `\uXXXX` …), and any other escape or a raw control character is the error "invalid JSON escape or control character in string literal";
+  - a literal stays on one line, holds at most 4,096 UTF-8 bytes (`MAX_STRING_BYTES`) and can't contain an unpaired surrogate;
+  - strings take only `==`, `!=` and `in`. `"x" + "y"` and `"a" < "b"` are errors ("a number is needed here; this is a string"), and so is `len("abc")`. See [CALC-STRINGS.md](CALC-STRINGS.md).
+- **Arrays:** `[1, 2, 3]` (0.23.0, §4.8).
 
 ### Local Calc modules (#611, 0.37.0)
 
@@ -330,11 +341,12 @@ input toppings = [] in [5, 10, 20]   // an array input: every member is one of t
   an array literal, a document array name, or any array expression over earlier constants (`range(1, 5)`,
   `for i in range(1, 4) do i * 5`). Before #566 this form was a parse error ("expected .."), so no existing
   document changes meaning.
-- **Rules.** A domain value is a number, not an enum. The list must be constant (proven like an input default:
+- **Rules.** A domain value is a number, a string or a record (#596, "String and record inputs" below), not an enum. The list must be constant (proven like an input default:
   "the domain depends on input "x"; input metadata must be a constant"), nonempty, unique ("the domain lists 10
   more than once"; `0` and `-0` are the same value) and hold at most 256 values (`MAX_DOMAIN_VALUES`). The values
   keep their written order. A default outside the domain is a positioned error at the default ("the default 12 is
-  not in the domain [10, 15, 20]"); for an array input, at the member. A record input can't have a domain.
+  not in the domain [10, 15, 20]"); for an array input, at the member. A record domain constrains the whole
+  value (`input p = {a: 1} in [{a: 1}, {a: 2}]`, #596).
 - **Program.** `Definition.domain` (and `ArrayInput.domain`) holds the frozen list, and `range` is its hull
   (smallest and largest value), so the interval analysis, the length analysis (CALC-NESTED "Lengths") and
   hosts that read `range` see the domain's min and max: with `input h = 10 in [10, 15, 20]`,
@@ -344,7 +356,7 @@ input toppings = [] in [5, 10, 20]   // an array input: every member is one of t
   non-member is skipped like any other invalid value: the current value stays, and a restored snapshot
   (`initialInputs`, the Playground's saved state) keeps the default. `checkApply` rejects a constant field outside
   the domain at render (`{h: 12}`: `"h" takes one of [10, 15, 20], not 12`); a live field is checked when the
-  action runs. Values are still numbers, so the snapshot format doesn't change.
+  action runs. A numeric domain keeps the values numbers, so the numeric snapshot format doesn't change.
 - **Controls** (ActiveMD). A `:::radio` or `:::select` option outside the domain is an error at the control; a
   domain value that no option offers is a warning ("radio offers no option for [15] in the calc domain of h;
   readers can't choose it here"). The same holds for a numeric `:checkbox` (which offers 0 and 1) and, member by
@@ -385,7 +397,7 @@ assert sum(for i in range(1, len(brackets) - 1) do brackets[i].lo != brackets[i 
 #### Record inputs (#580, #578)
 
 A record literal declares a single immutable input. Fields can hold finite
-numbers, nested records and arrays. The default fixes the shape, including
+numbers, strings (0.36.0), nested records and arrays. The default fixes the shape, including
 the set of field names. An explicit constraint can supply missing element
 information for empty arrays. Record fields count toward the definition
 budget. Use a record constraint to bound individual fields.
@@ -408,6 +420,10 @@ Use `session.allInputValues()` for deeply frozen snapshots and
 cannot carry record inputs, so quiz expressions that read one are rejected.
 
 #### Original proposals for typed inputs
+
+Status: proposal. None of the syntax below parses today: a type after the name is the error `expected "="`, and
+every input needs a default. Choices from a list are finite domains (`input city = "Казань" in ["Казань",
+"Москва"]`, #566, #596), and functions are `fn cost(n) n * 1500` (§4.6).
 
 ```calc
 input people: int = 2 in 1..10      // type, default, range
@@ -433,9 +449,9 @@ cost(n) = n * 1500                  // a function
 
 ### 4.3 Values and their three states
 
-Types are `number`, `bool`, `text` and `list` (v2). Records are implemented as immutable groups of numeric fields (0.21.0 and 0.22.0, [CALC-RECORDS.md](CALC-RECORDS.md)); a field, not a whole record, is what a binding shows.
+The implemented types are numbers, strings (0.36.0, [CALC-STRINGS.md](CALC-STRINGS.md)), records (0.21.0–0.22.0, [CALC-RECORDS.md](CALC-RECORDS.md)) and arrays (0.23.0, §4.8). Records can hold numbers, strings, arrays and other records, and arrays can hold any one of these element types ([CALC-NESTED.md](CALC-NESTED.md)). Conditions are numbers (0 is false). `:value` and `{{…}}` show a number or a string; a record shows through its fields, and an array through a generated table or chart. A separate `bool` type is a proposal.
 
-Every name evaluates to exactly one state:
+Status: the **value** and **error** states are implemented. The **missing** state, with `default(x, d)` and `isMissing(x)`, is a proposal. Every name evaluates to exactly one state:
 
 | State | When | Spreads | Display |
 |---|---|---|---|
@@ -453,13 +469,16 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
 | 2 | `and` |
 | 3 | `not` |
 | 4 | `==` `!=` `<` `<=` `>` `>=` `in` `not in` |
-| 5 | `+` `-` |
-| 6 | `*` `/` `%` |
-| 7 | unary `-` |
-| 8 | `^` (right-associative) |
-| 9 | call `f(x)`, index `a[i]` (v2) |
+| 5 | `with`, `with new` (record derive; the right side is parsed at level 6) |
+| 6 | `+` `-` |
+| 7 | `*` `/` `%` |
+| 8 | unary `-` and `+` |
+| 9 | `^` (right-associative) |
+| 10 | call `f(x)`, index `a[i]`, field access `r.f` (a `.` directly after a name, `)`, `]` or `}`) |
 
 - `×` and `÷` are accepted as `*` and `/`.
+- `b with { a: 2 } == c` compares the derived record: `with` binds tighter than comparisons and looser than `+`.
+- `if … then … else` and `for … do` are prefix forms; their last part extends to the end of the expression (§0.2).
 - Comparisons can't be chained. `in` and `not in` are comparisons too, so they are non-associative:
   `a in xs in ys` and `a == b in xs` are errors; write parentheses or `and`.
 - **Membership (0.27.0, #423):** `e in xs` is 1 when some element `x` of the array `xs` has `x == e`, otherwise 0;
@@ -536,17 +555,19 @@ prices = [12, 30, 7.5]
 total = sum(prices)                         // 49.5
 big = for p in prices if p > 10 then p * 2  // [24, 60]
 months = range(1, 12)
+m = [[1, 2], [3, 4]]                        // a matrix is an array of arrays (0.31.0)
 ```
 
-Status: proposal for the rest.
+The heading's "v2" is the original plan's label; arrays shipped in 0.23.0–0.31.0. Arrays of strings came in 0.36.0.
+
+Status: proposal (original sketch, superseded below).
 
 ```calc
 balance = scan(months, 0, (b, m) => b * (1 + rate / 100) + monthly)   // a running value
 total = last(balance)
-m = [[1, 2], [3, 4]]       // a matrix is a list of lists
 ```
 
-Lambdas `(a, b) => expr` exist only as arguments to built-in functions. They can't be stored in a name in v2.
+In this sketch, lambdas `(a, b) => expr` existed only as arguments to built-in functions and could not be stored in a name. No lambdas exist today.
 
 **Superseded for accumulation (#451):** fold and scan are syntax instead of built-ins that take a lambda:
 `balance = scan b = 0 for m in months do b * (1 + rate / 100) + monthly`. See [CALC-LOOPS.md](CALC-LOOPS.md).
@@ -630,7 +651,9 @@ See [worked syntax](CONTROLS.md#structured-data-and-actions-0360).
 
 #### Array inputs (#86, phase 1)
 
-An input whose default is a numeric array literal is an **array input**. Its value is an ordered
+An input whose default is an array literal is an **array input**. Phase 1 covered arrays of numbers. Since 0.36.0
+the members can also be strings, records or arrays, and an array input takes a finite domain `in [...]` or a
+structural constraint `in array[N] of …` (#578, #596; see "Structured input constraints" above). Its value is an ordered
 sequence. For example, `input funds = [2, 1, 2]` and `input shares = [7, 10, 4]` keep each fund
 paired with its quantity by index. Before #579 all array inputs used checkbox semantics.
 Only checkbox groups and multiple selects now request those semantics (#86).
@@ -643,7 +666,8 @@ cost = sum(extras)
 insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
 ```
 
-- **Syntax.** `input name = [c1, c2, …]`, optionally followed by `in a..b`. This is the smallest change to
+- **Syntax.** `input name = [c1, c2, …]`, optionally followed by `in a..b`, a domain `in [...]` or a structural
+  constraint. The rest of this item describes the phase 1 numeric form. It is the smallest change to
   `input x = 5 in 0..10`: the array literal says the type, and the same `in a..b` bounds every member, so a
   pure session (no controls) still validates values against the model. Each member is a constant, proven like a
   scalar default (literals, or expressions over earlier constants). A default written another way, such as
@@ -682,9 +706,9 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
   `Program.names` even when rejected, with index `-1`. It stays absent from `Program.arrayInputs`;
   readers retain the dependency error.
 - **Host contract.** `inputValues()` exposes numeric inputs only, preserving existing scalar snapshots.
-  `allInputValues(): ReadonlyMap<string, InputValue>` returns numeric inputs first, frozen arrays next,
-  and deeply frozen records last. Each group retains declaration order.
-  `InputValue` is `number | HostArray | InputRecord`.
+  `allInputValues(): ReadonlyMap<string, InputValue>` returns numeric inputs first, string inputs next, then
+  frozen arrays, and deeply frozen records last. Each group retains declaration order.
+  `InputValue` is `string | number | InputArray | InputRecord` (`InputArray` is `HostArray`).
   `mount(…, { initialInputs })` accepts either map. Unknown names and invalid entries retain the
   corresponding defaults. A malformed record is skipped as a whole. Other valid entries are restored.
   Hosts persisting only numeric snapshots need a versioned format to share arrays and records (#559).
@@ -731,23 +755,44 @@ insured = 10 in extras                      // membership: 1 or 0 (§4.4, #423)
 
 ### 4.9 Built-in functions
 
+**Implemented** (`BUILTINS` and `ARRAY_FUNCTIONS` in `packages/calc/src/builtins.ts`). Arguments are numbers unless the
+table says otherwise.
+
+| Function | Arguments | Notes |
+|---|---|---|
+| `round(x)`, `round(x, digits)` | 1–2 | `digits` is a whole number from 0 to 15 |
+| `floor`, `ceil`, `abs`, `sqrt` | 1 | `sqrt` of a negative number is an error |
+| `min(...)`, `max(...)` | 1 or more numbers, or one array | |
+| `ln`, `exp` | 1 | 0.3 |
+| `log(x)`, `log(x, base)` | 1–2 | base 10 by default; 0.3 |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan` | 1 | radians; 0.3 |
+| `atan2(y, x)` | 2 | 0.3 |
+| `deg(radians)`, `rad(degrees)` | 1 | 0.3 |
+| `even`, `odd` | 1 | test the nearest integer (§0.2) |
+| `if(c1, a, c2, b, …, otherwise)` | odd, at least 3 | lazy; also `if c then a else b` (§0.2) |
+| `rand(seed[, draw])`, `randInt(seed, min, max[, draw])` | 1–2, 3–4 | seeded and deterministic (§4.11) |
+| `sum(xs)`, `len(xs)`, `mean(xs)` | 1 array | 0.23.0; `len` takes only an array, not a string |
+| `range(a, b)` | 2 | whole numbers from `a` to `b`, inclusive (0.23.0) |
+
+`pi` and `e` are constants (below). `sum`, `len`, `mean` and `range` are function names only in a call, so a document
+may still define `sum = …`. Loops are syntax, not functions: `for`, `for … if`, `fold … for` and `scan … for`
+([CALC-LOOPS.md](CALC-LOOPS.md)). Several built-ins from the proposals below shipped under other names: `avg` is
+`mean`, `random`/`randomInt` are `rand`/`randInt`, and `at(list, i)` is `xs[i]`.
+
 Implemented in 0.3 (Refs #41): `ln(x)` is natural log; `log(x)` is base-10 log and `log(x, base)` selects a base. Arguments must be positive; a log base must be positive and not 1. `exp(x)` computes e^x. `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `atan2(y, x)` use radians; `asin`/`acos` require inputs in [-1, 1]. `deg(radians)` and `rad(degrees)` convert units. Nonfinite results (including overflow) are positioned error values, never NaN or Infinity. Each call consumes the existing one call-node step plus its evaluated argument nodes; no budget changes.
 
 `pi` and `e` are built-in constant names. A document's own value or input definition shadows the corresponding constant with a positioned warning at the definition name. Shadowed names keep ordinary define-before-use/self-reference rules and dependency updates; constants without a document definition are available in model expressions and reader bindings.
 
-The following v1–v3 entries are proposals unless already described above:
+Status: proposal. The original v1–v3 lists, without the entries that the table above implements:
 
 - **v1:**
-  - `round(x, digits=0)`, `floor`, `ceil`, `abs`;
-  - `min(...)`, `max(...)`, `sqrt`, `pow`;
-  - `if`, `cond`;
-  - `default(x, d)`, `isMissing(x)`;
-  - `clamp(x, lo, hi)`;
-  - `random(seed, lo, hi)` and `randomInt(seed, lo, hi)`: deterministic, so the same seed always gives the same result.
+  - `pow` (write `^`);
+  - `cond`;
+  - `default(x, d)`, `isMissing(x)` (with the missing state, §4.3);
+  - `clamp(x, lo, hi)`.
 - **v2:**
-  - `range(a, b, step=1)`, `len`, `sum`, `product`, `avg`;
-  - map, filter, fold and scan, as syntax rather than built-ins: `for`, `for … if`, `fold … for`, `scan … for` (CALC-LOOPS, #451);
-  - `first`, `last`, `at(list, i)`, `zip`;
+  - `range(a, b, step)` with a step, `product`;
+  - `first`, `last`, `zip`;
   - `join(list, separator)`, `text(x, format)`.
 - **v3:**
   - matrix built-ins: `transpose`, `matmul`, `det`, `inverse`;
@@ -766,7 +811,7 @@ The following v1–v3 entries are proposals unless already described above:
 | Expression nesting depth (`maxDepth`) | 200 |
 | Evaluation nesting (block locals, calls), derived from `maxDepth` | 5 × `maxDepth` (1000 by default; `Budget` in `evaluate.ts`) |
 
-**Fixed:** constants in `@vchernoy/remark-active`; hosts cannot change them.
+**Fixed in ActiveMD:** constants in `@vchernoy/remark-active`; hosts cannot change them.
 
 | Limit | Value | Where |
 |---|---|---|
@@ -788,6 +833,15 @@ The following v1–v3 entries are proposals unless already described above:
 | Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
 | Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex.ts` (refused before KaTeX on the server and live, #405) |
 | Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
+| Source characters of one interpolated label | 4,096, or the host's smaller `maxSourceLength` | `plugin.ts` |
+| Rows of `:::controls` / `:::checkboxes` | 1–256 | `plugin.ts` |
+| Options in one checkbox group; list-box `size` | 1–256; 1–256 | `plugin.ts` |
+| Action bindings (`apply=` on buttons and controls) per document | 256 | `plugin.ts` |
+| Reactive `disabled=` conditions per document | 256 | `plugin.ts` |
+| Text editors (`:edit` on a string input) per document | 64 | `plugin.ts` |
+| Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |
+| `prefix` / `suffix` of one `::col` | 16 characters each | `generator.ts` (`MAX_UNIT_LENGTH`) |
+| Calc text kept in the rendered document (string results in views, cells and labels) | 256 KiB | `generator.ts` (`StringOutput`) |
 
 Grid cells count toward the document budget in source order, including grids inside
 `when` branches. Even a constant-false branch consumes cells before it is removed,
@@ -801,6 +855,19 @@ including `when` branches, and a number line refused for another reason uses non
 Quiz metadata has its own budgets (§7, normalized quiz metadata).
 
 **Fixed in calc (0.23.0, #376):** an array has at most 10,000 elements (§4.8); a longer `range` or `for` result is an error value, and each element costs evaluation steps.
+
+**Fixed in calc** (constants in `packages/calc/src`; hosts cannot change them):
+
+| Limit | Value | Where |
+|---|---|---|
+| Fields in one record literal / leaf fields in one record, nested ones included | 64 / 2,000 | `records.ts` (`MAX_FIELDS`, `MAX_LEAVES`) |
+| Members of one array input / of all array inputs together (slots in records included) | 256 / 2,000 | `types.ts` (`MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`) |
+| Values in a finite domain | 256 | `types.ts` (`MAX_DOMAIN_VALUES`) |
+| One string literal or string input leaf | 4,096 UTF-8 bytes | `types.ts` (`MAX_STRING_BYTES`) |
+| Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
+| Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
+| Nesting of records in an inferred type | 64 levels | `infer.ts` (`MAX_TYPE_DEPTH`) |
+| Inputs / exported values of one module | 64 / 64 | `parser.ts` (the `MAX_FIELDS` record limit) |
 
 **Proposed** with features that don't exist yet: a recursion depth (§4.7). Generated rows (#365) have their own limits, listed above.
 
@@ -860,29 +927,49 @@ before omission; skipped subtree evaluation errors stay lazy and unreported.
 Status: implemented (0.1 onward). This replaces the original sketch (`parse` returning `{ program, diagnostics }`, `session.set({…})`, `evaluateExpression`, `toLatex`, `format`); see `packages/calc/src/index.ts` and the [package README](../packages/calc/README.md).
 
 ```ts
-parse(blocks: readonly { id: string; text: string; line?: number }[], limits?: Limits): Program   // line: the block's first document line (#286)
+parse(blocks: readonly { id: string; text: string; line?: number }[], limits?: Limits,
+      bindings?: ReadonlyMap<string, ArrayNormalizer>): Program   // line: the block's first document line (#286);
+                                                // bindings: per-input selection rules for array inputs (#86)
 // Program: definitions (document order), inputs, names: Map<name, { kind: 'input' | 'value' | 'function', span, index }>,
 //          functions?: Map<name, UserFunction> (valid user functions; index is -1 for them),
 //          broken (names whose definition failed), diagnostics,
 //          records?: Map<name, Shape> (record-valued names, #298), untyped?: Set<name> (values whose
-//          type depends on an error, so their readers report that error, not a type error; #331)
+//          type depends on an error, so their readers report that error, not a type error; #331),
+//          textInputs?, arrayInputs?, recordInputs? (string, array and record inputs; #596, #86, #580),
+//          assertions?: Span[] (#553)
 // Expr includes { kind: 'block', defs: LocalDefinition[], result } (0.19.0);
 // LocalDefinition = { name, nameSpan, expr, span } is exported. 'function' and functions since 0.20.0.
-evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string, Result>   // pure
+evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string, DisplayResult>   // pure
 // Result: { kind: 'value', value: number } | { kind: 'error', message, span? }
+// DisplayResult: Result | { kind: 'string', value: string } (0.36.0)
+evaluateDisplay(expr, lookup, budget?): DisplayResult   // like evaluateExpr below, but may give a string
 
 createSession(program: Program, limits?: Limits): Session
-session.get(name): NameResult | undefined   // Result, RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)
+session.get(name): NameResult | undefined   // Result, StringResult, RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)
 session.inputValues(): ReadonlyMap<string, number>      // numeric inputs only; never array inputs (#86)
-session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = number | HostArray | InputRecord (#86, #580)
+session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = string | number | InputArray | InputRecord (#86, #580, #596)
 session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined
 session.reset()                                         // every input back to its default
+session.checkApply(expression, sourceName?, protectedNames?, guard?): string | undefined   // check an action's shape (#563)
+session.apply(expression, edit?, validate?, guard?): string | undefined   // run an action atomically (#563)
+session.lengthOf(name): LengthRange | undefined         // the length analysis's bounds for an array name
+session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void   // returns unsubscribe
+session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
+session.compileDisplay(text, id?, constants?): CompiledDisplayExpression   // like compile, but may give a string (0.36.0)
+session.compileRows(spec): CompiledRows                 // generated rows for tables and charts (#365, #517)
 structuredInputsRead(program, names): string[]          // array and record inputs read through definitions
 arrayInputsRead(program, names): string[]               // array inputs that names read, through definitions (#86)
 canonicalArrayInputs(program, values, accept?): Map<string, readonly number[]>   // a snapshot's array values, checked as a whole (#86)
-session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void   // returns unsubscribe
-session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
+canonicalStructuredInput(input, value)                  // one array or record input value, checked and frozen, or an error string
+canonicalStructuredInputs(program, values, …)           // a snapshot's structured values, checked as a whole
 ```
+
+Also exported from `packages/calc/src/index.ts`: `formatDomain` (writes a domain for messages), `pickRows`,
+`lengthOf` and `possibleLength` (the length analysis), `checkConstraint`, `inputMembers` and `validText`
+(structured input checks), `prepareModules` (host-supplied modules, [CALC-REGISTRY.md](CALC-REGISTRY.md)),
+`utf8Bytes`, and the constants `MAX_DOMAIN_VALUES`, `MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`,
+`MAX_HOST_ITEMS`, `MAX_STRING_BYTES` and `MAX_STRING_RESULT_BYTES` (§4.10). The source of `index.ts` and its
+doc comments are the authoritative list of signatures.
 
 `set` and `reset` recompute only what the change reaches (#371). The session lists, once, the later definitions that read each definition, and visits them in document order from the changed input. A definition is recomputed when its input or a definition it reads changed in this pass. So a `set` costs the definitions it reaches, not the length of the program, and listeners get exactly the names whose results changed.
 
@@ -942,7 +1029,7 @@ $$ \frac{ {{stay}} }{ {{people}} } = {{share}}\,₽ $$   <!-- hand-written LaTeX
 :::
 ````
 
-Status: this example mixes implemented and proposed syntax. Proposals: the `active: 1` frontmatter (§10), typed inputs (`people: int`), `format=currency` and `:::table`. Working examples are in [examples/](../examples/).
+Status: this example mixes implemented and proposed syntax, and it does not pass `npm run check`. Proposals: the `active: 1` frontmatter (§10), typed inputs (`people: int`), `format=currency` and `:::table{for=…}` with a Markdown template row. Generated tables exist in another form: `:::table[Title]{rows=… limit=…}` or `{from=… next=… limit=…}` with one `::col` per column ("Generated rows" below). Working examples are in [examples/](../examples/).
 
 ### Heading anchors (#106, 0.6.2)
 
@@ -962,8 +1049,17 @@ forward/back target handling. Released in 0.6.2.
 
 | Directive | Kind | Attributes |
 |---|---|---|
-| `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); optional bracket name is accessible-only | `input`; `step`; `min`/`max` (only to narrow the model's range); slider: `output=none`, `format` (#142); edit: `format=int|fixed:N` (#190) |
-| `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native numeric choice control with visible option labels | `input`; child `::option[Label]{value=number}` directives |
+| `:edit[Accessible name]{input=name}` / `:slider[Accessible name]{input=name}` | Numeric control, inline or standalone (`::`); an inline bracket name is accessible-only, a standalone one is visible. `:edit` on a string input is a single-line text editor (#598) | `input`; `step`; `min`/`max` (only to narrow the model's range); `disabled` (#562); `apply`, `require`, `message` (#563, #591); slider: `output=none`, `format` (#142); edit: `format=int\|fixed:N` (#190), `prefix`, `suffix`, `help` (#561) |
+| `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native choice control with visible option labels, on a number or string input | `input`; `options` (generated options, #600); `apply`, `require`, `message`; select: `size` (1–256), `multiple` (an array input, #566); child `::option[Label]{value=…}` directives, or one `::option{value=row.f label=row.g}` template with `options=` |
+| `:::checkbox[Group label]{input=name}` with `::option[Label]{value=…}` | A checkbox group that edits a flat number or string array input as a set (#86, 0.26.0) | `input`; `options`; `apply`, `require`, `message` |
+| `:checkbox[Label]{input=name}`, or `::checkbox` inside `:::checkboxes[Legend]` | An independent checkbox on a numeric 0/1 input (#558, 0.33.0) | `input`; `apply`, `require`, `message` |
+| `:::controls[Title]` | A fieldset of 1–256 standalone edit, slider, checkbox and labelled `:value` rows (#571) | none |
+| `::button[Label]{apply="expr"}` | A button that applies one action (#563) | `apply`, `require`, `message` |
+| `:input[name]{…}` | Legacy number box or slider (0.1–0.5 spelling) | `widget=slider`, `min`, `max`, `step`, `label`; `format` with `widget=slider` (#144) |
+| `:mark[text]{color=name}` | Colored prose (0.5.0) | `color` (red, green, blue, orange, purple, gray) |
+| `:::when[expr]` | Conditional content (§0.2, "Conditional containers") | none |
+| `:::note` … `:::exercise`, `:::details[Summary]` | Callouts and fold-outs (§0) | none |
+| `:::question{type=…}` with `:answer[expr]` or `::choice[Label]`, closed by `::quiz-submit[Label]` | A quiz group (§8) | question: `type` (`number`, `single`, `multiple`), `points`; choice: `correct`; submit: `seed`, `start`, `retake` |
 | `:::pie[Title]` with `::slice[Label]{value=expr}` | A pie chart; values are normalized to shares (#143) | `labels` (`percent` \| `value` \| `both` \| `none`); `share` (`percent:N`; `digits` is a synonym); `format`; per slice `color`, `show` (#364) |
 | `:::bars[Title]` with `::bar[Label]{value=expr}`, or `::bar[Label]` followed by `::segment[Label]{value=expr}` lines | Bars or vertical columns on one scale, plain or stacked; negatives go left of (below) zero (#160, #364); with `from`/`next` or `rows=`, one `::bar` line is the template of generated rows (#365, #517) | `labels` (`value` \| `none`; stacked: `total` \| `value` \| `none`); `format`; `max` (a constant > 0); `direction` (`right` \| `up`); `stack` (`sum` \| `percent`); per item `color`, `show`; generated: `from`, `next` or `rows`, `until`, `limit`, `every` |
 | `:::flow[Title]` with `::node[Label]{id=…}` and `::edge[Label]{from=… to=…}` | A flowchart or decision tree with a highlighted path (#162) | `direction` (`down` \| `right`); node: `id`, `shape` (`box` \| `round` \| `diamond`), `active`; edge: `from`, `to`, `active` |
@@ -972,9 +1068,12 @@ forward/back target handling. Released in 0.6.2.
 | `::grid[Label]{total=n filled=expr}` | N of M as a grid of cells (#169) | `total` (1–400), `columns` (1–20), `color` |
 | `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
 | `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N` \| `plain[:N]` \| `compact[:N]`); `good`/`bad` conditions for tone (#170) |
-| `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365), or are the elements of a computed array (`rows=`, #517) | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`; per column `format` |
+| `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365), or are the elements of a computed array (`rows=`, #517) | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`, `sortBy`, `order` (`asc` \| `desc`), `caption=hidden` (#607); per column `format`, `prefix`, `suffix` (#607) |
 | `:::line[Title]{from=… next=… until=… limit=…}` with `::series[Label]{value=expr}` | A line chart over generated rows (#365), or over the elements of a computed array (`rows=`): one line per series on one value axis, with a data table for screen readers that "Show data" shows on screen | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`, `min`, `max` (constants), `x`, `xformat`, `xlabel`; per series `color`, `show` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
+
+This table is a summary. [CONTROLS.md](CONTROLS.md) is the authoritative reference for control syntax and attributes;
+the renderer's own messages ("edit accepts only …") give the exact allowed sets.
 
 Callout labels and `details` summaries preserve Markdown phrasing: emphasis, code and
 inline `$…$` math use the same sanitized rendering path as paragraph content. Calc
@@ -987,7 +1086,7 @@ containers keep their existing default titles.
 [Checkbox collections](CHECKBOX-COLLECTIONS.md) compares numeric lists/sets with
 independent scalar controls, inventories current numeric API/host constraints and
 proposes bounded typed-selection semantics and a staged plan. Its model part is now
-implemented as array inputs (§4.8, "Array inputs"); the checkbox control follows.
+implemented as array inputs (§4.8, "Array inputs"), and the checkbox control as checkbox groups (0.26.0, below).
 
 ### Labelled calculator groups (#571)
 
@@ -1038,9 +1137,9 @@ Their literal labels do not run nested value directives or math bindings, includ
   wraps `input type=checkbox value=N` and the label text. The default's members are rendered `checked`. No
   `name` attribute is needed, so independent mounts of one document never interact. Allowed by the existing
   sanitizer schema (checkbox type and `checked`).
-- **Validation (positioned errors).** `input=` must name an array input; only `input=` and optional `apply=` are accepted; a nonempty
-  bracket label; 1–256 options, each `::option` with a nonempty label and a finite constant `value` only; values
-  unique (`-0` equals `0`) and within the input's range; every member of the calc default offered; groups sharing
+- **Validation (positioned errors).** `input=` must name an array input; only `input`, `options`, `apply`, `require` and `message` are accepted; a nonempty
+  bracket label; 1–256 options, each `::option` with a nonempty label and a constant `value` only (a finite number, or a string
+  for a string array, #598); values unique (`-0` equals `0`) and within the input's range; every member of the calc default offered; groups sharing
   an input offer the same value set (display order and labels may differ). A `:::when` that depends on the input
   and encloses every group of it is reported, as for numeric controls.
 - **Runtime.** A toggle sets the whole selection from the group's checked boxes; the selection binding sorts it. Peer groups
@@ -1056,8 +1155,8 @@ Their literal labels do not run nested value directives or math bindings, includ
   question receives a positioned quiz-question error before hidden-content pruning or source restoration
   (#412). Its constant labels are not independent live display reads. Checkbox groups outside questions
   can still coexist with numeric quizzes.
-- **Not in this part.** A `bool` toggle for one independent flag, string option values, binding-local reset and
-  typed host persistence.
+- **Later.** String option values shipped in 0.36.0 (#598), and one independent flag is a numeric `:checkbox`
+  (0.33.0, #558). Typed host persistence uses `allInputValues()` (§4.8). Binding-local reset is not implemented.
 
 ### Atomic input actions (#563)
 
@@ -1214,7 +1313,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   variants, chalk colors in `chalkboard`) and `--active-chart-gap` between slices. A slice takes the
   color of its position (cycled), or its own `color=N` (a whole number 1–8; anything else is a
   positioned error), so "Bonds" can keep one color across several charts (#148). Slice attributes
-  are `value` and `color` only.
+  are `value`, `color` and `show` (#364) only.
 - **Later:** line charts came with generated rows (#365, below).
 
 ### Bar charts (#160)
@@ -1226,7 +1325,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 ```
 
 - **Structure:** as for pies: a nonempty bracket title and 1–24 direct `::bar[Label]{value=…}` children (labels
-  accept constant `{{…}}`). Bar attributes are `value` and `color` only; anything else is a positioned error and
+  accept constant `{{…}}`). Bar attributes are `value`, `color` and `show` (#364) only; anything else is a positioned error and
   the chart is not rendered.
 - **Scale:** one scale for every bar, from min(0, smallest value) to the largest value (at least 0). Negative values
   are allowed: they go left of a zero line, drawn only when some value is below 0. `max=` (a finite constant
@@ -1693,7 +1792,8 @@ and `@`), skipping `%` comments and `\verb` text, so `\definecolor` or `\letter`
    - replaces directives with nodes carrying the binding;
    - marks `{{…}}` in math nodes;
    - reports diagnostics through vfile messages;
-   - outputs: the tree, the `program`, and the binding manifest.
+   - outputs: the tree and `file.data.active` (`ActiveData`): the calc `blocks`, the `program`, the `quiz` manifest when requested, and `selections` (the array inputs bound by checkbox groups or multiple selects). There is no separate binding manifest: bindings are `data-active-*` attributes in the HTML.
+   - `renderActive(markdown, options?)` runs the whole pipeline and returns `{ html, program, messages, quiz? }`. Its options are `locale` (number formatting), `output` (KaTeX output, MathML by default), `showCalc` (keep calc blocks as code, for an author's view; default false), `limits` (§4.10), `modules` (a `prepareModules` snapshot, §4.1 "Local Calc modules"), `quizManifest` (§7, §8) and `images` (`link`, the default, turns every Markdown image into a link so nothing loads until the reader clicks; `load` keeps `<img>` for trusted hosts).
 2. **Server or static render:**
    - calls `evaluate(program, defaults)`;
    - renders controls with their default values, views with computed values, and math with substituted values through KaTeX;
@@ -1747,7 +1847,7 @@ against `abs(expected)` within tolerance, with inclusive boundaries; expected ze
 accepts only zero. It uses floating-point arithmetic with overflow-safe normalization,
 without an implicit epsilon or absolute fallback. Tolerance must be finite/nonnegative.
 This helper does not draw randomness, assign points, persist answers, initialize seeds,
-freeze attempts or provide authoritative grading. The quiz syntax below remains proposed.
+freeze attempts or provide authoritative grading. The quiz syntax below is implemented (rendered quizzes, §8).
 
 ### Pure choice checking (#48 prerequisite, 0.6.0)
 
@@ -1873,8 +1973,8 @@ Single-choice questions must mark at least one choice accepted. `::choice[...]{c
 or `{correct=true}` marks an accepted choice; `{correct=false}` does not. Other
 correct-flag values are diagnosed at the choice position before visibility pruning.
 Single selection may have several accepted choices (any one earns credit in the
-planned runtime); multiple selection will require the exact accepted set, which may be empty. This pass
-validates authoring only and does not grade responses.
+runtime, §8); multiple selection requires the exact accepted set, which may be empty. This pass
+validates authoring only; the runtime grades responses (§8).
 
 Question `points` is an optional finite nonnegative number (default one), including
 zero or fractional weights. It applies to the whole question for every answer mode.
@@ -1885,7 +1985,8 @@ report at their original source positions.
 
 Valid quiz directives render as literal source unless the host opts in with
 `quizManifest: true` and the document has no errors; then they render as controls
-(below). Completed-attempt notification is available in 0.9.0; restore is not.
+(below). Completed-attempt notification is available in 0.9.0, and restoring quiz state through
+`mount(…, { quizState })` since 0.21.0 (#301, §8).
 
 ## 8. Quizzes and tests (course-platform)
 
@@ -1985,8 +2086,7 @@ are not proof of compatibility with changed source. The snapshot `inputs` hold e
 group read; restoring what the reader sees uses the quiz state above. Runtime notification performs
 no storage or network work; host integration (TypeBridge, course-platform, the playground) is a follow-up.
 
-The runtime below beyond that is design intent tracked in #48.
-The source-order/conditional validation prerequisite above is implemented.
+A complete quiz looks like this (it renders as described above):
 
 ````markdown
 ```calc
@@ -2004,7 +2104,7 @@ b = randInt(quizSeed, 2, 9, 1)
 ::quiz-submit[Check]{seed=quizSeed}
 ````
 
-- Each submit groups preceding questions. Planned answer modes are numeric checks
+- Each submit groups preceding questions. The answer modes are numeric checks
   (optional tolerance), single choice (any accepted choice) and multiple choice
   (exact accepted set), with points defaulting to one.
 - Draft answers reveal no correctness. Start takes a snapshot; Check freezes answers, the variant and score;
@@ -2020,8 +2120,8 @@ b = randInt(quizSeed, 2, 9, 1)
 
 | | Untrusted (TypeBridge shared links, any author) | Trusted (course-platform authors) |
 |---|---|---|
-| Functions | Built-ins only | Built-ins plus functions registered by the host (pure, declared arity) |
-| Components | Built-in controls and views | Plus components registered by the host (React through MDX) |
+| Functions | Built-ins, document functions and local modules | The same, plus host-supplied Calc modules (`prepareModules`, 0.37.0). Proposed: functions registered by the host (pure, declared arity; §10) |
+| Components | Built-in controls and views | The same. Proposed: components registered by the host (React through MDX; §10) |
 | HTML in Markdown | Off; output always goes through `rehype-sanitize` | The host decides (MDX is already trusted) |
 | Network | Never; remote images load only after a click | The host decides |
 
@@ -2034,7 +2134,7 @@ b = randInt(quizSeed, 2, 9, 1)
 
 ## 10. Extensibility
 
-Status: proposal. None of these registries or the frontmatter version exist yet.
+Status: proposal. None of these registries or the frontmatter version exist yet. The one host extension point that exists is `prepareModules` (0.37.0), which supplies Calc modules written in Calc ([CALC-REGISTRY.md](CALC-REGISTRY.md)).
 
 The concrete API proposal is in [EXTENSIONS.md](EXTENSIONS.md) (#9).
 
@@ -2052,8 +2152,9 @@ packages/calc      @vchernoy/calc            the language (no dependencies)
 packages/remark    @vchernoy/remark-active   the remark plugin (unified, remark-directive, remark-math, remark-gfm)
 packages/runtime   @vchernoy/active-runtime  the browser runtime (KaTeX loaded on demand)
 apps/playground    the browser playground
-docs/              DESIGN.md (this file), CONTROLS.md (syntax reference), EXTENSIONS.md and
-                   CHECKBOX-COLLECTIONS.md (proposals)
+docs/              DESIGN.md (this file), CONTROLS.md (syntax reference), CALC-*.md (Calc design notes:
+                   arrays, blocks, functions, loops, nested data, records, recursion, the module registry,
+                   strings and the lot editor), EXTENSIONS.md (proposal) and CHECKBOX-COLLECTIONS.md (research)
 examples/          example documents, rendered in tests
 ```
 
@@ -2072,7 +2173,7 @@ This needs a maintainer decision under TypeBridge's AGENTS.md, recorded in the T
 
 ## 12. Version plan
 
-Status: the original plan, kept as history where later decisions replaced it (lambdas inside built-ins became loop syntax, #451). Releases took another order (0.1–0.20, see [CHANGELOG.md](../CHANGELOG.md) and the status at the top): numbers only so far, with select and radio controls, scored quizzes with single and multiple choice, charts drawn from scalar values, Calc blocks (0.19.0) and user functions without clauses (0.20.0). Booleans, text, missing values, checkbox inputs, lists, tables, function clauses, recursion, the React wrapper, matrix/finance built-ins and units remain planned.
+Status: the original plan, kept as history where later decisions replaced it (lambdas inside built-ins became loop syntax, #451). Releases took another order (0.1–0.37, see [CHANGELOG.md](../CHANGELOG.md) and the status at the top). Shipped: numbers, strings (0.36.0), records (0.21.0–0.22.0) and arrays (0.23.0–0.31.0) with loop syntax; select, radio, checkbox and text controls; generated tables and charts; scored quizzes with single and multiple choice; Calc blocks (0.19.0), user functions without clauses (0.20.0) and local modules (0.37.0). Still planned: booleans as a type, typed declarations, missing values, function clauses, recursion, the React wrapper, matrix and finance built-ins, and units.
 
 | Version | Contents |
 |---|---|
@@ -2086,27 +2187,31 @@ Status: the original plan, kept as history where later decisions replaced it (la
 1. **Locale:** do number display and input follow the document (`lang` in the frontmatter) or the reader's browser? Proposal: the document sets it, and the host can override.
 2. **Units in v3:** a typed units system (`5 km / 2 h = 2.5 km/h`), or only display suffixes?
 3. **Should the author's view show calc blocks inline,** or in a side panel?
-4. **Table syntax:** is a template row with `for=` enough, or do we also want `columns=`?
+4. **Table syntax:** resolved. Generated tables use one `::col[Header]{value=…}` per column over rows from `from`/`next` or `rows=` (#365, #517). A Markdown template row with `for=` remains a proposal.
 5. **TypeBridge transliteration:** prose is converted, but calc blocks, directive names, `{{…}}` and math are skipped. The exact token rules live in TypeBridge, not here.
-6. **License** for `active-md`. Proposal: MIT.
+6. **License** for `active-md`: resolved, MIT ([LICENSE](../LICENSE)).
 7. **Nested blocks with local scope** (#217): implemented; design and decisions D1–D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md). Blocks work in calc blocks, bindings, quoted attributes and `{{…}}` placeholders.
 
 ## 14. Example: the compound-interest lesson (replacing the hand-written component)
 
+This is valid ActiveMD today (it passes `npm run check`). The fuller version, with a pie chart and an aligned
+formula, is [examples/compound-interest.md](../examples/compound-interest.md). The original sketch used typed
+inputs (`input years: int = …`) and `format=currency`, which are proposals (§4.2, §10).
+
 ````markdown
 ```calc
-input principal: number = 100000 in 0..100000000
-input rate: number = 8 in 0..100        // % per year
-input years: int = 10 in 1..50
+input principal = 100000 in 0..100000000
+input rate = 8 in 0..100        // % per year
+input years = 10 in 1..50
 growth = (1 + rate / 100) ^ years
 final = principal * growth
 interest = final - principal
 ```
 
-Вложив :edit[Начальный вклад]{input=principal} ₽ под :slider[Годовая ставка]{input=rate step=0.5} % на :edit[Срок в годах]{input=years step=1} лет,
-вы получите **:value[final]{format=currency}**, из них проценты — :value[interest]{format=currency}.
+Вложив :edit[Начальный вклад]{input=principal step=1000 format=int} ₽ под :slider[Годовая ставка]{input=rate step=0.5 output=none} :value[rate]{format=pct:1} на :edit[Срок в годах]{input=years step=1} лет,
+вы получите **:value[final]{format=fixed:2} ₽**, из них проценты — :value[interest]{format=fixed:2} ₽.
 
-$$ {{final}} $$
+$$ P_n = {{principal | int}} \cdot \left(1 + \frac{ {{rate}} }{100}\right)^{ {{years}} } \approx {{final | fixed:2}} $$
 ````
 
 Optional runtime styles size ranged number controls at mount from min/max, starting value and step precision (3–12 characters, including spare space). A control without both bounds takes at least 8 characters, more when its starting value needs it (up to 12). A formatted box uses the same rules on its formatted text, with a 14-character cap for separators, so a plain and a formatted box of the same unbounded value are equally wide (#267). Width hints are runtime DOM styles, not sanitized renderer output.
@@ -2268,7 +2373,8 @@ response parsing, quiz UI, persistence or host snapshot protocol.
 visible accessible label, unlike edit/slider's optional accessible-only labels.
 Option labels are safe flattened text; values are finite numeric literals, with
 zero/negative/decimal values allowed and numeric duplicates (including ±0) rejected.
-The single-select group accepts `input`, optional `apply` and optional `size` (#566). Options accept only `value`. Empty groups,
+The select accepts `input`, `options`, `size` (#566), `multiple`, `apply`, `require` and `message` (radio: the same
+without `size` and `multiple`); see [CONTROLS.md](CONTROLS.md). Options accept only `value`. Empty groups,
 non-option children, out-of-model-range values and a missing calc default are
 positioned errors. Defaults/reset belong in calc; no first-option inference or
 mount-time default writes. Native single-select HTML works before runtime mount.
@@ -2404,8 +2510,9 @@ label there is written `\|`, as GFM reads it in the rest of the cell:
 separator. An invalid
 or unclosed expression leaves the original label text visible and reports
 an error at the label's source position. Each interpolated label is limited
-to 4,096 source characters or the host's smaller Calc limit. The first 256
-interpolations in a document use the normal Calc evaluation limits.
+to 4,096 source characters or the host's smaller Calc limit. A document has at
+most 256 label expressions (§4.10); the next one is an error ("document exceeds
+256 label expressions"). Each uses the normal Calc evaluation limits.
 
 Inline numeric bracket labels still supply only the accessible name.
 Standalone edit and slider bracket labels are visible as well. Selection and

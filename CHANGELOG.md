@@ -4,6 +4,7 @@ All three packages share one version.
 
 ## Unreleased
 
+- A comparison, `in`, `not in`, `and`, `or` or `not` in an input range bound is now an error (#425). Before, `input x = 0 in 0..10` followed by a continuation line `  == 10`, or written as `0..10 == 10`, silently gave the range 0..1. Arithmetic, names and `if` in a bound work as before.
 - Clearer diagnostics (#635):
   - An unknown character in Calc is named instead of printed as an empty token, such as `unexpected character "≤"; use "<="`. Typographic `≥`, `≠`, minus or dash signs, and curly quotes get the same hint. An emoji is reported whole.
   - A string after an expression reads `unexpected string after the expression`.

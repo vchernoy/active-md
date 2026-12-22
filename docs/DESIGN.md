@@ -341,6 +341,10 @@ input toppings = [] in [5, 10, 20]   // an array input: every member is one of t
   an array literal, a document array name, or any array expression over earlier constants (`range(1, 5)`,
   `for i in range(1, 4) do i * 5`). Before #566 this form was a parse error ("expected .."), so no existing
   document changes meaning.
+- **Range bounds** are numbers: arithmetic, names and `if` are fine (`0..2 * n`), but a comparison, `in`,
+  `not in`, `and`, `or` or `not` at the top of a bound is an error ("the range's maximum can't use "==": it would
+  be 0 or 1", #425). Before, a continuation line such as `  == 10` under `input x = 0 in 0..10` silently turned
+  the range into 0..1.
 - **Rules.** A domain value is a number, a string or a record (#596, "String and record inputs" below), not an enum. The list must be constant (proven like an input default:
   "the domain depends on input "x"; input metadata must be a constant"), nonempty, unique ("the domain lists 10
   more than once"; `0` and `-0` are the same value) and hold at most 256 values (`MAX_DOMAIN_VALUES`). The values

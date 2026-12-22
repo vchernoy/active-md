@@ -6,6 +6,9 @@
     "packages/*",
     "apps/*"
   ],
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "check": "node scripts/check.mjs",
     "typecheck": "npm run build -w packages/calc -w packages/remark -w packages/runtime && tsc -p packages/calc && tsc -p packages/remark && tsc -p packages/runtime && tsc -p apps/playground",

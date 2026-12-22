@@ -5,7 +5,7 @@ import { EXAMPLES } from '../src/examples';
 
 it('keeps the static gallery aligned with the bundled examples under the Pages base path', () => {
   const html = readFileSync(new URL('../public/gallery.html', import.meta.url), 'utf8');
-  const base = 'https://vchernoy.xyz/active-md/';
+  const base = 'https://activemd.app/';
   const { document } = new JSDOM(html, { url: base + 'gallery.html' }).window;
   expect(document.querySelector('script')).toBeNull();
   const cards = Array.from(document.querySelectorAll('article'));

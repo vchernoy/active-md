@@ -103,19 +103,20 @@ real. Types are inferred; nothing is annotated.
   and checks them against those constraints:
 
   ```calc
-  fn h(x) { x * 3 }           // x: any T with T * number; the result has h's result type for T
+  fn h(x) { x * 3 }           // x: number (arithmetic needs numbers)
   fn older(s) { s with { age: s.age + 1 } }   // s: any record with age: number
   fn same(x, y, z) { x == y or x == z }       // x, y, z: one T with ==
   ```
 
   The constraints are a closed, built-in set: arithmetic operators (with their result types),
   `==` and hashing, ordering `<`, and "has field `f: T`". There are no user-defined traits or
-  interfaces. Today every operator needs numbers, so the operator constraints only matter once
-  strings, lists or other types arrive (DESIGN §4.3, §4.8); the field constraint matters now.
+  interfaces. Arithmetic and ordering need numbers, so `x * 3` fixes `x` to a number; `==` and
+  `in` also accept strings, records and arrays, and the field constraint applies to records.
 - **Generics are implicit.** `fn h(x) { x * 3 }` works for every argument type that satisfies its
   constraints, with no annotation. Functions are not recursive and not first-class, so checking
   each call against its function's constraints always terminates. Errors point at the call and
-  name the requirement: "h needs `x * 3`; records don't support `*` (h, line 4)". A body whose
+  name the requirement: `h(student)` is "argument 1 of h is a record { age, income }, but a number
+  is needed". A body whose
   constraints no type can meet (for example `x * 3` and `x.age` on the same `x`) is an error at
   the function.
 - **Where a number is needed, a record is an error,** and the message names a field:
@@ -243,7 +244,8 @@ fn norm(q) { { x, y } = q; sqrt(x^2 + y^2) }
   - A record whose definition has an error gives that error, as before.
   - The entry never changes, so it never appears in a `subscribe` change set.
 - `Result` itself is unchanged. Bindings (`compile(...).evaluate()`), `evaluate()` and
-  `evaluateExpr` produce only numbers or errors, because a whole record in a binding is a
+  `evaluateExpr` produce only numbers or errors (since 0.36.0 also strings, through `evaluate()`
+  and `compileDisplay`), because a whole record in a binding is a
   positioned error. `evaluateExpr`'s `Lookup` accepts a `NameResult`, so `session.get` can be
   passed to it. A record name read whole there is an error result, never a crash.
 - The runtime only binds numeric sites, so the DOM side does not change.
@@ -301,9 +303,10 @@ y1 = year(start)
 y2 = year(y1)
 ```
 
-A schedule of many years still needs one name per year. Removing that needs iteration or `scan`
-(docs/CALC-RECURSION.md, #295), which in turn need records for state with several values.
-Records come first.
+A schedule of many years still needed one name per year when this was written. Removing that
+needed iteration or `scan` (docs/CALC-RECURSION.md, #295), which in turn needed records for state
+with several values, so records came first. Since then `scan … for` with a record state does it
+in one name ([CALC-LOOPS.md](CALC-LOOPS.md)).
 
 ## Phases
 
@@ -423,8 +426,8 @@ positioned diagnostics and tests.
   are a type error. Every data value is hashable.
 - **R8, the host result kind:** decided: `{ kind: 'record', fields }` without values;
   implemented in #333, from `session.get` only.
-- **R9, display:** decided: none in the first version: a whole record can't be shown. A future
-  `:::table` or `:value[record]` that lists fields can be designed with lists (DESIGN §4.8).
+- **R9, display:** decided: none in the first version: a whole record can't be shown. Tables of
+  records later shipped as `:::table rows=` ([CONTROLS.md](CONTROLS.md#generated-rows)).
 - **R10, braces:** decided: braces are for blocks and records only. Future dictionaries and sets
   get their own spelling, for example `dict(k: v, …)` and `set(1, 2, 3)`, or `[k: v]` for a
   dictionary, so that `{ x: 1 }` never has to be told apart from a dictionary keyed by `x`, and
@@ -433,7 +436,7 @@ positioned diagnostics and tests.
 ## Out of scope
 
 Optional or missing fields, `None`/`Option`, mutable fields, methods, arrays and lists (now in
-[CALC-NESTED.md](CALC-NESTED.md)), loops,
+[CALC-NESTED.md](CALC-NESTED.md)), loops (now in [CALC-LOOPS.md](CALC-LOOPS.md)),
 recursion, dynamic field names, and ordering on records.
 
 ## Test plan

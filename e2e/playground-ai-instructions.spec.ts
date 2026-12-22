@@ -14,7 +14,7 @@ test('a missing clipboard offers keyboard-accessible manual copying without shar
     const dialog = page.getByRole('dialog', { name: 'Copy AI instructions' });
     const prompt = dialog.getByRole('textbox');
     await expect(prompt).toBeFocused();
-    await expect(prompt).toHaveValue(/active-md\/llms\.txt/);
+    await expect(prompt).toHaveValue(/https:\/\/activemd\.app\/llms\.txt/);
     await expect(prompt).not.toHaveValue(/Private draft/);
     await prompt.press('Escape');
     await expect(button).toBeFocused();

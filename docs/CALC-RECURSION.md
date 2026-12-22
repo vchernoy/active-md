@@ -1,7 +1,10 @@
 # Calc recursion: research note
 
-Status: **research, no decision yet.** Nothing here is implemented. User functions (0.20.0,
-[CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)) exclude recursion. This note looks at whether to add it,
+Status: **research, no decision yet.** Recursion itself is not implemented: user functions (0.20.0,
+[CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)) still exclude it. Options C and D below were later delivered
+without lambdas, as the syntax `fold … for` and `scan … for` with number, record and array state
+([CALC-LOOPS.md](CALC-LOOPS.md), 0.27.0–0.31.0); records (0.21.0) and arrays (0.23.0) exist. The
+recommendations below are kept as written. This note looks at whether to add it,
 and in what form, against the code and real documents.
 
 Baseline: ActiveMD `7ccd3b1` (after 0.20.0).
@@ -23,6 +26,10 @@ order:
 Update (#365): generated rows (`from`, `next`, `until` on `:::table` and `:::bars`, DESIGN §6 "Generated rows") cover
 the schedule now, before lists: a record state, a step function and a table or chart of every row, evaluated as a
 bounded loop with a constant stack. Option D's list `scan` remains for values in calc itself.
+
+Update (#451): `fold acc = 0 for x in xs do acc + x` and `scan … for` now cover options C and D in calc
+itself, with a record or array state and with `:::table rows=` for every row
+([CALC-LOOPS.md](CALC-LOOPS.md)). Whether to add recursion remains undecided.
 
 ## Why recursion is out today
 

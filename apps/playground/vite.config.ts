@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 const src = (p: string) => fileURLToPath(new URL(`../../packages/${p}`, import.meta.url));
 
 export default defineConfig({
-  // GitHub Pages serves the site under /active-md/; set BASE there.
+  // The Pages workflow supplies the published path through BASE.
   base: process.env.BASE ?? '/',
   resolve: {
     alias: {

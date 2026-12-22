@@ -1,10 +1,21 @@
 # Checkbox collections: research and proposed boundaries
 
-Status: **research for #86**. Its model part is now implemented as array inputs
-(`input extras = [10] in 0..100`, numeric members only; see DESIGN §4.8, "Array inputs"):
-canonical sorted arrays, rejected duplicates, typed `allInputValues()` beside the unchanged
-numeric `inputValues()`. The checkbox control and host typed persistence are not done.
-The text below is the original research, unchanged.
+Status: **implemented**; this page is the original research for #86. What ships today:
+
+- Array inputs (`input extras = [10] in 0..100`, 0.26.0; DESIGN §4.8, "Array inputs"), read by
+  hosts with `allInputValues()` beside the numeric `inputValues()`. Since 0.35.0 an array input
+  keeps its order and repetitions; only an input bound to a checkbox group or a multiple select
+  stores its selection sorted and distinct. Since 0.36.0 members can be strings
+  (`input tags = [] in ["a", "b"]`) as well as numbers.
+- Checkbox groups (`:::checkbox[Extras]{input=extras}` with `::option` lines, 0.26.0), multiple
+  selects (`:::select{multiple}`, 0.34.0) and independent numeric toggles (`:checkbox`, 0.33.0);
+  see [CONTROLS.md](CONTROLS.md).
+- The caps proposed under "Bounds and validation" below are implemented: at most 256 members per
+  array input and 2,000 in total (`MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`).
+- The Playground persists structured values in a separate versioned share-link payload (#589).
+
+The text below is the original research, unchanged; where it differs from the list above, the list
+is current.
 
 Original status: **proposal for #86, not an approved API or implementation**. No checkbox
 control, collection declaration, encoding, package release or TypeBridge support

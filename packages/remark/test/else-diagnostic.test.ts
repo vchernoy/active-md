@@ -25,6 +25,12 @@ describe(':::else', () => {
     expect(messages(':::when[a > 3]\nBig\n:::\n\nText.\n\n:::elif\nSmall\n:::\n')[0]![2]).toMatch(/such as :::when\[not \(condition\)\]$/);
   });
 
+  it('keeps the condition of :::elif in the suggestion', () => {
+    expect(messages(':::when[a > 3]\nBig\n:::\n\n:::elif[a > 1]\nMid\n:::\n')).toEqual([
+      [9, 'warning', 'there is no :::elif; add a second :::when with the negated condition, such as :::when[not (a > 3) and (a > 1)]'],
+    ]);
+  });
+
   it('leaves other unknown containers silent, since hosts may handle them', () => {
     expect(messages(':::exercise\nDo it.\n:::\n')).toEqual([]);
   });

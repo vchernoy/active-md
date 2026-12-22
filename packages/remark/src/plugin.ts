@@ -722,7 +722,10 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (node.type === 'containerDirective' && ELSE_NAMES.has(node.name)) {
         const previous = parent.children.slice(0, index).reverse().find(sibling => sibling.type !== 'html');
         const condition = previous?.type === 'containerDirective' && previous.name === 'when' ? whenExpressions.get(previous) : undefined;
-        const example = condition ? `:::when[not (${condition})]` : ':::when[not (condition)]';
+        // `:::elif[c]` keeps its own condition: the block it meant is `not (previous) and (c)`.
+        const label = node.children[0]?.type === 'paragraph' && node.children[0].data?.directiveLabel ? labelSource(node.children[0], file).trim() : '';
+        const negated = `not (${condition ?? 'condition'})`;
+        const example = `:::when[${label ? `${negated} and (${label})` : negated}]`;
         report({ message: `there is no :::${node.name}; add a second :::when with the negated condition, such as ${example}`, severity: 'warning' }, at(node));
       }
       // Anything else (":30" in "10:30" is not a directive, but "Note:this" is) goes back to its source text.

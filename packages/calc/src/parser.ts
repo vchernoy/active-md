@@ -59,7 +59,7 @@ function canStart(t: Token): boolean {
  */
 function unexpectedToken(t: Token, where: string): ParseError {
   if (t.t === 'bad') return new ParseError(t.message, t.span);
-  const what = t.t === 'op' || t.t === 'name' ? `"${t.value}"` : t.t === 'num' ? `"${String(t.value)}"` : t.t === 'sep' ? '";"' : t.t === 'str' ? 'a string' : 'the end of the line';
+  const what = t.t === 'op' || t.t === 'name' ? `"${t.value}"` : t.t === 'num' ? `"${String(t.value)}"` : t.t === 'sep' ? '";"' : t.t === 'str' ? 'string' : 'end of the line';
   return new ParseError(`unexpected ${what} ${where}`, t.span);
 }
 

@@ -31,7 +31,7 @@ describe('unexpected tokens', () => {
   });
 
   it('names a string after an expression', () => {
-    expect(message('x = 1 "a"')).toBe('unexpected a string after the expression');
+    expect(message('x = 1 "a"')).toBe('unexpected string after the expression');
   });
 
   it('keeps the other trailing-token messages', () => {

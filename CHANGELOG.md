@@ -4,6 +4,8 @@ All three packages share one version.
 
 ## Unreleased
 
+- A comparison, `in`, `not in`, `and`, `or` or `not` in an input range bound is now an error (#425). Before, `input x = 0 in 0..10` followed by a continuation line `  == 10`, or written as `0..10 == 10`, silently gave the range 0..1. Arithmetic, names and `if` in a bound work as before.
+
 - Docs: README, AGENTS.md, the agent skill, `llms.txt`, docs/DESIGN.md, docs/CONTROLS.md and the CALC-* notes now match 0.37.0 (#633). Shipped features are no longer described as proposals, the DESIGN §14 example passes `npm run check`, the limits and directive tables list every enforced limit and attribute, and CONTROLS.md covers local Calc modules.
 
 ## 0.37.0

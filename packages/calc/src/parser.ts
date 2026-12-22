@@ -1055,6 +1055,17 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   return out;
 }
 
+/**
+ * A range bound is a number. A comparison, membership or logical operator there makes it 0 or 1,
+ * which is never what was meant: `input x = 0 in 0..10` followed by a line `  == 10` used to
+ * continue the maximum and silently give the range 0..1 (#425).
+ */
+function checkBound(p: ExprParser, bound: Expr, which: 'minimum' | 'maximum'): void {
+  const op = bound.kind === 'not' ? (bound.arg.kind === 'bin' && bound.arg.op === 'in' ? 'not in' : 'not')
+    : bound.kind === 'bin' && (comparisons.has(bound.op) || bound.op === 'and' || bound.op === 'or') ? bound.op : undefined;
+  if (op) throw new ParseError(`the range's ${which} can't use "${op}": it would be 0 or 1; write the bound as a number, such as 0..10`, bound.span, p.pos);
+}
+
 function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule = false): Raw | Raw[] {
   if (p.atPattern()) return parseDestructuring(p);
   const first = p.next();
@@ -1085,6 +1096,8 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule =
         if (p.isOp(p.peek(), '..')) {
           p.next();
           const max = p.expr();
+          checkBound(p, min, 'minimum');
+          checkBound(p, max, 'maximum');
           range = { min, max };
         } else domain = min;
       }

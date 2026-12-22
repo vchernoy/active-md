@@ -123,13 +123,15 @@ Payment :value[payment]{format=fixed:2}; 100 a month for 5 years :value[short]; 
 ## Showing values
 
 ```markdown
-:value[expr]{format=fmt?  good=expr?  bad=expr?}
+:value[expr]{format=fmt?  prefix=text?  suffix=text?  good=expr?  bad=expr?}
 $$ … {{expr | fmt?}} … $$
 ```
 
 `{{…}}` is live inside math (`$…$`, `$$…$$`), including math in callout titles. In prose, use `:value`.
 
 - Math can't define macros: a formula that uses `\def`, `\gdef`, `\edef`, `\xdef`, `\let`, `\futurelet`, `\global`, `\newcommand`, `\renewcommand` or `\providecommand` is shown as source with an error (#250). Commands with `@` in their name (KaTeX internals, such as `\df@tag` inside `\tag{…}`) are refused the same way, because they can build the same hidden expansion. Other commands, such as `\left` or `\leftarrow`, are unaffected. A formula nested more than 100 levels deep is also shown as source with an error.
+
+- `prefix` and `suffix` put a unit around a number, e.g. `:value[net]{format=int prefix="$"}` or `:value[rate]{format=fixed:1 suffix=" %"}` (#635). The rules are those of a table column (`::col`): literal text, up to 16 characters each, numbers only ("prefix requires a number" on a string result). A whitespace-only text is ignored. A negative number keeps its sign in front of the prefix (`-$833`, not `$-833`). An error shows `⚠ message` without the units. Other attributes are ignored, with a warning. These problems are reported inside a hidden `:::when` too. A `:value` inside a chart label still takes only `format`.
 
 - `good`/`bad` are conditions (nonzero is true) that color the value and add a marker (▲ / ▼, read as "good" / "bad"). When both hold, `bad` wins. Both are always checked: an error in either is reported and gives no tone.
 

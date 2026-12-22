@@ -10,7 +10,7 @@ import { renderKatex, placeholders, substitute, type MathOutput } from '@vcherno
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
-import { STRING_OUTPUT_LIMIT, StringOutput, MAX_ROWS, attributeName, barsCells, cellUnits, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, type BarsTemplate, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
+import { STRING_OUTPUT_LIMIT, StringOutput, MAX_ROWS, attributeName, barsCells, cellUnits, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, cellText, type BarsTemplate, type CellUnits, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -1002,6 +1002,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     // Standalone outputs can display plain text. Chart placeholders stay numeric.
     const compiled = el.localName === 'output' ? session.compileDisplay(expression, 'value') : session.compile(expression, 'value');
     const format = parseFormat(el.dataset.activeFormat);
+    const units = cellUnits(el.dataset.activeValuePrefix, el.dataset.activeValueSuffix);
     // Tone (#170): bad wins over good; an error in either condition gives no tone.
     const tones = (['bad', 'good'] as const).flatMap(key => {
       const raw = key === 'bad' ? el.dataset.activeBad : el.dataset.activeGood;
@@ -1016,7 +1017,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
         if (result.kind === 'string') el.dir = 'auto';
         else if (el.dir === 'auto') el.removeAttribute('dir');
         el.classList.toggle('active-text-limit', result.kind === 'error' && result.message === STRING_OUTPUT_LIMIT);
-        showResult(el, result, typeof format === 'string' ? { kind: 'auto' } : format, ctx.locale);
+        showResult(el, result, typeof format === 'string' ? { kind: 'auto' } : format, ctx.locale, units);
         const checked = tones.map(t => ({ key: t.key, r: t.compiled.evaluate() }));
         const tone = result.kind === 'error' || checked.some(c => c.r.kind === 'error') ? undefined : checked.find(c => c.r.kind === 'value' && c.r.value !== 0)?.key;
         el.classList.toggle('active-tone-good', tone === 'good');
@@ -1511,8 +1512,8 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
   };
 }
 
-function showResult(el: HTMLElement, result: DisplayResult, format: Format, locale: string | undefined): void {
-  const text = result.kind === 'string' ? result.value : result.kind === 'value' ? formatNumber(result.value, format, locale) : `⚠ ${result.message}`;
+function showResult(el: HTMLElement, result: DisplayResult, format: Format, locale: string | undefined, units?: CellUnits): void {
+  const text = result.kind === 'string' ? result.value : result.kind === 'value' ? cellText(result.value, format, locale, units) : `⚠ ${result.message}`;
   if (el.textContent !== text) el.textContent = text;
   el.classList.toggle('active-error', result.kind === 'error');
 }

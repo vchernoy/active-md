@@ -162,3 +162,15 @@ it('ignores units the renderer would refuse, and never reads them as markup', ()
   expect(cells(markup)).toEqual([['0', '-$1,235<b>x</b>'], ['1', '-$2,735<b>x</b>']]);
   expect(markup.querySelector('tbody b')).toBeNull();
 });
+
+it(':value keeps its units on every update, as the server wrote them (#635)', () => {
+  const md = '```calc\ninput a = 5 in -10..10\n```\n\n:edit{input=a}\n\nNet :value[a]{format=int prefix="$" suffix=" net"}\n';
+  const { host, set } = setup(md);
+  const out = () => host.querySelector('output[data-active-value]')!.textContent;
+  expect(out()).toBe(server(md).querySelector('output[data-active-value]')!.textContent);
+  expect(out()).toBe('$5 net');
+  set('a', '-7');
+  expect(out()).toBe('-$7 net');
+  set('a', '0');
+  expect(out()).toBe('$0 net');
+});

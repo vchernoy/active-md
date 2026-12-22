@@ -30,7 +30,7 @@ y0 = { year: 0, balance: 100 }
 
 test('live values in chart titles and labels update the charts and their accessible names (#240)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const paths = {
     remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
     runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname,

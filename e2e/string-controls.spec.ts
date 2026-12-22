@@ -10,7 +10,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server?.close(); });
 
 async function preview(page: Page, calc: string, controls: string) {
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill('```calc\n' + calc + '\n```\n\n' + controls);
   await page.locator('#mode-view').click();

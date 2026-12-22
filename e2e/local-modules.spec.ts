@@ -5,7 +5,7 @@ test('two local Calc modules drive a reactive ActiveMD binding', async ({ page }
   const server = await createPlaygroundServer();
   try {
     await server.listen();
-    await page.goto(server.resolvedUrls!.local[0]!);
+    await page.goto(server.resolvedUrls!.local[0]! + '?playground');
     await page.locator('#mode-edit').click();
     await page.locator('#source').fill([
       '```calc', 'module market { prices = [10, 15]; export {prices} }', '```', '',

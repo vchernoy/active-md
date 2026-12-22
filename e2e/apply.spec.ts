@@ -6,7 +6,7 @@ test('keyboard actions read the accepted snapshot and announce rejected changes'
   const server = await createPlaygroundServer();
   try {
     await server.listen();
-    await page.goto(server.resolvedUrls!.local[0]!);
+    await page.goto(server.resolvedUrls!.local[0]! + '?playground');
     await page.locator('#mode-edit').click();
     await page.locator('#source').fill('```calc\ninput a = 2\ninput b = 0\ninput year = 2026 in 1900..2100\ninput diff = 0\n```\n\n' +
       '::edit[Year]{input=year apply="{diff: event.value - year}"}\n\nYear change: :value[diff]\n\n' +

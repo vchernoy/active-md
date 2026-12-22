@@ -53,7 +53,7 @@ for (const saved of [false, true]) {
     await page.reload(); await expect(minutes).toHaveText('33.3');
     await page.goto(address);
     if (saved) await expect(editor).toHaveValue('My existing draft');
-    else await expect(page.locator('#doc')).not.toContainText('How long will it take to fetch');
+    else await expect(page.getByRole('heading', { level: 1 })).toHaveText('Documents you can interact with');
   });
 }
 

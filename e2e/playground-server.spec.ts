@@ -12,7 +12,7 @@ test('concurrent playground servers retain independent optimized modules', async
       const errors: string[] = [];
       page.on('response', response => { if (response.status() >= 400) errors.push(String(response.status()) + ' ' + new URL(response.url()).pathname); });
       page.on('pageerror', error => errors.push(error.message));
-      await page.goto(server.resolvedUrls!.local[0]!);
+      await page.goto(server.resolvedUrls!.local[0]! + '?playground');
       await expect(page.locator('#source')).not.toHaveValue('');
       await page.reload();
       await expect(page.locator('#source')).not.toHaveValue('');

@@ -15,7 +15,7 @@ test('the Examples picker opens named examples without touching the draft', asyn
   await page.addInitScript(() => {
     if (localStorage.getItem('active-md.playground.source.v1') === null) localStorage.setItem('active-md.playground.source.v1', 'My existing draft');
   });
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).toHaveValue('My existing draft');
   // Leaving the regular Playground keeps the saved draft, so it does not ask.
   let asked = 0;
@@ -39,7 +39,7 @@ test('the Examples picker opens named examples without touching the draft', asyn
   await page.locator('#examples').selectOption('compound-interest');
   await expect(page).toHaveURL(/\?example=compound-interest$/);
   await expect(page.locator('[data-active-input="years"]')).toHaveValue('10');
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).toHaveValue('My existing draft');
 });
 
@@ -56,7 +56,7 @@ test('reader values survive reload per example; Reset values and shared links us
   // Another example and the draft keep their own values.
   await page.goto(url + '?example=queue-recovery');
   await expect(page.getByRole('slider', { name: 'Processing capacity' })).toHaveValue('150');
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('[data-active-input="years"]')).toHaveValue('10');
   // A share link from the same browser still opens with authored defaults.
   await page.goto(url + '?example=api-rate-limit');

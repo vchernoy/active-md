@@ -10,7 +10,7 @@ test.afterAll(async () => { await server?.close(); });
 // #86: native checkbox groups bound to an array input.
 test('checkbox groups work from the keyboard, name their boxes and stay independent per mount at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const source = (await readFile(new URL('../examples/order-extras.md', import.meta.url), 'utf8'))
     .replace('[Gift wrap (+{{value}})]', '[Gift wrap (+{{value}}) — Подарочная упаковка 🎁 with a long description of the wrapping]');
   const paths = {
@@ -70,7 +70,7 @@ test('checkbox groups work from the keyboard, name their boxes and stay independ
 
 test('numeric checkboxes share one setting, persist independently and reset in the Playground (#558)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill('```calc\ninput x = 1\ninput y = 0\n```\n\n:checkbox[Inflation]{input=x}\n\n' +
     ':::checkboxes[Settings]\n::checkbox[Adjust prices]{input=x}\n::checkbox[Fees]{input=y}\n:::\n\n:value[x + y]');

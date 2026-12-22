@@ -26,9 +26,9 @@
   <meta name="twitter:image:alt" content="active-md: Documents you can interact with. A compound-interest document with an 8% rate slider and a calculated result of 21,589.25.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Ctext x='16' y='22' font-size='17' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'%3E%3D%3C/text%3E%3C/svg%3E">
 </head>
-<body>
+<body class="starting">
   <header class="bar">
-    <h1 class="brand">active-md <span class="tag">playground</span></h1>
+    <h1 class="brand"><a id="home-link" href="%BASE_URL%?home">active-md</a> <span class="tag">playground</span></h1>
     <div class="mode" role="group" aria-label="Mode">
       <button type="button" id="mode-edit" aria-pressed="true">Edit</button>
       <button type="button" id="mode-view" aria-pressed="false">View</button>
@@ -71,6 +71,33 @@
     <a href="%BASE_URL%gallery.html" target="_blank" rel="noopener">Explore interactive examples (opens in a new tab)</a> ·
     Everything stays in your browser. <a href="https://github.com/vchernoy/active-md">Source and docs</a> · <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>E</kbd> switches Edit and View.
   </footer>
+  <!-- The start page (#540). main.ts shows it in place of the Playground on a first visit and at ?home. -->
+  <template id="home-template">
+    <header class="home-bar">
+      <span class="brand">active-md</span>
+      <nav aria-label="Site">
+        <a href="#try">Examples</a>
+        <a href="https://github.com/vchernoy/active-md/blob/main/docs/CONTROLS.md">Docs</a>
+        <a href="https://github.com/vchernoy/active-md">GitHub</a>
+      </nav>
+    </header>
+    <main class="home">
+      <h1>Documents you can interact with</h1>
+      <p class="home-lead">Write Markdown with LaTeX and live calculations, then view it as an interactive page.</p>
+      <section class="home-demo" aria-labelledby="home-demo-title">
+        <h2 id="home-demo-title">Compound interest. Change the numbers.</h2>
+        <div id="home-live"></div>
+      </section>
+      <div class="home-actions">
+        <a id="home-write" class="primary" href="?playground=edit">Write your own</a>
+        <button type="button" id="home-copy-ai" title="Copy a writing prompt for your AI assistant">Copy AI instructions</button>
+      </div>
+      <p id="home-status" class="home-status" role="status" aria-live="polite"></p>
+      <h2 id="try">Try an example</h2>
+      <div id="home-groups"></div>
+      <p class="home-foot">Everything stays in your browser.</p>
+    </main>
+  </template>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

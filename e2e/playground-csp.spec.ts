@@ -22,7 +22,7 @@ test('the playground runs under its CSP and refuses injected third-party scripts
   });
   const violations = () => page.evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations);
 
-  await page.goto(url);
+  await page.goto(url + '?playground');
   await expect(page.locator('#source')).not.toHaveValue('');
   await page.locator('#mode-view').click();
   await expect(page.locator('#doc .katex').first()).toBeVisible();

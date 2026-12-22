@@ -6,7 +6,7 @@ test('a missing clipboard offers keyboard-accessible manual copying without shar
   try {
     await server.listen();
     await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
-    await page.goto(server.resolvedUrls!.local[0]!);
+    await page.goto(server.resolvedUrls!.local[0]! + '?playground');
     await page.locator('#mode-edit').click();
     await page.locator('#source').fill('Private draft');
     const button = page.getByRole('button', { name: 'Copy AI instructions' });

@@ -6,7 +6,7 @@ test.beforeAll(async () => { server = await createPlaygroundServer(); await serv
 test.afterAll(async () => { await server?.close(); });
 
 test('native heading and footnote links reach sanitized targets without host click handlers', async ({ page }) => {
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const paths = { remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname };
   await page.evaluate(async ({ remark }) => {
     const { renderActive } = await import(remark) as typeof import('../packages/remark/src/index.js');

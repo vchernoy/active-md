@@ -11,6 +11,8 @@ All three packages share one version.
   - A string after an expression reads `unexpected string after the expression`.
   - `:::else`, `:::elif`, `:::elseif` and `:::otherwise` now give a warning. There is no such container, so its text still shows on the page. Right after a `:::when`, the warning suggests the negated condition, such as `:::when[not (a > 3)]`; for `:::elif[c]` it adds `and (c)`.
 
+- Playground: a first visit opens a start page with one live calculation and the examples as cards (#540). Saved drafts, `?example=` and share links open as before. `?playground` opens the Playground directly, and the name in its header leads to the start page.
+
 - Docs: README, AGENTS.md, the agent skill, `llms.txt`, docs/DESIGN.md, docs/CONTROLS.md and the CALC-* notes now match 0.37.0 (#633). Shipped features are no longer described as proposals, the DESIGN §14 example passes `npm run check`, the limits and directive tables list every enforced limit and attribute, and CONTROLS.md covers local Calc modules.
 
 ## 0.37.0

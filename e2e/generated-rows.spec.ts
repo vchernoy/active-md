@@ -88,7 +88,7 @@ test('loan schedule: an extra payment removes rows, in the table and the chart',
 });
 
 test('the runtime rebuilds generated rows to the HTML the server renders', async ({ page }) => {
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const source = (n: number) => `\`\`\`calc\ninput n = ${n} in 0..20\nfn step(r) r with { i: r.i + 1, v: r.v * 2 }\nr0 = { i: 0, v: 1 }\n\`\`\`\n\n:edit[N]{input=n}\n\n:::table[T]{from=r0 next="step(row)" until="row.i >= n" limit=21 every=3}\n::col[I]{value=row.i}\n::col[V]{value=row.v format=int}\n:::\n\n:::bars[B]{direction=up from=r0 next="step(row)" until="row.i >= n" limit=21 every=2}\n::bar[I{{row.i}}]{value=row.v}\n:::\n`;
   const paths = {
     remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
@@ -112,7 +112,7 @@ test('the runtime rebuilds generated rows to the HTML the server renders', async
 });
 
 test('the runtime rebuilds rows= charts to the HTML the server renders, as the array grows and empties', async ({ page }) => {
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const source = (n: number) => `\`\`\`calc\ninput n = ${n} in 0..20\nfn step(r) r with { i: r.i + 1, v: r.v * 2 }\nr0 = { i: 0, v: 1 }\npath = scan r = r0 for k in range(1, n) do step(r)\n\`\`\`\n\n:edit[N]{input=n}\n\n:::bars[B]{direction=up rows=path limit=20 every=2 labels=none format=int}\n::bar[I{{row.i}}]\n::segment[V]{value=row.v}\n::segment[One]{value=1}\n:::\n\n:::line[L]{from=r0 rows=path limit=21 x=row.i xformat=plain format=int}\n::series[V]{value=row.v}\n:::\n`;
   const paths = {
     remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,

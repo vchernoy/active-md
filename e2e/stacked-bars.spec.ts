@@ -74,7 +74,7 @@ for (const style of ['', 'chalkboard']) {
 
 test('many columns scroll inside the chart, negatives hang below the zero line, at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const bars = Array.from({ length: 24 }, (_, i) => `::bar[Year ${i + 1}]\n::segment[In]{value=${(i + 1) * 10}}\n::segment[Out]{value="-${i + 1} * shift"}`).join('\n');
   const source = '```calc\ninput shift = 5 in 0..10\n```\n\n:edit[Shift]{input=shift}\n\n:::bars[Years]{direction=up format=int}\n' + bars + '\n:::\n';
   const paths = {
@@ -113,7 +113,7 @@ test('many columns scroll inside the chart, negatives hang below the zero line, 
 });
 
 async function render(page: Page, source: string) {
-  await page.goto(server.resolvedUrls!.local[0]!);
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
   const paths = {
     remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
     runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname,

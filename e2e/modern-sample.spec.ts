@@ -8,7 +8,7 @@ test.afterAll(async () => { await server?.close(); });
 test('default example opens with readable controls; the trip example has live travel/lodging choices', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   const home = server.resolvedUrls!.local[0]!;
-  await page.goto(home);
+  await page.goto(home + '?playground');
   await page.locator('#mode-view').click();
   await expect(page.locator('#doc h1')).toHaveText('Compound interest');
   await expect(page.locator('[data-active-input="principal"]')).toHaveValue('10,000');

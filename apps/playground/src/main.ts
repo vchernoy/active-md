@@ -7,6 +7,7 @@ import 'katex/dist/katex.min.css';
 import { setupAIInstructions } from './ai-instructions';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
+import { showHome } from './home';
 import { decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, QuizTooLarge, shareLink, ValuesTooLarge } from './share';
 import '@vchernoy/active-runtime/style.css';
 import '@vchernoy/active-runtime/styles.css';
@@ -15,9 +16,10 @@ import './style.css';
 // A named example (?example=id, or the /demo/ alias) never reads or replaces the regular Playground
 // draft; its edits are tab-local. Only bundled examples resolve, so unknown names never become fetch
 // paths. Earlier names (sample, api-rate-limit) keep working.
+const params = new URLSearchParams(location.search);
 const demoAlias = /\/demo\/(?:index\.html)?$/.test(location.pathname);
 /** The named example this page shows, or undefined for the regular Playground (the draft). */
-const named = findExample(new URLSearchParams(location.search).get('example')) ?? (demoAlias ? findExample('api-rate-limit') : undefined);
+const named = findExample(params.get('example')) ?? (demoAlias ? findExample('api-rate-limit') : undefined);
 const exampleId = named?.id;
 const isDemo = named !== undefined;
 const example = (named ?? defaultExample).text;
@@ -61,6 +63,10 @@ function say(text: string): void {
 const aiFallback = $<HTMLDialogElement>('ai-fallback');
 setupAIInstructions($('copy-ai'), aiFallback, say);
 $('ai-close').addEventListener('click', () => aiFallback.close());
+// Leaving a named example loses its tab-local edits, as with the Examples picker.
+$('home-link').addEventListener('click', event => {
+  if (isDemo && source.value !== example && !confirm('Leave this example? Your edits to it are not saved.')) event.preventDefault();
+});
 
 function save(): void {
   if (isDemo) return;
@@ -70,6 +76,18 @@ function save(): void {
 function stored(): string | null {
   try { return localStorage.getItem(STORE_KEY); } catch { return null; }
 }
+
+/**
+ * The start page (#540) is for a visit that brings nothing with it: no example, shared document, saved draft or
+ * saved reader values. ?home always shows it (except over a shared document); ?playground never does.
+ */
+function startsAtHome(): boolean {
+  if (isDemo || location.hash.startsWith('#doc=')) return false;
+  if (params.has('home')) return true;
+  if (params.has('playground') || params.has('example') || stored() !== null) return false;
+  try { return localStorage.getItem(INPUTS_KEY) === null; } catch { return true; }
+}
+const atHome = startsAtHome();
 
 /** FNV-1a: saved reader values apply only to the exact source they were chosen for. */
 function fingerprint(text: string): string {
@@ -233,6 +251,7 @@ source.addEventListener('input', () => {
 editButton.addEventListener('click', () => setMode('edit'));
 viewButton.addEventListener('click', () => setMode('view'));
 document.addEventListener('keydown', e => {
+  if (atHome) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'e') {
     e.preventDefault();
     setMode(mode === 'edit' ? 'view' : 'edit');
@@ -352,7 +371,8 @@ $('share').addEventListener('click', async () => {
       say('The text changed while making the link; press Share link again.');
       return;
     }
-    history.replaceState(null, '', hash);
+    // A link carries its document, so ?playground has nothing to add; a named example keeps its address.
+    history.replaceState(null, '', location.pathname + (isDemo ? location.search : '') + hash);
     const url = location.href;
     const sentValues = hash.includes('&in=') || hash.includes('&s=');
     const sent = [sentValues && 'your current values', hash.includes('&quiz=') && 'your quiz questions and answers'].filter(Boolean);
@@ -416,7 +436,8 @@ async function start(): Promise<void> {
   }
   // A shared link and a first visit (the example) open as a page, so newcomers see the
   // document working before its source; a document you saved in this browser opens for editing.
-  setMode(fromLink !== undefined || saved === null ? 'view' : 'edit', false);
+  // "Write your own" on the start page (?playground=edit) asks for the source.
+  setMode(fromLink !== undefined || (saved === null && params.get('playground') !== 'edit') ? 'view' : 'edit', false);
   // The runtime drops quiz state that doesn't fit the document; then every quiz is still Not started.
   const quizRestored = sharedQuiz !== undefined && currentQuiz() !== undefined;
   if (sharedInputs && live) {
@@ -435,4 +456,6 @@ async function start(): Promise<void> {
   else if (fromLink !== undefined) say(`Opened a shared document. Editing it replaces the document saved in this browser.${values}`);
 }
 
-void start();
+document.body.classList.remove('starting');
+if (atHome) showHome({ address: home, hasDraft: stored() !== null, locale, aiFallback });
+else void start();

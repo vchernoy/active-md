@@ -142,7 +142,7 @@ test.describe('playground', () => {
   });
 
   test('without a range, a formatted box and a plain box of the same value are equally wide', async ({ page }) => {
-    await page.goto(url);
+    await page.goto(url + '?playground');
     await page.locator('#mode-edit').click();
     await page.locator('#source').fill('```calc\ninput a = 1000\ninput b = 1000\ninput c = 1000 in 0..10000\ninput d = 1000 in 0..10000\n```\n\n'
       + ':edit{input=a}\n:edit{input=b format=int}\n\n:edit{input=c}\n:edit{input=d format=int}');
@@ -154,7 +154,7 @@ test.describe('playground', () => {
   });
 
   test("an inline slider's readout sits on the text line, like a :value next to it", async ({ page }) => {
-    await page.goto(url);
+    await page.goto(url + '?playground');
     await page.locator('#mode-edit').click();
     await page.locator('#source').fill('```calc\ninput x = 10000 in 0..10000\n```\n\n'
       + '- :slider{input=x}% printed by the slider\n- :slider{input=x output=none} :value[x]% printed by value\n');
@@ -183,7 +183,7 @@ test.describe('playground', () => {
   });
 
   test('Style lists every document style, applies the choice and remembers it after reload', async ({ page }) => {
-    await page.goto(url);
+    await page.goto(url + '?playground');
     const select = page.getByRole('combobox', { name: 'Style' });
     const doc = page.locator('#doc');
     await expect(select.locator('option')).toHaveText(['Plain', 'Hand-drawn', 'Bold (neo-brutalism)', 'Notebook', 'Chalkboard']);
@@ -205,7 +205,7 @@ test.describe('playground', () => {
         sessionStorage.setItem('seeded', '1');
       }
     });
-    await page.goto(url);
+    await page.goto(url + '?playground');
     await expect(page.getByRole('combobox', { name: 'Style' })).toHaveValue('sketch');
     await expect(page.locator('#doc')).toHaveAttribute('data-active-style', 'sketch');
   });

@@ -59,4 +59,11 @@ describe(':value prefix and suffix', () => {
     expect(output(r.html)).toBe('5');
     expect(messages(':value[a]{good="a > 3" bad="a > 9"}')).toEqual([]);
   });
+
+  it('reports unit and attribute problems inside a hidden block too', () => {
+    expect(messages(':::when[a > 100]\n:value[label]{prefix="$" style="x"}\n:::')).toEqual([
+      [8, 'warning', 'value accepts only format, prefix, suffix, good and bad; "style" is ignored'],
+      [8, 'error', 'prefix requires a number'],
+    ]);
+  });
 });

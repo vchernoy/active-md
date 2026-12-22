@@ -2663,8 +2663,10 @@ export function remarkActive(options: ActiveOptions = {}) {
         : typeof format === 'string' ? format : unitProblem ?? compiled.diagnostics[0]?.message;
       // Other attributes were always ignored; say so, without changing what the page shows.
       const unknown = Object.keys(attrs).filter(key => !VALUE_KEYS.includes(key));
-      if (unknown.length && isVisible(node)) report({ message: `value accepts only format, prefix, suffix, good and bad; ${unknown.map(key => `"${key}"`).join(', ')} ${unknown.length === 1 ? 'is' : 'are'} ignored`, severity: 'warning' }, at(node));
+      // These checks don't depend on a value, so they are reported in a hidden block too, as for grids (#354).
+      if (unknown.length) report({ message: `value accepts only format, prefix, suffix, good and bad; ${unknown.map(key => `"${key}"`).join(', ')} ${unknown.length === 1 ? 'is' : 'are'} ignored`, severity: 'warning' }, at(node));
       if (problem && isVisible(node)) return showError(node, problem);
+      if (unitProblem && !isVisible(node)) report({ message: unitProblem, severity: 'error' }, at(node));
       const result: DisplayResult = isVisible(node) ? textOutput.accept(compiled.evaluate()) : { kind: 'value', value: 0 };
       if (compiled.string && result.kind === 'error') report({ message: result.message, severity: 'error' }, at(node));
       // Tone (#170): good= and bad= conditions; bad wins. Both are checked, and an error in either is reported

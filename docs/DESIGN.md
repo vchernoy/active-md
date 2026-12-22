@@ -2590,7 +2590,8 @@ small picture; the others of a group open with **All N**. A visit brings somethi
 values saved for the draft, a share fragment, `?example=` or `/demo/`; those open the Playground as before.
 
 - `?playground` is the direct entry point: it never shows the start page, and without a draft it opens the default
-  example in View. `?playground=edit`, behind **Write your own**, opens the source. Share links leave the parameter out.
+  example in View. `?playground=edit`, behind **Write your own**, opens the source and says, until the first edit, that
+  it is an example to change or delete. Share links leave the parameter out.
 - `?home` shows the start page even over a saved draft, which it keeps and offers to continue. The name in the
   Playground's header leads there, asking first when edits to a named example would be lost.
 
@@ -2598,6 +2599,9 @@ The start page is part of `index.html` (a `<template>` that `home.ts` fills), so
 Its calculation is an ordinary ActiveMD document. It reads no storage beyond the check above and saves nothing. Example
 names, groups and counts come from the bundled catalogue; `home.ts` lists only which ones are cards, their one-line
 descriptions and pictures.
+
+Up to 560 px wide, the Playground's header splits: the name and Edit/View stay at the top of the screen, and the other
+controls are one row that scrolls sideways and leaves with the page.
 
 ### Featured examples (#540)
 

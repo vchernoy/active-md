@@ -13,6 +13,7 @@ test('a first visit shows the start page; writing leads to the editor, and a sav
   await page.getByRole('link', { name: 'Write your own' }).click();
   await expect(page.locator('#mode-edit')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#source')).toHaveValue(/# Compound interest/);
+  await expect(page.locator('#status')).toContainText('example to start from');
   await page.locator('#source').fill('# Mine\n\nHello');
   await page.goto(url);
   await expect(page.locator('#mode-edit')).toHaveAttribute('aria-pressed', 'true');
@@ -32,6 +33,33 @@ test('the direct Playground address still shows the example working, and share l
   await expect(page).toHaveURL(/\/#doc=/);
   await page.reload();
   await expect(page.locator('#doc h1')).toHaveText('Compound interest');
+});
+
+test('phones: examples start on the first screen, and the editor keeps only its name and Edit/View in view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+  const card = await box('.home-card');
+  expect(card.y + card.height).toBeLessThanOrEqual(844);
+  const label = await box('#home-live .active-input-label');
+  const input = await box('#home-live input');
+  expect(input.x).toBeGreaterThanOrEqual(label.x + label.width);
+  expect(Math.abs(input.y + input.height / 2 - label.y - label.height / 2)).toBeLessThan(6);
+
+  await page.goto(url + '?example=api-throughput');
+  await expect(page.locator('#doc h1')).toBeVisible();
+  const top = await box('.bar-top');
+  const actions = await box('.actions');
+  expect(top.height + actions.height).toBeLessThan(130);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // The last control is reachable by scrolling the row, not the page.
+  await page.locator('#doc-style').selectOption('notebook');
+  await expect(page.locator('#doc')).toHaveAttribute('data-active-style', 'notebook');
+  await page.evaluate(() => scrollTo(0, 400));
+  await expect.poll(async () => (await box('.bar-top')).y).toBe(0);
+  await expect.poll(async () => (await box('.actions')).y).toBeLessThan(0);
+  await page.locator('#mode-edit').click();
+  await expect(page.locator('#source')).toBeVisible();
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {

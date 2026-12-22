@@ -21,7 +21,7 @@ export const LIVE_SOURCE = [
   '',
   'After :value[years] years you have **\\$:value[final]{format=fixed:2}**',
   '',
-  ':::bars[Deposit and interest]{stack=percent labels=none}',
+  ':::bars[Deposit and interest]{stack=percent labels=none format=fixed:2}',
   '::bar[Balance]',
   '::segment[Deposit {{kept | pct:1}}]{value=principal color=1}',
   '::segment[Interest {{100 - kept | pct:1}}]{value="final - principal" color=3}',

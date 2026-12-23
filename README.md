@@ -18,14 +18,13 @@ Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8,
 
 ```mermaid
 flowchart TD
-  calc["<b>calc</b><br/>checks and<br/>calculates"]
   doc["Markdown<br/>document"]
-  calc -.-> render
   doc --> render["<b>remark-active</b><br/>renders it on a<br/>server or in<br/>the browser"]
   render --> html["Sanitized HTML<br/>with starting<br/>results"]
-  calc -.-> run
   html --> run["<b>active-runtime</b><br/>mounts it in<br/>the browser"]
   run --> live["Live page:<br/>change an input,<br/>results update"]
+  render -.-|uses| calc["<b>calc</b><br/>checks and<br/>calculates"]
+  calc -.-|uses| run
 ```
 
 `@vchernoy/remark-active` turns the Markdown document into sanitized HTML that already shows the starting results. `@vchernoy/active-runtime` then makes that HTML live in the browser: when a reader changes an input, the results that depend on it update. Both use `@vchernoy/calc`, which checks and calculates the formulas. See [Packages](#packages) for how to install and call them.

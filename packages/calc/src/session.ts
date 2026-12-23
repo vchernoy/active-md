@@ -42,7 +42,8 @@ export type Session = {
    * fields of a record input together. Individual dotted writes are rejected.
    */
   set(name: string, value: InputValue): string | undefined;
-  /** Check the record shape and writable targets without evaluating its fields. */
+  /** Check the record shape and writable targets, and each field that is a constant against its input (#563).
+   * A field that reads an input is not evaluated here; it is checked on commit. */
   checkApply(expression: string, sourceName?: string, protectedNames?: ReadonlySet<string>, guard?: ApplyGuard): string | undefined;
   /** Evaluate against committed values. An optional edit supplies event.value and is committed
    * unless overridden by the returned record. Both the edit and its replacement are validated.

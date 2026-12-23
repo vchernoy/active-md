@@ -1167,7 +1167,7 @@ Their literal labels do not run nested value directives or math bindings, includ
 `::button[Label]{apply="expr"}` and the optional `apply` attribute on a modern numeric or
 choice control bind one expression to a user event. See [the controls guide](CONTROLS.md).
 There are no document-defined DOM handlers. The renderer emits a disabled native button
-until mount and checks the record shape with `session.checkApply`. At most 256 action
+until mount and checks the record shape and constant field values with `session.checkApply`. At most 256 action
 bindings are allowed per document. Functions and records provide reusable logic without
 control IDs, imperative assignment or a change to the Calc grammar.
 

@@ -203,6 +203,10 @@ describe('constant strings in control labels, column headers and constant titles
   it.each([
     ['a record array', 'picks = for p in [1, 2] do {label: if n > 1 then "High" else "Low", v: p}', 'picks[0].label'],
     ['a string array', 'names = [if n > 1 then "High" else "Low", "Other"]', 'names[0]'],
+    ['an array in a record input', 'input r = {names: ["p", "q"], l: [{s: "u"}]}', 'r.names[0]'],
+    ['a record array in a record input', 'input r = {names: ["p", "q"], l: [{s: "u"}]}', 'r.l[0].s'],
+    ['a definition over a record input', 'input r = {names: ["p", "q"]}\nfirst = r.names[0]', 'first'],
+    ['a copy of an array in a record input', 'input r = {names: ["p", "q"]}\ncp = for s in r.names do s', 'cp[0]'],
     ['an array built on another', 'base = for p in [1, 2] do {label: if n > 1 then "High" else "Low", v: p}\nmore = for b in base do {label: b.label}', 'more[1].label'],
   ])('refuses a string read from %s that depends on an input', (_, calc, expression) => {
     const page = (body: string) => render(`${body}\n`, `\`\`\`calc\ninput n = 1 in 0..3\nrows = [{v: 1}, {v: 2}]\n${calc}\n\`\`\`\n\n`).messages.map(m => m[3]);
@@ -218,6 +222,17 @@ describe('constant strings in control labels, column headers and constant titles
     expect(texts(':::line[T]{rows=rows limit=2}\n::series[{{name}}]{value=row.v}\n::series[VTI]{value=row.v}\n:::')).toEqual([expect.stringContaining('appears twice')]);
     expect(texts(':::pie[P]\n::slice[{{empty}}]{value=1}\n:::')).toHaveLength(1);
     expect(texts(':::bars[{{empty}}]\n::bar[A]{value=1}\n:::')).toEqual([expect.stringContaining('nonempty')]);
+  });
+
+  it('gives a hidden chart the same checks as a shown one', () => {
+    const messages = (body: string) => render(`${body}\n`, '```calc\ninput n = 1 in 0..3\nname = "VTI"\n```\n\n').messages.map(m => m[3]);
+    const both = (chart: string) => [messages(chart), messages(`::::when[n > 2]\n${chart}\n::::`)];
+    const [shown, hidden] = both(':::bars[T]\n::bar[A]\n::segment[{{name}}]{value=1}\n::bar[B]\n::segment[VTI]{value=1}\n:::');
+    expect([shown, hidden]).toEqual([[], []]);
+    const page = render('::::when[n > 2]\n:::bars[T]\n::bar[A]\n::segment[{{name}}]{value=1}\n::bar[B]\n::segment[VTI]{value=1}\n:::\n::::\n', '```calc\ninput n = 1 in 0..3\nname = "VTI"\n```\n\n');
+    expect(page.doc.body.textContent).not.toContain('⚠');
+    const twice = both(':::bars[T]\n::bar[A]\n::segment[{{name}}]{value=1}\n::segment[VTI]{value=1}\n:::');
+    expect(twice[0]).toEqual([expect.stringContaining('appears twice')]);
   });
 
   it('leaves flowchart node labels numeric', () => {

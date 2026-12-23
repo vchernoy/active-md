@@ -2379,9 +2379,14 @@ export function remarkActive(options: ActiveOptions = {}) {
       return rendered;
     }
 
-    /** Whether an expression reads an input, directly, through a definition or through a computed array (only `deps` sees those). */
+    /**
+     * Whether an expression reads an input: directly, through a definition, through a computed array (only `deps`
+     * sees those) or as an array inside a record input. A computed array counts as a whole, so an element that
+     * happens to be constant in an array that reads an input is refused too.
+     */
     function readsInput(compiled: { deps: ReadonlySet<string>; sourceDeps: ReadonlySet<string> }): boolean {
-      return [...compiled.sourceDeps, ...compiled.deps].some(name => inputDependent.has(name));
+      const deps = [...compiled.sourceDeps, ...compiled.deps];
+      return deps.some(name => inputDependent.has(name)) || structuredInputsRead(program, deps).length > 0;
     }
 
     /**
@@ -2422,15 +2427,20 @@ export function remarkActive(options: ActiveOptions = {}) {
       const parts: (string | ElementContent)[] = [];
       // Whether the text can change. If not, it is what identifies the label, as for a label written out.
       let varies = false;
+      /** The text of a constant string in a hidden chart, whose span is empty. */
+      const hiddenText = new Map<ElementContent, string>();
       const live = (expression: string, spec: string | undefined, format: Format, compiled: ReturnType<typeof session.compileDisplay>, where: { position?: Root['position'] }): ElementContent => {
         const result: DisplayResult = shown ? textOutput.accept(compiled.evaluate(), undefined, copies) : { kind: 'value', value: 0 };
-        varies ||= !shown || result.kind !== 'string' || readsInput(compiled);
         if (result.kind === 'error' && shown) report({ message: `chart label: ${expression}: ${result.message}`, severity: 'error' }, at(where));
-        return {
+        const fixed = compiled.string && !readsInput(compiled) ? compiled.evaluate() : undefined;
+        varies ||= fixed?.kind !== 'string' || (shown && result.kind !== 'string');
+        const element: ElementContent = {
           type: 'element', tagName: 'span',
           properties: { className: ['active-value', ...(result.kind === 'error' ? ['active-error'] : []), ...(result.kind === 'error' && result.message === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : [])], ...(result.kind === 'string' ? { dir: 'auto' } : {}), dataActiveValue: expression, ...(spec ? { dataActiveFormat: spec } : {}) },
           children: [{ type: 'text', value: shown ? show(result, format) : '' }],
         };
+        if (!shown && fixed?.kind === 'string') hiddenText.set(element, fixed.value);
+        return element;
       };
       /** Text as written, with its {{…}} placeholders: constants filled in, the rest live. A string is a problem. */
       const scanText = (text: string): string | undefined => {
@@ -2500,9 +2510,11 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (prev?.type === 'text') prev.value += part;
         else content.push({ type: 'text', value: part });
       }
-      const text = content.map(c => (c.type === 'text' ? c.value : c.type === 'element' ? c.children.map(t => (t.type === 'text' ? t.value : '')).join('') : '')).join('');
+      const textOf = (c: ElementContent): string => (c.type === 'text' ? c.value : c.type === 'element' ? c.children.map(t => (t.type === 'text' ? t.value : '')).join('') : '');
+      const text = content.map(textOf).join('');
+      const fixedText = content.map(c => hiddenText.get(c) ?? textOf(c)).join('');
       // A constant that is empty text leaves no label, so it gets the message of a missing one.
-      return { text, name: source.trim(), key: varies ? key : text, content: varies || text.trim() ? content : [] };
+      return { text, name: source.trim(), key: varies ? key : fixedText, content: varies || fixedText.trim() ? content : [] };
     }
 
     /** A label's markup shown a second time (a line chart's data table): its strings are repeated text for the budget. */

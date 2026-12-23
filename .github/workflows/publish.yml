@@ -9,6 +9,9 @@ name: release
 #
 # Authentication: npm trusted publishing (OIDC). Each package lists this repository and
 # publish.yml as its trusted publisher on npmjs.com; no npm token secret is used.
+#
+# Not published here yet: @vchernoy/activemd (packages/cli). It is checked with the others, but the maintainer
+# publishes its first version by hand and links it first. Steps: docs/RELEASING.md.
 on:
   push:
     tags: ['v*']

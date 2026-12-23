@@ -214,6 +214,9 @@ describe('index checks', () => {
     // Not decided: a warning, for a condition, `??` or a loop that may have no elements.
     for (const d of ['if n >= 1 and n <= len(data) then data[n] else 0', 'if flag then xs[5] else 0', 'flag and xs[5] > 0', 'n ?? xs[5]', 'sum(for i in range(1, n) do xs[5])', 'fold s = 0 for i in range(1, n) do s + xs[5]'])
       expect(messages(`${doc}d = ${d}`).map(([severity, message]) => [severity, message!.includes('is always outside')]), d).toEqual([['warning', true]]);
+    // The left side is always there, or the filter never holds.
+    expect(messages(`${doc}d = min(n, 0) ?? xs[9]`).map(([severity]) => severity)).toEqual(['warning']);
+    expect(messages(`${doc}input one = 1 in 1..1\nd = sum(for y in xs if one > 1 then xs[one + 3])`)).toEqual([]);
     // Reached for every input: still an error.
     for (const d of ['xs[5]', 'sum(for i in [1, 2] do xs[5])', 'if 1 then xs[5] else 0', '{ i = 5; xs[i] }'])
       expect(messages(`${doc}d = ${d}`).map(([severity]) => severity), d).toEqual(['error']);
@@ -246,12 +249,14 @@ describe('index checks', () => {
       'large dependency sets': doc(sums, 's49 + s49 + z'),
       'many block locals': doc([], `{ ${list(100, i => `l${i} = z + ${i}`, '; ')}; if z > 100 then max(${list(100, i => `l${i}`)}) else z }`),
       'a long condition': doc(['input m = 1 in 0..5'], `(if z > 100 then max(${list(3000, () => 'm*2')}) else z) and 1`),
+      'many arguments': doc([], `max(z, ${list(9000, () => '1')})`),
+      'many parameters': doc([`fn g(${list(900, i => `p${i}`)}) p0`], `g(${list(900, () => 'z')})`),
       'records with many fields': doc([`r = { ${list(60, i => `f${i}: ${i}`)} }`, `rr = [${list(100, () => 'r')}]`], 'rr[z].f1'),
     };
     for (const [name, p] of Object.entries(docs)) {
       const start = performance.now();
       checkLengths(p);
-      // Each took 2 to 9 seconds when only the visits counted; the bound leaves room for a slow machine.
+      // Each took 2 to 12 seconds when only the visits counted; the bound leaves room for a slow machine.
       expect(performance.now() - start, name).toBeLessThan(1500);
     }
   }, 30_000);

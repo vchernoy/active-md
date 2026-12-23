@@ -54,8 +54,11 @@ export type World = {
  */
 class Env {
   constructor(private readonly own: ReadonlyMap<string, { at: number; value: Lazy }>, private readonly seen = Infinity, private readonly outer?: Env) {}
-  static of(names: Iterable<[string, Lazy]>, outer?: Env): Env {
-    return new Env(new Map([...names].map(([name, value]) => [name, { at: 0, value }])), Infinity, outer);
+  static of(names: readonly (readonly [string, Lazy])[], outer?: Env): Env {
+    copied += 4 * ENTRY * names.length;
+    const own = new Map<string, { at: number; value: Lazy }>();
+    for (const [name, value] of names) own.set(name, { at: 0, value });
+    return new Env(own, Infinity, outer);
   }
   get(name: string): Lazy | undefined {
     for (let env: Env | undefined = this; env; env = env.outer) {
@@ -142,6 +145,8 @@ const union = (a: Deps, b: Deps): Deps => {
   copied += a.size + b.size;
   return new Set([...a, ...b]);
 };
+/** How many dependencies are followed: all but PICKED, as in `disjoint`. */
+const followed = (deps: Deps): number => deps.size - Number(deps.has(PICKED));
 const disjoint = (a: Deps, b: Deps): boolean => { for (const x of a) if (x !== PICKED && b.has(x)) return false; return true; };
 const num = (lo: number, hi: number, o: Partial<Num> = {}): Num => ({ k: 'num', lo, hi, int: false, exact: false, deps: EMPTY, safe: false, ...o });
 const point = (v: number): Num => num(v, v, { int: Number.isInteger(v), exact: true, safe: Number.isFinite(v) });
@@ -202,7 +207,7 @@ function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps =
   if (a.k === 'num' && b.k === 'num') {
     const same = a.lo === b.lo && a.hi === b.hi && a.lo === a.hi;
     return num(Math.min(a.lo, b.lo), Math.max(a.hi, b.hi), {
-      int: a.int && b.int, exact: same ? a.exact && b.exact && !(deps.size - Number(deps.has(PICKED))) : exact && a.exact && b.exact,
+      int: a.int && b.int, exact: same ? a.exact && b.exact && !followed(deps) : exact && a.exact && b.exact,
       deps: union(union(a.deps, b.deps), deps), safe: a.safe && b.safe,
     });
   }
@@ -472,7 +477,7 @@ export class LengthAnalysis {
       case 'coalesce': {
         const left = this.av(e.left, deeper);
         // The right side runs only when the left is missing: what they both read guards its indexes.
-        this.av(e.right, { ...deeper, guards: union(cx.guards, this.tokens(e.left, left)) });
+        this.av(e.right, { ...deeper, guards: union(union(cx.guards, this.tokens(e.left, left)), eachOf(undefined)) });
         return left?.k === 'num' ? left : undefined;
       }
       case 'ref': {
@@ -693,7 +698,7 @@ export class LengthAnalysis {
     const xs = args as Num[];
     const deps = xs.reduce((d, x) => union(d, x.deps), EMPTY);
     const safe = xs.every(x => x.safe);
-    const independent = xs.every(x => x.exact) && xs.every((x, i) => xs.every((y, j) => i === j || disjoint(x.deps, y.deps)));
+    const independent = xs.every(x => x.exact) && xs.reduce((n, x) => n + followed(x.deps), 0) === followed(deps);
     if ((e.fn === 'min' || e.fn === 'max') && xs.length >= 2) {
       const pick = e.fn === 'min' ? Math.min : Math.max;
       return num(pick(...xs.map(x => x.lo)), pick(...xs.map(x => x.hi)), { int: xs.every(x => x.int), exact: independent, deps, safe });
@@ -755,7 +760,7 @@ export class LengthAnalysis {
     if (e.filter) {
       filter = this.av(e.filter, inner);
       const guards = union(inner.guards, this.tokens(e.filter, filter));
-      inner = this.narrow(e.filter, true, { ...inner, guards });
+      inner = isPoint(filter) && filter.lo === 0 ? null : this.narrow(e.filter, true, { ...inner, guards });
     }
     const body = inner ? this.av(e.body, inner) : undefined;
     if (!src) return undefined;

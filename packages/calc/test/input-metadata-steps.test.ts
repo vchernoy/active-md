@@ -3,7 +3,7 @@
  * Every input used to prepare all the definitions above it again, even with that budget used up (#673).
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LIMITS, pageStepsUsed, parse, withinPage, type InputValue, type Program } from '../src/index.js';
+import { createSession, DEFAULT_LIMITS, pageStepsUsed, parse, withinPage, type InputValue, type Program } from '../src/index.js';
 import { inputKey, sameInput } from '../src/record-input.js';
 
 const lines = (count: number, line: (i: number) => string) => Array.from({ length: count }, (_, i) => line(i)).join('\n');
@@ -84,6 +84,80 @@ input f = ["x"] in ["x", "y"]`, 2000);
     expect(errors(program)).toEqual([limit(1, 21)]);
     expect(program.inputs.map(i => i.name)).toEqual(['a', 'b']);
     expect([program.textInputs, program.recordInputs, program.arrayInputs].map(l => l?.length)).toEqual([1, 1, 2]);
+  });
+});
+
+describe('the input that uses the budget up (#673)', () => {
+  const heavy = '(' + Array.from({ length: 3 }, (_, i) => `sum(for i in range(1, ${900 + i}) do i)`).join(' + ') + ')';
+  it.each([
+    ['a range', `input a = 1 in 0..${heavy}`, 20], ['a default', `input a = ${heavy}`, 12], ['a list', `input a = 1 in [1, ${heavy}]`, 16],
+    ['a list in a constraint', `input a = {n: 1} in {n: [1, ${heavy}]}`, 25], ['a field', `input a = {n: ${heavy}, t: "x"}`, 16],
+    ['a text', `input a = text(${heavy}, "plain")`, 11],
+    ['a range that reads a definition', `input a = 1 in 0..k + ${heavy}`, 19], ['a list that reads one', `input a = 1 in [k, ${heavy}]`, 16],
+  ])('says so for %s', (_, input, column) => {
+    const message = 'the calculation took too many steps (limit 2000)';
+    expect(errors(analyse(`k = 1\n${input}\ninput b = 1 in 0..1 + 1`, 2000).program)).toEqual([{ message, line: 2, column }, { message, line: 3, column: 19 }]);
+  });
+});
+
+describe('constants with a high bound (#676)', () => {
+  it.each([
+    ['nested sums', 'y = 1 + sum(for i in range(1, 3) do sum(for j in range(1, 3) do j))', 'y', 19],
+    ['an element of a list of texts', 'names = for i in range(1, 3) do text(i, "plain")\nx = join("year ", names[1])', 'x', 'year 2'],
+    ['a fold in a loop', 'fn h(n) fold s = 0 for i in range(1, n) do s + i\ny = sum(for i in range(1, 3) do h(i)) + 1', 'y', 11],
+  ])('take the steps they really need: %s', (_, text, name, value) => {
+    const { program } = analyse(`${text}\ninput n = 1 in 0..1 + 1\ninput m = ${name} in ${typeof value === 'string' ? `[${name}, "z"]` : `0..${name}`}`);
+    expect(program.diagnostics).toEqual([]);
+    expect(program.inputs[0]?.range).toEqual({ min: 0, max: 2 });
+    expect(createSession(program).get(name)).toMatchObject({ value });
+    expect(createSession(program).get('m')).toMatchObject({ value });
+    // A few hundred steps for both the metadata and the definitions.
+    expect(analyse(`${text}\ninput n = 1 in 0..1 + 1`, 1000).program.diagnostics).toEqual([]);
+  });
+
+  it('still stop at the limit of steps taken', () => {
+    const { program, steps } = analyse(`${lines(300, i => `y${i} = sum(for i in range(1, 9000) do i % ${i + 2})`)}\ninput n = 1 in 0..1 + 1`);
+    expect(errors(program)).toEqual([{ message: 'the calculation took too many steps (limit 1000000)', line: 301, column: 19 }]);
+    // One pass for the metadata, one for the definitions, each with a limit of its own.
+    expect(steps).toBeLessThan(2.1e6);
+  });
+
+  it('leave later inputs their steps when a comparison of records now fits', () => {
+    const text = `${definitions(5)}
+input a = 1 in 0..d1 + 1
+fn eq(p, q) p == q
+big = eq(for i in range(1, 20) do {x: i}, for i in range(1, 20) do {x: i})
+input b = 1 in 0..d2 + 1`;
+    // The least steps this needs without the comparison; the comparison takes over 100 more.
+    const least = Array.from({ length: 400 }, (_, i) => i + 20).find(max => !analyse(text, max).program.diagnostics.length)!;
+    for (let max = least; max < least + 600; max += 3) expect(analyse(text, max).program.diagnostics).toEqual([]);
+  });
+});
+
+describe('arrays that fail (#673)', () => {
+  const chain = (length: number, body = 'a') => `x0 = range(1, 3)\n${lines(length, i => `x${i + 1} = for a in x${i} do ${body}`)}`;
+  const deep = 'the calculation is nested too deeply (limit 1000)';
+
+  it.each([['too deep', chain(700), 'x700', deep], ['a wrong value', chain(300, 'a + 1 / (a - a)'), 'x300', 'division by zero']])('are evaluated once for all the inputs that read them: %s', (_, arrays, name, message) => {
+    const { program, steps } = analyse(`${arrays}\n${lines(900, i => `input p${i} = 1 in ${i % 2 ? name : `0..${name}[0]`}`)}`);
+    expect(program.diagnostics.every(d => d.message === message)).toBe(true);
+    expect(program.inputs).toEqual([]);
+    // Each input used to take hundreds of steps to fail again.
+    expect(steps).toBeLessThan(40_000);
+  });
+
+  it('are tried again where they are read at a lower nesting', () => {
+    // 498 arrays fit under the limit of 1,000 on their own, but not inside other loops.
+    const wrapped = Array.from({ length: 8 }).reduce<string>(e => `(for a in ${e} do a)`, 'x498');
+    const { program } = analyse(`${chain(498)}\ninput a = 1 in ${wrapped}\ninput b = 1 in x498`);
+    expect(program.inputs.map(i => [i.name, i.domain])).toEqual([['b', [1, 2, 3]]]);
+    expect(errors(program).map(e => e.message)).toEqual([deep]);
+  });
+
+  it('are tried again once an array they read has a value', () => {
+    const { program } = analyse(`${chain(700)}\ninput a = 1 in x700\ninput b = 1 in x400\ninput c = 1 in x700`);
+    expect(errors(program)).toEqual([expect.objectContaining({ message: deep })]);
+    expect(program.inputs.map(i => i.name)).toEqual(['b', 'c']);
   });
 });
 

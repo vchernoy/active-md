@@ -968,8 +968,16 @@ largest example here takes about 28,000 steps. A host that evaluates many expres
 **Input metadata (#673).** Defaults, ranges and lists of allowed values must be constants. All of them in a document
 share one budget of `maxSteps`, apart from the pass over the definitions. A plain number, a plain string or a list of
 them takes no steps. For anything else the definitions above the input are prepared, each once for the document, not
-once per input. When the budget is used up, every later input that needs it reports `the calculation took too many
+once per input. An array that fails is evaluated once too, unless a later input could give another result (it reads
+the array at a lower nesting, or a part of a chain too long to evaluate at once has a value by then). When the budget
+is used up, the input that used it up and every later one that needs it report `the calculation took too many
 steps (limit 1000000)` at that default, bound or list, and nothing more is prepared.
+
+This budget is charged the steps really taken (#676). Elsewhere a folded constant is charged the most its source could
+take, 10,000 elements for each list of unknown length, so that folding never gets past a limit its source would reach;
+here that bound would refuse documents that do almost nothing. Comparisons of records with no static cost are tried within an
+allowance of their own, as large as the budget had left at the first one. So all the metadata of a document takes at
+most twice `maxSteps` steps.
 
 **Fixed in ActiveMD:** constants in `@vchernoy/remark-active`; hosts cannot change them.
 

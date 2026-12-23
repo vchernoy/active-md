@@ -630,7 +630,9 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         // budget only if it succeeds, so one that is too big can't use up the budget of later
         // definitions. Every trial, failed or not, also spends a separate allowance for the whole
         // pass, so all trials together do at most that much work (#341 review). The folded
-        // constant keeps the steps evaluation took (#336).
+        // constant keeps the steps evaluation took (#336). A trial for input metadata, where the budget
+        // is charged only the steps taken (#676), spends that allowance alone: one that now fits
+        // must not leave the inputs after it with less than when it was too big.
         let allowance = trialAllowance.get(budget);
         if (allowance === undefined) trialAllowance.set(budget, allowance = budget.remaining());
         const limit = Math.min(budget.remaining(), allowance);
@@ -640,7 +642,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
           const steps = limit - trial.remaining();
           trialAllowance.set(budget, allowance - steps);
           if (value !== undefined) {
-            budget.spend(steps);
+            if (!budget.metadata) budget.spend(steps);
             return literal(next, value, steps);
           }
         }

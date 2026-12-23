@@ -1924,7 +1924,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const names = new Map<string, NameInfo>();
   const broken = new Map<string, Diagnostic>();
   const definitions: Definition[] = [];
-  const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
+  const metadataBudget = Budget.metadata(limits.maxSteps, limits.maxDepth * 5);
   const metadataProgram = growingProgram(names, metadataBudget);
   const locals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
@@ -2095,7 +2095,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         const evaluated = !result.deps.size ? evaluateExpr(closed as Expr, () => undefined, metadataBudget) : undefined;
         if (evaluated?.kind === 'value' && metadataBudget.remaining() >= 0 && (result.expr.sourceDepth ?? 0) <= limits.maxDepth * 5) return evaluated.value;
         problems.push({ severity: 'error', span: evaluated?.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
-          message: evaluated?.kind === 'error' ? evaluated.message : notConstant(roles[index]!, result.deps, expr, names, prepared.definitions) });
+          message: evaluated?.kind === 'error' ? evaluated.message : metadataBudget.remaining() < 0 ? tooManySteps : notConstant(roles[index]!, result.deps, expr, names, prepared.definitions) });
         return undefined;
       };
       const resolveText = (expr: Expr): string | undefined => {
@@ -2158,6 +2158,11 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
           if (!prepared) return undefined;
           const bound = bindCalls(expr, functions, names);
           const result = simplifyExpression(prepared, bound, metadataBudget);
+          // Used up by this list: its names were left in place, so what it depends on isn't known.
+          if (metadataBudget.remaining() < 0) {
+            problems.push({ severity: 'error', span: expr.span, message: tooManySteps });
+            return undefined;
+          }
           const arrayInput = [...result.deps].find(d => arrayInputs.some(i => i.name === d));
           if (result.deps.size) {
             problems.push({ severity: 'error', span: expr.span, message: arrayInput !== undefined ? `the domain depends on input "${arrayInput}"; input metadata must be a constant` : notConstant('domain', result.deps, expr, names, prepared.definitions) });

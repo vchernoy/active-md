@@ -71,6 +71,7 @@ export function rehypeActiveWrap() {
       properties: {
         className: ['active-doc'],
         ...(selections?.length ? { dataActiveSelections: selections.join(' ') } : {}),
+        ...(file.data.active?.unfinished ? { dataActiveUnfinished: 'true' } : {}),
         ...(blocks.length ? { dataActiveCalc: JSON.stringify(blocks.map(b => withoutAssertions(b.id, b.text, assertions))), dataActiveCalcLines: JSON.stringify(blocks.map(b => b.line ?? 1)) } : {}),
       },
       children: tree.children as ElementContent[],

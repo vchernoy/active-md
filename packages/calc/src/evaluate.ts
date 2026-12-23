@@ -70,20 +70,20 @@ export class Budget {
    */
   overflowed(depth: number): EvalError { this.depth = depth; return this.tooDeep(); }
   private tooDeep(): EvalError { return new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); }
-  remaining(): number {
-    const own = this.max - this.used;
-    return this.page && !this.whole ? Math.min(own, this.page.max - this.page.used) : own;
-  }
+  /** Steps of its own that are left, whatever the page has left. */
+  own(): number { return this.max - this.used; }
+  remaining(): number { return this.page && !this.whole ? Math.min(this.own(), this.page.max - this.page.used) : this.own(); }
   /** Whether the page's steps are used up, so an error may be the page's rather than the expression's own. */
   pageSpent(): boolean { return !!this.page && this.page.used > this.page.max; }
   /** Nesting levels still available. */
   room(): number { return this.maxNesting - this.depth; }
-  step(count = 1): void {
+  /** `work`: the steps the page counts, when `count` is a bound and fewer are taken. */
+  step(count = 1, work = count): void {
     const { page } = this;
     if (page) {
       // Work this budget refuses isn't done, so it can't use up the page.
       const refused = this.used + count > this.max;
-      page.used += refused ? 1 : count;
+      page.used += refused ? 1 : work;
       if (page.used > page.max && !refused && !this.whole) throw new EvalError({ kind: 'error', message: `the page took too many steps (limit ${page.max})` });
     }
     this.spend(count);
@@ -210,7 +210,8 @@ const SKIPPED = Object.freeze({ items: [] as Value[] }) as unknown as Value;
 function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Value {
   budget.enter();
   try {
-    budget.step(expr.steps ?? 1);
+    // A folded constant costs its expression what the source could have taken, and the page only this step.
+    budget.step(expr.steps ?? 1, expr.steps === 0 ? 0 : 1);
     switch (expr.kind) {
       case 'str':
       case 'num': return expr.value;
@@ -451,16 +452,36 @@ function builtinCall(expr: Node<'call'>, lookup: Lookup, budget: Budget, frame: 
   return finite(r, expr);
 }
 
-function blockDefs(expr: Node<'block'>): Map<string, Expr> {
-  const defs = new Map<string, Expr>();
-  for (const d of expr.defs) if (!defs.has(d.name)) defs.set(d.name, d.expr);
-  return defs;
+/**
+ * A node's names and their expressions, listed once: entering a block, calling a function or making a record is one
+ * step, however many names it has (#661).
+ */
+const namesOf = new WeakMap<Expr, ReadonlyMap<string, Expr>>();
+function named(expr: Expr, list: () => Iterable<readonly [string, Expr]>): ReadonlyMap<string, Expr> {
+  let names = namesOf.get(expr);
+  if (!names) namesOf.set(expr, names = new Map(list()));
+  return names;
+}
+
+function blockDefs(expr: Node<'block'>): ReadonlyMap<string, Expr> {
+  return named(expr, function* () {
+    const seen = new Set<string>();
+    for (const d of expr.defs) if (!seen.has(d.name)) { seen.add(d.name); yield [d.name, d.expr]; }
+  });
 }
 
 function recordOf(expr: Node<'record'>, frame: Frame | undefined): RecordValue {
-  const fields = new Map<string, Cell>();
-  for (const f of expr.fields) fields.set(f.name, { expr: f.expr, frame });
-  return { cell: name => fields.get(name), names: () => [...fields.keys()] };
+  const fields = named(expr, () => expr.fields.map(f => [f.name, f.expr] as const));
+  const cells = new Map<string, Cell>();
+  return {
+    cell: name => {
+      const field = fields.get(name);
+      let cell = cells.get(name);
+      if (field && !cell) cells.set(name, cell = { expr: field, frame });
+      return cell;
+    },
+    names: () => [...fields.keys()],
+  };
 }
 
 function evalIndex(expr: Node<'index'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
@@ -540,7 +561,7 @@ const within = (span: Span | undefined, outer: Span): boolean =>
 function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: Lookup, budget: Budget, caller: Frame | undefined): Value {
   // parse() checks arity; a mismatch here is a bug in a hand-built tree, never silent.
   if (expr.args.length !== fn.params.length) throw new EvalError({ kind: 'error', message: `${fn.name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
-  const defs = new Map(fn.params.map((p, i) => [p, expr.args[i]!] as const));
+  const defs = named(expr, () => fn.params.map((p, i) => [p, expr.args[i]!] as const));
   try {
     return evalExpr(fn.body, lookup, budget, { defs, values: new Map(), call: { caller, fn, expr } });
   } catch (e) {
@@ -670,7 +691,7 @@ export function evaluateDisplay(expr: Expr, lookup: Lookup, budget = new Budget(
   const depth = budget.nesting();
   try {
     // A tight budget, a nesting limit the source might reach (#275), or a failed name: evaluate the original.
-    if (expr.source && (budget.remaining() < (expr.sourceCost ?? Infinity) || budget.room() < (expr.sourceDepth ?? 0) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
+    if (expr.source && (budget.own() < (expr.sourceCost ?? Infinity) || budget.room() < (expr.sourceDepth ?? 0) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
     const value = evalExpr(expr, lookup, budget);
     if (typeof value === 'string') return { kind: 'string', value };
     if (value === NONE) return { kind: 'none' };

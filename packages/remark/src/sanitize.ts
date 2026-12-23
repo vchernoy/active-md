@@ -3,7 +3,7 @@ import { defaultSchema } from 'rehype-sanitize';
 import type { Options as Schema } from 'rehype-sanitize';
 import { visit } from 'unist-util-visit';
 
-const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 'dataActiveWhenDisabled', 'dataActiveWhenError', 'dataActiveInput', 'dataActiveValue', 'dataActiveFormat', 'dataActiveTex', 'dataActiveDisplay', 'dataActiveCalc', 'dataActiveCalcLines', 'dataActiveSelections', 'dataActiveFor', 'dataActiveWidget', 'dataActiveError',
+const ACTIVE = ['dataActiveUnfinished', 'dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 'dataActiveWhenDisabled', 'dataActiveWhenError', 'dataActiveInput', 'dataActiveValue', 'dataActiveFormat', 'dataActiveTex', 'dataActiveDisplay', 'dataActiveCalc', 'dataActiveCalcLines', 'dataActiveSelections', 'dataActiveFor', 'dataActiveWidget', 'dataActiveError',
   'dataActiveApply', 'dataActiveRequire', 'dataActiveMessage', 'dataActiveDisabled', 'dataActiveDisabledDefault', 'dataActiveDisabledError',
   // Quiz controls (#48): identities only; answers stay in the manifest.
   // Pie charts (#143): chart kind, slice expressions and label options; the SVG is added after sanitizing.

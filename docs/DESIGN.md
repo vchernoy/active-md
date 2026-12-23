@@ -921,13 +921,16 @@ Status: proposal. The original v1–v3 lists, without the entries that the table
 | Evaluation nesting (block locals, calls), derived from `maxDepth` | 5 × `maxDepth` (1000 by default; `Budget` in `evaluate.ts`) |
 
 **The whole page (#661).** `maxPageSteps` adds up every expression, generated row and array read in one render, in
-`mount`'s first pass, or in one update after an input changes. Past it, each further expression shows
-`the page took too many steps (limit 10000000)` in its place, in document order when rendering; what came before keeps
-its value. The definitions count too, but keep their own `maxSteps`, so a name never fails because of the page. An
-update evaluates only what the change reaches, so on a page past the limit it may show values that a render replaces
-with the error, and `mount`'s first pass can stop at a slightly different value than the render. The largest example here takes about 28,000 steps. Quiz groups that `mount` would set up past the limit
-say `This quiz cannot be checked here.` A host that evaluates many expressions through a session wraps them in
-`withinPage(limits, run)`, with a synchronous `run`; without it only `maxSteps` applies to each.
+`mount`'s first pass, or in one update after an input changes. Past it, each further expression shows `the page took
+too many steps (limit 10000000)` in its place, in document order when rendering; what came before keeps its value.
+The definitions count too, but keep their own `maxSteps`, so a name never fails because of the page. An update
+evaluates what the change reaches first, then what an earlier pass had no steps for, so on a page past the limit it
+may show values that a render replaces with the error, and an error goes away once the page is cheap enough. A folded
+constant counts as one step for the page. The definitions evaluated by a `session.set` keep only their own limit.
+Quizzes are set up in a pass of their own; each group evaluates the definitions again, and a group past that limit
+says `This quiz cannot be checked here.` The largest example here takes about 28,000 steps. A host that evaluates
+many expressions through a session wraps them in `withinPage(limits, run)`, with a synchronous `run`; without it only
+`maxSteps` applies to each.
 
 **Fixed in ActiveMD:** constants in `@vchernoy/remark-active`; hosts cannot change them.
 
@@ -1075,6 +1078,7 @@ session.inputValues(): ReadonlyMap<string, number>      // numeric inputs only; 
 session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = string | number | InputArray | InputRecord (#86, #580, #596)
 session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined
 session.reset()                                         // every input back to its default
+session.batch(run): T                                   // the `set` calls in `run` as one change: one evaluation, one notification (#661)
 session.checkApply(expression, sourceName?, protectedNames?, guard?): string | undefined   // check an action's shape (#563)
 session.apply(expression, edit?, validate?, guard?): string | undefined   // run an action atomically (#563)
 session.lengthOf(name): LengthRange | undefined         // the length analysis's bounds for an array name

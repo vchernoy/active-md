@@ -92,4 +92,122 @@ describe('withinPage (#661)', () => {
     expect(spent({ ...DEFAULT_LIMITS, maxSteps: 50 })).toBe('the page took too many steps (limit 10000000)');
     expect(spent({ ...DEFAULT_LIMITS, maxSteps: 10_000_000 })).toBeUndefined();
   }, 30_000);
+
+  /** How many times `text` can be evaluated in one page, up to 1,000. */
+  const times = (s: ReturnType<typeof session>, text: string, own: Limits) => withinPage(own, () => {
+    const c = s.compile(text);
+    for (let i = 0; i < 1000; i++) if (c.evaluate().kind === 'error') return i;
+    return 1000;
+  });
+
+  it('counts the work done, not what a folded constant could have cost', () => {
+    // `1 + …` folds; its bound is over 10,000 steps, which still count for the expression's own limit, not for the page's.
+    const own = { ...DEFAULT_LIMITS, maxPageSteps: 8000 };
+    const s = session('input q = 1', own);
+    expect(times(s, 'q + sum(for m in range(1, 12) do m * 2 + 1)', own)).toBe(1000);
+  });
+
+  it('counts a refused step as one: an expression that fails at once leaves the page its steps', () => {
+    const s = session(text);
+    s.set('n', 5000);
+    const refused = s.compile('sum(range(1, n))');
+    withinPage(limits, () => {
+      for (let i = 0; i < 500; i++) expect(refused.evaluate()).toMatchObject({ kind: 'error', message: 'the calculation took too many steps (limit 2000)' });
+      expect(s.compile('free + 1').evaluate()).toEqual({ kind: 'value', value: 2 });
+    });
+  });
+
+  it('a page out of steps does not change what a document folds to', () => {
+    const s = session(text);
+    const c = heavy(s, 0);
+    const kept = withinPage(limits, () => {
+      for (let i = 0; i < 20; i++) c.evaluate();
+      return createSession(parse([{ id: 'b', text: 'a = 3 * 4\ninput x = 1 in 1..a' }], limits), limits);
+    });
+    expect(kept.program.diagnostics).toEqual([]);
+    expect(kept.compile('a').constant).toBe(12);
+  });
+
+  it('says that an assertion was not checked because of the page', () => {
+    const source = Array.from({ length: 12 }, () => 'assert sum(for i in range(1, 20) do for_(i)) > 0').join('\n');
+    const program = withinPage(limits, () => {
+      const s = session(text);
+      const c = heavy(s, 0);
+      for (let i = 0; i < 20; i++) c.evaluate();
+      return parse([{ id: 'b', text: `fn for_(i) sum(range(1, i))\n${source}` }], limits);
+    });
+    expect(program.diagnostics[0]).toMatchObject({ severity: 'warning', message: 'the assertion could not be checked within calc limits (of the whole page)' });
+  });
+
+  it('keeps an array of its own error when an input changes in a page out of steps', () => {
+    const s = createSession(parse([{ id: 'b', text: 'input n = 200 in 0..5000\nxs = range(1, 3)\nbad = for i in [0, n] do xs[i]' }], limits), limits);
+    const c = heavy(s, 0);
+    const own = s.get('bad');
+    expect(own).toMatchObject({ kind: 'error' });
+    let changed: ReadonlySet<string> = new Set();
+    s.subscribe(names => { changed = names; });
+    withinPage(limits, () => {
+      for (let i = 0; i < 20; i++) c.evaluate();
+      s.set('n', 199);
+      expect([...changed]).toEqual(['n', 'bad']);
+      expect(s.get('bad')).toMatchObject({ message: expect.stringContaining('index 199') });
+    });
+  });
+
+  it('entering a function or a block with many names costs no more than its steps', () => {
+    const names = Array.from({ length: 900 }, (_, i) => `p${i}`);
+    const s = createSession(parse([{ id: 'b', text: `input q = 1\nfn g(${names.join(', ')}) p0\nfn f(x) g(${names.map(() => 'x').join(', ')})\nfn b(x) { ${names.map((n, i) => `${n} = x + ${i}`).join('; ')}; p0 }` }]));
+    const start = performance.now();
+    expect(s.compile('sum(for i in range(1, 9000) do f(i + q) + b(i + q))').evaluate()).toEqual({ kind: 'value', value: 81_027_000 });
+    // 18,000 calls took seconds when each listed its 900 names again.
+    expect(performance.now() - start).toBeLessThan(1500);
+  }, 30_000);
+});
+
+describe('session.batch', () => {
+  const make = () => {
+    const s = session('input a = 1 in 0..9\ninput b = 2 in 0..9\ninput xs = [1, 2]\nc = a + b\nys = for x in xs do x * a');
+    const heard: string[][] = [];
+    s.subscribe(changed => heard.push([...changed].sort()));
+    return { s, heard };
+  };
+
+  it('evaluates and notifies once for several inputs', () => {
+    const { s, heard } = make();
+    expect(s.batch(() => {
+      expect(s.set('a', 3)).toBeUndefined();
+      expect(s.set('b', 4)).toBeUndefined();
+      expect(s.set('xs', [5])).toBeUndefined();
+      expect(s.inputValues().get('a')).toBe(3);
+      expect(heard).toEqual([]);
+      return 'done';
+    })).toBe('done');
+    expect(heard).toEqual([['a', 'b', 'c', 'xs', 'ys']]);
+    expect(s.get('c')).toEqual({ kind: 'value', value: 7 });
+    expect(s.get('ys')).toMatchObject({ items: [15] });
+  });
+
+  it('checks each value at once, and an action inside sees the ones before it', () => {
+    const { s, heard } = make();
+    s.batch(() => {
+      expect(s.set('a', 10)).toBe('enter a number from 0 to 9');
+      s.set('a', 3);
+      expect(s.apply('{b: c + 1}')).toBeUndefined();
+      s.batch(() => s.set('a', 4));
+    });
+    expect(s.inputValues()).toEqual(new Map([['a', 4], ['b', 6]]));
+    expect(s.get('c')).toEqual({ kind: 'value', value: 10 });
+    expect(heard.at(-1)).toEqual(['a', 'b', 'c', 'ys']);
+  });
+
+  it('keeps what was set when the function throws, and says nothing when nothing changed', () => {
+    const { s, heard } = make();
+    s.batch(() => s.set('a', 1));
+    expect(heard).toEqual([]);
+    expect(() => s.batch(() => { s.set('a', 5); throw new Error('host'); })).toThrow('host');
+    expect(s.get('c')).toEqual({ kind: 'value', value: 7 });
+    expect(heard).toHaveLength(1);
+    s.set('a', 6);
+    expect(heard).toHaveLength(2);
+  });
 });

@@ -5,7 +5,7 @@ import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBo
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import { EMPTY_QUIZ_STATE, type QuizState } from './quiz-state.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
-import { withinPage, canonicalStructuredInput, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type ScalarResult, type Session } from '@vchernoy/calc';
+import { withinPage, pageStepsSpent, canonicalStructuredInput, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type ScalarResult, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, MISSING_TEXT, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTextHidden, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
@@ -200,11 +200,16 @@ function blockLines(doc: HTMLElement): unknown[] {
  * contains it. Controls update the session; only views and formulas whose inputs changed are redrawn.
  */
 export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
-  // The first pass over the page shares a step limit (#661), and so does each update after it.
-  return withinPage(options.limits, () => mountPage(root, options));
+  // The first pass over the page shares a step limit (#661), and so does each update after it. Values the browser
+  // restored are updates too, one per input, and quizzes have a pass of their own, so a page with too much to
+  // calculate can still start and restore them.
+  const { mounted, settleRestored, addQuizzes } = withinPage(options.limits, () => mountPage(root, options));
+  withinPage(options.limits, settleRestored);
+  withinPage(options.limits, addQuizzes);
+  return mounted;
 }
 
-function mountPage(root: HTMLElement, options: MountOptions): Mounted {
+function mountPage(root: HTMLElement, options: MountOptions): { mounted: Mounted; settleRestored: () => void; addQuizzes: () => void } {
   const doc = root.matches('.active-doc') ? root : root.querySelector<HTMLElement>('.active-doc');
   if (!doc) throw new Error('active-md: no .active-doc element to mount');
   const blocks = readBlocks(doc);
@@ -308,29 +313,31 @@ function mountPage(root: HTMLElement, options: MountOptions): Mounted {
   const initialAccepted = new Set<string>();
   const initialChanges = new Set<string>();
   const stopInitialCollection = session.subscribe(changed => { for (const name of changed) initialChanges.add(name); });
-  for (const { name } of program.inputs) {
-    // A mounted group's seed lives only in its snapshot; the document keeps the authored default.
-    if (plan?.seeds.has(name)) continue;
-    const value = options.initialInputs?.get(name);
-    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    if ((controls.get(name) ?? []).some(input => outsideControl(input, value))) continue;
-    if (!session.set(name, value)) initialAccepted.add(name);
-  }
-  for (const { name } of program.textInputs ?? []) {
-    const value = options.initialInputs?.get(name);
-    if (typeof value === 'string' && !session.set(name, value)) initialAccepted.add(name);
-  }
-  // Validate all structured overrides against their final shared member budget. Apply
-  // shrinking values first, including arrays nested inside records, to avoid transient overflow.
-  if (options.initialInputs && (program.arrayInputs?.length || program.recordInputs?.length)) {
-    const accepted = canonicalStructuredInputs(program, options.initialInputs, (name, value) =>
-      !(arrayControls.get(name) ?? []).some(group => outsideOptions(group, value, textArrays.has(name))));
-    const defaults = session.allInputValues();
-    const order = [...accepted].map(([name, value]) => ({
-      name, value, delta: inputMembers(value) - inputMembers(defaults.get(name)!),
-    })).sort((a, b) => a.delta - b.delta);
-    for (const { name, value } of order) if (!session.set(name, value)) initialAccepted.add(name);
-  }
+  session.batch(() => {
+    for (const { name } of program.inputs) {
+      // A mounted group's seed lives only in its snapshot; the document keeps the authored default.
+      if (plan?.seeds.has(name)) continue;
+      const value = options.initialInputs?.get(name);
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      if ((controls.get(name) ?? []).some(input => outsideControl(input, value))) continue;
+      if (!session.set(name, value)) initialAccepted.add(name);
+    }
+    for (const { name } of program.textInputs ?? []) {
+      const value = options.initialInputs?.get(name);
+      if (typeof value === 'string' && !session.set(name, value)) initialAccepted.add(name);
+    }
+    // Validate all structured overrides against their final shared member budget. Apply
+    // shrinking values first, including arrays nested inside records, to avoid transient overflow.
+    if (options.initialInputs && (program.arrayInputs?.length || program.recordInputs?.length)) {
+      const accepted = canonicalStructuredInputs(program, options.initialInputs, (name, value) =>
+        !(arrayControls.get(name) ?? []).some(group => outsideOptions(group, value, textArrays.has(name))));
+      const defaults = session.allInputValues();
+      const order = [...accepted].map(([name, value]) => ({
+        name, value, delta: inputMembers(value) - inputMembers(defaults.get(name)!),
+      })).sort((a, b) => a.delta - b.delta);
+      for (const { name, value } of order) if (!session.set(name, value)) initialAccepted.add(name);
+    }
+  });
   stopInitialCollection();
   const initialValues = session.allInputValues();
   const cleanups: (() => void)[] = [];
@@ -347,6 +354,7 @@ function mountPage(root: HTMLElement, options: MountOptions): Mounted {
   const ctx: ScopeContext = {
     textOutput,
     textRetries: new Set(),
+    unfinished: doc.dataset.activeUnfinished !== undefined,
     locale: options.locale,
     math: (el, source, display) => {
       pending = pending.then(async () => {
@@ -671,20 +679,24 @@ function mountPage(root: HTMLElement, options: MountOptions): Mounted {
     if (!initialAccepted.has(name) && !adopted.has(name) && Number.isNaN(controlValue(input, textNames.has(name)))) apply();
   }
 
-  const quizzes = plan ? mountQuizzes(plan, {
-    program, calc: blocks.map(block => block.text), session, limits: options.limits, source: options.quizSeedSource, onAttempt: options.onQuizAttempt, onState: options.onQuizState,
-    scope: (roots, groupSession) => {
-      const scope = buildScope(roots, groupSession, ctx, () => true);
-      groupScopes.push(scope);
-      scope.refresh(NOTHING, true);
-      cleanups.push(groupSession.subscribe(changed => withinPage(options.limits, () => scope.refresh(changed))));
-      return scope.deps;
-    },
-  }, options.quizState) : undefined;
-  if (quizzes) cleanups.push(quizzes.destroy);
+  let quizzes: ReturnType<typeof mountQuizzes> | undefined;
+  const addQuizzes = (): void => {
+    if (!plan) return;
+    quizzes = mountQuizzes(plan, {
+      program, calc: blocks.map(block => block.text), session, limits: options.limits, source: options.quizSeedSource, onAttempt: options.onQuizAttempt, onState: options.onQuizState,
+      scope: (roots, groupSession) => {
+        const scope = buildScope(roots, groupSession, ctx, () => true);
+        groupScopes.push(scope);
+        scope.refresh(NOTHING, true);
+        cleanups.push(groupSession.subscribe(changed => withinPage(options.limits, () => scope.refresh(changed))));
+        return scope.deps;
+      },
+    }, options.quizState);
+    cleanups.push(quizzes.destroy);
+  };
   cleanups.push(watchScrollers(doc));
 
-  return {
+  const mounted: Mounted = {
     session,
     program,
     settled: () => pending,
@@ -705,6 +717,7 @@ function mountPage(root: HTMLElement, options: MountOptions): Mounted {
       for (const c of cleanups.splice(0)) c();
     },
   };
+  return { mounted, settleRestored: () => { if (adopted.size || adoptedGroups.size) refresh(NOTHING); }, addQuizzes };
 }
 
 /**
@@ -987,6 +1000,8 @@ function drawFlow(fig: HTMLElement, grid: HTMLElement): void {
 type ScopeContext = {
   textOutput: StringOutput;
   textRetries: Set<View>;
+  /** The page's step limit (#661) stopped the render before its end. */
+  unfinished: boolean;
   locale: string | undefined;
   /** Render math for `el` (asynchronously, through the mount's KaTeX queue). */
   math(el: HTMLElement, source: string, display: boolean): void;
@@ -1487,13 +1502,19 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     wasVisible.set(v.el, !v.el.closest('[data-active-when][hidden]'));
     if (blocked(v.el)) ctx.textRetries.add(v);
   }
+  // Views the page's step limit (#661) may have stopped: another pass tries them again after its own, since a change
+  // elsewhere can leave steps for them. A render that ran out doesn't say where, so then it is all of them.
+  const unfinished = new Set<View>(ctx.unfinished ? views : []);
   const update = (v: View): void => {
     v.update();
+    if (pageStepsSpent()) unfinished.add(v);
+    else unfinished.delete(v);
     if (blocked(v.el)) ctx.textRetries.add(v);
     else ctx.textRetries.delete(v);
   };
-  // Always initialize a control's live disabled state on first visibility, including at mount.
-  views.push(...controlViews);
+  // Always initialize a control's live disabled state on first visibility, including at mount. Controls go first: one
+  // that ran out of the page's steps would stay disabled.
+  views.unshift(...controlViews);
   const refresh = (changed: ReadonlySet<string>, initial = false): void => {
     for (const { el, compiled } of conditions) {
       const parent = el.parentElement?.closest('[data-active-when]');
@@ -1519,6 +1540,16 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       wasVisible.set(v.el, visible);
     }
     for (const v of pending) update(v);
+    if (!initial) {
+      const refreshed = new Set(pending);
+      for (const v of [...unfinished]) {
+        if (pageStepsSpent()) break;
+        if (refreshed.has(v) || v.el.closest('[data-active-when][hidden]')) continue;
+        ctx.textOutput.release(v.el);
+        update(v);
+        for (const reader of v.readers ?? []) update(reader);
+      }
+    }
     // One pass only, across the document and its quiz scopes. Retry previously blocked
     // views when an unrelated edit frees space, without rerunning successful bindings.
     if (ctx.textOutput.retainedBytes < before && ctx.textRetries.size) {

@@ -59,13 +59,88 @@ it('many updates in a row each have the whole limit', () => {
   expect(values()).not.toContain(FULL);
 });
 
-it('a quiz on a page past the limit says that it cannot be checked, and one under it works', () => {
-  const past = setup(calc(3) + many + quiz, new Map([['n', 200]]));
-  expect(past.root.querySelector('.active-quiz-status')!.textContent).toBe('This quiz cannot be checked here.');
-  const under = setup(calc(3) + many + quiz);
-  const button = under.root.querySelector<HTMLButtonElement>('[data-active-quiz-group] button')!;
+it('a value that ran out of steps is tried again when a change elsewhere makes the page cheaper (#661 review)', () => {
+  // The last value doesn't read `n`, so the change alone doesn't reach it.
+  const page = many + ':value[light * 2]\n';
+  // Stopped in the render, and stopped in the browser.
+  for (const { live, values } of [setup(calc() + page), setup(calc(3) + page, new Map([['n', 200], ['free', 4]]))]) {
+    expect(values().at(-1)).toBe(FULL);
+    live.session.set('n', 3);
+    expect(values()).not.toContain(FULL);
+    expect(values().at(-1)).toBe(String((live.session.inputValues().get('free')! + 1) * 2));
+  }
+});
+
+it('a control stays usable on a page past the limit', () => {
+  const page = ':edit{input=n disabled="free == 0"}\n\n' + many + ':value[light]\n';
+  const { root, live } = setup(calc(3).replace(':edit{input=n}\n', '') + page, new Map([['n', 200]]));
+  const control = root.querySelector<HTMLInputElement>('input[data-active-input="n"]')!;
+  expect(root.textContent).toContain(FULL);
+  expect(control.disabled).toBe(false);
+  live.session.set('free', 0);
+  expect(control.disabled).toBe(true);
+});
+
+it('initial inputs are one change, not one evaluation of the document each', () => {
+  // The definitions take most of `maxSteps`; twelve passes over them would be past the page's limit.
+  const inputs = Array.from({ length: 12 }, (_, i) => `input a${i} = 1 in 0..9`).join('\n');
+  const sum = Array.from({ length: 12 }, (_, i) => `a${i}`).join(' + ');
+  const md = '```calc\n' + inputs + `\nb = sum(for i in range(1, 100) do i * (${sum}))\n` + '```\n\n:value[b]\n\n:value[b + 1]\n';
+  const own = { ...DEFAULT_LIMITS, maxSteps: 10_000, maxPageSteps: 20_000 };
+  const root = document.createElement('div');
+  root.innerHTML = renderActive(md, { limits: own }).html;
+  mount(root, { limits: own, initialInputs: new Map(Array.from({ length: 12 }, (_, i) => [`a${i}`, 2])) });
+  expect([...root.querySelectorAll('output')].map(o => o.textContent)).toEqual(['121,200', '121,201']);
+});
+
+it('a quiz on a page past the limit starts, and its saved attempt comes back', () => {
+  const { root, live } = setup(calc(3) + many + quiz, new Map([['n', 200]]));
+  expect(root.textContent).toContain(FULL);
+  const find = () => ({
+    button: root.querySelector<HTMLButtonElement>('[data-active-quiz-group] button')!,
+    status: root.querySelector('.active-quiz-status')!,
+    answer: root.querySelector<HTMLInputElement>('input[data-active-answer]')!,
+  });
+  find().button.click();
+  find().answer.value = '2';
+  find().button.click();
+  expect(find().status.textContent).toBe('Score: 1 of 1');
+  const quizState = live.quizState();
+  live.destroy();
+  const rendered = renderActive(calc(3) + many + quiz, { limits, quizManifest: true });
+  root.innerHTML = rendered.html;
+  mount(root, { limits, quiz: rendered.quiz, quizState, initialInputs: new Map([['n', 200]]) });
+  expect(find().status.textContent).toBe('Score: 1 of 1');
+});
+
+it('quiz groups past the limit of their own pass say that they cannot be checked', () => {
+  // Every group evaluates the definitions again.
+  const heavy = '```calc\ninput n = 200 in 0..5000\nlight = sum(range(1, n)) + sum(range(1, n)) + sum(range(1, n))\n```\n\n';
+  const { root } = setup(heavy + quiz.repeat(20));
+  const status = [...root.querySelectorAll('.active-quiz-status')].map(el => el.textContent);
+  expect(status).toHaveLength(20);
+  expect(status[0]).toBe('');
+  expect(status.at(-1)).toBe('This quiz cannot be checked here.');
+});
+
+it('values the browser restored are updates of their own', () => {
+  // Each restored input redraws every value, which takes more than half of the page's steps.
+  const inputs = Array.from({ length: 6 }, (_, i) => `input a${i} = 1 in 0..9`).join('\n');
+  const sum = Array.from({ length: 6 }, (_, i) => `a${i}`).join(' + ');
+  const md = '```calc\n' + inputs + '\n```\n\n' + Array.from({ length: 6 }, (_, i) => `:edit{input=a${i}}\n\n`).join('') +
+    Array.from({ length: 4 }, (_, i) => `:value[sum(for i in range(1, 30) do i * (${sum})) + ${i}]\n\n`).join('');
+  const root = document.createElement('div');
+  root.innerHTML = renderActive(md, { limits }).html;
+  for (const input of root.querySelectorAll('input')) input.value = '2';
+  mount(root, { limits });
+  expect([...root.querySelectorAll('output')].map(o => o.textContent)).toEqual(['5,580', '5,581', '5,582', '5,583']);
+});
+
+it('checking a quiz has a limit of its own', () => {
+  const answers = Array.from({ length: 12 }, (_, i) => `:::question{type=number}\nQ${i}?\n\n:answer[sum(range(1, n)) + sum(range(1, n)) + sum(range(1, n)) + ${i}]\n:::\n\n`).join('');
+  const { root } = setup(calc() + answers + '::quiz-submit[Check]\n');
+  const button = root.querySelector<HTMLButtonElement>('[data-active-quiz-group] button')!;
   button.click();
-  under.root.querySelector<HTMLInputElement>('input[data-active-answer]')!.value = '2';
   button.click();
-  expect(under.root.querySelector('.active-quiz-status')!.textContent).toBe('Score: 1 of 1');
+  expect(root.querySelector('.active-quiz-status')!.textContent).toBe('This quiz could not be checked.');
 });

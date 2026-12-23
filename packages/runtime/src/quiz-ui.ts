@@ -292,10 +292,9 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
     };
     /** Put a snapshot into the group's session; on failure the session goes back to defaults. */
     const apply = (next: Snapshot): boolean => {
-      for (const [name, value] of next) {
-        if (groupSession.set(name, value) !== undefined) { groupSession.reset(); return false; }
-      }
-      return true;
+      const applied = groupSession.batch(() => [...next].every(([name, value]) => groupSession.set(name, value) === undefined));
+      if (!applied) groupSession.reset();
+      return applied;
     };
     /**
      * A seeded group shows each choice question's options in an order derived from the snapshot's seed

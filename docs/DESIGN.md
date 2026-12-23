@@ -2309,6 +2309,15 @@ Choosing the example already shown resets it to the authored text (after confirm
 reader values, answers or URL. When clipboard access fails, a dialog selects the same prompt
 for manual copying. No request is sent to a model or to the reference site.
 
+**Share with your AI** (#639, View only) copies what the reader sees as plain text for an AI chat: the title; every
+input with its exact value, its label and, if it changed, its default; every visible `:value`, live `{{…}}` in a
+formula, meter and grid; one line per different `:::when` condition; and the rows of generated tables, charts and
+flowcharts, at most 20 each, then a count. It reads the mounted page, so numbers are formatted as shown. Outputs inside
+a hidden `:::when` are left out, and a condition nested in one reads as not checked. A constant-false `:::when` isn't on
+the page, so it has no line. Formulas and names that never appear on the page stay out, except inputs without a control
+and the condition text. Quiz questions and answers are left out, with a line that says so. The text is copied locally;
+without clipboard access a dialog selects it.
+
 The playground shows a horizontal-scroll hint when display math exceeds its viewport.
 Overflowing formulas get keyboard focus and an associated description; narrow formulas
 do not add tab stops. Resize, live rendering and font loading refresh the cue, and

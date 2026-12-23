@@ -37,6 +37,7 @@
     </div>
     <div class="actions">
       <button type="button" id="reset-values" hidden>Reset values</button>
+      <button type="button" id="share-ai" hidden title="Copy your inputs and the results you see now as text to paste into an AI chat. Nothing is sent.">Share with your AI</button>
       <button type="button" id="copy-ai" title="Copy a writing prompt without your document or answers">Copy AI instructions</button>
       <button type="button" id="share" aria-describedby="reader-state-help" title="Copy a link to this document">Share link</button>
       <label class="share-values" title="Add the values you see now to the link. Off by default: your numbers stay out of links unless you tick this."><input type="checkbox" id="share-values" autocomplete="off"> Include my values</label>
@@ -48,11 +49,17 @@
     </div>
   </header>
   <p id="status" class="status" role="status" aria-live="polite"></p>
-  <dialog id="ai-fallback" aria-labelledby="ai-title">
+  <dialog id="ai-fallback" class="copy-fallback" aria-labelledby="ai-title">
     <h2 id="ai-title">Copy AI instructions</h2>
     <label for="ai-prompt">Automatic copying is unavailable. Copy this prompt and add your topic.</label>
     <textarea id="ai-prompt" rows="7" spellcheck="false" readonly></textarea>
     <button type="button" id="ai-close">Close</button>
+  </dialog>
+  <dialog id="share-ai-fallback" class="copy-fallback" aria-labelledby="share-ai-title">
+    <h2 id="share-ai-title">Share with your AI</h2>
+    <label for="share-ai-text">Automatic copying is unavailable. Copy this text and paste it into your AI chat.</label>
+    <textarea id="share-ai-text" rows="12" spellcheck="false" readonly></textarea>
+    <button type="button" id="share-ai-close">Close</button>
   </dialog>
   <main>
     <section id="edit-pane" class="pane">

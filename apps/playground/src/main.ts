@@ -5,9 +5,11 @@ import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { setupAIInstructions } from './ai-instructions';
+import { copyOrShow } from './clipboard';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
 import { showHome } from './home';
+import { readerText } from './reader-text';
 import { decodeShare, DocumentTooLarge, encodeDocument, MAX_DOCUMENT_BYTES, QuizTooLarge, shareLink, ValuesTooLarge } from './share';
 import '@vchernoy/active-runtime/style.css';
 import '@vchernoy/active-runtime/styles.css';
@@ -217,6 +219,7 @@ function setMode(next: 'edit' | 'view', focus = true): void {
   viewPane.hidden = next !== 'view';
   document.body.dataset.mode = next;
   $('reset-values').hidden = next !== 'view';
+  $('share-ai').hidden = next !== 'view';
   if (next === 'view') {
     showView();
   } else {
@@ -326,9 +329,12 @@ $('reset-values').addEventListener('click', () => {
   say('Reader values reset to authored defaults.');
 });
 
+type Seeded = { groups: readonly { seed?: string }[] } | undefined;
+const seedNames = (quiz: Seeded) => new Set(quiz?.groups.flatMap(group => group.seed ?? []) ?? []);
+
 /** Every visit draws its own quiz variant. Keep the reader snapshot separate. */
-function withoutSeeds(values: ReadonlyMap<string, InputValue>, quiz: { groups: readonly { seed?: string }[] } | undefined) {
-  const seeds = new Set(quiz?.groups.flatMap(group => group.seed ?? []) ?? []);
+function withoutSeeds(values: ReadonlyMap<string, InputValue>, quiz: Seeded) {
+  const seeds = seedNames(quiz);
   return new Map([...values].filter(([name]) => !seeds.has(name)));
 }
 
@@ -347,6 +353,18 @@ function currentInputs(): ReadonlyMap<string, InputValue> {
   try { return withoutSeeds(preview.session.allInputValues(), quiz); }
   finally { preview.destroy(); }
 }
+
+// Share with your AI (#639): offered in View only, since it describes the page the reader sees. The text is ready before
+// the first await, so Safari still counts the click as permission to use the clipboard.
+const shareAIFallback = $<HTMLDialogElement>('share-ai-fallback');
+$('share-ai-close').addEventListener('click', () => shareAIFallback.close());
+$('share-ai').addEventListener('click', () => {
+  if (!live) return;
+  const { quiz } = renderActive(source.value, { locale, output, quizManifest: true });
+  const text = readerText(doc, live, { locale, hidden: seedNames(quiz) });
+  if (text === undefined) say('This document has no inputs or live values to copy.');
+  else void copyOrShow(text, shareAIFallback, () => say('Copied. Paste it into your AI chat.'));
+});
 
 /** Quiz progress to share: the live page's, else the one kept for the next View; none while every quiz is Not started. */
 function currentQuiz(): unknown {

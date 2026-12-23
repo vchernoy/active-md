@@ -3,6 +3,7 @@ import { URL as NodeURL } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { Blob as NodeBlob } from 'node:buffer';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { loan, loanText } from './loan-fixture';
 
 beforeEach(() => {
   vi.resetModules();
@@ -319,4 +320,24 @@ it('restores repeated lots with nested arrays and skips only values outside decl
   expect(document.getElementById('status')!.textContent).toContain('matrix');
   document.getElementById('reset-values')!.click();
   expect(outputs()).toEqual(['0', '0', '0']);
+});
+
+it('Share with your AI copies the page the reader sees, in View only, and never the link or the source (#639)', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { language: 'en-US', clipboard: { writeText } });
+  localStorage.setItem('active-md.playground.source.v1', loan);
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  const button = document.getElementById('share-ai')!;
+  expect(button.hidden).toBe(true);
+  document.getElementById('mode-view')!.click();
+  expect(button.hidden).toBe(false);
+  const years = document.querySelector<HTMLInputElement>('[data-active-input="years"]')!;
+  years.value = '20'; years.dispatchEvent(new Event('input'));
+  button.click();
+  expect(writeText.mock.calls).toEqual([[loanText]]);
+  await vi.waitFor(() => expect(document.getElementById('status')!.textContent).toBe('Copied. Paste it into your AI chat.'));
+  expect(location.hash).toBe('');
+  document.getElementById('mode-edit')!.click();
+  expect(button.hidden).toBe(true);
 });

@@ -191,6 +191,24 @@ input d = {t: "1", u: ""} in [{t: "1", u: ""}, {t: "", u: "1"}, {t: "1,", u: ""}
   });
 });
 
+describe('a function with a long body (#677)', () => {
+  // 60 parameters, a body of 3,000 terms, and calls that pass every argument.
+  const params = Array.from({ length: 60 }, (_, i) => `p${i}`);
+  const body = (term: (p: string) => string) => Array.from({ length: 50 }, () => `(${params.map(term).join('+')})`).join(' + ');
+  const calls = (arg: string, others: string) => lines(100, i => `q${i} = f(${params.map((_, j) => (j ? others : arg.replace('#', `${i}`))).join()})`);
+  it.each([
+    ['numbers', `fn f(${params}) ${body(p => p)}\n${calls('#', '1')}`, 59 * 50 + 99 * 50, 1200],
+    ['an input', `input z = 2\nfn f(${params}) ${body(p => p)}\n${calls('z + #', '1')}`, 59 * 50 + 101 * 50, 2400],
+    ['records', `fn f(${params}) ${body(p => `${p}.a`)}\n${calls('{a:#}', '{a:1}')}`, 59 * 50 + 99 * 50, 1800],
+  ])('is read once for all its calls, with %s', (_, text, last, ms) => {
+    const start = performance.now();
+    const { program } = analyse(text);
+    expect(program.diagnostics).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(ms); // a third of it at most
+    expect(createSession(program).get('q99')).toEqual({ kind: 'value', value: last });
+  });
+});
+
 describe('what an input can read (#673)', () => {
   it('is the definitions above it, with the inputs between them', () => {
     const { program } = analyse(`a = 2

@@ -242,6 +242,28 @@ function references(e: Expr, out = new Set<string>(), bound: ReadonlySet<string>
 }
 
 /**
+ * Whether `references(e)` holds any name. The simplifier asks at every level of a tree it rebuilds; this stops at the
+ * first name instead of walking all of a long live expression each time (#677).
+ */
+function live(e: Expr, bound: ReadonlySet<string> = new Set()): boolean {
+  switch (e.kind) {
+    case 'ref': return !bound.has(e.name);
+    case 'arrayRef': return references(e).size > 0;
+    case 'block': {
+      const inner = new Set(bound);
+      return e.defs.some(d => { const found = live(d.expr, inner); inner.add(d.name); return found; }) || live(e.result, inner);
+    }
+    case 'for': {
+      const inner = new Set(bound).add(e.name);
+      return live(e.source, bound) || (e.filter !== undefined && live(e.filter, inner)) || live(e.body, inner);
+    }
+    case 'loop': return live(e.init, bound) || live(e.over, bound) || live(e.body, new Set(bound).add(e.state).add(e.name));
+    case 'call': if (e.target ? e.target.free.size > 0 : !builtin(e.fn) && !arrayFunction(e.fn)) return true;
+  }
+  return children(e).some(c => live(c, bound));
+}
+
+/**
  * The free names of `e`, cached per node: expression nodes are never changed once built, and the
  * simplifier asks again at every level of a tree it rebuilds, which was quadratic (#351).
  */
@@ -304,7 +326,10 @@ function projectBody(body: Expr, field: string, nameSpan: Span): Expr {
  * The fields of `name` that `e` reads, if it uses `name` only as `name.field`; undefined if it
  * uses it any other way (passed on, returned, or hidden by a local of the same name).
  */
-function fieldsRead(e: Expr, name: string): Set<string> | undefined {
+function fieldsRead(e: Expr, name: string): ReadonlySet<string> | undefined {
+  let byName = bodyFields.get(e);
+  if (!byName) bodyFields.set(e, byName = new Map());
+  if (byName.has(name)) return byName.get(name);
   const out = new Set<string>();
   const walk = (x: Expr): boolean => {
     if (x.kind === 'ref') return x.name !== name;
@@ -312,7 +337,20 @@ function fieldsRead(e: Expr, name: string): Set<string> | undefined {
     if (x.kind === 'block' && x.defs.some(d => d.name === name)) return false;
     return children(x).every(walk);
   };
-  return walk(e) ? out : undefined;
+  const read = walk(e) ? out : undefined;
+  byName.set(name, read);
+  return read;
+}
+/**
+ * What a function's body reads, worked out once per body: the names, and by parameter the fields. Every call asks for
+ * each of its arguments, and a body can be long (#677). Expression nodes never change once built.
+ */
+const bodyNames = new WeakMap<Expr, ReadonlySet<string>>();
+const bodyFields = new WeakMap<Expr, Map<string, ReadonlySet<string> | undefined>>();
+function namesRead(body: Expr): ReadonlySet<string> {
+  let names = bodyNames.get(body);
+  if (!names) bodyNames.set(body, names = references(body));
+  return names;
 }
 
 const NOWHERE: Span = { block: '', start: 0, end: 0, line: 1, column: 1 };
@@ -419,7 +457,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
    * Whether the prepared body reads parameter `i`. An argument it never reads is never evaluated
    * (call by need), so the call neither depends on it nor spends steps on it.
    */
-  const reads = (fn: UserFunction, i: number): boolean => references(fn.body).has(fn.params[i]!);
+  const reads = (fn: UserFunction, i: number): boolean => namesRead(fn.body).has(fn.params[i]!);
   /**
    * A copy of `fn` with the constant arguments put in for their parameters and folded (#275). The
    * body keeps its own scope: only the parameters are bound, never the caller's locals. The copy
@@ -537,12 +575,12 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       // A call whose function reads only constants and whose arguments are all constant folds below.
       // A call with free names, or whose cost isn't known yet (a comparison that may be of records, #327),
       // gets a copy of the function with its constant arguments put in.
-      if (references(next).size || !Number.isFinite(cost(next))) next = specialise(e, fn, args) ?? next;
+      if (live(next) || !Number.isFinite(cost(next))) next = specialise(e, fn, args) ?? next;
     } else if (e.kind === 'call') {
       next = { ...e, args: e.args.map(a => visit(a, scope)) };
       // len(xs) of an array whose length is known and whose making can't fail is that number (CALC-NESTED
       // "Lengths"), even when its elements read inputs; a closed one folds below anyway.
-      if (e.fn === 'len' && next.kind === 'call' && next.args.length === 1 && references(next).size) {
+      if (e.fn === 'len' && next.kind === 'call' && next.args.length === 1 && live(next)) {
         const size = inputSize(next, scope);
         if (size && size.min === size.max) return literal(next, size.min);
         const n = new LengthAnalysis(lengthWorld(known, names), { budget: 2_000, opaque: scope.keys() }).constantLength(next.args[0]!);
@@ -614,12 +652,12 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
           return read && a.kind === 'record' ? { ...a, fields: a.fields.filter(f => read.has(f.name)) } : a;
         });
         next = { ...of, args, target: copy, steps: (of.steps ?? 1) + (e.steps ?? 1) };
-        if (references(next).size) next = specialise(next, copy, args) ?? next;
+        if (live(next)) next = specialise(next, copy, args) ?? next;
       }
     }
     // Fold only successful closed expressions using the language evaluator.
     // Errors remain expressions, retaining their original diagnostic spans.
-    if (!references(next).size) {
+    if (!live(next)) {
       const bound = cost(next);
       if (Number.isFinite(bound)) {
         const value = settled(tryEvaluate(next, budget));

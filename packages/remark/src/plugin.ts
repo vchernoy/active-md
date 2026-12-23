@@ -991,15 +991,18 @@ function activeTransform(options: ActiveOptions) {
       if (!strings && def.type && def.type !== 'array') return fail(`${kind} requires an array of numbers or strings`);
       const defaults = def.default as readonly ChoiceValue[];
       const selected = new Set(defaults);
-      const memberRange = def.constraint?.kind === 'array' && def.constraint.element.kind === 'number'
-        ? def.constraint.element.range : def.range;
+      const element = def.constraint?.kind === 'array' ? def.constraint.element : undefined;
+      const memberRange = element?.kind === 'number' ? element.range : def.range;
+      // `in ["A", "B"]` and `in array[..3] of ["A", "B"]` (#578) list the members a reader can choose alike.
+      const listed = element?.kind === 'number' || element?.kind === 'string' ? element.values : undefined;
+      const members = def.choices ?? def.domain ?? (listed && [...listed]);
       const children: ElementContent[] = [];
-      const options = choiceOptions(node, kind, strings, def.constraint?.kind === 'array' ? def.constraint.element : undefined, def.choices);
+      const options = choiceOptions(node, kind, strings, listed ? undefined : element, members);
       if (!options) return;
       if (typeof options === 'string') return fail(options);
       for (const { value, label } of options) {
         if (domain.has(value)) return fail(`${kind} option values must be unique`);
-        if (typeof value === 'number' && !def.domain && memberRange && (value < memberRange.min || value > memberRange.max)) return fail(`${kind} option is outside the calc input range`);
+        if (typeof value === 'number' && !members && memberRange && (value < memberRange.min || value > memberRange.max)) return fail(`${kind} option is outside the calc input range`);
         domain.add(value);
         const text = { type: 'text' as const, value: label };
         if (list) {
@@ -1013,7 +1016,7 @@ function activeTransform(options: ActiveOptions) {
       }
       const missing = defaults.find(value => !domain.has(value));
       if (missing !== undefined) return fail(`${kind} options must include every member of the calc default; ${showChoice(missing)} is missing`);
-      const outside = checkDomain(node, kind, name, def.choices ?? def.domain, domain);
+      const outside = checkDomain(node, kind, name, members, domain);
       if (outside) return fail(outside);
       const previous = choiceDomains.get(name);
       if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail(`${kind} groups sharing an input must have the same option values`);

@@ -1,7 +1,8 @@
 import { inputMembers, sameInput, writeFields } from './record-input.js';
 import { constant } from './builtins.js';
 import { suggestion } from './suggest.js';
-import { Budget, canonicalStructuredInput, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateDisplay, evaluateExpr, evaluateRows, evaluationProgram, formatDomain, withArrays, type RowsResult } from './evaluate.js';
+import { Budget, canonicalStructuredInput, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateDisplay, evaluateExpr, evaluateRows, evaluationProgram, withArrays, type RowsResult } from './evaluate.js';
+import { formatDomain } from './input-constraints.js';
 import { parseExpression, parseRowExpression } from './parser.js';
 import { lengthOf, possibleLength, type LengthRange } from './lengths.js';
 import { missingIn, PRESENT } from './missing.js';

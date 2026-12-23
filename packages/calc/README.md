@@ -100,6 +100,11 @@ total = sum(for item in holdings do item.qty)
 
 The constraint keeps the element shape when the array is empty. Arrays preserve
 order and repetitions. Nested arrays and record fields are validated recursively.
+A leaf can also be a list of the values it takes (#578, unreleased), written out or
+named: `in array[..30] of {ticker: ["VTI", "BND"], shares: 0..}`. A value outside it
+gives `"holdings[2].ticker" is outside its string domain`. The leaf's `values` hold the
+list. One list has up to 256 values, and those of one input 1,024 together
+(`MAX_CONSTRAINT_VALUES`).
 See [input constraints](../../docs/DESIGN.md#structured-input-constraints-578-0360).
 
 ## Finite domains and assertions

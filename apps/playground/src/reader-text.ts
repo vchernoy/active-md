@@ -1,5 +1,6 @@
-import { formatNumber, type InputValue, type Result } from '@vchernoy/calc';
+import { formatNumber, type InputValue } from '@vchernoy/calc';
 import type { Mounted } from '@vchernoy/active-runtime';
+import { MISSING_TEXT, type NumberResult } from '@vchernoy/remark-active/chart';
 import { mathBinding, scanPlaceholders, substitute } from '@vchernoy/remark-active/tex';
 
 /** Rows of one table, chart or flowchart to copy; the rest is a count. */
@@ -23,7 +24,8 @@ export function readerText(doc: HTMLElement, page: Page, options: { locale?: str
   // The runtime hides a part with the hidden attribute: a :::when that doesn't hold, a bar with show=0.
   const shown = (el: Element) => !el.closest(`[hidden], ${QUIZ}`);
   const visible = (selector: string) => all(doc, selector).filter(shown);
-  const evaluate = (expression: string) => page.session.compile(expression, 'math').evaluate();
+  // Only what the page shows is evaluated again, so a missing number (#547) is a result here too.
+  const evaluate = (expression: string) => page.session.compile(expression, 'math', undefined, { missing: true }).evaluate();
 
   /** An element's text on one line: no hidden parts or drawings, and formulas as TeX with their current values. */
   const plain = (el: Element | null | undefined): string => {
@@ -70,8 +72,8 @@ export function readerText(doc: HTMLElement, page: Page, options: { locale?: str
       if (el.closest('[data-active-chart]')) continue;
       for (const { source } of scanPlaceholders(activeTex).matches) {
         const { expression, format, problem } = mathBinding(source);
-        const result: Result = problem ? { kind: 'error', message: problem } : evaluate(expression);
-        addValue(expression, result.kind === 'error' ? `⚠ ${result.message}` : format ? formatNumber(result.value, format, locale) : mathNumber(result.value));
+        const result: NumberResult = problem ? { kind: 'error', message: problem } : evaluate(expression);
+        addValue(expression, result.kind === 'error' ? `⚠ ${result.message}` : result.kind === 'none' ? MISSING_TEXT : format ? formatNumber(result.value, format, locale) : mathNumber(result.value));
       }
     } else if (activeValue !== undefined && !el.closest('.active-input')) addValue(activeValue, plain(el));
   }
@@ -133,7 +135,7 @@ export function readerText(doc: HTMLElement, page: Page, options: { locale?: str
 
 const more = (count: number, what: string) => (count > 0 ? [`… ${count} more ${what}${count === 1 ? '' : 's'}`] : []);
 
-const valueText = (result: Result, locale: string | undefined) => (result.kind === 'error' ? `⚠ ${result.message}` : formatNumber(result.value, undefined, locale));
+const valueText = (result: NumberResult, locale: string | undefined) => (result.kind === 'error' ? `⚠ ${result.message}` : result.kind === 'none' ? MISSING_TEXT : formatNumber(result.value, undefined, locale));
 
 /** A number in a formula without a format: no digit grouping, at most 6 decimals, like the formula shows. */
 const mathNumber = (value: number) => String(Number.isInteger(value) ? value : Number(value.toFixed(6)));

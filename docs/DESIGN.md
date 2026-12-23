@@ -6,7 +6,7 @@ Later additions include checkbox groups on array inputs (0.26.0), generated char
 
 Still **proposals**, marked "Status: proposal" where they appear: typed input declarations (`bool`, `int`), inputs without a default (§4.2), function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), `:::table{for=…}` with a Markdown template row (§6; generated tables with `from`/`next`/`rows` and `::col` are implemented), the built-ins in §4.9 that are not in its table of implemented ones, host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10) and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 
-Implemented and not released yet: [missing numbers](#missing-numbers-547-unreleased) in Calc (`none`, `??` and `isNone`; pages don't display one yet).
+Implemented and not released yet: [missing numbers](#missing-numbers-547-unreleased) in Calc (`none`, `??` and `isNone`), shown on the page as a dash.
 
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
@@ -469,7 +469,7 @@ Every name evaluates to exactly one state:
 | State | When | Spreads | Display |
 |---|---|---|---|
 | **value** | It computed normally | — | Formatted value |
-| **missing** (unreleased, #547) | `none`, or a number computed from one | Yes, unless handled with `x ?? d` or `isNone(x)` | Not yet: a view of a number that can be missing is an error |
+| **missing** (unreleased, #547) | `none`, or a number computed from one | Yes, unless handled with `x ?? d` or `isNone(x)` | A dash, `—` |
 | **error** | Division by zero, a bad argument, a type mismatch, a limit exceeded, a value out of range | Yes, as "depends on an error in `name`" | An inline message, with the source position in the author's view |
 
 Missing is not an error: a mean of no data is a normal state. An input without a value, for a form that hasn't been filled in yet, is a proposal (§4.2).
@@ -539,9 +539,31 @@ answer the same whatever the simplifier folds.
 **Hosts.** `session.get` and `evaluate` give `{ kind: 'none' }`. In an array or record result a missing number is `null`
 (`ResultArray`, `ResultRecord`). `InputValue`, snapshots and defaults never hold `null`, and `session.set` refuses it.
 `compile`, `compileDisplay` and `compileRows` report an expression that can be missing as an error, unless the host
-passes `{ missing: true }` and then handles `{ kind: 'none' }`. `Program.optional` lists the names that can
-be, or can hold, a missing number. No view in ActiveMD passes the option yet, so `:value[x]` shows
-the error until `x ?? 0` or `isNone(x)` handles it.
+passes `{ missing: true }` and then handles `{ kind: 'none' }`. For `compileRows` the option can also be a count: only
+that many of the first cells may be missing. `Program.optional` lists the names that can
+be, or can hold, a missing number.
+
+**On the page.** Every place that shows a number shows a missing one as an em dash, `—` (`MISSING_TEXT`). The dash is the
+accessible text too. It ignores `format`, `prefix` and `suffix`, has no `good` or `bad` tone, and gives no
+diagnostic. The render and the runtime use the same code for it, so a value goes from a dash to a number and back as inputs
+change.
+
+- `:value[x]`, a cell of a generated table, and `{{x}}` in the live labels of charts, generated bars and flowcharts: `—`.
+- `{{x}}` in math: `\text{—}` as one group, so `-{{x}}`, `x^{{n}}` and a fraction stay valid TeX.
+- A line chart leaves a gap at the row, with `—` in the data table and no ⚠. A missing `x` is labeled `—`; its row keeps
+  its place.
+- A pie leaves the slice out. The other slices make up the whole, and the legend entry reads `—`, with `labels=none` too.
+- A bar has no drawing and reads `—`. With `labels=none` the dash stays visible, since an empty row would look like 0.
+- A segment of a stacked bar is not drawn and reads `Growth —`. The bar's total is `—` too: in Calc, a sum with a missing
+  part is missing. With `stack=percent`, the shares are of the segments that are there.
+- When everything is missing, bars keep their rows of dashes, as they do when every bar is 0. A pie says "Nothing to show: no slice has
+  a value." ("every slice is 0 or missing" for a mix), and a line chart "Nothing to show: no series has a value."
+- An error beside a missing number is handled as before: it stops a pie or a bar chart and is shown in its place in a line chart.
+
+What decides on a number, or needs a position for it, still refuses one at render: `:::when`, `show=`, `good=`,
+`bad=`, `disabled=`, `active=`, `until=`, `sortBy=`, constant attributes such as `limit=`, `min=` and `max=`, actions, quiz answers and
+conditions, constant labels, meters, grids, number lines and shapes.
+A quiz question can show a missing number like any other text.
 
 **Left out for now:** missing strings and records, optional record fields, and an input without a value.
 
@@ -1046,7 +1068,7 @@ session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void 
 session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
 session.compile(text, id, constants, { missing: true }): CompiledMissingExpression   // evaluate() may give { kind: 'none' } (#547); also for compileDisplay
 session.compileDisplay(text, id?, constants?): CompiledDisplayExpression   // like compile, but may give a string (0.36.0)
-session.compileRows(spec): CompiledRows                 // generated rows for tables and charts (#365, #517); missing: true in the spec allows missing cells (#547)
+session.compileRows(spec): CompiledRows                 // generated rows for tables and charts (#365, #517); missing: true in the spec allows missing cells (#547), missing: n only in the first n
 structuredInputsRead(program, names): string[]          // array and record inputs read through definitions
 arrayInputsRead(program, names): string[]               // array inputs that names read, through definitions (#86)
 canonicalArrayInputs(program, values, accept?): Map<string, readonly number[]>   // a snapshot's array values, checked as a whole (#86)
@@ -1389,7 +1411,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 - **Values are weights.** Each slice is `value / total` of the circle, drawn clockwise from 12 o'clock.
   A negative or non-finite value, or an evaluation error, is reported at that slice (the legend shows
   `⚠ message` and no circle is drawn). A total of 0 shows "Nothing to show: every slice is 0."; when `show=` hides
-  every slice, the status is "Nothing to show." (#372)
+  every slice, the status is "Nothing to show." (#372). A missing slice (#547) is left out and its legend entry reads `—` (§4.3).
 - **Labels:** `percent` (default; `share=percent:N`, N 0–15), `value` (`format`, the `:value` specs),
   `both` ("6,000 (60%)") or `none`. `digits=N`, the 0.14 spelling, is a synonym of `share=percent:N`;
   giving both is an error. `share` must be a `percent` spec, since shares are fractions of the total.
@@ -1424,7 +1446,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 - **Errors:** an evaluation error or a non-finite value is reported at that bar (its value shows `⚠ message`) and
   no bars are drawn until it is fixed, as with pies.
 - **Labels:** `value` (default; `format` takes the `:value` specs) or `none`. With `none` the values stay in the rows,
-  visually hidden, so screen readers still get the data in the requested `format`; an error stays visible.
+  visually hidden, so screen readers still get the data in the requested `format`; an error and the `—` of a missing number (#547) stay visible.
   A nonzero value is drawn at least 0.5% of the row wide, so it never looks like 0.
 - **Output:** `<figure>` with a `<figcaption>` and a `<ul>` named "Bar chart: <title>", one `<li>` per bar with the
   label, a track and the value, so the data is text. Each track holds an `aria-hidden` SVG built only from computed
@@ -1574,7 +1596,7 @@ first row and a step function instead, with no list value in calc (§4.8) and no
 
 `good=` and `bad=` on `::col` are conditions over `row`, evaluated for every shown row, with the meaning they have on
 `:value` (#170): the cell gets `active-tone-good` or `active-tone-bad`, `bad` wins, both are always checked, and an error
-in either gives that cell no tone. A cell that shows `⚠ message` has no tone. They work on numeric and string columns
+in either gives that cell no tone. A cell that shows `⚠ message` or `—` (#547) has no tone. They work on numeric and string columns
 and on the row header column.
 
 - **Errors.** A condition that fails is reported once per column and condition, at the `::col` line, with the first row:
@@ -1622,7 +1644,7 @@ what the reader sees.
   locale tags, every format) that is only Swahili `compact` (`elfu -1.2`) and Anii `percent`/`pct` (`% -12`). A sign
   is therefore never doubled or lost, and a value that shows no sign (`-0.004` as `0.00`, or `-0`) gets none: a cell
   with units differs from the bare cell only by the two texts and the sign's place. A suffix alone never moves anything.
-- **A failing cell** shows `⚠ message` only, without the units.
+- **A failing cell** shows `⚠ message` only, without the units, and a missing number only `—` (#547).
 - **Unchanged:** `sortBy` reads values, not text; `every`, `until`, `limit` and the cell budget are as before. The
   texts do not count toward the 256 KiB of Calc text: they are constant and bounded (32 characters × 4,000 cells).
 - **Accessibility:** the units are part of the cell's text (`<td>` or the row's `<th scope="row">`), so a screen reader
@@ -1688,7 +1710,8 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
 - **Drawing:** the server generates values, labels and table rows without building the SVG. Rehype builds it
   once from the strictly parsed values after sanitizing; live runtime updates use the shared drawing builder.
 - **Errors and gaps:** a failing or non-finite value leaves a gap in its line at that row; a point with gaps on both
-  sides is a zero-length segment with round caps, a dot. The data table shows `⚠ message` in the cell, the status
+  sides is a zero-length segment with round caps, a dot. A missing number (#547) leaves the same gap with `—` in the data
+  table, and nothing is reported. For a failure, the data table shows `⚠ message` in the cell, the status
   line the first problem (`⚠ With fees, row 4: division by zero`, after the generator's own status), and the render
   reports the first per series at its line (x problems at the chart). Unlike bars, one bad value does not stop the
   drawing: a line can go on around a gap.

@@ -1,5 +1,6 @@
-import { formatNumber, type Format, type Result } from '@vchernoy/calc';
+import { formatNumber, type Format } from '@vchernoy/calc';
 import type { KatexOptions as KatexSettings } from 'katex';
+import { MISSING_TEXT, type NumberResult } from './chart.js';
 import { numericBinding } from './numeric-binding.js';
 
 export { numericBinding as mathBinding, type NumericBinding as MathBinding } from './numeric-binding.js';
@@ -176,9 +177,10 @@ export function texNumber(value: number): string {
 
 /**
  * Substitute results into a template. Every value is one TeX group, so `x^{{n}}` and `\\sqrt{{n}}`
- * keep the whole number as the argument. Errors show as a red "?"; the message stays out of TeX.
+ * keep the whole number as the argument. Errors show as a red "?"; the message stays out of TeX. A
+ * missing number (#547) is a dash set as text, valid wherever a group is, in math and in text mode.
  */
-export function substitute(tex: string, results: readonly Result[], locale?: string): string {
+export function substitute(tex: string, results: readonly NumberResult[], locale?: string): string {
   let i = 0;
   // Track text-mode arguments in one forward pass; inserting \left into \text
   // would turn an otherwise valid numeric label into a KaTeX error.
@@ -225,6 +227,7 @@ export function substitute(tex: string, results: readonly Result[], locale?: str
     cursor = Math.max(cursor, offset + match.length); pendingArguments.shift();
     const r = results[i++];
     const binding = numericBinding(source);
+    if (!binding.problem && r?.kind === 'none') return `{${formattedTextToTex(MISSING_TEXT)}}`;
     if (binding.problem || r?.kind !== 'value') return '{\\color{red}?}';
     const number = binding.format
       ? textMode ? formattedTextToTex(formatNumber(r.value, binding.format, locale)) : formattedTexNumber(r.value, binding.format, locale)

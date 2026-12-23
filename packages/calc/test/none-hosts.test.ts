@@ -152,6 +152,12 @@ describe('generated rows', () => {
     expect(problems({ from: '1', next: 'if row > 2 then none else row + 1', cells: ['1'] })).toEqual([['next', `"row" can be missing, and ">" can't compare a missing number; use row ?? 0, or test isNone(row) first`]]);
   });
 
+  it('give missing numbers only in the first cells when the host names a count', () => {
+    const rows = createSession(parse([{ id: 'b', text: 'rows = [{ v: none, k: 1 }, { v: 2, k: 3 }]' }]))
+      .compileRows({ rows: 'rows', cells: ['row.v', 'row.v', 'row.k'], missing: 1 });
+    expect(rows.problems.map(p => [p.part, p.diagnostic.message])).toEqual([[1, '"row.v" can be missing, and a value is needed here; use row.v ?? 0, or test isNone(row.v) first']]);
+    expect(rows.evaluate(5).cells.map(row => row.map(c => c.kind))).toEqual([['none', 'error', 'value'], ['value', 'error', 'value']]);
+  });
   it('give missing cells to a host that asks for them', () => {
     const s = open();
     s.set('n', 2);

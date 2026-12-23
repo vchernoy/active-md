@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createSession, DEFAULT_LIMITS, parse } from '../src/index.js';
 
 const source = [
@@ -168,4 +168,59 @@ it('does not call a target whose declaration failed "not an input" (#603)', () =
   expect(s.checkApply('{t: event.value}', 'a')).toBe('depends on an error in t');
   expect(s.checkApply('{k: 2}')).toBe('"k" is not an input');
   expect(s.checkApply('{zz: 2}')).toBe('"zz" is not an input');
+});
+
+describe('constant fields are checked at render (#563)', () => {
+  const presets = () => {
+    const program = parse([{ id: 'p', text: [
+      'input years = 30 in 1..60', 'input rate = 5 in 0..1000', 'input free = 1', 'input live = 2 in 0..100',
+      'input picks = [1] in 0..9', 'input code = "AB" in string[2]',
+      'input lots = [] in array[..2] of {qty: 0..}',
+      'long = 70', 'longer = long + 5', 'base = [3, 12]', 'after = live + 70', 'fn preset(n) { {years: n, rate: 4} }', 'fn mixed(n) { {rate: live, years: n} }',
+    ].join('\n') }]);
+    expect(program.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    return createSession(program);
+  };
+
+  it.each([
+    ['{years: 70}', 'years: enter a number from 1 to 60'],
+    ['{years: 35 * 2}', 'years: enter a number from 1 to 60'],
+    ['{years: long}', 'years: enter a number from 1 to 60'],
+    ['{years: longer}', 'years: enter a number from 1 to 60'],
+    ['{picks: base}', 'picks: choose values from 0 to 9'],
+    ['preset(70)', 'years: enter a number from 1 to 60'],
+    ['preset(30) with {years: 0}', 'years: enter a number from 1 to 60'],
+    ['{live: years, years: 70}', 'years: enter a number from 1 to 60'],
+    ['mixed(70)', 'years: enter a number from 1 to 60'],
+    ['{picks: [3, 12]}', 'picks: choose values from 0 to 9'],
+  ])('%s', (text, message) => {
+    expect(presets().checkApply(text)).toBe(message);
+  });
+
+  it.each(['{code: "ABC"}', '{lots: [{qty: 1}, {qty: 2}, {qty: 3}]}', '{lots: [{qty: -1}]}'])('%s breaks a declared constraint', text => {
+    expect(presets().checkApply(text)).toMatch(/^(lots: )?"(code|lots)/);
+  });
+
+  it.each(['{years: 60}', 'preset(1)', '{free: 1e9}', '{picks: []}', '{years: live}', '{years: after}', '{years: 70 + live}', 'preset(live)', '{years: 1 / 0}',
+    '{years: if live > 1 then 70 else 30}'])('%s passes, or waits for the click', text => {
+    expect(presets().checkApply(text)).toBeUndefined();
+  });
+
+  it('still rejects a live value when the action runs, and leaves the state alone', () => {
+    const s = presets();
+    expect(s.apply('{rate: 9, years: live + 70}')).toBe('years: enter a number from 1 to 60');
+    expect(s.inputValues().get('rate')).toBe(5);
+  });
+
+  it('checks the edit case too, with event.value unknown', () => {
+    const s = presets();
+    expect(s.checkApply('{years: event.value}', 'live')).toBeUndefined();
+    expect(s.checkApply('{years: 70, rate: event.value}', 'live')).toBe('years: enter a number from 1 to 60');
+  });
+
+  it('shares one small step budget over the fields of an action', () => {
+    const s = presets();
+    // The first field uses the budget up, so the second waits for the click rather than costing more.
+    expect(s.checkApply('{rate: sum(for i in range(1, 9000) do i * 2), years: 70}')).toBeUndefined();
+  });
 });

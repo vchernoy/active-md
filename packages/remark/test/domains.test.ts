@@ -125,3 +125,15 @@ describe('assertions in ActiveMD', () => {
     expect(result.messages).toEqual([{ severity: 'error', line: 3, column: 8, message: 'assert needs a constant expression; this one depends on input "x"' }]);
   });
 });
+
+describe('constant apply fields outside a range (#563)', () => {
+  const page = (apply: string) => `\`\`\`calc\ninput years = 30 in 1..60\ninput live = 1 in 0..100\nfn preset(n) { {years: n} }\n\`\`\`\n\n::button[Go]{apply="${apply}"}\n`;
+  it.each(['{years: 70}', 'preset(70)', 'preset(30) with {years: 70}'])('%s is a positioned error at the button', apply => {
+    expect(renderActive(page(apply)).messages).toEqual([expect.objectContaining({ severity: 'error', line: 7, message: 'apply: years: enter a number from 1 to 60' })]);
+  });
+  it.each(['{years: 60}', 'preset(live)', '{years: live + 70}'])('%s renders the button', apply => {
+    const { html, messages } = renderActive(page(apply));
+    expect(messages).toEqual([]);
+    expect(html).toContain('<button');
+  });
+});

@@ -352,7 +352,8 @@ input toppings = [] in [5, 10, 20]   // an array input: every member is one of t
   more than once"; `0` and `-0` are the same value) and hold at most 256 values (`MAX_DOMAIN_VALUES`). The values
   keep their written order. A default outside the domain is a positioned error at the default ("the default 12 is
   not in the domain [10, 15, 20]"); for an array input, at the member. A record domain constrains the whole
-  value (`input p = {a: 1} in [{a: 1}, {a: 2}]`, #596).
+  value (`input p = {a: 1} in [{a: 1}, {a: 2}]`, #596). To list the values of one field, put the list inside the
+  constraint (`in {a: [1, 2]}`, #578; §4.8, "Lists of allowed values").
 - **Program.** `Definition.domain` (and `ArrayInput.domain`) holds the frozen list, and `range` is its hull
   (smallest and largest value), so the interval analysis, the length analysis (CALC-NESTED "Lengths") and
   hosts that read `range` see the domain's min and max: with `input h = 10 in [10, 15, 20]`,
@@ -722,6 +723,34 @@ value unrestricted, `0..` sets a lower bound and `..100` sets an upper
 bound. Bare numeric inputs keep the existing range grammar. A shape
 constraint must name all fields. Reordering fields does not change the shape.
 
+**Lists of allowed values (#578, unreleased).** Where a constraint has a number or a
+string, it can have a list instead: in a record field, at any depth, or as the element of an array.
+
+```calc
+tickers = ["VTI", "BND"]
+input rows = [] in array[..30] of {ticker: tickers, shares: 0.., years: [5, 10, 15]}
+input tags = ["core"] in array[..2] of ["core", "tax", "cash"]
+```
+
+- **Rules.** The list is a finite domain (§4.2) of numbers or of strings: an array literal, the name of a
+  constant array or another constant array expression, with 1 to 256 unique values, compared exactly. The same
+  problems are reported at the list, look-alike strings (NFC) included. Records can't be listed there. A name
+  must be defined above; `number`, `string` and `array` keep their meaning in a constraint whatever the
+  document defines.
+- **A leaf, not an array.** `{tags: ["core", "tax"]}` lets `tags` be one of two strings. For an array of them write
+  `{tags: array of ["core", "tax"]}`.
+- **Not a type.** The list belongs to the input. A field with a list is a plain string or number in functions,
+  comparisons and actions.
+- **Checks.** The default is checked at analysis, at the leaf, and every later value as a whole on every write path:
+  `"rows[2].ticker" is outside its string domain`, `"rows[0].years" takes one of [5, 10, 15]`. `checkApply` rejects a
+  constant field outside a list at render.
+- **Program.** The leaf of `constraint` has `values`, a `ReadonlySet` in written order. The `range` of a numeric leaf
+  is its smallest and largest value, which is what the analyses read.
+- **Limits.** The lists of one input hold at most 1,024 values together (`MAX_CONSTRAINT_VALUES`); a named list counts at each use.
+  Reading named lists also takes steps from the budget shared by the document's input metadata. A value is looked
+  up in a set, so checking an input doesn't slow down with the length of a list.
+- **Module inputs** have shapes only, without sizes, ranges or lists.
+
 An unannotated empty input `input xs = []` retains the numeric default.
 An empty portfolio above has a record element type even after the last
 position is removed. The length analysis reads the declared size rather
@@ -984,7 +1013,8 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 |---|---|---|
 | Fields in one record literal / leaf fields in one record, nested ones included | 64 / 2,000 | `records.ts` (`MAX_FIELDS`, `MAX_LEAVES`) |
 | Members of one array input / of all array inputs together (slots in records included) | 256 / 2,000 | `types.ts` (`MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`) |
-| Values in a finite domain | 256 | `types.ts` (`MAX_DOMAIN_VALUES`) |
+| Values in a finite domain, or in one list inside a constraint | 256 | `types.ts` (`MAX_DOMAIN_VALUES`) |
+| Values in all the lists inside one input's constraint, a named list counted at each use (#578) | 1,024 | `types.ts` (`MAX_CONSTRAINT_VALUES`) |
 | Message of one `assert` | 1–300 characters | `types.ts` (`MAX_ASSERT_MESSAGE`) |
 | One string literal or string input leaf | 4,096 UTF-8 bytes | `types.ts` (`MAX_STRING_BYTES`) |
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
@@ -1098,7 +1128,7 @@ canonicalStructuredInputs(program, values, …)           // a snapshot's struct
 Also exported from `packages/calc/src/index.ts`: `formatDomain` (writes a domain for messages), `pickRows`,
 `lengthOf` and `possibleLength` (the length analysis), `checkConstraint`, `inputMembers` and `validText`
 (structured input checks), `prepareModules` (host-supplied modules, [CALC-REGISTRY.md](CALC-REGISTRY.md)),
-`utf8Bytes`, and the constants `MAX_DOMAIN_VALUES`, `MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`,
+`utf8Bytes`, and the constants `MAX_DOMAIN_VALUES`, `MAX_CONSTRAINT_VALUES`, `MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`,
 `MAX_HOST_ITEMS`, `MAX_ASSERT_MESSAGE`, `MAX_STRING_BYTES` and `MAX_STRING_RESULT_BYTES` (§4.10). The source of `index.ts` and its
 doc comments are the authoritative list of signatures.
 

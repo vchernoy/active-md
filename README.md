@@ -76,7 +76,8 @@ Fund: :value[fund]. Note: :value[note].
 
 `array[..10] of {…}` gives the empty array its shape and allows 0 to 10 lots; `1..` is a range with only a lower
 bound. `string[1..20]` is text of 1 to 20 characters, edited with `::edit`. A string input with a list of values binds to
-a radio, select, checkbox group or list box. `require` with a literal `message` rejects the whole action while the
+a radio, select, checkbox group or list box. Since the release after 0.37.0 a list also works inside a shape:
+`in array[..10] of {ticker: ["VOO", "SPY"], qty: 1..}` accepts no other ticker. `require` with a literal `message` rejects the whole action while the
 condition is 0. `sortBy` with `order=asc` (default) or `desc` sorts a generated table; ties keep their order.
 
 ## Example

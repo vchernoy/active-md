@@ -1,0 +1,43 @@
+{
+  "name": "@vchernoy/activemd",
+  "version": "0.37.0",
+  "description": "The activemd command: checks ActiveMD documents from the command line",
+  "keywords": [
+    "markdown",
+    "cli",
+    "linter",
+    "calculator",
+    "active-md"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/vchernoy/active-md/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/vchernoy/active-md/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vchernoy/active-md.git",
+    "directory": "packages/cli"
+  },
+  "type": "module",
+  "bin": {
+    "activemd": "bin/activemd.js"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@vchernoy/remark-active": "0.37.0"
+  }
+}

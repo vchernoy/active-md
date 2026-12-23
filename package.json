@@ -10,10 +10,10 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "check": "node scripts/check.mjs",
-    "typecheck": "npm run build -w packages/calc -w packages/remark -w packages/runtime && tsc -p packages/calc && tsc -p packages/remark && tsc -p packages/runtime && tsc -p apps/playground",
+    "check": "node packages/cli/bin/activemd.js check",
+    "typecheck": "npm run build -w packages/calc -w packages/remark -w packages/runtime -w packages/cli && tsc -p packages/calc && tsc -p packages/remark && tsc -p packages/runtime && tsc -p packages/cli && tsc -p apps/playground",
     "test": "vitest run",
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build -w packages/calc -w packages/remark -w packages/runtime -w packages/cli -w apps/playground",
     "release:check": "node scripts/check-release.mjs",
     "test:e2e": "playwright test"
   },

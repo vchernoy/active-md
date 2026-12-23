@@ -9,6 +9,7 @@ import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
+import { keepAnalysis, mentionsNone, missingIn, MissingAnalysis, PRESENT } from './missing.js';
 import { suggestion } from './suggest.js';
 
 /** One name of a destructuring pattern (#357): `field` read into `name` (the same unless renamed). */
@@ -44,9 +45,30 @@ const comparisons = new Set(['==', '!=', '<', '<=', '>', '>=', 'in']);
 /** `with` binds below arithmetic and above comparisons (#323): `y with z == w` is `(y with z) == w`. */
 const WITH_PREC = 4.5;
 
+/**
+ * How tightly a unary minus reads its operand: looser than `^`, as tightly as the right side of `*`.
+ */
+const MINUS_PREC = 7;
+/** Above every operator: only one operand, with its sign, is read after `??` (#547). */
+const OPERAND_PREC = 9;
+/** The operator to the left of an operand, as the error about `??` names it (#547). */
+type Beside = string | undefined;
+/** Not a binary operator but a sign: of any operand, or of an operand of `??` (no operator is spelled this way). */
+const SIGN = 'sign', SIGNED_OPERAND = '?? sign';
+/**
+ * `??` next to another operator (#547). `a ?? 0 + 10` reads as `a ?? (0 + 10)` in other languages and as
+ * `(a ?? 0) + 10` to most authors, so neither is guessed: the error is at the second operator.
+ */
+function mixedCoalesce(left: string, right: string, span: Span): ParseError {
+  if (left === 'with' || right === 'with') return new ParseError('"??" gives a number, so it can\'t be next to "with"; use it inside the record, such as { n: x ?? 0 }', span);
+  const [a, b] = left === 'not' ? ['not (a ?? b)', '(not a) ?? b'] : right === 'not' ? ['a ?? (not b)', undefined]
+    : left === '??' ? [`(a ?? b) ${right} c`, `a ?? (b ${right} c)`] : [`a ${left} (b ?? c)`, `(a ${left} b) ?? c`];
+  return new ParseError(`"??" next to "${left === '??' ? right : left}" needs parentheses: write ${a}${b ? ` or ${b}` : ''}`, span);
+}
+
 /** Pratt parser over one statement's tokens. */
 /** A token that continues a complete expression after a newline (#361): a binary operator or `with`. */
-function infix(t: Token): boolean { return (t.t === 'op' || t.t === 'name') && (Object.hasOwn(BIN_PREC, t.value) || t.value === 'with'); }
+function infix(t: Token): boolean { return (t.t === 'op' || t.t === 'name') && (Object.hasOwn(BIN_PREC, t.value) || t.value === 'with' || t.value === '??'); }
 /** A token that could also start a statement, so reading the newline before it as a space may surprise (#361). */
 function canStart(t: Token): boolean {
   if (t.t === 'num' || t.t === 'str') return true;
@@ -85,7 +107,8 @@ function checkSkips(e: Expr, tail: boolean): void {
     case 'for': checkSkips(e.source, false); if (e.filter) checkSkips(e.filter, false); return;
     // A loop's body is read with skipping off (#451); its initial value and source belong to this one.
     case 'loop': checkSkips(e.init, false); checkSkips(e.over, false); return;
-    case 'str': case 'num': case 'ref': case 'arrayRef': return;
+    case 'str': case 'num': case 'none': case 'ref': case 'arrayRef': return;
+    case 'coalesce': checkSkips(e.left, false); checkSkips(e.right, false); return;
     case 'neg': case 'not': checkSkips(e.arg, false); return;
     case 'bin': checkSkips(e.left, false); checkSkips(e.right, false); return;
     case 'call': for (const a of e.args) checkSkips(a, false); return;
@@ -208,10 +231,13 @@ class ExprParser {
     this.noIn = false;
     try { return read(); } finally { this.noIn = saved; }
   }
-  expr(minPrec = 0, depth = 0): Expr {
+  /** `beside`: the operator whose right operand this is, when `??` must not follow without parentheses (#547). */
+  expr(minPrec = 0, depth = 0, beside?: Beside): Expr {
     if (depth > this.maxDepth) throw new ParseError('expression is nested too deeply', this.peek().span);
-    let left = this.unary(depth);
+    let left = this.unary(depth, beside);
     let compared = false;
+    /** True once this level has read a `??`: any other operator after it needs parentheses (#547). */
+    let coalesced = false;
     for (;;) {
       // A line that starts with `not in` continues too (#423), as one starting with `in` does.
       if (this.peek().t === 'nl') {
@@ -222,14 +248,25 @@ class ExprParser {
         else if (infix(this.tokens[k]!) || (this.isWord(this.tokens[k]!, 'not') && this.isWord(this.tokens[k + 1]!, 'in'))) this.continueLine();
       }
       const t = this.peek();
+      if (this.isOp(t, '??')) {
+        // `a ?? b ?? c` is read by the outer level, from the left; `-a ?? b` is `(-a) ?? b`.
+        if (beside === '??' || beside === SIGN || beside === SIGNED_OPERAND) break;
+        if (beside !== undefined) throw mixedCoalesce(beside, '??', t.span);
+        this.next();
+        const right = this.expr(OPERAND_PREC, depth + 1, '??');
+        left = this.node({ kind: 'coalesce', left, right, span: join(left.span, right.span) }, left, right);
+        coalesced = true;
+        continue;
+      }
       if (t.t === 'name' && t.value === 'with') {
+        if (coalesced) throw mixedCoalesce('??', 'with', t.span);
         if (WITH_PREC < minPrec) break;
         this.next();
         this.continueLine();
         const after = this.peek();
         const add = after.t === 'name' && after.value === 'new' ? this.next() : undefined;
         // The right side includes arithmetic, so `y with z + 1` is `y with (z + 1)`.
-        const rec = this.expr(BIN_PREC['+']!, depth + 1);
+        const rec = this.expr(BIN_PREC['+']!, depth + 1, 'with');
         left = this.node({ kind: 'with', base: left, rec, add: !!add, opSpan: add ? join(t.span, add.span) : t.span, span: join(left.span, rec.span) }, left, rec);
         continue;
       }
@@ -245,12 +282,14 @@ class ExprParser {
       const prec = notIn ? BIN_PREC.in! : BIN_PREC[t.value]!;
       if (prec < minPrec) break;
       if (this.noIn && (notIn || this.isWord(t, 'in'))) break;
+      // `a ?? -b ^ 2`: the minus is only a sign on the operand of `??`.
+      if (coalesced || beside === SIGNED_OPERAND) throw mixedCoalesce('??', notIn ? 'not in' : t.value, t.span);
       if ((notIn || comparisons.has(t.value)) && compared)
         throw new ParseError('comparisons cannot be chained; use and', t.span);
       this.next();
       if (notIn) {
         this.next();
-        const right = this.expr(WITH_PREC, depth + 1);
+        const right = this.expr(WITH_PREC, depth + 1, 'not in');
         const test = this.node({ kind: 'bin', op: 'in', left, right, span: join(left.span, right.span) }, left, right);
         left = this.node({ kind: 'not', arg: test, span: test.span }, test);
         compared = true;
@@ -259,26 +298,29 @@ class ExprParser {
       if (comparisons.has(t.value)) compared = true;
       // ^ is right-associative; the others are left-associative.
       // A comparison's right side includes `with` (#323), which binds tighter.
-      const right = this.expr(t.value === '^' ? prec : comparisons.has(t.value) ? WITH_PREC : prec + 1, depth + 1);
+      const right = this.expr(t.value === '^' ? prec : comparisons.has(t.value) ? WITH_PREC : prec + 1, depth + 1, t.value);
       left = this.node({ kind: 'bin', op: t.value as '+', left, right, span: join(left.span, right.span) }, left, right);
     }
     return left;
   }
-  private unary(depth: number): Expr {
+  private unary(depth: number, beside?: Beside): Expr {
     this.continueLine(); // after an operator, `=`, `(`, `then`…, the expression goes on (#361)
     const t = this.peek();
     if (t.t === 'name' && t.value === 'not') {
+      if (beside === '??' || beside === SIGNED_OPERAND) throw mixedCoalesce('??', 'not', t.span);
       this.next();
-      const arg = this.expr(3, depth + 1);
+      const arg = this.expr(3, depth + 1, 'not');
       return this.node({ kind: 'not', arg, span: join(t.span, arg.span) }, arg);
     }
+    // A sign on an operand of `??` is fine; an operator after it is not (#547).
+    const sign = beside === '??' || beside === SIGNED_OPERAND ? SIGNED_OPERAND : SIGN;
     // Unary minus binds looser than ^: -2^2 is -(2^2).
     if (t.t === 'op' && t.value === '-') {
       this.next();
-      const arg = this.expr(7, depth + 1);
+      const arg = this.expr(MINUS_PREC, depth + 1, sign);
       return this.node({ kind: 'neg', arg, span: join(t.span, arg.span) }, arg);
     }
-    if (t.t === 'op' && t.value === '+') { this.next(); return this.expr(7, depth + 1); }
+    if (t.t === 'op' && t.value === '+') { this.next(); return this.expr(MINUS_PREC, depth + 1, sign); }
     return this.primary(depth);
   }
   /**
@@ -332,6 +374,7 @@ class ExprParser {
       this.continueIf(n => this.isOp(n, '('));
       const after = this.peek();
       if (after.t === 'op' && after.value === '(') return this.call(t.value, t.span, depth);
+      if (t.value === 'none') return { kind: 'none', span: t.span };
       if (RESERVED.has(t.value)) throw new ParseError(`"${t.value}" is a reserved word`, t.span);
       return { kind: 'ref', name: t.value, span: t.span };
     }
@@ -801,7 +844,7 @@ function checkModuleLiteral(e: Expr, shape?: InputConstraint): void {
     }
     return;
   }
-  throw new ParseError('module inputs require literal data', e.span);
+  throw new ParseError(e.kind === 'none' ? 'an input always has a value, so a module default can\'t be none' : 'module inputs require literal data', e.span);
 }
 
 function calculatorArgs(defaults: Calculator['defaults'], values: ReadonlyMap<string, Expr>, span: Span): Expr[] {
@@ -817,7 +860,7 @@ function bindModule(p: ExprParser, name: string, nameSpan: Span, start: Span, ca
   const base = p.next();
   const source = base.t === 'name' && calculators.get(base.value);
   if (!source) throw new ParseError('expected an earlier calculator module', base.span);
-  if (arrayFunction(name)) throw new ParseError('instance name conflicts with an array built-in', nameSpan);
+  if (arrayFunction(name) && name !== 'isNone') throw new ParseError('instance name conflicts with an array built-in', nameSpan);
   p.continueLine();
   const op = p.next();
   if (op.t !== 'name' || op.value !== 'with') throw new ParseError('expected "with" and a binding record', op.span);
@@ -1055,7 +1098,7 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   }
   const span = join(start, close);
   if (defaults.size) {
-    if (arrayFunction(name)) throw new ParseError('calculator name conflicts with an array built-in', id.span);
+    if (arrayFunction(name) && name !== 'isNone') throw new ParseError('calculator name conflicts with an array built-in', id.span);
     if (!fields.length) throw new ParseError('a calculator must export at least one data value', close);
     if (fields.length > MAX_FIELDS) throw new ParseError(`at most ${MAX_FIELDS} module outputs`, close);
     const result: Expr = { kind: 'record', fields, span };
@@ -1252,8 +1295,9 @@ type RefContext = {
 export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagnostic[], context: RefContext = {}): void {
   const visit = (e: Expr): void => collectRefs(e, refs, problems, context);
   switch (expr.kind) {
-    case 'str': case 'num':
+    case 'str': case 'num': case 'none':
     case 'skip': return;
+    case 'coalesce': visit(expr.left); visit(expr.right); return;
     case 'ref': {
       for (let s = context.scope; s; s = s.parent) {
         if (s.visible.has(expr.name)) { s.used.add(expr.name); context.onLocalUse?.(s.names.get(expr.name)!); return; }
@@ -1419,7 +1463,7 @@ function throughLocal(expr: Expr, name: string): string | undefined {
       for (const d of e.defs) if (reads(d.expr)) return find(d.expr) ?? d.name;
       return find(e.result);
     }
-    for (const c of e.kind === 'bin' ? [e.left, e.right] : e.kind === 'neg' || e.kind === 'not' ? [e.arg] : e.kind === 'if' || e.kind === 'call' ? e.args : []) {
+    for (const c of e.kind === 'bin' || e.kind === 'coalesce' ? [e.left, e.right] : e.kind === 'neg' || e.kind === 'not' ? [e.arg] : e.kind === 'if' || e.kind === 'call' ? e.args : []) {
       const found = find(c);
       if (found) return found;
     }
@@ -1515,10 +1559,11 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
   if (!functions?.size) return e;
   const bind = (x: Expr): Expr => bindCalls(x, functions);
   switch (e.kind) {
-    case 'str': case 'num':
+    case 'str': case 'num': case 'none':
     case 'ref':
     case 'skip':
     case 'arrayRef': return e; // bound at the array's definition (#376)
+    case 'coalesce': return { ...e, left: bind(e.left), right: bind(e.right) };
     case 'neg':
     case 'not': return { ...e, arg: bind(e.arg) };
     case 'if': return { ...e, args: e.args.map(bind) };
@@ -1847,6 +1892,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   /** Positions in `definitions` of each record's numeric fields. */
   const recordFields = new Map<string, number[]>();
   const maxNesting = MAX_NESTING;
+  // Where numbers can be missing (#547), found name by name in document order. Without a `none` nothing can be.
+  const missing = blocks.some(b => mentionsNone(b.text)) ? new MissingAnalysis() : undefined;
   const assertions: Assertion[] = [];
   const assertionSpans: Span[] = [];
   for (const r of raws) {
@@ -1869,6 +1916,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       checkCalls(calls, undefined, names, firstAt, functions, problems);
       const bound = bindCalls(r.expr, functions);
       if (!problems.length) tooDeep(bound, calls, maxNesting, problems);
+      if (!problems.length && missing) problems.push(...missing.require(bound, 'an assertion needs a number'));
       if (problems.length) diagnostics.push(...problems);
       // An assertion over a name with an error says nothing more: that error is already reported.
       else if (![...freeNames(refs.keys(), calls, functions)].some(name => broken.has(name))) assertions.push({ expr: bound, span: r.span, ...(r.message === undefined ? {} : { message: r.message }) });
@@ -1912,6 +1960,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         if (r.of) nestedArrays.set(r.name, r.of);
         arrayDeps.set(r.name, expandArrays(freeNames(refs.keys(), calls, functions)));
         r.cell.expr = bound;
+        if (missing) for (const d of missing.define(r.name, bound, bindingNeed(r.name))) diagnostics.push({ ...d, name: r.name });
       }
       continue;
     }
@@ -1950,6 +1999,12 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
           problems.push({ severity: 'error', span, message: ref === r.name ? `"${ref}" can't refer to itself`
             : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals, names) });
         }
+      }
+      // An input always has a value (#547): neither its default nor its range or domain can be missing.
+      if (missing && !problems.length) {
+        const ends = r.range ? 2 : 0;
+        expressions.forEach((e, i) => problems.push(...missing.require(bindCalls(e, functions), i < expressions.length - ends ? 'an input always has a value' : 'a range needs numbers')));
+        if (r.domain) problems.push(...missing.require(bindCalls(r.domain, functions), 'a domain lists numbers'));
       }
       for (const w of warnings) diagnostics.push({ ...w, name: r.name });
       let prepared: Program | undefined;
@@ -2008,11 +2063,13 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
             const info = names.get(name);
             const d = info && info.index >= 0 ? constants[info.index] : undefined;
             if (d?.kind === 'value' && d.expr.kind === 'str') return { kind: 'string', value: d.expr.value };
+            if (d?.kind === 'value' && d.expr.kind === 'none') return { kind: 'none' };
             const value = d?.kind === 'value' && d.expr.kind === 'num' ? d.expr.value : info ? undefined : constant(name);
             return value === undefined ? undefined : { kind: 'value', value };
           }, metadataBudget, 'the domain');
           if (composite && evaluated.kind === 'array' && (evaluated.element === 'string' || evaluated.element === 'record')) {
-            const items = evaluated.items;
+            // Strings, or records without a missing number: the analysis has refused one (#547).
+            const items = evaluated.items as readonly string[] | readonly InputRecord[];
             if (!items.length || items.length > MAX_DOMAIN_VALUES)
               problems.push({ severity: 'error', span: expr.span, message: `a domain needs 1..${MAX_DOMAIN_VALUES} values` });
             else {
@@ -2047,7 +2104,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
               message: evaluated.kind === 'error' ? evaluated.message : 'a domain needs constant numbers proven within calc limits' });
             return undefined;
           }
-          items = evaluated.items;
+          items = evaluated.items as readonly number[]; // the analysis has refused a missing one (#547)
         }
         if (!items.length) { problems.push({ severity: 'error', span: expr.span, message: 'a domain needs at least one value' }); return undefined; }
         if (items.length > MAX_DOMAIN_VALUES) { problems.push({ severity: 'error', span: expr.span, message: `a domain can list at most ${MAX_DOMAIN_VALUES} values; this one has ${items.length}` }); return undefined; }
@@ -2247,13 +2304,15 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     }
     if (r.kind === 'function') {
       names.set(r.name, { kind, span: r.nameSpan, index: -1 });
-      functions.set(r.name, { name: r.name, params: r.params, paramSpans: r.paramSpans, body: bound, span: r.span, free: freeNames(refs.keys(), calls, functions), depth, ...(r.signature ? { signature: r.signature } : {}) });
+      functions.set(r.name, { name: r.name, params: r.params, paramSpans: r.paramSpans, body: bound, span: r.span, free: freeNames(refs.keys(), calls, functions), depth, ...(r.signature ? { signature: r.signature } : {}), ...(r.declaredParams?.length ? { moduleInputs: r.declaredParams.length } : {}) });
+      if (missing) for (const d of missing.defineFunction(functions.get(r.name)!)) diagnostics.push({ ...d, name: r.name });
       continue;
     }
     names.set(r.name, { kind, span: r.nameSpan, index: definitions.length });
     if (r.kind === 'value' && r.record) recordFields.set(r.record, [...(recordFields.get(r.record) ?? []), definitions.length]);
     if (r.string) strings.add(r.name);
     definitions.push({ kind: 'value', ...(r.string ? { string: true as const } : {}), name: r.name, expr: bound, span: r.span, deps: expandArrays(freeNames(refs.keys(), calls, functions)) });
+    if (missing) for (const d of missing.define(r.name, bound, bindingNeed(r.name))) diagnostics.push({ ...d, name: r.name });
   }
   // A record's fields share their source dependencies (#298): what reads one field reads the
   // record as written, so a control label (#128) can't take a constant field of a record that
@@ -2273,11 +2332,18 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     return true;
   };
   const textInputs = definitions.filter((d): d is Extract<Definition, { text: true }> => d.kind === 'input' && !!d.text && !d.record);
-  const program = simplifyProgram({ definitions, ...(calculators.size ? { moduleCalls: calculators } : {}), ...(textInputs.length ? { textInputs } : {}), inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(arrayDeps.size ? { arrayDeps } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(strings.size ? { strings } : {}), ...(stringArrays.size ? { stringArrays } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  const program = simplifyProgram({ definitions, ...(calculators.size ? { moduleCalls: calculators } : {}), ...(textInputs.length ? { textInputs } : {}), inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(arrayDeps.size ? { arrayDeps } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(strings.size ? { strings } : {}), ...(stringArrays.size ? { stringArrays } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), ...(missing ? { optional: new Set([...missing.names.keys()].filter(name => !/[@:]/.test(name))) } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  if (missing) keepAnalysis(program, missing);
   // Index checks from the length analysis (CALC-NESTED "Checks"): diagnostics only, evaluation is unchanged.
   (program.diagnostics as Diagnostic[]).push(...checkLengths(program));
   for (const a of assertions) (program.diagnostics as Diagnostic[]).push(...checkAssertion(program, a, limits));
   return program;
+}
+
+/** Why the value bound to a module's input (`order::price`, #611) must be present (#547); undefined for any other name. */
+function bindingNeed(name: string): string | undefined {
+  const at = name.indexOf('::');
+  return at < 0 || name.includes('::default::') ? undefined : `the input "${name.slice(at + 2)}" of ${name.slice(0, at)} needs a value`;
 }
 
 /** A checked `assert` (#553): its expression, calls bound, waiting for the complete program. */
@@ -2312,12 +2378,13 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
     // Otherwise run it as written, within the assertion's own budget, reading the proven constants.
     // A document name that is not one makes it live.
     let live: string | undefined;
-    const lookup = (name: string): import('./types.js').DisplayResult | undefined => {
+    const lookup = (name: string): import('./types.js').ScalarResult | undefined => {
       const info = program.names.get(name);
       if (!info) return undefined;
       const d = info.index >= 0 ? program.definitions[info.index] : undefined;
       if (d?.kind === 'value' && d.expr.kind === 'num') return { kind: 'value', value: d.expr.value };
       if (d?.kind === 'value' && d.expr.kind === 'str') return { kind: 'string', value: d.expr.value };
+      if (d?.kind === 'value' && d.expr.kind === 'none') return { kind: 'none' };
       live ??= name;
       return { kind: 'error', message: `"${name}" is not a constant` };
     };
@@ -2326,6 +2393,7 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
     if (live !== undefined) return { deps: new Set([live]) };
     if (budget.remaining() < 0 || (evaluated.kind === 'error' && /^the calculation (took too many steps|is nested too deeply)/.test(evaluated.message))) { exhausted = true; return {}; }
     if (evaluated.kind === 'string') return { text: evaluated.value };
+    if (evaluated.kind === 'none') return { error: { kind: 'error', message: 'the result is missing', span: e.span } };
     return evaluated.kind === 'value' ? { value: evaluated.value } : { error: evaluated };
   };
   const { value, error, deps } = fold(a.expr);
@@ -2371,9 +2439,10 @@ type NameRewrite = {
 function rewriteNames(e: Expr, scope: NameRewrite, bound: ReadonlySet<string> = new Set()): Expr {
   const sub = (x: Expr): Expr => rewriteNames(x, scope, bound);
   switch (e.kind) {
-    case 'str': case 'num':
+    case 'str': case 'num': case 'none':
     case 'skip':
     case 'arrayRef': return e; // the array reads document names, never scoped constants (#376)
+    case 'coalesce': return { ...e, left: sub(e.left), right: sub(e.right) };
     case 'ref': return bound.has(e.name) ? e : scope.ref(e);
     case 'neg':
     case 'not': return { ...e, arg: sub(e.arg) };
@@ -2407,9 +2476,13 @@ function rewriteNames(e: Expr, scope: NameRewrite, bound: ReadonlySet<string> = 
   }
 }
 
-/** Parse a single expression (for bindings such as :value[expr] or {{expr}}) against a program's names. */
-export function parseExpression(program: Program, text: string, id = 'expression', limits: Limits = DEFAULT_LIMITS, constants?: ReadonlyMap<string, number>, display = false):
-  { expr?: Expr; string?: true; deps: ReadonlySet<string>; sourceDeps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
+/**
+ * Parse a single expression (for bindings such as :value[expr] or {{expr}}) against a program's names. A
+ * number that can be missing (#547) is an error unless the host says with `missing` that it can show one;
+ * `missing` in the result is then set when it can be.
+ */
+export function parseExpression(program: Program, text: string, id = 'expression', limits: Limits = DEFAULT_LIMITS, constants?: ReadonlyMap<string, number>, display = false, missing = false):
+  { expr?: Expr; string?: true; missing?: true; deps: ReadonlySet<string>; sourceDeps: ReadonlySet<string>; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
   let string = false;
   // Newlines continue a one-line binding, except inside a block, where they separate statements.
@@ -2472,8 +2545,10 @@ export function parseExpression(program: Program, text: string, id = 'expression
   if (!diagnostics.length) tooDeep(bound, calls, MAX_NESTING, diagnostics);
   const sourceDeps = freeNames(refs.keys(), calls, program.functions);
   if (diagnostics.length) return { deps: sourceDeps, sourceDeps, diagnostics };
+  const checked = missingIn(program, text)?.expression(bound, missing ? {} : { need: 'a value is needed here' });
+  if (checked?.diagnostics.length) return { deps: sourceDeps, sourceDeps, diagnostics: checked.diagnostics };
   const prepared = simplifyExpression(program, bound);
-  return { expr: prepared.expr, ...(string ? { string: true as const } : {}), deps: prepared.deps, sourceDeps, diagnostics };
+  return { expr: prepared.expr, ...(string ? { string: true as const } : {}), ...(checked && checked.value !== PRESENT ? { missing: true as const } : {}), deps: prepared.deps, sourceDeps, diagnostics };
 }
 
 /** What a row expression is (#365): a number, a record of this shape, or unknown (it reads a name with an error). */

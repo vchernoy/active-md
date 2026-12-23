@@ -1,13 +1,13 @@
 export { parse, parseExpression } from './parser.js';
 export { evaluate, evaluateExpr, evaluateDisplay, checkInputValue, canonicalArrayInputs, canonicalStructuredInput, canonicalStructuredInputs, formatDomain } from './evaluate.js';
-export { arrayInputsRead, structuredInputsRead, createSession, ROW, type Session, type ApplyGuard, type CompiledExpression, type CompiledDisplayExpression, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
+export { arrayInputsRead, structuredInputsRead, createSession, ROW, type Session, type ApplyGuard, type CompiledExpression, type CompiledDisplayExpression, type CompiledMissingExpression, type AllowMissing, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
 export { pickRows, type RowsResult, type RowsEnd } from './evaluate.js';
 export { lengthOf, possibleLength, type LengthRange } from './lengths.js';
 export { axisFormat, formatNumber, parseFormat, parseUserNumber, type Format } from './format.js';
 export { BUILTINS } from './builtins.js';
 export { suggestion } from './suggest.js';
 export { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, MAX_ASSERT_MESSAGE, MAX_STRING_BYTES, MAX_STRING_RESULT_BYTES, utf8Bytes } from './types.js';
-export type { ArrayInput, ArrayNormalizer, ArrayResult, RecordArrayResult, HostRecord, Definition, Diagnostic, Expr, InputArray, TextInput, InputRecord, RecordInput, InputValue, Limits, LocalDefinition, NameInfo, NameResult, Program, Range, RecordField, RecordResult, Result, StringResult, DisplayResult, Severity, Shape, FieldType, RowsOf, ArrayType, ArraysOf, NestedArrayResult, HostArray, Span } from './types.js';
+export type { ArrayInput, ArrayNormalizer, ArrayResult, RecordArrayResult, HostRecord, Definition, Diagnostic, Expr, InputArray, TextInput, InputRecord, RecordInput, InputValue, Limits, LocalDefinition, NameInfo, NameResult, Program, Range, RecordField, RecordResult, Result, StringResult, DisplayResult, Severity, Shape, FieldType, RowsOf, ArrayType, ArraysOf, NestedArrayResult, HostArray, NoneResult, ScalarResult, ResultArray, ResultRecord, Span } from './types.js';
 export { checkAnswer, type NumericAnswerOptions, type NumericAnswerCheck } from './answer.js';
 export { checkChoiceAnswer, type ChoiceOption, type ChoiceMode, type ChoiceAnswerCheck } from './choice-answer.js';
 export { shuffleChoiceIds, type ChoiceOrderResult } from './choice-order.js';

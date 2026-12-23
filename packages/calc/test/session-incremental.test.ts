@@ -4,14 +4,14 @@
  * must name exactly the results that changed.
  */
 import { describe, expect, it } from 'vitest';
-import { createSession, evaluate, parse, type Program, type DisplayResult } from '../src/index.js';
+import { createSession, evaluate, parse, type Program, type ScalarResult } from '../src/index.js';
 
 /** A small deterministic generator, so a failure can be replayed. */
 function random(seed: number): () => number {
   let s = seed >>> 0;
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 }
-const same = (a: DisplayResult | undefined, b: DisplayResult | undefined) =>
+const same = (a: ScalarResult | undefined, b: ScalarResult | undefined) =>
   a?.kind === b?.kind && (a?.kind === 'value' || a?.kind === 'string' ? Object.is(a.value, (b as typeof a).value) : a?.kind !== 'error' || a.message === (b as typeof a).message);
 
 const recurrence = (years: number) => {
@@ -40,7 +40,7 @@ function check(name: string, text: string, seed: number, steps: number): void {
   let heard: Set<string> | undefined;
   s.subscribe(changed => { heard = new Set(changed); });
   for (let step = 0; step < steps; step++) {
-    const before = new Map(names.map(n => [n, s.get(n) as DisplayResult | undefined]));
+    const before = new Map(names.map(n => [n, s.get(n) as ScalarResult | undefined]));
     heard = undefined;
     if (rand() < 0.1) {
       s.reset();

@@ -83,6 +83,7 @@ fn name(param, …) { local = expr; expr }
 - Strings (0.36.0): `"text"` with double quotes and JSON escapes; strings take only `==`, `!=` and `in`. `input name = "Ada" in string[1..40]` is a text input, `input fund = "VOO" in ["VOO", "SPY"]` a choice. See [CALC-STRINGS.md](CALC-STRINGS.md).
 - Records: `{ age: 25, income: 100000 }`, `r.age`, `r with { age: 26 }` (replace), `r with new { city: 1 }` (add), `==`. See [CALC-RECORDS.md](CALC-RECORDS.md).
 - Arrays: `[1, 2, 3]`, `xs[i]` from 0, `range(a, b)` (a to b), `sum`, `len`, `mean`, `min`, `max`, `for x in xs do e` (map), `for x in xs if c then e` (filter), `x in xs`, and `fold s = init for x in xs do e` / `scan …` to carry a state. Elements can be records or arrays. See [CALC-ARRAYS.md](CALC-ARRAYS.md), [CALC-LOOPS.md](CALC-LOOPS.md), [CALC-NESTED.md](CALC-NESTED.md).
+- Missing numbers (#547, unreleased): `none` is a number that is missing, as in `if len(xs) == 0 then none else mean(xs)`. Arithmetic passes it along; `x ?? 0` gives a fallback and `isNone(x)` tests it. A condition, a comparison, `sum` and every view need a number that is there, so handle it first. See DESIGN §4.3.
 - Structured inputs (0.36.0): `in array[N] of a..b`, `in array[..N] of {fund: 1..5, qty: number}`, a record shape, or a finite list. An array input keeps its order and repeats; only a checkbox group or multiple select stores a sorted, distinct selection. See "Structured data and actions" above.
 - Modules (0.37.0): `module`, `import`, `export`; see "Local Calc modules" below.
 

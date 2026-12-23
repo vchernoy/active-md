@@ -270,6 +270,11 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   error.
 - **Aggregates:** `sum`, `len`, `mean`, and `min`/`max` with a single array argument. `sum([])`
   and `len([])` are 0; `mean`, `min` and `max` of an empty array are error values.
+- **Missing elements (#547, unreleased):** an element can be `none`, a missing number. `len` counts it, `for` and `xs[i]`
+  read it, and `sum`, `mean`, `min`, `max`, `==` and `in` of an array that can hold one are errors at the array. Leave the missing
+  ones out first: `mean(for x in xs if not isNone(x) then x)`. The mean, minimum and maximum of an empty array stay errors,
+  never `none`; write `if len(xs) == 0 then none else mean(xs)` to choose it. A host reads a missing element as `null`.
+  See DESIGN §4.3, "Missing numbers".
 - **Names:** `sum`, `len`, `mean` and `range` are not reserved: they stay usable as names for
   values, and only a call means the built-in. A user function with one of these names replaces
   it. `for` and `do` were reserved in #367.

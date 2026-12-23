@@ -4,8 +4,9 @@ import { suggestion } from './suggest.js';
 import { Budget, canonicalStructuredInput, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateDisplay, evaluateExpr, evaluateRows, evaluationProgram, formatDomain, withArrays, type RowsResult } from './evaluate.js';
 import { parseExpression, parseRowExpression } from './parser.js';
 import { lengthOf, possibleLength, type LengthRange } from './lengths.js';
+import { missingIn, PRESENT } from './missing.js';
 import { arrayTypeName, fieldList, isArrayType, sameArray, sameShape } from './records.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type Expr, type InputArray, type InputRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type DisplayResult, type Shape } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL, type Diagnostic, type Expr, type InputArray, type InputRecord, type InputValue, type Limits, type NameResult, type Program, type Result, type DisplayResult, type NoneResult, type ScalarResult, type Shape } from './types.js';
 
 /** A numeric precondition evaluated before an action. Zero returns the supplied plain text. */
 export interface ApplyGuard {
@@ -22,7 +23,8 @@ export type Session = {
    * Current result of a document name or built-in constant, or undefined if unknown. A
    * record-valued name gives `{ kind: 'record', fields }` (#333); read its fields by their dotted
    * names (`student.age`). An array-valued name, including an array input (#86), gives
-   * `{ kind: 'array', items }`; `allInputValues()` snapshots every input together.
+   * `{ kind: 'array', items }`; `allInputValues()` snapshots every input together. A missing number (#547)
+   * gives `{ kind: 'none' }`, and is `null` inside an array; an input never has one.
    */
   get(name: string): NameResult | undefined;
   /**
@@ -61,9 +63,15 @@ export type Session = {
   lengthOf(name: string): LengthRange | undefined;
   /** Called with changed names after set, apply or reset. Returns an unsubscribe function. */
   subscribe(listener: (changed: ReadonlySet<string>) => void): () => void;
-  /** Compile a binding expression. Scoped constants shadow program names in this expression only. */
+  /**
+   * Compile a binding expression. Scoped constants shadow program names in this expression only. An
+   * expression that can be missing (#547) is an error diagnostic; with `{ missing: true }` it compiles, and
+   * `evaluate` can then give `{ kind: 'none' }`. Pass it only where a missing number has a display of its own.
+   */
+  compile(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, options: AllowMissing): CompiledMissingExpression;
   compile(text: string, id?: string, constants?: ReadonlyMap<string, number>): CompiledExpression;
-  /** Compile a scalar for plain-text display. Numeric-only sinks use compile. */
+  /** Compile a scalar for plain-text display. Numeric-only sinks use compile. `{ missing: true }` is as for compile. */
+  compileDisplay(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, options: AllowMissing): CompiledMissingExpression<DisplayResult>;
   compileDisplay(text: string, id?: string, constants?: ReadonlyMap<string, number>): CompiledDisplayExpression;
   /**
    * Compile a row generator (#365): `from` gives the first row (a number or a record), `next` the
@@ -71,8 +79,9 @@ export type Session = {
    * shown row. Inside `next`, `until` and `cells`, `row` is the current row; it shadows a document
    * name `row`, and block locals shadow it. `from` can't read it. With `rows` (#517) instead of
    * `next`, the rows are the elements of that array, after `from` when it is given; `rows` can't
-   * read `row` either.
+   * read `row` either. A cell that can be missing (#547) is that cell's problem, unless `missing` is set.
    */
+  compileRows(spec: RowsSpec & { displayColumns?: number; missing: true }): CompiledRows<ScalarResult>;
   compileRows(spec: RowsSpec & { displayColumns: number }): CompiledRows<DisplayResult>;
   compileRows(spec: RowsSpec): CompiledRows;
 };
@@ -83,7 +92,7 @@ export type RowsSpec = { until?: string; cells: readonly string[] }
 /** Which expression of a generator a problem is in: `from`, `next`, `rows`, `until`, or a cell by its index. */
 export type RowsPart = 'from' | 'next' | 'rows' | 'until' | number;
 
-export type CompiledRows<T extends DisplayResult = Result> = {
+export type CompiledRows<T extends ScalarResult = Result> = {
   /** Indices of string cells among the first displayColumns cells. Other cells must be numeric. */
   readonly stringColumns?: ReadonlySet<number>;
   /** Every document name the generator can read. */
@@ -118,13 +127,23 @@ export type CompiledExpression = {
   evaluate(): Result;
 };
 
+/** The option of a host that shows a missing number (#547). */
+export type AllowMissing = { readonly missing: true };
+/** An expression compiled with `{ missing: true }` (#547). `missing`: it can be missing, whatever its value is now. */
+export type CompiledMissingExpression<T extends DisplayResult = Result> = Omit<CompiledExpression, 'evaluate'> & {
+  readonly string?: true;
+  readonly missing?: true;
+  evaluate(): T | NoneResult;
+};
+
 export type CompiledDisplayExpression = Omit<CompiledExpression, 'evaluate'> & {
   readonly string?: true;
   evaluate(): DisplayResult;
 };
 
-function same(a: DisplayResult | undefined, b: DisplayResult | undefined): boolean {
+function same(a: ScalarResult | undefined, b: ScalarResult | undefined): boolean {
   if (!a || !b) return a === b;
+  if (a.kind === 'none' || b.kind === 'none') return a.kind === b.kind;
   if (a.kind === 'error') return b.kind === 'error' && a.message === b.message;
   return a.kind === b.kind && Object.is(a.value, b.value);
 }
@@ -321,7 +340,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     if (changed.size) for (const l of [...listeners]) l(changed);
   };
 
-  const lookup = (name: string): DisplayResult | undefined => {
+  const lookup = (name: string): ScalarResult | undefined => {
     const value = !program.names.has(name) ? constant(name) : undefined;
     return results.get(name) ?? (value === undefined ? undefined : { kind: 'value', value });
   };
@@ -375,6 +394,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       if (!guard.require.trim() || !guard.message.trim()) return 'require and message must both be nonempty';
       const test = parseRowExpression(program, guard.require, { id: 'require', limits, scope });
       if (!test.expr) return 'require: ' + (test.diagnostics[0]?.message ?? 'expected a number');
+      const unsure = missingIn(program, guard.require)?.expression(test.expr, { need: 'a condition needs a number', scope: { name: 'event', value: PRESENT } }).diagnostics[0];
+      if (unsure) return 'require: ' + unsure.message;
       condition = test.expr;
     }
     const parsed = parseRowExpression(program, text, { id: 'apply', limits, record: true, scope });
@@ -402,12 +423,22 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         if (type !== 'string') return `"${name}" takes a string`;
       } else if (type !== 'number') return `"${name}" takes a number`;
     }
+    // An input always has a value (#547): a field that can be missing is refused here, whatever it is now.
+    const written = parsed.expr.kind === 'record' ? new Map(parsed.expr.fields.map(f => [f.name, f.expr] as const)) : undefined;
+    const analysis = missingIn(program, text);
+    if (analysis) {
+      const { value, diagnostics } = analysis.expression(parsed.expr, { scope: { name: 'event', value: PRESENT } });
+      if (diagnostics[0]) return diagnostics[0].message;
+      for (const name of parsed.type.keys()) {
+        const problem = analysis.field(value, name, written?.get(name), `the input "${name}" needs a value`);
+        if (problem) return problem;
+      }
+    }
     // A field that is a constant its input refuses can never apply: outside a finite domain (#566), a range,
     // a length or a string domain (#563). Each field is evaluated alone and reads only constant definitions, so
     // one that reads a live name fails at once and waits for the commit. A field with an error of its own waits too.
     const fold = new Budget(APPLY_FOLD_STEPS);
     const constants = (name: string) => fixedNames().has(name) ? results.get(name) : undefined;
-    const written = parsed.expr.kind === 'record' ? new Map(parsed.expr.fields.map(f => [f.name, f.expr] as const)) : undefined;
     for (const name of parsed.type.keys()) {
       if (fold.remaining() <= 0) break;
       const { span } = parsed.expr;
@@ -535,23 +566,24 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     },
     lengthOf: name => lengthOf(prepared, name),
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    compile: (text, id, constants) => compile(text, id, constants, false),
-    compileDisplay: (text, id, constants) => compile(text, id, constants, true),
+    compile: ((text: string, id?: string, constants?: ReadonlyMap<string, number>, options?: AllowMissing) => compile(text, id, constants, false, options?.missing === true)) as Session['compile'],
+    compileDisplay: ((text: string, id?: string, constants?: ReadonlyMap<string, number>, options?: AllowMissing) => compile(text, id, constants, true, options?.missing === true)) as Session['compileDisplay'],
     compileRows,
   };
 
-  function compile(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, display: false): CompiledExpression;
-  function compile(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, display: true): CompiledDisplayExpression;
-  function compile(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, display: boolean): CompiledDisplayExpression {
-    const c = parseExpression(program, text, id, limits, constants, display);
+  function compile(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, display: boolean, missing: boolean): CompiledMissingExpression<DisplayResult> {
+    const c = parseExpression(program, text, id, limits, constants, display, missing);
+    // The analysis refuses an expression that can be missing unless the host allows it; so does its value.
+    const present = (r: ScalarResult): ScalarResult => (r.kind === 'none' && !missing ? { kind: 'error', message: 'this number is missing', ...(original ? { span: original.span } : {}) } : r);
     const original = c.expr?.source ?? c.expr;
     // When the budget can't cover the program's cost bound, the session runs the unsimplified graph
     // (#275), where no name is folded, so even a reference to `Single = 1` would never be proven a
     // constant. Fold against the prepared graph instead: the guards below check that every name the
     // expression reads has a successful result in this session, so a name the budget broke still fails.
-    const folded = c.expr && c.expr.kind !== 'num' && program !== prepared ? parseExpression(prepared, text, id, limits, constants, display).expr : c.expr;
+    const folded = c.expr && c.expr.kind !== 'num' && program !== prepared ? parseExpression(prepared, text, id, limits, constants, display, missing).expr : c.expr;
     return {
       ...(c.string ? { string: true } : {}),
+      ...(c.missing ? { missing: true } : {}),
       deps: c.deps,
       sourceDeps: c.sourceDeps,
       // A constant only if the source fits the host's step and nesting limits (#275) and reads no failed name.
@@ -564,16 +596,17 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         if (original?.kind === 'ref') {
           const result = lookup(original.name);
           if (!display && result?.kind === 'string') return { kind: 'error', message: 'this is a string, not a number', span: original.span };
-          return result ?? { kind: 'error', message: `unknown name "${original.name}"` };
+          return result ? present(result) : { kind: 'error', message: `unknown name "${original.name}"` };
         }
-        return (display ? evaluateDisplay : evaluateExpr)(c.expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5));
+        return present((display ? evaluateDisplay : evaluateExpr)(c.expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5)));
       },
     };
   }
 
+  function compileRows(spec: RowsSpec & { displayColumns?: number; missing: true }): CompiledRows<ScalarResult>;
   function compileRows(spec: RowsSpec & { displayColumns: number }): CompiledRows<DisplayResult>;
   function compileRows(spec: RowsSpec): CompiledRows;
-  function compileRows(spec: RowsSpec & { displayColumns?: number }): CompiledRows<DisplayResult> {
+  function compileRows(spec: RowsSpec & { displayColumns?: number; missing?: true }): CompiledRows<ScalarResult> {
     const problems: { part: RowsPart; diagnostic: Diagnostic }[] = [];
     const deps = new Set<string>();
     const take = (part: RowsPart, c: { deps: ReadonlySet<string>; diagnostics: readonly Diagnostic[] }) => {
@@ -610,6 +643,26 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       take(i, c);
       return c;
     });
+    // Where a row can hold a missing number (#547). Rows can; the stop condition and, unless the host shows
+    // missing numbers, each cell can't.
+    const analysis = missingIn(program, spec.from, spec.next, spec.rows, spec.until, ...spec.cells);
+    // A bad cell is local to that cell; it must not suppress checks of the chain or other cells.
+    if (analysis && !problems.some(p => typeof p.part === 'string')) {
+      const note = (part: RowsPart, found: readonly Diagnostic[]) => { if (found[0]) problems.push({ part, diagnostic: found[0] }); };
+      let row = PRESENT;
+      if (from?.expr) { const r = analysis.expression(from.expr); row = r.value; note('from', r.diagnostics); }
+      if (list?.expr) { const r = analysis.rows(row, list.expr); row = r.value; note('rows', r.diagnostics); }
+      if (next?.expr) { const r = analysis.steady(row, next.expr, ROW); row = r.value; note('next', r.diagnostics); }
+      const scoped = { name: ROW, value: row };
+      if (until?.expr) note('until', analysis.expression(until.expr, { scope: scoped, need: 'a condition needs a number' }).diagnostics);
+      cells.forEach((c, i) => {
+        const found = c.expr && analysis.expression(c.expr, { scope: scoped, ...(spec.missing ? {} : { need: 'a value is needed here' }) }).diagnostics;
+        if (!found?.length) return;
+        note(i, found);
+        cells[i] = { ...c, diagnostics: found };
+        delete cells[i]!.expr;
+      });
+    }
     problems.sort((a, b) => rank(a.part) - rank(b.part));
     const chain = problems.find(p => typeof p.part === 'string');
     return {
@@ -628,7 +681,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
           const d = chain?.diagnostic;
           return { count: 0, shown: [], cells: [], end: { kind: 'error', part: (chain?.part ?? (next || !list ? (from ? 'next' : 'from') : 'rows')) as 'from' | 'next' | 'rows' | 'until', row: 0, message: d?.message ?? (!from && !list ? 'a generator needs from and next, or rows' : 'invalid expression'), ...(d ? { span: d.span } : {}) } };
         }
-        return evaluateRows({ name: ROW, displayColumns, ...(from?.expr ? { from: from.expr } : {}), ...step, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
+        return evaluateRows({ name: ROW, displayColumns, ...(spec.missing ? { missing: true } : {}), ...(from?.expr ? { from: from.expr } : {}), ...step, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
           read, max, every, new Budget(limits.maxSteps, limits.maxDepth * 5));
       },
     };

@@ -540,7 +540,7 @@ fn tax(x)
 
 A newline ends a statement only where nothing can follow. Inside parentheses and records no statement can end, so newlines there are spaces. If a line is read as the continuation of the one before by mistake, for example a block result `(a + 1) * 2` after `a = b` (which reads as a call of `b`), the error says so and suggests ending the line with `;`.
 
-Reserved words can't name anything (a value, input, function, parameter, local or field): `input in if then else and or not fn with new`, plus `cond true false nil none missing end def for do const`, kept for future features.
+Reserved words can't name anything (a value, input, function, parameter, local or field): `input in if then else and or not fn with new`, `for do none`, plus `cond true false nil missing end def const`, kept for future features.
 
 ## Math functions (0.3)
 

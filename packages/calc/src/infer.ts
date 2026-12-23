@@ -1,6 +1,6 @@
 import { moduleArguments } from './module-arguments.js';
 import { arrayFunction, builtin, constant } from './builtins.js';
-import { describe, distance, fieldList, unknownDerive, isRows, isArrayType, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
+import { describe, distance, endsInNone, fieldList, onlyNumbers, unknownDerive, isRows, isArrayType, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
 import type { ArrayCell, ArraysOf, ArrayType, Diagnostic, Expr, FieldType, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
 
 /**
@@ -439,7 +439,10 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   const walk = (e: Expr): Walked => {
     switch (e.kind) {
       case 'str': return { t: STR, e };
-      case 'num': return { t: NUM, e };
+      case 'num':
+      // A missing number is a number (#547): where it can go is checked by the analysis in missing.ts.
+      case 'none': return { t: NUM, e };
+      case 'coalesce': return { t: NUM, e: { ...e, left: number(walk(e.left), e.left), right: number(walk(e.right), e.right) } };
       case 'ref': {
         const local = lookup(e.name);
         if (local) return { t: local, e };
@@ -463,7 +466,9 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         // `==` and `!=` compare any two values of the same type, records structurally (#327).
         if (e.op === '==' || e.op === '!=') {
           const why = unify(store, left.t, right.t);
-          if (why) fail(e.right.span, `the two sides of ${e.op} must have the same type: the right side ${why}`);
+          const none = e.left.kind === 'none' ? { at: e.left, other: right } : e.right.kind === 'none' ? { at: e.right, other: left } : undefined;
+          if (why && none) fail(none.at.span, onlyNumbers(show(store, none.other.t)));
+          else if (why) fail(e.right.span, `the two sides of ${e.op} must have the same type: the right side ${why}`);
           const out: Extract<Expr, { kind: 'bin' }> = { ...e, left: left.e, right: right.e };
           comparisons.push({ e: out, t: left.t });
           return { t: NUM, e: out };
@@ -488,7 +493,10 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           args.push(w.e);
           if (!result) { result = w.t; return; }
           const why = unify(store, result, w.t);
-          if (why) fail(e.args[i]!.span, `the branches of if must have the same type: this branch ${why}`);
+          // `none` joins numbers only (#547): the branch that gives it is the one to change.
+          const none = why ? e.args.findIndex((a, j) => j <= i && (j % 2 === 1 || j === walked.length - 1) && endsInNone(a)) : -1;
+          if (none >= 0) fail(e.args[none]!.span, onlyNumbers(show(store, none === i ? result : w.t)));
+          else if (why) fail(e.args[i]!.span, `the branches of if must have the same type: this branch ${why}`);
         });
         return { t: result ?? NUM, e: { ...e, args } };
       }
@@ -504,7 +512,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           const w = walk(item);
           typed.push({ t: w.t, span: item.span });
           const why = unify(store, of, w.t);
-          if (why) fail(item.span, `every element of an array has the same type: element ${i + 1} ${why}`);
+          if (why && endsInNone(item)) fail(item.span, onlyNumbers(show(store, of)));
+          else if (why) fail(item.span, `every element of an array has the same type: element ${i + 1} ${why}`);
           return w.e;
         });
         const t: T = { k: 'arr', of };
@@ -547,6 +556,8 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
         // Functions over arrays (#376) unless a function of that name hides them, as at the top level.
         if (arrayFunction(e.fn) && !sigs(e.fn) && lookup(e.fn) === undefined && e.args.length === arrayFunction(e.fn)!.args) {
           if (e.fn === 'range') return { t: ARR, e: { ...e, args: e.args.map(a => number(walk(a), a)) } };
+          // isNone (#547) takes one number, missing or not.
+          if (e.fn === 'isNone') return { t: NUM, e: { ...e, args: e.args.map(a => number(walk(a), a)) } };
           // len takes any array; sum and mean take numbers (#507).
           return { t: NUM, e: { ...e, args: e.args.map(a => {
             const xs = array(walk(a), a, `${e.fn} needs an array, such as [1, 2, 3], range(1, 10) or for x in … do …`);

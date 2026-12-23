@@ -8,6 +8,10 @@ type Preparation = { steps?: number; source?: Expr; sourceCost?: number; sourceD
 export type Expr = Preparation & (
   | { kind: 'str'; value: string; span: Span }
   | { kind: 'num'; value: number; span: Span }
+  /** `none` (#547): a number that is missing. The only value that `??` and `isNone` treat apart. */
+  | { kind: 'none'; span: Span }
+  /** `left ?? right` (#547): `left`, or `right` when `left` is missing. `right` is evaluated only then. */
+  | { kind: 'coalesce'; left: Expr; right: Expr; span: Span }
   | { kind: 'ref'; name: string; span: Span }
   | { kind: 'neg'; arg: Expr; span: Span }
   | { kind: 'not'; arg: Expr; span: Span }
@@ -138,6 +142,8 @@ export type UserFunction = {
   depth: number;
   /** The inferred signature (#316); absent only in hand-built trees, where every type is a number. */
   signature?: Signature;
+  /** How many leading parameters are inputs of a local module (#611): like every input, they always have a value (#547). */
+  moduleInputs?: number;
 };
 
 export type Range = { min: number; max: number };
@@ -262,15 +268,28 @@ export type Program = {
    * (ActiveMD blanks them in the runtime's copy of the source).
    */
   assertions?: readonly Span[];
+  /**
+   * The names that can be, or can hold, a missing number (#547): values, record fields (`r.x`) and
+   * arrays. Found before simplification, without evaluating any condition: `if 1 then 5 else none`
+   * can be missing. Present only when the source mentions `none`.
+   */
+  optional?: ReadonlySet<string>;
   names: ReadonlyMap<string, NameInfo>;
   /** Names whose definition has an error; their value is that error. */
   broken: ReadonlyMap<string, Diagnostic>;
   diagnostics: readonly Diagnostic[];
 };
 
-/** Every name evaluates to a value or an error. (`missing` arrives after v0.) */
+/** Every name evaluates to a value, an error, or (#547) a missing number. */
 export type StringResult = { kind: 'string'; value: string };
 export type DisplayResult = Result | StringResult;
+/**
+ * A missing number (#547). `session.get` and `evaluate` give it for a name whose value is `none`; a
+ * compiled expression gives it only when its host asked for it with `{ missing: true }`.
+ */
+export type NoneResult = { kind: 'none' };
+/** The result of a scalar name: a number, a string, an error or a missing number. */
+export type ScalarResult = DisplayResult | NoneResult;
 export type Result =
   | { kind: 'value'; value: number }
   | { kind: 'error'; message: string; span?: Span };
@@ -285,24 +304,31 @@ export type RecordResult = { readonly kind: 'record'; readonly fields: readonly 
  * An array-valued document name, as a host sees it (#406): its elements, evaluated when asked for,
  * frozen. A name whose array can't be computed gets an error result instead.
  */
-export type ArrayResult = { readonly kind: 'array'; readonly element: 'string'; readonly items: readonly string[] } | { readonly kind: 'array'; readonly element?: undefined; readonly items: readonly number[] } | RecordArrayResult | NestedArrayResult;
+export type ArrayResult = { readonly kind: 'array'; readonly element: 'string'; readonly items: readonly string[] } | { readonly kind: 'array'; readonly element?: undefined; readonly items: readonly (number | null)[] } | RecordArrayResult | NestedArrayResult;
 /**
  * An array of arrays (milestone 4c), as a host sees it: each element a frozen array of numbers,
  * of records (frozen plain objects) or of arrays, nested as deep as the value.
  */
-export type NestedArrayResult = { readonly kind: 'array'; readonly element: 'array'; readonly items: readonly HostArray[] };
+export type NestedArrayResult = { readonly kind: 'array'; readonly element: 'array'; readonly items: readonly ResultArray[] };
 export type HostArray = readonly string[] | readonly number[] | readonly HostRecord[] | readonly HostArray[];
 /**
  * An array of records (#507), as a host sees it: every record evaluated in full, as a frozen plain
  * object of its fields in written order (a nested record is another such object).
  */
-export type RecordArrayResult = { readonly kind: 'array'; readonly element: 'record'; readonly items: readonly HostRecord[] };
+export type RecordArrayResult = { readonly kind: 'array'; readonly element: 'record'; readonly items: readonly ResultRecord[] };
 /** A field is a number, a record, or (milestone 4b) a frozen array of numbers or of records. */
 export type HostRecord = { readonly [field: string]: string | number | HostRecord | HostArray };
+/**
+ * A computed array or record as a host reads it (#547): like `HostArray` and `HostRecord`, with
+ * `null` for a missing number. Input values, snapshots and defaults never hold `null`: they keep
+ * the types above.
+ */
+export type ResultArray = readonly string[] | readonly (number | null)[] | readonly ResultRecord[] | readonly ResultArray[];
+export type ResultRecord = { readonly [field: string]: string | number | null | ResultRecord | ResultArray };
 /** At most this many nodes (numbers, arrays, records and fields) in one `session.get` result (#507). */
 export const MAX_HOST_ITEMS = 100_000;
-/** What `session.get` returns for a name: a value, an error, a record or an array. */
-export type NameResult = DisplayResult | RecordResult | ArrayResult;
+/** What `session.get` returns for a name: a value, a missing number, an error, a record or an array. */
+export type NameResult = ScalarResult | RecordResult | ArrayResult;
 
 export type Limits = {
   maxSourceLength: number;

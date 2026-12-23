@@ -1,7 +1,7 @@
 import { checkConstraint } from './input-constraints.js';
 import { checkedValue, inputMembers, writeFields, sameInput, validText } from './record-input.js';
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, MAX_STRING_RESULT_BYTES, utf8Bytes, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type RecordInput, type InputRecord, type InputArray, type InputValue, type Limits, type NameResult, type Program, type Result, type DisplayResult, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, MAX_STRING_RESULT_BYTES, utf8Bytes, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type RecordInput, type InputRecord, type InputArray, type InputValue, type Limits, type NameResult, type NoneResult, type Program, type Result, type ResultArray, type ResultRecord, type ScalarResult, type DisplayResult, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
@@ -97,7 +97,14 @@ type RecordValue = { cell(name: string): Cell | undefined; names(): string[] };
  * lazy as in any record, or arrays (CALC-NESTED milestone 4c).
  */
 type ArrayValue = { readonly items: readonly Value[] };
-type Value = number | string | RecordValue | ArrayValue;
+/**
+ * A missing number at run time (#547). A symbol, so it can't be taken for a number, and every test for a scalar
+ * (`typeof v !== 'object'`) holds for it.
+ */
+const NONE: unique symbol = Symbol('none');
+/** A number, or a missing one. */
+type Maybe = number | typeof NONE;
+type Value = Maybe | string | RecordValue | ArrayValue;
 /** Record states of fold/scan that hold only evaluated fields (#482): reused, not copied, by the next step. */
 const materialized = new WeakSet<RecordValue>();
 /** Arrays in fold/scan states whose records are all materialized (CALC-NESTED milestone 4c): reused as they are. */
@@ -135,6 +142,7 @@ function numbers(v: Value, e: Expr): readonly number[] {
   const xs = items(v, e);
   for (const x of xs) {
     if (typeof x === 'number') continue;
+    if (x === NONE) throw missing('an element of this array is missing; leave the missing ones out first, such as for x in … do if not isNone(x) then x', e.span);
     throw new EvalError({ kind: 'error', message: typeof x === 'string' ? 'this array holds strings, not numbers' : isArray(x) ? 'this array holds arrays, not numbers; reduce each one, such as for row in … do sum(row)' : 'this array holds records, not numbers; use a column, such as for r in … do r.field', span: e.span });
   }
   return xs as readonly number[];
@@ -165,7 +173,9 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       case 'str':
       case 'num': return expr.value;
       case 'ref': return evalRef(expr, lookup, budget, frame);
-      case 'neg': return -num(evalExpr(expr.arg, lookup, budget, frame), expr.arg);
+      case 'none': return NONE;
+      case 'coalesce': return evalCoalesce(expr, lookup, budget, frame);
+      case 'neg': return negated(maybe(evalExpr(expr.arg, lookup, budget, frame), expr.arg));
       case 'not': return Number(num(evalExpr(expr.arg, lookup, budget, frame), expr.arg) === 0);
       case 'if': return evalIf(expr, lookup, budget, frame);
       case 'bin':
@@ -173,7 +183,9 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
           case '==': case '!=': case 'in': return compare(expr, lookup, budget, frame);
           case 'and': return num(evalExpr(expr.left, lookup, budget, frame), expr.left) === 0 ? 0 : Number(num(evalExpr(expr.right, lookup, budget, frame), expr.right) !== 0);
           case 'or': return num(evalExpr(expr.left, lookup, budget, frame), expr.left) !== 0 ? 1 : Number(num(evalExpr(expr.right, lookup, budget, frame), expr.right) !== 0);
-          default: return binary(expr, num(evalExpr(expr.left, lookup, budget, frame), expr.left), num(evalExpr(expr.right, lookup, budget, frame), expr.right));
+          case '<': case '<=': case '>': case '>=':
+            return binary(expr, num(evalExpr(expr.left, lookup, budget, frame), expr.left), num(evalExpr(expr.right, lookup, budget, frame), expr.right));
+          default: return arithmetic(expr, maybe(evalExpr(expr.left, lookup, budget, frame), expr.left), maybe(evalExpr(expr.right, lookup, budget, frame), expr.right));
         }
       case 'call':
         if (!expr.target) return builtinCall(expr, lookup, budget, frame);
@@ -203,8 +215,23 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
  * open, evaluation reaches that error first; this is defence in depth, so evaluation never throws.
  */
 function num(v: Value, e: Expr): number {
+  if (v === NONE) throw missing('this number is missing', e.span);
   if (typeof v !== 'number') throw new EvalError({ kind: 'error', message: typeof v === 'string' ? 'this is a string, not a number' : isArray(v) ? 'this is an array; use sum(…), len(…), mean(…), min(…) or max(…)' : 'this is a record; use one of its fields', span: e.span });
   return v;
+}
+
+/** A missing number where a number is needed (#547): analysis reports it first, so this is defence in depth, as in `num`. */
+function missing(what: string, span: Span): EvalError {
+  return new EvalError({ kind: 'error', message: what, span });
+}
+/** Where a number may be missing (#547): arithmetic, a built-in's argument, the sides of `??`. */
+function maybe(v: Value, e: Expr): Maybe { return v === NONE ? NONE : num(v, e); }
+const negated = (v: Maybe): Maybe => (v === NONE ? NONE : -v);
+/** Both operands are evaluated, so an error in either is the result; then a missing one makes the result missing. */
+function arithmetic(expr: Node<'bin'>, a: Maybe, b: Maybe): Maybe {
+  // Dividing by zero is an error whatever is divided (#547).
+  if (a === NONE && b === 0 && (expr.op === '/' || expr.op === '%')) return binary(expr, 0, 0);
+  return a === NONE || b === NONE ? NONE : binary(expr, a, b);
 }
 
 /** fold/scan (#451); a record state since #482. */
@@ -292,8 +319,16 @@ function evalRef(expr: Node<'ref'>, lookup: Lookup, budget: Budget, frame: Frame
   if (r.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
   // The parser reads a record name through its fields; only a hand-built tree gets here.
   if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${expr.name}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
-  if (r.kind === 'array') return fromInput(r.items, expr, budget);
+  if (r.kind === 'none') return NONE;
+  // An array name never comes back computed here: only an array input's own value does (#86), and it holds no null.
+  if (r.kind === 'array') return fromInput(r.items as HostArray, expr, budget);
   return r.value;
+}
+
+/** `a ?? b` (#547): only a missing left side needs the right one. An error in the left side stays an error. */
+function evalCoalesce(expr: Node<'coalesce'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  const left = maybe(evalExpr(expr.left, lookup, budget, frame), expr.left);
+  return left === NONE ? maybe(evalExpr(expr.right, lookup, budget, frame), expr.right) : left;
 }
 
 function evalIf(expr: Node<'if'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
@@ -352,16 +387,23 @@ function builtinCall(expr: Node<'call'>, lookup: Lookup, budget: Budget, frame: 
       if (!xs.length) throw new EvalError({ kind: 'error', message: `${expr.fn} of an empty array`, span: expr.span });
       return expr.fn === 'min' ? Math.min(...xs) : Math.max(...xs);
     }
-    return num(only, expr.args[0]!);
+    return maybe(only, expr.args[0]!);
   }
+  if (expr.fn === 'isNone' && expr.args.length === 1) return Number(maybe(evalExpr(expr.args[0]!, lookup, budget, frame), expr.args[0]!) === NONE);
   const b = builtin(expr.fn);
   if (!b) {
     // A call to a function whose definition has an error (#275) carries that error.
     if (lookup(expr.fn)?.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.fn}`, span: expr.span });
     throw new EvalError({ kind: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
   }
+  // Every argument is evaluated, so an error in any is the result; then a missing one makes the result missing (#547).
   const args: number[] = [];
-  for (const e of expr.args) args.push(num(evalExpr(e, lookup, budget, frame), e));
+  let none = false;
+  for (const e of expr.args) {
+    const v = maybe(evalExpr(e, lookup, budget, frame), e);
+    if (v === NONE) none = true; else args.push(v);
+  }
+  if (none) return NONE;
   const r = b.fn(args);
   if (typeof r === 'string') throw new EvalError({ kind: 'error', message: r, span: expr.span });
   return finite(r, expr);
@@ -445,7 +487,7 @@ function evalWith(expr: Node<'with'>, lookup: Lookup, budget: Budget, frame: Fra
 function evalField(expr: Node<'field'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
   const of = evalExpr(expr.of, lookup, budget, frame);
   const field = typeof of !== 'object' || isArray(of) ? undefined : of.cell(expr.name);
-  if (!field) throw new EvalError({ kind: 'error', message: typeof of !== 'object' ? `this is a ${typeof of}, not a record, so it has no field "${expr.name}"` : isArray(of) ? `this is an array, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
+  if (!field) throw new EvalError({ kind: 'error', message: typeof of !== 'object' ? `this is a ${typeof of === 'string' ? 'string' : 'number'}, not a record, so it has no field "${expr.name}"` : isArray(of) ? `this is an array, not a record, so it has no field "${expr.name}"` : `the record has no field "${expr.name}"`, span: expr.nameSpan });
   return force(field, lookup, budget);
 }
 
@@ -485,6 +527,7 @@ function force(cell: Cell, lookup: Lookup, budget: Budget): Value {
  * Equal lengths compare every element in order, even after a difference, each costing a step.
  */
 function equal(a: Value, b: Value, expr: Expr, lookup: Lookup, budget: Budget): boolean {
+  if (a === NONE || b === NONE) throw missing('a missing number can\'t be compared; use isNone(…) or ?? first', expr.span);
   if (typeof a === 'string' || typeof b === 'string') {
     if (typeof a !== 'string' || typeof b !== 'string')
       throw new EvalError({ kind: 'error', message: 'a string can only be compared with a string', span: expr.span });
@@ -574,20 +617,21 @@ function binary(expr: Extract<Expr, { kind: 'bin' }>, a: number, b: number): num
   }
 }
 
-/** Evaluate one expression. Never throws for calc errors; returns an error result instead. */
-export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Result {
+/** Evaluate one expression. Never throws for calc errors; returns an error result instead. A missing number (#547) gives `{ kind: 'none' }`. */
+export function evaluateExpr(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Result | NoneResult {
   const result = evaluateDisplay(expr, lookup, budget);
   return result.kind === 'string' ? { kind: 'error', message: 'this is a string, not a number', span: expr.span } : result;
 }
 
 /** Evaluate a scalar binding. Strings remain opaque text and are never coerced to numbers. */
-export function evaluateDisplay(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps)): DisplayResult {
+export function evaluateDisplay(expr: Expr, lookup: Lookup, budget = new Budget(DEFAULT_LIMITS.maxSteps)): ScalarResult {
   const depth = budget.nesting();
   try {
     // A tight budget, a nesting limit the source might reach (#275), or a failed name: evaluate the original.
     if (expr.source && (budget.remaining() < (expr.sourceCost ?? Infinity) || budget.room() < (expr.sourceDepth ?? 0) || expr.guards?.some(name => lookup(name)?.kind === 'error'))) expr = expr.source;
     const value = evalExpr(expr, lookup, budget);
     if (typeof value === 'string') return { kind: 'string', value };
+    if (value === NONE) return { kind: 'none' };
     if (typeof value !== 'number') return { kind: 'error', message: 'the result is a record; use one of its fields', span: expr.span };
     return { kind: 'value', value };
   } catch (e) {
@@ -606,19 +650,20 @@ export function evaluateArray(expr: Expr, lookup: Lookup, budget = new Budget(DE
   try {
     const value = evalExpr(expr, lookup, budget);
     if (!isArray(value)) return { kind: 'error', message: 'this is not an array', span: expr.span };
-    if (!element && value.items.every(x => typeof x === 'number')) return Object.freeze({ kind: 'array' as const, items: Object.freeze([...value.items] as number[]) });
+    // An array of numbers; a missing one (#547) is null for a host.
+    if (!element && value.items.every(x => typeof x === 'number' || x === NONE)) return Object.freeze({ kind: 'array' as const, items: Object.freeze((value.items as readonly Maybe[]).map(x => (x === NONE ? null : x))) });
     const kind = element === 'string' || (!element && typeof value.items[0] === 'string') ? 'string'
       : element === 'array' || (!element && isArray(value.items[0]!)) ? 'array' : 'record';
     // An array of records (#507) or of arrays (milestone 4c): every field is evaluated, and every node written is counted.
     const count = { n: 1, bytes: 0 };
     const items = value.items.map((x, i) => {
       const item = hostValue(x, `${name}[${i}]`, expr, lookup, budget, count);
-      if (typeof item === 'number' || (typeof item === 'string') !== (kind === 'string') || Array.isArray(item) !== (kind === 'array')) throw new EvalError({ kind: 'error', message: 'the elements of an array have one type', span: expr.span });
+      if (typeof item === 'number' || item === null || (typeof item === 'string') !== (kind === 'string') || Array.isArray(item) !== (kind === 'array')) throw new EvalError({ kind: 'error', message: 'the elements of an array have one type', span: expr.span });
       return item;
     });
     if (kind === 'string') return Object.freeze({ kind: 'array' as const, element: 'string' as const, items: Object.freeze(items as string[]) });
-    if (kind === 'array') return Object.freeze({ kind: 'array' as const, element: 'array' as const, items: Object.freeze(items as HostArray[]) });
-    return Object.freeze({ kind: 'array' as const, element: 'record' as const, items: Object.freeze(items as HostRecord[]) });
+    if (kind === 'array') return Object.freeze({ kind: 'array' as const, element: 'array' as const, items: Object.freeze(items as ResultArray[]) });
+    return Object.freeze({ kind: 'array' as const, element: 'record' as const, items: Object.freeze(items as ResultRecord[]) });
   } catch (e) {
     return calcError(e, budget, depth).result;
   }
@@ -638,13 +683,19 @@ function accountText(text: string, expr: Expr, budget: Budget, used: number): nu
  * written order, every field evaluated, or a frozen array (a record field or an array element that holds one, milestones
  * 4b, 4c). Each node written (a scalar, an array, a record, a field) costs a step
  * and counts toward MAX_HOST_ITEMS; a shared part is written, and counted, each time it occurs. An
- * error in a field is the result, naming where it is (`rows[3].bal: …`).
+ * error in a field is the result, naming where it is (`rows[3].bal: …`). A missing number (#547) is null, or
+ * with `count.present` (what an action writes to inputs) an error.
  */
 type HostValue = number | string | HostRecord | HostArray;
-function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: Budget, count: { n: number; bytes: number }): HostValue {
+type HostResult = number | string | null | ResultRecord | ResultArray;
+function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: Budget, count: { n: number; bytes: number; present?: true }): HostResult {
   if (++count.n > MAX_HOST_ITEMS) throw new EvalError({ kind: 'error', message: `the array is too large to show: more than ${MAX_HOST_ITEMS} numbers, records and fields`, span: expr.span });
   budget.step();
   if (typeof v === 'number') return v;
+  if (v === NONE) {
+    if (count.present) throw missing(`${place} is missing, and an input needs a value`, expr.span);
+    return null;
+  }
   if (typeof v === 'string') {
     count.bytes += accountText(v, expr, budget, count.bytes);
     return v;
@@ -652,7 +703,7 @@ function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: 
   // An array in a record field (CALC-NESTED milestone 4b): a frozen array, each element a node of its own.
   if (isArray(v)) {
     budget.enter();
-    try { return Object.freeze(v.items.map((x, i) => hostValue(x, `${place}[${i}]`, expr, lookup, budget, count))) as HostArray; }
+    try { return Object.freeze(v.items.map((x, i) => hostValue(x, `${place}[${i}]`, expr, lookup, budget, count))) as ResultArray; }
     finally { budget.leave(); }
   }
   const out = {};
@@ -671,7 +722,7 @@ function hostValue(v: Value, place: string, expr: Expr, lookup: Lookup, budget: 
       Object.defineProperty(out, field, { value: hostValue(fv, `${place}.${field}`, expr, lookup, budget, count), enumerable: true });
     }
   } finally { budget.leave(); }
-  return Object.freeze(out) as HostRecord;
+  return Object.freeze(out) as ResultRecord;
 }
 
 /** @internal Materialize a checked record once. All output fields must succeed before a write. */
@@ -688,9 +739,9 @@ export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit
     if (guard && num(evalExpr(guard.condition, lookup, budget, frame), guard.condition) === 0) return guard.message;
     const record = evalExpr(expr, lookup, budget, frame);
     if (typeof record !== 'object' || isArray(record)) return 'apply needs a record of input values';
-    const result = hostValue(record, 'apply', expr, lookup, budget, { n: 0, bytes: 0 });
+    const result = hostValue(record, 'apply', expr, lookup, budget, { n: 0, bytes: 0, present: true });
     // checkApply has already checked the shape. Never use a field as a property on a mutable object.
-    return new Map(Object.entries(result) as [string, InputValue][]);
+    return new Map(Object.entries(result as InputRecord) as [string, InputValue][]);
   } catch (e) {
     return calcError(e, budget, depth).result.message;
   }
@@ -719,7 +770,7 @@ export function checkInputValue(program: Program, name: string, value: InputValu
   }
   const def = program.inputs.find(d => d.name === name);
   if (!def) return `"${name}" is not an input`;
-  if (typeof value !== 'number') return `"${name}" takes a number, not ${typeof value === 'string' ? 'a string' : Array.isArray(value) ? 'an array' : 'a record'}`;
+  if (typeof value !== 'number') return `"${name}" takes a number, not ${(value as unknown) === null ? 'a missing one' : typeof value === 'string' ? 'a string' : Array.isArray(value) ? 'an array' : 'a record'}`;
   if (!Number.isFinite(value)) return 'enter a number';
   // A finite domain (#566) admits only its listed values; its range is just their hull.
   if (def.domain) return def.domain.includes(value) ? undefined : `choose one of ${formatDomain(def.domain)}`;
@@ -829,9 +880,9 @@ export function evaluationProgram(program: Program, limits: Limits): Program {
  * Evaluate a whole program. `values` overrides input defaults (invalid overrides are ignored).
  * Returns a result for every defined name, including broken ones.
  */
-export function evaluate(program: Program, values: ReadonlyMap<string, InputValue> = new Map(), limits: Limits = DEFAULT_LIMITS): Map<string, DisplayResult> {
+export function evaluate(program: Program, values: ReadonlyMap<string, InputValue> = new Map(), limits: Limits = DEFAULT_LIMITS): Map<string, ScalarResult> {
   program = evaluationProgram(program, limits);
-  const results = new Map<string, DisplayResult>();
+  const results = new Map<string, ScalarResult>();
   for (const [name, d] of program.broken) results.set(name, { kind: 'error', message: d.message, span: d.span });
   const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
   const accepted = canonicalStructuredInputs(program, values);
@@ -846,7 +897,7 @@ export function evaluate(program: Program, values: ReadonlyMap<string, InputValu
 }
 
 /** @internal A lookup of results that also reads array inputs' current values (#86). */
-export function withArrays(results: ReadonlyMap<string, DisplayResult>, arrays: ReadonlyMap<string, InputArray>): Lookup {
+export function withArrays(results: ReadonlyMap<string, ScalarResult>, arrays: ReadonlyMap<string, InputArray>): Lookup {
   if (!arrays.size) return n => results.get(n);
   return n => {
     const r = results.get(n);
@@ -857,7 +908,7 @@ export function withArrays(results: ReadonlyMap<string, DisplayResult>, arrays: 
 }
 
 /** @internal Evaluate one definition given the results so far. */
-export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, DisplayResult>, values: ReadonlyMap<string, InputValue>, budget: Budget, arrays: ReadonlyMap<string, InputArray> = new Map(), fields?: ReadonlyMap<string, number | string>): DisplayResult {
+export function evaluateDefinition(program: Program, name: string, results: ReadonlyMap<string, ScalarResult>, values: ReadonlyMap<string, InputValue>, budget: Budget, arrays: ReadonlyMap<string, InputArray> = new Map(), fields?: ReadonlyMap<string, number | string>): ScalarResult {
   const index = program.names.get(name)?.index ?? -1;
   const def = index >= 0 ? program.definitions[index] : undefined;
   if (!def) return results.get(name) ?? { kind: 'error', message: `unknown name "${name}"` };
@@ -875,8 +926,8 @@ export function evaluateDefinition(program: Program, name: string, results: Read
 
 /* Generated rows (#365): from / next / until, evaluated as one chain within one budget. */
 
-/** A row generator's prepared expressions. `cells` are scalar expressions read for each shown row, or the error of one that didn't compile. */
-export type RowsProgram = { name: string; displayColumns?: number; from?: Expr; until?: Expr; cells: readonly (Expr | Extract<Result, { kind: 'error' }>)[] }
+/** A row generator's prepared expressions. `missing`: a cell's number may be missing (#547), otherwise that is the cell's error. `cells` are scalar expressions read for each shown row, or the error of one that didn't compile. */
+export type RowsProgram = { name: string; displayColumns?: number; missing?: true; from?: Expr; until?: Expr; cells: readonly (Expr | Extract<Result, { kind: 'error' }>)[] }
   & ({ next: Expr; rows?: undefined } | { rows: Expr; next?: undefined });
 
 /**
@@ -890,7 +941,7 @@ export type RowsEnd =
   | { kind: 'error'; part: 'from' | 'next' | 'rows' | 'until'; row: number; message: string; span?: Span };
 
 /** `count`: rows generated; `shown`: the indexes of the rows shown, each with one result per cell in `cells`. */
-export type RowsResult<T extends DisplayResult = Result> = { count: number; shown: number[]; cells: T[][]; end: RowsEnd };
+export type RowsResult<T extends ScalarResult = Result> = { count: number; shown: number[]; cells: T[][]; end: RowsEnd };
 
 /** The rows shown with `every`: rows 0, every, 2·every, …, and always the last one. */
 export function pickRows(count: number, every = 1): number[] {
@@ -928,6 +979,9 @@ function complete(v: Value, lookup: Lookup, budget: Budget, done = new Set<objec
   } finally { budget.leave(); }
 }
 
+/** Whether a row is a number, missing or not (#547), rather than a record. */
+const scalarRow = (v: Value): boolean => typeof v === 'number' || v === NONE;
+
 /**
  * Generate rows: `from` is row 0; while `until` is false (or absent) and fewer than `max` rows
  * exist, `next` (with the name bound to the current row) gives the next row. The row for which
@@ -937,7 +991,7 @@ function complete(v: Value, lookup: Lookup, budget: Budget, done = new Set<objec
  * with the name bound to it. Every step, of every row and cell, is charged to `budget`. Never
  * throws for calc errors.
  */
-export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every = 1, budget = new Budget(DEFAULT_LIMITS.maxSteps)): RowsResult<DisplayResult> {
+export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every = 1, budget = new Budget(DEFAULT_LIMITS.maxSteps)): RowsResult<ScalarResult> {
   const rows: Value[] = [];
   const placeholder: Expr = { kind: 'num', value: 0, span: (p.from ?? p.rows ?? p.next)!.span };
   const frameOf = (row: Value): Frame => ({ defs: new Map([[p.name, placeholder]]), values: new Map([[p.name, row]]) });
@@ -978,14 +1032,14 @@ export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every 
   }
   if (source) {
     const prefix = current === undefined ? 0 : 1;
-    const isRecord = current !== undefined ? typeof current !== 'number' : source.length > 0 && typeof source[0] !== 'number';
+    const isRecord = current !== undefined ? !scalarRow(current) : source.length > 0 && !scalarRow(source[0]!);
     for (let i = 0; i < limit; i++) {
       if (i >= prefix) {
         if (i - prefix >= source.length) { end = { kind: 'done' }; break; }
         current = source[i - prefix]!;
         try {
           // The type checker makes every element the same type as from; this is defence in depth.
-          if ((typeof current !== 'number') !== isRecord) throw new EvalError({ kind: 'error', message: isRecord ? 'every element of rows must be a record, like from' : 'every element of rows must be a number, like from', span: p.rows!.span });
+          if (!scalarRow(current) !== isRecord) throw new EvalError({ kind: 'error', message: isRecord ? 'every element of rows must be a record, like from' : 'every element of rows must be a number, like from', span: p.rows!.span });
           complete(current, lookup, budget);
         } catch (e) { end = failure('rows', i, e); break; }
       }
@@ -997,7 +1051,7 @@ export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every 
       }
     }
   } else if (p.next) {
-    const isRecord = current !== undefined && typeof current !== 'number';
+    const isRecord = current !== undefined && !scalarRow(current);
     for (let i = 0; current !== undefined && i < limit; i++) {
       rows.push(current);
       const frame = frameOf(current);
@@ -1010,7 +1064,7 @@ export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every 
       try {
         const next = evalExpr(p.next, lookup, budget, frame);
         // The type checker makes next the same type as from; this is defence in depth.
-        if ((typeof next !== 'number') !== isRecord) throw new EvalError({ kind: 'error', message: isRecord ? 'next must give a record, like from' : 'next must give a number, like from', span: p.next.span });
+        if (!scalarRow(next) !== isRecord) throw new EvalError({ kind: 'error', message: isRecord ? 'next must give a record, like from' : 'next must give a number, like from', span: p.next.span });
         complete(next, lookup, budget);
         current = next;
       } catch (e) { end = failure('next', i, e); break; }
@@ -1020,7 +1074,7 @@ export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every 
   let bytes = 0;
   const cells = shown.map(index => {
     const frame = frameOf(rows[index]!);
-    return p.cells.map((cell, i): DisplayResult => {
+    return p.cells.map((cell, i): ScalarResult => {
       if (cell.kind === 'error') return cell;
       try {
         const value = evalExpr(cell, lookup, budget, frame);
@@ -1028,6 +1082,7 @@ export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every 
           bytes += accountText(value, cell, budget, bytes);
           return { kind: 'string', value };
         }
+        if (value === NONE && p.missing) return { kind: 'none' };
         return { kind: 'value', value: num(value, cell) };
       }
       catch (e) { return calcError(e, budget, depth).result; }

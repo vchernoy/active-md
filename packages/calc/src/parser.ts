@@ -3,7 +3,7 @@ import { parseConstraint, startsConstraint, constraintType, checkConstraint, typ
 import { inputTemplate, type InputTemplate } from './input-template.js';
 import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { checkIndexes, checkLengths } from './lengths.js';
-import { Budget, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
+import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
@@ -1863,7 +1863,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const names = new Map<string, NameInfo>();
   const broken = new Map<string, Diagnostic>();
   const definitions: Definition[] = [];
-  const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+  const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
   const locals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
   const records = new Map<string, Shape>();
@@ -2332,7 +2332,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     return true;
   };
   const textInputs = definitions.filter((d): d is Extract<Definition, { text: true }> => d.kind === 'input' && !!d.text && !d.record);
-  const program = simplifyProgram({ definitions, ...(calculators.size ? { moduleCalls: calculators } : {}), ...(textInputs.length ? { textInputs } : {}), inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(arrayDeps.size ? { arrayDeps } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(strings.size ? { strings } : {}), ...(stringArrays.size ? { stringArrays } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), ...(missing ? { optional: new Set([...missing.names.keys()].filter(name => !/[@:]/.test(name))) } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) });
+  const program = simplifyProgram({ definitions, ...(calculators.size ? { moduleCalls: calculators } : {}), ...(textInputs.length ? { textInputs } : {}), inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(arrayDeps.size ? { arrayDeps } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(strings.size ? { strings } : {}), ...(stringArrays.size ? { stringArrays } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), ...(missing ? { optional: new Set([...missing.names.keys()].filter(name => !/[@:]/.test(name))) } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) }, new Budget(DEFAULT_LIMITS.maxSteps, undefined, true));
   if (missing) keepAnalysis(program, missing);
   // Index checks from the length analysis (CALC-NESTED "Checks"): diagnostics only, evaluation is unchanged.
   (program.diagnostics as Diagnostic[]).push(...checkLengths(program));
@@ -2364,7 +2364,7 @@ function visible(text: string): string {
  */
 function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnostic[] {
   const maxDepth = limits.maxDepth * 5;
-  const unchecked = (): Diagnostic[] => [{ severity: 'warning', span: a.span, message: `the assertion could not be checked within calc limits (${limits.maxSteps} steps)` }];
+  const unchecked = (): Diagnostic[] => [{ severity: 'warning', span: a.span, message: `the assertion could not be checked within calc limits (${pageStepsUsed() >= 1 ? 'of the whole page' : `${limits.maxSteps} steps`})` }];
   const head = `assertion failed${a.message === undefined ? '' : `: ${visible(a.message)}`}`;
   let exhausted = false;
   const fold = (e: Expr): { value?: number; text?: string; error?: Extract<Result, { kind: 'error' }>; deps?: ReadonlySet<string> } => {

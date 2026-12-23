@@ -55,6 +55,11 @@ export type Session = {
   /** Put every input back to its default, array inputs included. */
   reset(): void;
   /**
+   * Several `set` calls as one change: each is checked and stored at once, and results are evaluated, and listeners
+   * called, once, after `run`. Until then `get` gives the results from before; `inputValues` has the new values.
+   */
+  batch<T>(run: () => T): T;
+  /**
    * The smallest and largest number of elements an array name can have over every input in its declared
    * range (CALC-NESTED "Lengths"): a document array, a record's array field (`b.rates`) or an array input
    * (0 to MAX_ARRAY_INPUT_LENGTH members). `element` is the same for the elements of an array of arrays.
@@ -185,6 +190,9 @@ function sameArrayResult(a: NameResult, b: NameResult): boolean {
   return true;
 }
 
+/** The most evaluations of `maxSteps` that one `batch` may take, however many inputs it sets. */
+const MAX_BATCH_PASSES = 10;
+
 /** A live evaluation of a program: inputs can change, and only affected names are recomputed. */
 export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS): Session {
   const prepared = program;
@@ -268,7 +276,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       const name = computedArrays[i]!;
       const before = arrayCache.get(name);
       if (!before) { changed.add(name); continue; }
-      budget ??= new Budget(limits.maxSteps, limits.maxDepth * 5);
+      budget ??= new Budget(limits.maxSteps, limits.maxDepth * 5, true);
       const after = budget.remaining() > 0 ? evaluateArrayName(name, program.arrays!.get(name)!, budget) : undefined;
       // Out of steps: the result may be the shared budget's error rather than the array's own.
       if (!after || (after.kind === 'error' && budget.remaining() <= 0)) { arrayCache.delete(name); changed.add(name); continue; }
@@ -279,9 +287,23 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   // Marks a definition queued in the current pass, so each is queued once without clearing an array per pass.
   const queued = new Uint32Array(defs.length);
   let pass = 0;
-  const recompute = (dirty: ReadonlySet<string>): void => {
+  /** The names set so far in a `batch`, and how many calls set them. */
+  let held: Set<string> | undefined;
+  let sets = 0;
+  /** Evaluate what a batch has set so far, for a reader inside it. */
+  const settle = (): void => {
+    if (!held?.size) return;
+    const names = held, passes = Math.min(2 * sets, MAX_BATCH_PASSES);
+    held = undefined;
+    sets = 0;
+    try { recompute(names, passes); } finally { held = new Set(); }
+  };
+  // `passes`: a batch has at least the steps its `set` calls would have had one by one, up to a limit. Twice the
+  // calls, because a budget ends at the definition that doesn't fit in it.
+  const recompute = (dirty: ReadonlySet<string>, passes = 1): void => {
+    if (held) { for (const name of dirty) held.add(name); sets++; return; }
     const changed = new Set<string>();
-    const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+    let budget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
     pass++;
     const heap: number[] = [];
     const queue = (i: number): void => {
@@ -330,7 +352,15 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     while (heap.length) {
       const i = next();
       const def = defs[i]!;
-      const r = evaluateDefinition(program, def.name, results, values, budget, arrays, fields);
+      const evaluated = () => evaluateDefinition(program, def.name, results, values, budget, arrays, fields);
+      const fresh = budget.own() === limits.maxSteps;
+      let r = evaluated();
+      if (r.kind === 'error' && budget.own() < 0 && passes > 1) {
+        // Out of steps: the next pass starts here, or after this definition if it had all the steps of this one.
+        passes--;
+        budget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
+        if (!fresh) r = evaluated();
+      }
       if (!same(r, results.get(def.name))) {
         changed.add(def.name);
         if (def.kind === 'input' && def.record) changed.add(def.record);
@@ -364,9 +394,13 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       // reads changes (#413), so a host that re-reads after a notification gets the same value
       // without a second evaluation. Array inputs are read fresh: they are reported directly.
       if (arrays.has(name)) return evaluateArrayName(name, expr);
-      let cached = arrayCache.get(name);
-      if (!cached) arrayCache.set(name, cached = evaluateArrayName(name, expr));
-      return cached;
+      const cached = arrayCache.get(name);
+      if (cached) return cached;
+      const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+      const result = evaluateArrayName(name, expr, budget);
+      // An error of the page's limit (#661) is not the array's own: the next page's work evaluates it again.
+      if (!budget.pageSpent()) arrayCache.set(name, result);
+      return result;
     }
     // An array name with an error reads as that error.
     const broken = program.names.get(name)?.kind === 'array' ? program.broken.get(name) : undefined;
@@ -470,6 +504,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     apply(text, edit, validate, guard) {
       if (guard && text === undefined) return 'require needs an apply expression';
       if (applying) return 'an action is already in progress';
+      settle();
       applying = true;
       try {
         const pending = new Map<string, InputValue>();
@@ -565,6 +600,15 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         dirty.add(i.name);
       }
       if (dirty.size) recompute(dirty);
+    },
+    batch(run) {
+      if (held) return run();
+      held = new Set();
+      sets = 0;
+      try { return run(); } finally {
+        // A listener that throws must not leave the session holding later changes.
+        try { settle(); } finally { held = undefined; }
+      }
     },
     lengthOf: name => lengthOf(prepared, name),
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },

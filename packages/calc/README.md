@@ -144,6 +144,9 @@ current frozen arrays too; returning `inputValues()` alone would omit them.
 sharing require a host format that supports arrays; adding this member alone does not
 upgrade a numeric-only save format. See [DESIGN §4.8](../../docs/DESIGN.md#48-lists-v2).
 
+`batch<T>(run: () => T): T` is **required** too (#661, unreleased): it makes the `set` calls in `run` one change. A mock
+that recomputes at once can use `batch: run => run()`.
+
 ## Choice self-check API (0.6.0)
 
 `checkChoiceAnswer(choices, givenIds, 'single' | 'multiple')` checks stable string

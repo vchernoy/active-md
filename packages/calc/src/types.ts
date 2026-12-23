@@ -335,6 +335,8 @@ export type Limits = {
   maxDefinitions: number;
   maxSteps: number;
   maxDepth: number;
+  /** Steps of one page's work together (#661), counted by `withinPage`. Without it, ten times `maxSteps`, and at least 10,000,000. */
+  maxPageSteps?: number;
 };
 
 export const DEFAULT_LIMITS: Limits = {

@@ -633,12 +633,12 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         if (allowance === undefined) trialAllowance.set(budget, allowance = budget.remaining());
         const limit = Math.min(budget.remaining(), allowance);
         if (limit > 0) {
-          const trial = new Budget(limit, budget.room());
+          const trial = budget.trial(limit);
           const value = settled(tryEvaluate(next, trial));
           const steps = limit - trial.remaining();
           trialAllowance.set(budget, allowance - steps);
           if (value !== undefined) {
-            budget.step(steps);
+            budget.spend(steps);
             return literal(next, value, steps);
           }
         }

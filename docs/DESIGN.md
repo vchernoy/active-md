@@ -915,9 +915,23 @@ Status: proposal. The original v1–v3 lists, without the entries that the table
 |---|---|
 | Calc source size (`maxSourceLength`) | 64 KB (65,536 characters) |
 | Definitions (`maxDefinitions`) | 2,000 |
-| Steps per full evaluation (`maxSteps`) | 1,000,000 |
+| Steps per full evaluation (`maxSteps`): one pass over the definitions, or one expression on the page | 1,000,000 |
+| Steps of the whole page (`maxPageSteps`, optional), in one render or one update (#661) | 10 × `maxSteps`, and at least 10,000,000 |
 | Expression nesting depth (`maxDepth`) | 200 |
 | Evaluation nesting (block locals, calls), derived from `maxDepth` | 5 × `maxDepth` (1000 by default; `Budget` in `evaluate.ts`) |
+
+**The whole page (#661).** `maxPageSteps` adds up every expression, generated row and array read in one render, in
+`mount`'s first pass, or in one update after an input changes. Past it, each further expression shows `the page took
+too many steps (limit 10000000)` in its place, in document order when rendering; what came before keeps its value.
+The definitions count too, but keep their own `maxSteps`, so a name never fails because of the page. An update
+evaluates what the change reaches first, then what an earlier pass had no steps for, so on a page past the limit it
+may show values that a render replaces with the error, and an error goes away once the page is cheap enough. Only
+something that must be a constant (`limit=`, an option's `value=`) waits for a new render. In diagnostics the page's
+limit is a warning, so a quiz on the page still works. A folded constant counts as one step for the page. The
+definitions evaluated by a `session.set` keep only their own limit. Quizzes are set up in a pass of their own; each
+group evaluates the definitions again, and a group past that limit says `This quiz cannot be checked here.` The
+largest example here takes about 28,000 steps. A host that evaluates many expressions through a session wraps them in
+`withinPage(limits, run)`, with a synchronous `run`; without it only `maxSteps` applies to each.
 
 **Fixed in ActiveMD:** constants in `@vchernoy/remark-active`; hosts cannot change them.
 
@@ -1056,12 +1070,16 @@ evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string
 // ScalarResult: DisplayResult | { kind: 'none' }, a missing number (#547, unreleased)
 evaluateDisplay(expr, lookup, budget?): ScalarResult   // like evaluateExpr below, but may give a string
 
+withinPage(limits: Limits | undefined, run: () => T): T   // the expressions `run` evaluates share maxPageSteps (#661, §4.10)
+pageStepsUsed(): number                                   // the part its work under way has used; 1 or more when used up
+
 createSession(program: Program, limits?: Limits): Session
 session.get(name): NameResult | undefined   // Result, StringResult, NoneResult (#547), RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)
 session.inputValues(): ReadonlyMap<string, number>      // numeric inputs only; never array inputs (#86)
 session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = string | number | InputArray | InputRecord (#86, #580, #596)
 session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined
 session.reset()                                         // every input back to its default
+session.batch(run): T                                   // the `set` calls in `run` as one change: one evaluation, one notification (#661)
 session.checkApply(expression, sourceName?, protectedNames?, guard?): string | undefined   // check an action's shape (#563)
 session.apply(expression, edit?, validate?, guard?): string | undefined   // run an action atomically (#563)
 session.lengthOf(name): LengthRange | undefined         // the length analysis's bounds for an array name
@@ -1084,7 +1102,7 @@ Also exported from `packages/calc/src/index.ts`: `formatDomain` (writes a domain
 `MAX_HOST_ITEMS`, `MAX_ASSERT_MESSAGE`, `MAX_STRING_BYTES` and `MAX_STRING_RESULT_BYTES` (§4.10). The source of `index.ts` and its
 doc comments are the authoritative list of signatures.
 
-`set` and `reset` recompute only what the change reaches (#371). The session lists, once, the later definitions that read each definition, and visits them in document order from the changed input. A definition is recomputed when its input or a definition it reads changed in this pass. So a `set` costs the definitions it reaches, not the length of the program, and listeners get exactly the names whose results changed. Computed arrays have no definition, so the session also lists, once, the computed arrays that read each name (`Program.arrayDeps`, #413), and after the pass visits only the arrays that the change reached, in document order. Record fields count one by one, and an array that uses a whole record reads all of its fields, so an array that reads only `r.k` is not affected when only `r.j` changed. An array a host has read with `get` is evaluated again when one of those names changed, and listed only if its result differs: items compared deeply, an error by its message and position, so a change to or from an error counts. `get` then returns that kept, frozen result (an unchanged one stays the same object) without evaluating it again. These evaluations share one step budget per `set`, `apply` or `reset` (§4.10); once it runs out, the remaining affected arrays are dropped from the kept results and listed without being evaluated, and the next `get` evaluates them with its own budget. An array nobody has read is listed whenever a name it reads changed, without being evaluated. Array inputs are listed whenever they are set to a different value.
+`set` and `reset` recompute only what the change reaches (#371), and `batch` does it once for several `set` calls: with at least the steps they would have had one by one, up to ten times `maxSteps` (#661). The session lists, once, the later definitions that read each definition, and visits them in document order from the changed input. A definition is recomputed when its input or a definition it reads changed in this pass. So a `set` costs the definitions it reaches, not the length of the program, and listeners get exactly the names whose results changed. Computed arrays have no definition, so the session also lists, once, the computed arrays that read each name (`Program.arrayDeps`, #413), and after the pass visits only the arrays that the change reached, in document order. Record fields count one by one, and an array that uses a whole record reads all of its fields, so an array that reads only `r.k` is not affected when only `r.j` changed. An array a host has read with `get` is evaluated again when one of those names changed, and listed only if its result differs: items compared deeply, an error by its message and position, so a change to or from an error counts. `get` then returns that kept, frozen result (an unchanged one stays the same object) without evaluating it again. These evaluations share one step budget per `set`, `apply`, `reset` or `batch` (§4.10); once it runs out, the remaining affected arrays are dropped from the kept results and listed without being evaluated, and the next `get` evaluates them with its own budget. An array nobody has read is listed whenever a name it reads changed, without being evaluated. Array inputs are listed whenever they are set to a different value.
 
 ```ts
 

@@ -1,4 +1,4 @@
-import { structuredInputsRead, createSession, DEFAULT_LIMITS, shuffleChoiceIds, type Limits, type Program, type Session } from '@vchernoy/calc';
+import { withinPage, pageStepsUsed, structuredInputsRead, createSession, DEFAULT_LIMITS, shuffleChoiceIds, type Limits, type Program, type Session } from '@vchernoy/calc';
 import type { QuizGroup } from '@vchernoy/remark-active';
 import { checkQuizGroup, type QuizGroupCheck } from './quiz-check.js';
 import { compileQuizManifest } from './quiz-compile.js';
@@ -218,6 +218,8 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
   for (const planned of plan.groups) {
     const { group, submit, button, status, questions, bounds } = planned;
     const seed = group.seed;
+    // A group evaluates the whole program again (#661).
+    if (pageStepsUsed() >= 1) { status.textContent = INERT; continue; }
     const groupSession = createSession(host.program, host.limits);
     const compiled = compileQuizManifest(plan.manifest, groupSession, group.id);
     if (compiled.kind !== 'compiled') { status.textContent = INERT; continue; }
@@ -290,10 +292,9 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
     };
     /** Put a snapshot into the group's session; on failure the session goes back to defaults. */
     const apply = (next: Snapshot): boolean => {
-      for (const [name, value] of next) {
-        if (groupSession.set(name, value) !== undefined) { groupSession.reset(); return false; }
-      }
-      return true;
+      const applied = groupSession.batch(() => [...next].every(([name, value]) => groupSession.set(name, value) === undefined));
+      if (!applied) groupSession.reset();
+      return applied;
     };
     /**
      * A seeded group shows each choice question's options in an order derived from the snapshot's seed
@@ -430,7 +431,7 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
         if (notify) given.problem?.focus();
         return false;
       }
-      const result = checkQuizGroup(compiled, group.id, given.responses);
+      const result = withinPage(host.limits, () => checkQuizGroup(compiled, group.id, given.responses));
       if (result.kind === 'hidden') { status.textContent = 'This quiz is not shown.'; return false; }
       if (result.kind === 'invalid') { status.textContent = 'This quiz could not be checked.'; return false; }
       clearFeedback();

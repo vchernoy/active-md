@@ -2310,15 +2310,24 @@ One repository, **`vchernoy/active-md`**, with npm workspaces and one CI:
 packages/calc      @vchernoy/calc            the language (no dependencies)
 packages/remark    @vchernoy/remark-active   the remark plugin (unified, remark-directive, remark-math, remark-gfm)
 packages/runtime   @vchernoy/active-runtime  the browser runtime (KaTeX loaded on demand)
+packages/cli       @vchernoy/activemd        the activemd command (depends on the renderer only; not on npm yet)
 apps/playground    the browser playground
 docs/              DESIGN.md (this file), CONTROLS.md (syntax reference), CALC-*.md (Calc design notes:
                    arrays, blocks, functions, loops, nested data, records, recursion, the module registry,
-                   strings and the lot editor), EXTENSIONS.md (proposal) and CHECKBOX-COLLECTIONS.md (research)
+                   strings and the lot editor), EXTENSIONS.md (proposal), CHECKBOX-COLLECTIONS.md (research) and
+                   RELEASING.md (the first version of a new package)
 examples/          example documents, rendered in tests
 ```
 
 There is no React package: hosts, course-platform included, use `renderActive` and `mount` directly.
 
+- **The `activemd` command** (#537): `activemd check [--json] [--strict] <file.md|-> ...` renders each document with its
+  default values, as the Playground does, and prints the messages. Exit codes: 0 without errors, 1 with errors (with
+  `--strict`, warnings too), 2 for wrong usage or a document that can't be read. With several files the highest code
+  wins. No network, configuration file or telemetry; no document text beyond what a message quotes, and control
+  characters are escaped. A document is at most 1 MiB, because the limits in §4.10 bound calculations but not the
+  amount of Markdown. It is a package of its own so that sites that render pages don't install it. `npm run check`
+  runs it in this repository. Planned: scenario files that check a document with other inputs.
 - **Publishing:** to npm on version tags, with provenance. Both apps depend on exact versions, and local development uses `npm link`.
 - **Splitting out `calc`** into its own repository later (`git subtree split`) only if it gains other users.
 

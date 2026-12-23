@@ -700,6 +700,7 @@ The second plan includes :value[plans[1].included] GB; the cheapest bill is :val
 | `@vchernoy/calc` | The calc language: parse, evaluate, sessions. Pure TypeScript, no dependencies, no DOM. |
 | `@vchernoy/remark-active` | A remark plugin and `renderActive`: calc blocks, controls, values, charts, tables and quizzes to sanitized HTML |
 | `@vchernoy/active-runtime` | A browser runtime that makes the rendered page live |
+| `@vchernoy/activemd` | The `activemd` command, which [checks a document](#check-a-document-locally). Not on npm yet. |
 
 `apps/playground` is the GitHub Pages app: `npm run dev -w apps/playground`.
 
@@ -738,6 +739,7 @@ and the [0.36.0 migration notes](CHANGELOG.md#0360).
 From the repository root, run `npm ci` and `npm run build` once. Rebuild after changing the renderer.
 The check uses the built renderer offline, with the Playground's quiz checks and a fixed en-US locale.
 It validates the default render. Test other reader inputs and the underlying model separately.
+`npm run check` runs the `activemd check` command of [packages/cli](packages/cli/README.md), which is not on npm yet.
 
 ```sh
 npm run check -- examples/compound-interest.md
@@ -745,7 +747,7 @@ printf ':::note\n:value[amount]\n:::\n' | npm run --silent check -- --json -
 ```
 
 The second command deliberately fails. Replace `:value[amount]` with `:value[2 + 3]`
-and run it again. Use `-` for stdin or supply one file. With `--json`, use npm's
+and run it again. Use `-` for stdin, or give one or more files. With `--json`, use npm's
 `--silent` flag as above to keep its banner off stdout.
 
 Here is the smallest useful document to start from: one input, one formula, one result.
@@ -770,8 +772,10 @@ and check again. The message gives the line, the column and the closest name:
 
 - Exit 0 means no errors. Exit 1 means the document has errors. Both return
   `{"messages":[...]}` in JSON mode. Messages include `severity`, `message` and
-  available `line` and `column`. Warnings alone pass.
-- Exit 2 means a usage, read or tool failure. JSON mode returns `{"error":"..."}`.
+  available `line` and `column`. Warnings alone pass, unless you add `--strict`.
+- Exit 2 means a usage, read or tool failure, or a document over 1 MiB. JSON mode returns `{"error":"..."}`.
+- With several files, each line starts with the file's name, JSON mode returns an array with one object per file, such
+  as `{"file":"a.md","messages":[]}`, and the exit code is the highest one.
 
 ### Releasing
 
@@ -779,7 +783,7 @@ All packages share one version. Set it in each `packages/*/package.json` (and th
 
 Before publishing any package, the workflow checks all existing versions on npm. It skips a version only when its `gitHead` matches the exact release commit. To resume a partial release, re-run the original failed workflow on its original commit; starting a new run from a later `main` commit is refused even if the package versions are unchanged. Missing source metadata or registry lookup failures also stop the release before publishing or tagging; investigate these manually rather than bypassing the check.
 
-Publishing uses **npm trusted publishing** (OIDC). No npm token or secret is stored. Each package on npmjs.com lists `vchernoy/active-md` and the workflow `publish.yml` as its trusted publisher (Settings → Trusted publishing → GitHub Actions). If the workflow file is renamed, update the trusted publisher on all three packages, otherwise the next publish is refused. A **new** package (one that doesn't exist on npm yet) needs its first version published another way before a trusted publisher can be added.
+Publishing uses **npm trusted publishing** (OIDC). No npm token or secret is stored. Each package on npmjs.com lists `vchernoy/active-md` and the workflow `publish.yml` as its trusted publisher (Settings → Trusted publishing → GitHub Actions). If the workflow file is renamed, update the trusted publisher on every package, otherwise the next publish is refused. A **new** package (one that doesn't exist on npm yet) needs its first version published by hand before a trusted publisher can be added: see [docs/RELEASING.md](docs/RELEASING.md). `@vchernoy/activemd` is at that stage, so a release checks it but doesn't publish it, and says so.
 
 ## Integrations
 

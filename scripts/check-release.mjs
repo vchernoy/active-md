@@ -4,11 +4,17 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const PACKAGES = ['packages/calc', 'packages/remark', 'packages/runtime'];
+// Each package with the files it needs besides README.md and LICENSE.
+const PACKAGES = {
+  'packages/calc': ['dist/index.js', 'dist/index.d.ts'],
+  'packages/remark': ['dist/index.js', 'dist/index.d.ts'],
+  'packages/runtime': ['dist/index.js', 'dist/index.d.ts', 'style.css', 'sketch.css', 'styles.css'],
+  'packages/cli': ['dist/check.js', 'bin/activemd.js'],
+};
 const ALLOWED = [/^package\.json$/, /^README\.md$/, /^LICENSE$/, /^dist\//];
 
 const problems = [];
-const manifests = PACKAGES.map(dir => ({ dir, pkg: JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')) }));
+const manifests = Object.entries(PACKAGES).map(([dir, needed]) => ({ dir, needed, pkg: JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')) }));
 const names = new Set(manifests.map(m => m.pkg.name));
 const version = manifests[0].pkg.version;
 
@@ -16,7 +22,7 @@ const tag = process.argv[2];
 if (tag && tag !== `v${version}`) problems.push(`tag ${tag} does not match package version ${version}`);
 if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) problems.push(`"${version}" is not a release version`);
 
-for (const { dir, pkg } of manifests) {
+for (const { dir, needed, pkg } of manifests) {
   if (pkg.version !== version) problems.push(`${pkg.name} is ${pkg.version}, expected ${version}`);
   if (pkg.private) problems.push(`${pkg.name} is private`);
   if (pkg.publishConfig?.access !== 'public') problems.push(`${pkg.name}: publishConfig.access must be "public"`);
@@ -26,8 +32,8 @@ for (const { dir, pkg } of manifests) {
   }
   const [packed] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: dir, encoding: 'utf8' }));
   const files = packed.files.map(f => f.path);
-  for (const f of files) if (!ALLOWED.some(re => re.test(f)) && !(dir === 'packages/runtime' && ['style.css', 'sketch.css', 'styles.css'].includes(f))) problems.push(`${pkg.name} would publish ${f}`);
-  for (const need of ['dist/index.js', 'dist/index.d.ts', 'README.md', 'LICENSE', ...(dir === 'packages/runtime' ? ['style.css', 'sketch.css', 'styles.css'] : [])]) {
+  for (const f of files) if (!ALLOWED.some(re => re.test(f)) && !needed.includes(f)) problems.push(`${pkg.name} would publish ${f}`);
+  for (const need of [...needed, ...Object.values(pkg.bin ?? {}), 'README.md', 'LICENSE']) {
     if (!files.includes(need)) problems.push(`${pkg.name} is missing ${need} (did the build run?)`);
   }
   if (files.some(f => /\.test\.|\/test\//.test(f))) problems.push(`${pkg.name} would publish tests`);

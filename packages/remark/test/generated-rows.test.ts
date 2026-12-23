@@ -38,8 +38,8 @@ describe('shared pieces', () => {
   it('checks a label template from the page strictly, and fills it in', () => {
     expect(parseLabelTemplate('["Year ",{"expression":"row.year","format":"int"}]')).toEqual(['Year ', { expression: 'row.year', format: 'int' }]);
     for (const bad of [undefined, '', 'nope', '{}', '[1]', '[{"expression":1}]', '[{"expression":"a","x":1}]', '[{"expression":"a","format":2}]', '[null]', JSON.stringify(Array(65).fill('a'))]) expect(parseLabelTemplate(bad)).toBeUndefined();
-    expect(labelText(['Y', { expression: 'a', format: 'fixed:1' }], [{ kind: 'value', value: 2 }], 'en-US')).toEqual({ text: 'Y2.0' });
-    expect(labelText(['Y', { expression: 'a' }], [{ kind: 'error', message: 'bad' }], 'en-US')).toEqual({ text: '⚠ bad', error: 'bad' });
+    expect(labelText(['Y', { expression: 'a', format: 'fixed:1' }], [{ kind: 'value', value: 2 }], 'en-US')).toEqual({ text: 'Y2.0', content: ['Y2.0'] });
+    expect(labelText(['Y', { expression: 'a' }], [{ kind: 'error', message: 'bad' }], 'en-US')).toEqual({ text: '⚠ bad', content: ['⚠ bad'], error: 'bad' });
   });
 
   it('builds table rows with a row header, formats and error cells', () => {

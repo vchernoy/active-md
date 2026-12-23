@@ -68,11 +68,12 @@ export class StringOutput {
     this.sizes.delete(view);
   }
 
-  accept(result: DisplayResult, view?: object): DisplayResult {
+  /** `copies`: how many times the page repeats the text, when other text is built from it (a stacked chart's segment names). */
+  accept(result: DisplayResult, view?: object, copies = 1): DisplayResult {
     if (result.kind !== 'string') return result;
     // HTML parsing normalises line endings and cannot represent a literal NUL.
     const value = result.value.replace(/\r\n?/g, '\n').replace(/\0/g, '\ufffd');
-    const bytes = utf8Bytes(value);
+    const bytes = utf8Bytes(value) * copies;
     if (this.used + bytes > MAX_STRING_RESULT_BYTES) return { kind: 'error', message: STRING_OUTPUT_LIMIT };
     this.used += bytes;
     if (view) this.sizes.set(view, (this.sizes.get(view) ?? 0) + bytes);
@@ -185,17 +186,39 @@ export function parseLabelTemplate(raw: string | undefined): LabelPart[] | undef
   return ok ? value as LabelPart[] : undefined;
 }
 
-/** A row's label: the text with each placeholder's formatted value, or the first placeholder's error. */
-export function labelText(parts: readonly LabelPart[], results: readonly Result[], locale: string | undefined): { text: string; error?: string } {
+/** A row's label: its text, and the same text as markup. */
+export type RowLabel = { text: string; content: (Piece | string)[]; error?: string };
+
+/**
+ * A row's label: the text with each placeholder's formatted number or string, or the first placeholder's error.
+ * A string (#605) is plain text in a `dir=auto` span of its own, as in `:value`, and counts toward `output`.
+ */
+export function labelText(parts: readonly LabelPart[], results: readonly DisplayResult[], locale: string | undefined, output = new StringOutput(), view?: object): RowLabel {
+  const content: RowLabel['content'] = [];
+  const fail = (error: string): RowLabel => ({ text: `⚠ ${error}`, content: [`⚠ ${error}`], error });
+  const add = (value: string) => {
+    const last = content.length - 1;
+    if (typeof content[last] === 'string') content[last] += value;
+    else if (value) content.push(value);
+  };
   let text = '', i = 0;
   for (const part of parts) {
-    if (typeof part === 'string') { text += part; continue; }
-    const r = results[i++] ?? { kind: 'error', message: 'invalid expression' };
-    if (r.kind === 'error') return { text: `⚠ ${r.message}`, error: r.message };
+    if (typeof part === 'string') { text += part; add(part); continue; }
+    const raw = results[i++] ?? { kind: 'error', message: 'invalid expression' };
+    if (raw.kind === 'string' && part.format !== undefined) return fail('format requires a number');
+    const r = output.accept(raw, view);
+    if (r.kind === 'error') return fail(r.message);
+    if (r.kind === 'string') {
+      text += r.value;
+      content.push({ tag: 'span', props: { dir: 'auto' }, children: [r.value] });
+      continue;
+    }
     const parsed = parseFormat(part.format);
-    text += formatNumber(r.value, typeof parsed === 'string' ? { kind: 'auto' } : parsed, locale);
+    const number = formatNumber(r.value, typeof parsed === 'string' ? { kind: 'auto' } : parsed, locale);
+    text += number;
+    add(number);
   }
-  return { text };
+  return { text, content };
 }
 
 /* Generated bars. */
@@ -212,12 +235,17 @@ export type BarsTemplate = {
   segments?: readonly { label: string; value: string; color: number; show?: string }[];
 };
 
-/** The expressions evaluated for each shown row, in a fixed order: values, then show conditions, then label placeholders. */
+/** How many of `barsCells` are label placeholders: the first ones, the only cells that may be strings (`displayColumns`). */
+export function barsLabelCells(t: BarsTemplate): number {
+  return t.label.filter(p => typeof p !== 'string').length;
+}
+
+/** The expressions evaluated for each shown row, in a fixed order: label placeholders, then values, then show conditions. */
 export function barsCells(t: BarsTemplate): string[] {
   const values = t.segments ? t.segments.map(s => s.value) : [t.value ?? ''];
   const shows = [...(t.show !== undefined ? [t.show] : []), ...(t.segments ?? []).flatMap(s => (s.show !== undefined ? [s.show] : []))];
   const labels = t.label.flatMap(p => (typeof p === 'string' ? [] : [p.expression]));
-  return [...values, ...shows, ...labels];
+  return [...labels, ...values, ...shows];
 }
 
 export type BarsOptions = { stack: BarStack; labels: BarLabels | StackLabels; format: Format; locale: string | undefined; max: number | undefined; limit: number; hasUntil: boolean };
@@ -240,25 +268,28 @@ export type GeneratedBars = {
 };
 
 /**
- * Builds a generated chart's rows from the generator's result. Values, show= and labels come from
+ * Builds a generated chart's rows from the generator's result. Labels, values and show= come from
  * `result.cells` in `barsCells` order. Hidden bars and segments, errors and texts follow the
  * written charts' rules (#160, #364).
  */
-export function generatedBars(t: BarsTemplate, result: RowsResult, o: BarsOptions): GeneratedBars {
+export function generatedBars(t: BarsTemplate, result: RowsResult<DisplayResult>, o: BarsOptions, output = new StringOutput(), view?: object): GeneratedBars {
   const segs = t.segments;
   const nValues = segs ? segs.length : 1;
   const segShowAt: (number | undefined)[] = [];
   let next = nValues + (t.show !== undefined ? 1 : 0);
   for (const s of segs ?? []) segShowAt.push(s.show !== undefined ? next++ : undefined);
-  const labelAt = next;
+  const labelCells = barsLabelCells(t);
   const barShowAt = t.show !== undefined ? nValues : undefined;
   const status = rowsStatus(result.end, o.limit, o.hasUntil);
-  const rows = result.cells.map(cells => {
-    const label = labelText(t.label, cells.slice(labelAt), o.locale);
+  const rows = result.cells.map(all => {
+    const label = labelText(t.label, all.slice(0, labelCells), o.locale, output, view);
+    // Only the label cells were compiled for display, so the others are numbers or errors.
+    const cells = all.slice(labelCells) as Result[];
     const barShow = barShowAt !== undefined ? cells[barShowAt] : undefined;
     const segShows = segShowAt.map(i => (i !== undefined ? cells[i] : undefined));
     return { cells, label, barShow, segShows };
   });
+  const labelClass = (label: RowLabel) => ['active-chart-label', ...(label.error !== undefined ? ['active-error'] : []), ...(label.error === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : [])];
   let problem: GeneratedBars['problem'];
   const note = (p: NonNullable<GeneratedBars['problem']>) => { problem ??= p; };
   rows.forEach((row, b) => {
@@ -277,7 +308,7 @@ export function generatedBars(t: BarsTemplate, result: RowsResult, o: BarsOption
       const showProblem = !failed && row.barShow?.kind === 'error' ? `show: ${row.barShow.message}` : undefined;
       return {
         tag: 'li', props: { className: ['active-chart-item'], dataActiveBarColor: String(color), ...(visible[i] ? {} : { hidden: true }) }, children: [
-          span(['active-chart-label', ...(row.label.error !== undefined ? ['active-error'] : [])], row.label.text),
+          { tag: 'span', props: { className: labelClass(row.label) }, children: row.label.content },
           { tag: 'span', props: { className: ['active-bar-track'] } },
           span(['active-chart-share', ...(failed || showProblem ? ['active-error'] : o.labels === 'none' ? ['active-visually-hidden'] : [])], showProblem ? `⚠ ${showProblem}` : texts[i]!),
         ],
@@ -305,7 +336,7 @@ export function generatedBars(t: BarsTemplate, result: RowsResult, o: BarsOption
     const showProblem = failed ? undefined : row.barShow?.kind === 'error' ? `show: ${row.barShow.message}` : segError >= 0 ? `${names[segError]}: show: ${(row.segShows[segError] as { message: string }).message}` : undefined;
     return {
       tag: 'li', props: { className: ['active-chart-item'], ...(rowShown[b] ? {} : { hidden: true }) }, children: [
-        { tag: 'span', props: { className: ['active-chart-label', ...(row.label.error !== undefined ? ['active-error'] : [])] }, children: [row.label.text, span(['active-visually-hidden'], ': ')] },
+        { tag: 'span', props: { className: labelClass(row.label) }, children: [...row.label.content, span(['active-visually-hidden'], ': ')] },
         { tag: 'span', props: { className: ['active-bar-track'] } },
         { tag: 'span', props: { className: ['active-bar-parts', ...(o.labels === 'value' ? [] : ['active-visually-hidden'])] }, children: segs.map((_, s) => span(['active-bar-part'], texts.parts[b]![s]!, {
           dataActiveColor: String(colors[s]), ...(shown(row.segShows[s]) ? {} : { hidden: true }),

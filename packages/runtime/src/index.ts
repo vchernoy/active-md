@@ -10,7 +10,7 @@ import { renderKatex, placeholders, substitute, type MathOutput } from '@vcherno
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
-import { STRING_OUTPUT_LIMIT, StringOutput, MAX_ROWS, attributeName, barsCells, cellUnits, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, cellText, type BarsTemplate, type CellUnits, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
+import { STRING_OUTPUT_LIMIT, StringOutput, MAX_ROWS, attributeName, barsCells, barsLabelCells, cellUnits, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, cellText, type BarsTemplate, type CellUnits, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -160,7 +160,8 @@ function writeControl(input: Control, value: number | string): void {
   }
 }
 
-type View = { el: HTMLElement; deps: ReadonlySet<string>; update(): void };
+/** `readers`: views built from the text this one writes (a chart named by its live labels). */
+type View = { el: HTMLElement; deps: ReadonlySet<string>; update(): void; readers?: View[] };
 
 const NOTHING: ReadonlySet<string> = new Set();
 
@@ -331,9 +332,9 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   const loadKatex = () => (katexPromise ??= (options.loadKatex ?? (async () => (await import('katex')).default))());
   // All scopes share one budget, including server-rendered strings that never need a refresh.
   const textOutput = new StringOutput();
-  for (const el of doc.querySelectorAll<HTMLElement>('output[data-active-value][dir=auto], [data-active-chart="table"] tbody [dir=auto]')) {
-    const view = el.closest<HTMLElement>('[data-active-chart="table"]') ?? el;
-    textOutput.accept({ kind: 'string', value: el.textContent ?? '' }, view);
+  for (const el of doc.querySelectorAll<HTMLElement>('[data-active-value][dir=auto], [data-active-chart="table"] tbody [dir=auto], figure[data-active-row-label] .active-bars-list [dir=auto]')) {
+    const view = el.dataset.activeValue !== undefined ? el : el.closest<HTMLElement>('[data-active-chart]') ?? el;
+    textOutput.accept({ kind: 'string', value: el.textContent ?? '' }, view, textCopies(el));
   }
   const ctx: ScopeContext = {
     textOutput,
@@ -999,11 +1000,12 @@ type Scope = {
 function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeContext, include: (el: HTMLElement) => boolean, controlViews: View[] = []): Scope {
   const all = <T extends HTMLElement>(selector: string): T[] => roots.flatMap(root => [...root.querySelectorAll<T>(selector)]).filter(include);
   const views: View[] = [];
+  const valueViews = new Map<Element, View>();
   // Views: <output data-active-value="expr" data-active-format="…" data-active-good="cond" data-active-bad="cond">
   for (const el of all<HTMLElement>('[data-active-value]')) {
     const expression = el.dataset.activeValue ?? '';
-    // Standalone outputs can display plain text. Chart placeholders stay numeric.
-    const compiled = el.localName === 'output' ? session.compileDisplay(expression, 'value') : session.compile(expression, 'value');
+    // Outputs and chart labels (#605) can display plain text; the renderer refuses a string where only a number fits.
+    const compiled = session.compileDisplay(expression, 'value');
     const format = parseFormat(el.dataset.activeFormat);
     const units = cellUnits(el.dataset.activeValuePrefix, el.dataset.activeValueSuffix);
     // Tone (#170): bad wins over good; an error in either condition gives no tone.
@@ -1011,12 +1013,13 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       const raw = key === 'bad' ? el.dataset.activeBad : el.dataset.activeGood;
       return raw ? [{ key, compiled: session.compile(raw, 'value') }] : [];
     });
-    views.push({
+    const copies = textCopies(el);
+    const view: View = {
       el, deps: new Set([...compiled.deps, ...tones.flatMap(t => [...t.compiled.deps])]),
       update: () => {
         const raw = typeof format === 'string' ? { kind: 'error' as const, message: format } : compiled.evaluate();
         const result = raw.kind === 'string' && el.dataset.activeFormat !== undefined
-          ? { kind: 'error' as const, message: 'format requires a number' } : ctx.textOutput.accept(raw, el);
+          ? { kind: 'error' as const, message: 'format requires a number' } : ctx.textOutput.accept(raw, el, copies);
         if (result.kind === 'string') el.dir = 'auto';
         else if (el.dir === 'auto') el.removeAttribute('dir');
         el.classList.toggle('active-text-limit', result.kind === 'error' && result.message === STRING_OUTPUT_LIMIT);
@@ -1026,12 +1029,20 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
         el.classList.toggle('active-tone-good', tone === 'good');
         el.classList.toggle('active-tone-bad', tone === 'bad');
       },
-    });
+    };
+    valueViews.set(el, view);
+    views.push(view);
   }
 
   /** The names read by the live values (#240) in a chart's labels: the value views above update their text. */
-  const liveDeps = (els: readonly (Element | null | undefined)[]): string[] => els.flatMap(el => (el ? [...el.querySelectorAll<HTMLElement>('[data-active-value]')] : []))
-    .flatMap(v => [...session.compile(v.dataset.activeValue ?? '', 'value').deps]);
+  const liveValues = (els: readonly (Element | null | undefined)[]): View[] => els.flatMap(el => (el ? [...el.querySelectorAll('[data-active-value]')] : []))
+    .flatMap(el => valueViews.get(el) ?? []);
+  const liveDeps = (els: readonly (Element | null | undefined)[]): string[] => liveValues(els).flatMap(v => [...v.deps]);
+  /** Add a view that reads the text of the live values in these labels. */
+  const addReader = (view: View, labels: readonly (Element | null | undefined)[]): void => {
+    for (const v of liveValues(labels)) (v.readers ??= []).push(view);
+    views.push(view);
+  };
   const formatOf = (raw: string | undefined): Format => { const parsed = parseFormat(raw); return typeof parsed === 'string' ? { kind: 'auto' } : parsed; };
   const numberOf = (r: Result): number | string => (r.kind === 'error' ? r.message : Number.isFinite(r.value) ? r.value : 'a value must be a finite number');
 
@@ -1210,11 +1221,11 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       const rawLabels = fig.dataset.activeBarLabels;
       const labels = stacked ? (rawLabels && STACK_LABELS.includes(rawLabels as StackLabels) ? rawLabels as StackLabels : 'total') : (rawLabels && BAR_LABELS.includes(rawLabels as BarLabels) ? rawLabels as BarLabels : 'value');
       const status = fig.querySelector<HTMLElement>(':scope > .active-chart-status');
-      const rows = session.compileRows(rowsSpec(spec, barsCells(template)));
+      const rows = session.compileRows({ ...rowsSpec(spec, barsCells(template)), displayColumns: barsLabelCells(template) });
       views.push({
         el: fig, deps: rows.deps,
         update: () => {
-          const built = generatedBars(template, rows.evaluate(spec.limit, spec.every), { stack, labels, format, locale: ctx.locale, max, limit: spec.limit, hasUntil: spec.until !== undefined });
+          const built = generatedBars(template, rows.evaluate(spec.limit, spec.every), { stack, labels, format, locale: ctx.locale, max, limit: spec.limit, hasUntil: spec.until !== undefined }, ctx.textOutput, fig);
           const items = built.items.map(item => fromPiece(list.ownerDocument, item) as HTMLElement);
           items.forEach((li, b) => {
             const track = li.querySelector<HTMLElement>('.active-bar-track');
@@ -1294,7 +1305,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const key = [...fig.querySelectorAll<HTMLElement>('.active-bars-key > li')];
     const segmentLabels = key.map(li => li.querySelector<HTMLElement>('.active-chart-label'));
     if (!bars.every(bar => bar.parts.length === key.length)) continue;
-    views.push({
+    addReader({
       // A segment label with live values (#240) is part of every bar's text, so the chart follows it too.
       el: fig, deps: new Set([...bars.flatMap(bar => [bar.show, ...bar.compiled, ...bar.shows].flatMap(c => (c ? [...c.deps] : []))), ...liveDeps(segmentLabels)]),
       update: () => {
@@ -1335,7 +1346,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
         });
         showEmpty(!rowShown.some(Boolean));
       },
-    });
+    }, segmentLabels);
   }
 
   // Chart titles with live values (#240): the value views update the caption, and the chart's name follows it. The
@@ -1345,10 +1356,10 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const named = fig.querySelector<HTMLElement>(':scope > .active-pie-graphic, :scope > .active-bars-list');
     if (!caption || !named || !caption.querySelector('[data-active-value]')) continue;
     const what = fig.dataset.activeChart === 'pie' ? 'Pie chart' : 'Bar chart';
-    views.push({
+    addReader({
       el: caption, deps: new Set(liveDeps([caption])),
       update: () => { named.setAttribute('aria-label', `${what}: ${caption.textContent ?? ''}`); },
-    });
+    }, [caption]);
   }
 
   // Generated tables (#365): <div data-active-chart="table" data-active-row-from|next|until|limit|every> with one
@@ -1398,7 +1409,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const options = { format: formatOf(fig.dataset.activeFormat), xformat: formatOf(xHead.dataset.activeFormat), locale: ctx.locale, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), limit: spec.limit, hasUntil: spec.until !== undefined };
     const rows = session.compileRows(rowsSpec(spec, lineCells(template)));
     const shows = template.series.map(s => (s.show !== undefined ? session.compile(s.show, 'value') : undefined));
-    views.push({
+    addReader({
       // Series labels with live values (#240) name a series in the status text, so they are read on every update.
       el: fig, deps: new Set([...rows.deps, ...shows.flatMap(c => [...(c?.deps ?? [])]), ...liveDeps(seriesHeads)]),
       update: () => {
@@ -1415,7 +1426,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
         else delete fig.dataset.activeLineValues;
         if (status) { status.hidden = !built.status; status.textContent = built.status; }
       },
-    });
+    }, seriesHeads);
   }
 
   // Flowcharts (#162): <figure data-active-chart="flow">. The layout never changes after render; the runtime
@@ -1461,7 +1472,8 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
   const wasVisible = new WeakMap<HTMLElement, boolean>();
   // Overflow depends on other views' byte use, even for an otherwise constant expression.
   const blocked = (el: HTMLElement): boolean => el.classList.contains('active-text-limit')
-    || (el.dataset.activeChart === 'table' && !!el.querySelector('tbody .active-text-limit'));
+    || (el.dataset.activeChart === 'table' && !!el.querySelector('tbody .active-text-limit'))
+    || (el.dataset.activeRowLabel !== undefined && !!el.querySelector('.active-bars-list .active-text-limit'));
   for (const v of views) {
     wasVisible.set(v.el, !v.el.closest('[data-active-when][hidden]'));
     if (blocked(v.el)) ctx.textRetries.add(v);
@@ -1502,17 +1514,26 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     // views when an unrelated edit frees space, without rerunning successful bindings.
     if (ctx.textOutput.retainedBytes < before && ctx.textRetries.size) {
       const refreshed = new Set(pending);
+      const readers = new Set<View>();
       for (const v of ctx.textRetries) {
         if (refreshed.has(v) || v.el.closest('[data-active-when][hidden]')) continue;
         ctx.textOutput.release(v.el);
         update(v);
+        for (const reader of v.readers ?? []) readers.add(reader);
       }
+      for (const reader of readers) update(reader);
     }
   };
   return {
     deps: new Set([...views.flatMap(v => [...v.deps]), ...conditions.flatMap(c => [...c.compiled.deps])]),
     refresh,
   };
+}
+
+/** How many times the page repeats a live value's text: a stacked chart's legend names each segment, and so does every bar's text. */
+function textCopies(el: HTMLElement): number {
+  const fig = el.closest('.active-bars-key')?.closest('figure');
+  return fig ? 1 + fig.querySelectorAll('.active-bars-list > li').length : 1;
 }
 
 function showResult(el: HTMLElement, result: DisplayResult, format: Format, locale: string | undefined, units?: CellUnits): void {

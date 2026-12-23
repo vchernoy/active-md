@@ -845,7 +845,7 @@ Status: proposal. The original v1–v3 lists, without the entries that the table
 | Text editors (`:edit` on a string input) per document | 64 | `plugin.ts` |
 | Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |
 | `prefix` / `suffix` of one `::col` | 16 characters each | `generator.ts` (`MAX_UNIT_LENGTH`) |
-| Calc text kept in the rendered document (string results in views, cells and labels) | 256 KiB | `generator.ts` (`StringOutput`) |
+| Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `generator.ts` (`StringOutput`) |
 
 Grid cells count toward the document budget in source order, including grids inside
 `when` branches. Even a constant-false branch consumes cells before it is removed,
@@ -1468,6 +1468,10 @@ first row and a step function instead, with no list value in calc (§4.8) and no
   `data-active-row-show`) and, for stacked charts, on the legend items (`data-active-segment`). The bar label is a
   template with live `{{expr | fmt}}` placeholders rather than a `label=` attribute, which would be easy to confuse
   with `labels=`, and the stacked syntax is unchanged: one `::bar` line followed by its `::segment` lines.
+- **Strings in the `::bar` label** (#605): a placeholder may give a string, such as `::bar[{{row.name}}]`. It is a
+  `<span dir="auto">` of plain text and counts toward the 256 KiB of Calc text once per row; a format on it is an error
+  at the `::bar` line. Values and `show=` stay numeric. Only the first cells of a row can be strings (`displayColumns`),
+  so the label's placeholders are evaluated before the row's values.
 - **Budgets:** a table counts `min(limit, ceil(limit / every) + 1)` rows times its columns toward 4,000 generated
   table cells per document; a generated chart counts the same rows times its segments (1 for plain) toward the 2,000
   bars and segments of all bar charts. Both are constants, counted in source order including hidden `when` branches.
@@ -2493,6 +2497,15 @@ constant. Any direct or transitive reference to an input is rejected even if
 simplification could remove it. Labels use the ordinary localized numeric
 format and are computed before mounting.
 
+A string that reads no input is a constant too (#605): `{{name}}` prints its
+text, normalized as in `:value`, and never as Markdown or HTML. A format on it
+is an error (`format requires a number`). This covers every constant label:
+controls, groups, options, column headers and the titles of tables,
+flowcharts, number lines and the other visuals. The text counts toward the
+256 KiB of Calc text at render, and a generated chart's segment name counts
+once for the legend and once per row that can show it. The runtime never
+rewrites these labels, so it doesn't count them.
+
 In an option label, `value` is that option's declared, validated number. It
 shadows an authored name only inside expressions in that option's label.
 Group and numeric control labels use ordinary Calc names.
@@ -2547,6 +2560,14 @@ may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a 
   without live values goes through `controlLabel` as before, so its HTML is byte-identical; constant `{{…}}` is still
   filled in at render. A label with live values is taken as written (as labels with `{{…}}` already are), with
   backslash escapes read as in any label (#605).
+- **Strings** (#605). `{{expr}}` and `:value[expr]` in these labels may give a string, with the rules of `:value`:
+  plain text in a `dir="auto"` element (isolated, so an RTL name doesn't reorder its label), CR and CRLF as LF, NUL as
+  U+FFFD, and `format requires a number` for any format, reported like a value that doesn't compile. A string is always
+  a live span, even when it is constant, so its text has the same markup and the same place in the runtime's budget
+  as in `:value`. It counts toward the 256 KiB of Calc text once for each place the page repeats it: a stacked
+  segment's name in the legend and once per bar, a line chart's title and series labels in the figure and again in the
+  data table (an `aria-label` copy isn't counted). Past the limit the span shows the limit's message. When other text
+  is released the runtime retries it, and then rebuilds the texts that name it.
 - **Text alternatives.** A bar's or slice's list text and a line chart's caption, legend and column headers contain
   the same spans, so they update with the label. Three places hold label text that isn't markup, and the runtime
   rebuilds them after the value views run (views update in document-scan order, value views first): the

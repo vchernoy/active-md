@@ -103,7 +103,8 @@ describe('formulas and sessions', () => {
     s.subscribe(names => changes.push([...names].sort()));
     expect(s.set('funds', [1, 2, 2])).toBeUndefined();
     expect(value(s, 'first')).toBe(1);
-    expect(changes).toEqual([['first', 'funds']]);
+    // holdings was read, and its rows changed (#413).
+    expect(changes).toEqual([['first', 'funds', 'holdings']]);
     expect(s.apply('{funds: [3, 0, -0], shares: [9, 9, 1]}')).toBeUndefined();
     expect([...s.allInputValues()]).toEqual([['funds', [3, 0, 0]], ['shares', [9, 9, 1]]]);
     s.reset();
@@ -123,15 +124,16 @@ describe('formulas and sessions', () => {
     expect(s.allInputValues().get('extras')).toEqual([30, 20, 0]);
     expect(Object.is((s.allInputValues().get('extras') as readonly number[])[2], 0)).toBe(true);
     expect(names.map(n => value(s, n))).toEqual([3, 50, 0, 150, 100]);
-    expect(changes).toEqual([['count', 'extras', 'extrasTotal', 'insured', 'scaled', 'total']]);
+    // labels is a computed array nobody has read: reported whenever a name it reads changed (#413).
+    expect(changes).toEqual([['count', 'extras', 'extrasTotal', 'insured', 'labels', 'scaled', 'total']]);
     // The same members in another order change extras, but the sums are unchanged.
     expect(s.set('extras', [20, 30, 0])).toBeUndefined();
-    expect(changes[1]).toEqual(['extras']);
+    expect(changes[1]).toEqual(['extras', 'labels']);
     s.set('extras', [20, 30, -0]);
     expect(changes).toHaveLength(2);
     // Changing the numeric input leaves array-only readers alone.
     s.set('qty', 3);
-    expect(changes[2]).toEqual(['qty', 'scaled', 'total']);
+    expect(changes[2]).toEqual(['labels', 'qty', 'scaled', 'total']);
   });
 
   it('rejects malformed, out-of-range and wrongly typed values atomically', () => {

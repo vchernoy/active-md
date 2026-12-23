@@ -414,6 +414,9 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
    */
   const clearComposition = new Map<Control, () => void>();
   const syncPeers = (name: string, editing?: Control): void => {
+    // Only inputs have controls. A computed array in the change set (#413) is never read here,
+    // so reporting it doesn't evaluate it.
+    if (!controls.get(name)?.length) return;
     const r = session.get(name);
     if (r?.kind !== 'value' && r?.kind !== 'string') return;
     for (const other of controls.get(name) ?? []) {

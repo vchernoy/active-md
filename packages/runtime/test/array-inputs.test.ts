@@ -187,3 +187,20 @@ it('retains a duplicate-default error after the invalid control is removed from 
   expect(live.session.get('picks')).toMatchObject({ kind: 'error', message: '2 is chosen more than once' });
   live.destroy();
 });
+
+it('reports a computed array that changed without reading it for controls (#413)', async () => {
+  const root = fixture('```calc\ninput qty = 2 in 1..9\nxs = range(1, qty)\ntotal = sum(xs)\n```\n\nTotal :value[total]\n\n:edit{input=qty}');
+  const live = mount(root, { loadKatex: async () => katex });
+  const heard: string[][] = [];
+  live.session.subscribe(changed => heard.push([...changed].sort()));
+  const reads: string[] = [];
+  const get = live.session.get.bind(live.session);
+  live.session.get = name => { reads.push(name); return get(name); };
+  expect(live.session.set('qty', 3)).toBeUndefined();
+  await live.settled();
+  expect(heard).toEqual([['qty', 'total', 'xs']]);
+  expect(outputs(root)).toEqual(['6']);
+  // The edit control reads its input; nothing reads the array just because it was reported.
+  expect(reads).not.toContain('xs');
+  live.destroy();
+});

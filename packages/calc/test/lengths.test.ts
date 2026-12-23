@@ -340,8 +340,29 @@ describe('mean, min and max of an array that can be empty (#547)', () => {
     expect(found(source)).toEqual([]);
   });
 
-  it('says nothing for an element of an array of arrays, which is not followed', () => {
-    expect(found('groups = [[1], range(2, 1)]\na = mean(groups[0])\nfn f(q) mean(groups[q])\nb = f(0)')).toEqual([]);
+  it.each([
+    'groups = [[1], range(2, 1)]\na = mean(groups[0])\nfn f(q) mean(groups[q])\nm = a + f(0)',
+    'from = [1, 10, 12]\nto = [5, 20, 30]\nyears = range(from[k], to[k])\nm = mean(years)',
+    'months = [0, 12, 24, 36]\nm = mean(range(1, months[k + 1]))',
+    'plans = [{ from: 1, to: 5 }, { from: 10, to: 20 }, { from: 3, to: 4 }]\np = plans[k]\nm = mean(range(p.from, p.to)) + mean(range(plans[k].from, plans[k].to))',
+    'groups = [[1, 2], [3], range(2, 1)]\nys = if flag then groups[0] else groups[1]\nm = mean(ys) + mean(range(1, len(groups[flag])))',
+  ])('says nothing for a length read from an element, since which one is not followed: %s', source => {
+    expect(found(source)).toEqual([]);
+  });
+
+  it('says nothing in a function that is only called under a guard or in a loop', () => {
+    expect(found('fn dev(x) x - mean(xs)\nm = for x in xs do dev(x)')).toEqual([]);
+    expect(found('fn avg(q) q * mean(xs)\nm = if len(xs) > 0 then avg(1) else 0')).toEqual([]);
+  });
+
+  it('keeps the index problems when functions only take a mean', () => {
+    const fns = Array.from({ length: 18 }, (_, i) => `fn f${i + 1}(z) f${i}(z) + f${i}(z)`).join('\n');
+    expect(found(`qs = [1, 2]\nw = qs[n]\nv = qs[9]\nfn f0(z) z + max(xs)\n${fns}`).map(([severity]) => severity)).toEqual(['warning', 'error']);
+  });
+
+  it('shows a fix only for an array with a name, and no internal name', () => {
+    expect(found('fn mk(j) range(1, j)\nm = mean(mk(2 * (n - 1)))').map(([, message]) => message)).toEqual([expect.stringContaining('(name it and test its len first)')]);
+    expect(found('module lib {\n  base = range(3, 1)\n  r = min(base)\n  export { r }\n}').map(([, message]) => message)).toEqual(expect.not.arrayContaining([expect.stringContaining('@')]));
   });
 
   it('says nothing when the array has an element for every input', () => {
@@ -394,8 +415,8 @@ describe('mean, min and max of an array that can be empty (#547)', () => {
   it('reports a problem a call causes at the outermost call, naming the function, and one in the body once', () => {
     const p = program(`${DOC}fn avg(a) mean(a)\nfn more(b) avg(b) + 1\nm = more(xs)\nok = more([1, 2])`);
     expect(p.diagnostics.map(d => [d.message, d.span.line, d.span.column])).toEqual([[`in avg(…): ${canBe('a')}`, 7, 5]]);
-    const q = program(`${DOC}fn times(q) q * mean(xs)\nm = times(1) + times(2)`);
-    expect(q.diagnostics.map(d => [d.message, d.span.line, d.span.column])).toEqual([[canBe('xs'), 5, 17]]);
+    const q = program(`${DOC}fn times(q) q * mean(xs)\nm = times(1)\nk2 = times(2)`);
+    expect(q.diagnostics.map(d => [d.message, d.span.line, d.span.column])).toEqual([[`in times(…): ${canBe('xs')}`, 6, 5], [`in times(…): ${canBe('xs')}`, 7, 6]]);
   });
 
   it('keeps an assertion on its own error', () => {

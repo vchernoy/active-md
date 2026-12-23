@@ -1994,7 +1994,8 @@ and `@`), skipping `%` comments and `\verb` text, so `\definecolor` or `\letter`
    - collects the calc blocks and calls `parse`;
    - replaces directives with nodes carrying the binding;
    - marks `{{…}}` in math nodes;
-   - reports diagnostics through vfile messages;
+   - reports diagnostics through vfile messages, with positions that count from the first character after a byte order
+     mark, if the document starts with one (#674);
    - outputs: the tree and `file.data.active` (`ActiveData`): the calc `blocks`, the `program`, the `quiz` manifest when requested, and `selections` (the array inputs bound by checkbox groups or multiple selects). There is no separate binding manifest: bindings are `data-active-*` attributes in the HTML.
    - `renderActive(markdown, options?)` runs the whole pipeline and returns `{ html, program, messages, quiz? }`. Its options are `locale` (number formatting), `output` (KaTeX output, MathML by default), `showCalc` (keep calc blocks as code, for an author's view; default false), `limits` (§4.10), `modules` (a `prepareModules` snapshot, §4.1 "Local Calc modules"), `quizManifest` (§7, §8) and `images` (`link`, the default, turns every Markdown image into a link so nothing loads until the reader clicks; `load` keeps `<img>` for trusted hosts).
 2. **Server or static render:**

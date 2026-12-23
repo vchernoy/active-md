@@ -76,13 +76,30 @@ const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'labe
  * Limits how deep the Markdown nests (#670). Use after remark-directive and remark-math. Diagnostics are vfile messages with document positions.
  */
 export function remarkActive(this: Processor | void, options: ActiveOptions = {}) {
-  if (this) limitNesting(this);
+  if (this) {
+    limitNesting(this);
+    ignoreByteOrderMark(this);
+  }
   const transform = activeTransform(options);
   // All the calculations of one render share a step limit (#661).
   return (tree: Root, file: VFile): void => withinPage(options.limits, () => {
     transform(tree, file);
     if (pageStepsUsed() >= 1 && file.data.active) file.data.active.unfinished = true;
   });
+}
+
+/**
+ * Drops a byte order mark, which some editors start a UTF-8 file with, before anything counts characters (#674). The
+ * parser skips one itself, but its positions then no longer match the source that labels are read from.
+ */
+function ignoreByteOrderMark(processor: Processor): void {
+  const parse = processor.parser;
+  if (!parse) return;
+  processor.parser = (document, file) => {
+    const text = document.replace(/^\uFEFF+/, '');
+    file.value = text;
+    return parse(text, file);
+  };
 }
 
 function activeTransform(options: ActiveOptions) {

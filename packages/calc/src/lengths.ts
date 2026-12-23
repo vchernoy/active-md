@@ -127,12 +127,13 @@ function constrainedInput(c: InputConstraint, deps: Deps): AV {
     len: { min, max, deps, exact: min === max, loose } };
 }
 
-/** A value that has been computed: reading it again can't fail (an element of a made array, a `for` name). */
+/** `v` as read by an index (`PICKED`). One whole number is what it is, whichever element it comes from. */
 const picked = (v: AV): AV => {
   if (v.k === 'num' && v.lo !== v.hi) return { ...v, deps: union(v.deps, new Set([PICKED])) };
   if (v.k === 'arr' && v.len) return { ...v, len: { ...v.len, deps: union(v.len.deps, new Set([PICKED])) } };
   return v.k === 'rec' ? { ...v, picked: true } : v;
 };
+/** A value that has been computed: reading it again can't fail (an element of a made array, a `for` name). */
 const made = (v: AV | undefined): AV | undefined => {
   if (v?.k === 'num' || v?.k === 'str') return { ...v, safe: true };
   if (v?.k !== 'arr') return v;
@@ -809,11 +810,12 @@ export class LengthAnalysis {
    */
   private checkEmpty(e: Extract<Expr, { kind: 'call' }>, len: Len, cx: Cx): void {
     if (this.check !== 'all' || len.loose || len.deps.has(PICKED) || len.min > 0 || cx.guards.has(SOMETIMES)) return;
-    // A module's own name is `@0:base` inside.
-    const name = arrayName(e.args[0]!).replace(/^@\d+:/, ''), needs = `${e.fn} needs at least one element`;
+    // Only a plain name is shown: inside a module the expression can hold internal names (`rev(@0:base)`), and `@0:base` alone is `base`.
+    const own = arrayName(e.args[0]!).replace(/^@\d+:/, ''), plain = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(own);
+    const name = plain ? own : 'the array', needs = `${e.fn} needs at least one element`;
     if (len.max === 0) return this.report('empty', 'warning', `${name} is always empty; ${needs}`, e.span, cx);
     if (!len.exact) return;
-    const fix = !/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) ? 'name it and test its len first' : `guard it: if len(${name}) == 0 then none else ${e.fn}(${name})`;
+    const fix = !plain ? 'name it and test its len first' : `guard it: if len(${name}) == 0 then none else ${e.fn}(${name})`;
     this.report('empty', 'warning', `${name} can be empty; ${needs} (${fix})`, e.span, cx);
   }
 

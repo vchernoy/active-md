@@ -362,7 +362,9 @@ describe('mean, min and max of an array that can be empty (#547)', () => {
 
   it('shows a fix only for an array with a name, and no internal name', () => {
     expect(found('fn mk(j) range(1, j)\nm = mean(mk(2 * (n - 1)))').map(([, message]) => message)).toEqual([expect.stringContaining('(name it and test its len first)')]);
-    expect(found('module lib {\n  base = range(3, 1)\n  r = min(base)\n  export { r }\n}').map(([, message]) => message)).toEqual(expect.not.arrayContaining([expect.stringContaining('@')]));
+    const module = (r: string) => messages(`module lib {\n  base = range(3, 1)\n  fn rev(a) for x in a do -x\n  r = ${r}\n  export { r }\n}`);
+    expect(module('min(base)')).toEqual(warned('base is always empty; min needs at least one element'));
+    expect(module('min(rev(base))')).toEqual(warned('the array is always empty; min needs at least one element'));
   });
 
   it('says nothing when the array has an element for every input', () => {

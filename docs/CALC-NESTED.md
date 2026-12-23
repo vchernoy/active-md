@@ -221,8 +221,7 @@ folded `len` against an unfolded count on random programs and inputs.
   where it is outside.
 
 **Empty arrays (#547, unreleased):** `mean`, `min` and `max` of one array need an element, so the same
-analysis checks them, at the call, and gives a **warning** when the array can be empty: with `xs = range(1,
-n)` and `n in 0..5`, "xs can be empty; mean needs at least one element (guard it: if len(xs) == 0 then none
+analysis checks them, at the call, and gives a **warning** when the array can be empty: with `xs = range(1, n)` and `n in 0..5`, "xs can be empty; mean needs at least one element (guard it: if len(xs) == 0 then none
 else mean(xs))". An array that is always empty is a warning too ("xs is always empty; …"), not an error, since
 the rest of the page works. It is given only when the length 0 is reached for some inputs, so a filtered
 `for`, an array input or a length read from an element by an index says nothing. Nothing is said under any

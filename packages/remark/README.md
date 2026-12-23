@@ -47,6 +47,8 @@ when live values change. Unknown/external links are unchanged (0.6.2 and later).
 
 Raw HTML in the Markdown is dropped. Output goes through `rehype-sanitize` (GitHub's schema plus the elements and `data-active-*` attributes this plugin emits) before KaTeX runs with `trust: false`. Calc has no access to anything but numbers.
 
+`renderActive` doesn't throw on deeply nested Markdown: markers more than 50 levels deep (`MAX_MARKDOWN_DEPTH`: quotes, lists, footnotes, `:::` containers, emphasis, links and labels together) are shown as text, with one positioned error (#670). The size of the Markdown is yours to limit; 256 KB is sensible on a server, together with a time limit if other people write the documents ([Limits](../../docs/DESIGN.md#410-limits)).
+
 `activeSchema` is designed for this default pipeline, where the only HTML is what the plugin generated. It allows `className` and every `data-active-*` attribute on all elements, and the steps after the sanitizer (math typesetting, chart and flow drawing) act on them. Don't combine it with `rehype-raw` or other author-supplied HTML: a host that allows raw HTML should use its own, narrower schema.
 
 ## Output for the runtime
@@ -62,7 +64,7 @@ The document is wrapped in `<div class="active-doc" data-active-calc="[…calc s
 
 ## Using the plugin in your own pipeline
 
-Use `createProcessor(options)`: it returns the full unified pipeline that `renderActive` runs, so you can add your own plugins to it or call `process`/`processSync` yourself. The order is `remark-parse`, `remark-gfm`, `remark-directive`, `remark-math`, `remarkActive`, `remark-rehype`, then `rehypeActiveWrap`, image links, heading ids, footnote links, `rehype-sanitize` with `activeSchema`, `rehypeActiveKatex`, `rehypeActivePies` and `rehype-stringify` with `allowDangerousHtml`.
+Use `createProcessor(options)`: it returns the full unified pipeline that `renderActive` runs, so you can add your own plugins to it or call `process`/`processSync` yourself. The order is `remark-parse`, `remark-gfm`, `remark-directive`, `remark-math`, `remarkActive` (which also limits nesting while parsing), `remark-rehype`, then `rehypeActiveWrap`, image links, heading ids, footnote links, `rehype-sanitize` with `activeSchema`, `rehypeActiveKatex`, `rehypeActivePies` and `rehype-stringify` with `allowDangerousHtml`.
 
 A hand-built pipeline from the exported pieces (`remarkActive` after `remark-directive` and `remark-math`; `rehypeActiveWrap` after `remark-rehype`, then the sanitizer, `rehypeActiveKatex` and `rehypeActivePies`) is partial. The image, heading and footnote steps are not exported, so it loses:
 

@@ -998,6 +998,7 @@ most twice `maxSteps` steps.
 | Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `plugin.ts` |
 | Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
 | Shapes in one drawing | 600 | `visuals.ts` |
+| Nesting of the Markdown: quotes, list items, footnotes, `:::` containers, emphasis, links and directive labels, counted together | 50 | `nesting.ts` (`MAX_MARKDOWN_DEPTH`; deeper markers are shown as text with an error, #670) |
 | Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
 | Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex.ts` (refused before KaTeX on the server and live, #405) |
 | Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
@@ -1017,6 +1018,19 @@ so it can cause a later visible grid to exceed the budget. A grid rejected befor
 its cells are created consumes none of the budget. Number lines count their ticks plus
 their points and ranges toward their own budget (#355) the same way: in source order,
 including `when` branches, and a number line refused for another reason uses none of it.
+
+**Nesting (#670).** Quotes, list items, footnotes and `:::` containers past the limit are refused while the parser reads
+them, so a deep line inside a code block is never counted, and nesting inside a line (emphasis, links, labels) becomes
+its source text before anything else walks the tree. The page gets one nesting error, at the first marker that was too deep (a directive cut in two can add its own); the
+rest renders, and every position stays the same. Fifty levels need about a tenth of the stack Node has.
+
+**The size of the Markdown is the host's to limit.** Nothing here bounds it: `renderActive` renders what it is given. A
+sensible limit for a server is 256 KB of text. An ordinary page of that size (this document is one) takes about half a
+second and 160 MB; one long list or table of that size takes 10 to 50 seconds and about 1 GB. Time in the Markdown parser
+can grow with the square of the size, so text written to be slow needs far less: 16 KB of nested emphasis or of
+headings underlined with `=` takes 2 to 9 seconds, and 64 KB takes minutes. A server that renders other people's
+documents also stops a render that takes too long, for example by running it in a worker. The `check` command stops at
+1 MiB.
 
 **Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. If the JS stack runs out before the nesting limit (a small stack, or a host that raises `maxDepth`), evaluation returns the same error value, `the calculation is nested too deeply (limit N)`, instead of throwing a `RangeError` ([CALC-RECURSION](CALC-RECURSION.md#the-stack)). User functions are in 0.20.0.
 
@@ -1994,7 +2008,8 @@ and `@`), skipping `%` comments and `\verb` text, so `\definecolor` or `\letter`
    - collects the calc blocks and calls `parse`;
    - replaces directives with nodes carrying the binding;
    - marks `{{…}}` in math nodes;
-   - reports diagnostics through vfile messages;
+   - reports diagnostics through vfile messages, with positions that count from the first character after a byte order
+     mark, if the document starts with one (#674);
    - outputs: the tree and `file.data.active` (`ActiveData`): the calc `blocks`, the `program`, the `quiz` manifest when requested, and `selections` (the array inputs bound by checkbox groups or multiple selects). There is no separate binding manifest: bindings are `data-active-*` attributes in the HTML.
    - `renderActive(markdown, options?)` runs the whole pipeline and returns `{ html, program, messages, quiz? }`. Its options are `locale` (number formatting), `output` (KaTeX output, MathML by default), `showCalc` (keep calc blocks as code, for an author's view; default false), `limits` (§4.10), `modules` (a `prepareModules` snapshot, §4.1 "Local Calc modules"), `quizManifest` (§7, §8) and `images` (`link`, the default, turns every Markdown image into a link so nothing loads until the reader clicks; `load` keeps `<img>` for trusted hosts).
 2. **Server or static render:**

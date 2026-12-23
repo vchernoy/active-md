@@ -259,6 +259,11 @@ export function remarkActive(options: ActiveOptions = {}) {
         const name = controlName(node);
         if (textInputs.has(name)) checkQuizDisplay(node, new Set([name]));
       }
+      if (node.type === 'containerDirective' && node.name === 'when') {
+        const label = node.children[0];
+        const expression = label?.type === 'paragraph' && label.data?.directiveLabel ? labelSource(label, file).trim() : '';
+        if (expression) checkQuizDisplay(node, session.compile(expression, 'quiz-display').deps);
+      }
       if (node.type === 'containerDirective' && ['table', 'bars', 'line'].includes(node.name)) {
         const { from, next, rows: list, until } = node.attributes ?? {};
         const filled = (v: unknown): v is string => typeof v === 'string' && !!v.trim();

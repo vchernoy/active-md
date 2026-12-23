@@ -822,3 +822,23 @@ it.each([['for x in extras do x', true], ['range(1, 3)', false]] as const)('chec
   if (reads) expect(result.messages).toEqual([expect.objectContaining({ message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
   else expect(result.messages).toEqual([]);
 });
+
+it.each(['len(extras) > 0', 'total > 60'])('checks a :::when condition %s inside a quiz question', condition => {
+  const question = '::::question{type=number}\nHow many?\n\n:::when[' + condition + ']\nA hint\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  for (const hidden of [false, true]) for (const options of [{}, { quizManifest: true }]) {
+    const result = renderActive(calc + (hidden ? ':::::when[0]\n' : '') + question + (hidden ? ':::::\n' : ''), options);
+    expect(result.messages).toEqual([expect.objectContaining({ line: 9 + Number(hidden), column: 1, message: 'quiz question: quizzes can\'t read the array input "extras" yet' })]);
+    expect(result.quiz).toBeUndefined();
+  }
+});
+
+it('names string inputs in a :::when inside a quiz question, and allows conditions a quiz can read', () => {
+  const question = (condition: string) => '::::question{type=number}\nHow many?\n\n:::when[' + condition + ']\nA hint\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
+  const inputs = '```calc\ninput n = 2 in 0..5\ninput city = "Oslo"\n```\n\n';
+  expect(renderActive(inputs + question('city == "Oslo"'), { quizManifest: true }).messages)
+    .toEqual([expect.objectContaining({ line: 9, message: 'quiz question: quizzes can\'t read the string input "city" yet' })]);
+  const allowed = renderActive(inputs + question('n > 1'), { quizManifest: true });
+  expect(allowed.messages).toEqual([]);
+  expect(allowed.quiz?.groups).toHaveLength(1);
+  expect(renderActive(calc + ':::when[total > 60]\nShown\n:::\n', { quizManifest: true }).messages).toEqual([]);
+});

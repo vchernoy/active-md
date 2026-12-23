@@ -94,14 +94,11 @@ document exceeds a budget and a single-pass rewrite cannot meet it. Check
 incompatible element types and cumulative output limits before allocating.
 Avoid reserving names already used by user functions.
 
-## Diagnostics still under consideration
+## Diagnostics added since this example
 
-- #563. With `input years = 30 in 1..60`, both a literal patch `{years:70}`
-  and a named function returning it pass the current shape check. Applying
-  the patch rejects the value. A future diagnostic should point at a provably
-  invalid constant field. An input-dependent patch must still be validated
-  atomically against the current snapshot when invoked.
-- #605. Generated bar labels such as `{{row.ticker}}` still require a number.
-  Use a string column in a table for now. Before introducing chart strings,
-  specify text-only escaping, byte limits, truncation and a complete accessible
-  label. Keep the axis scale numeric.
+- #563. With `input years = 30 in 1..60`, a literal patch `{years: 70}` and a
+  named function returning it are errors when the page renders. A patch that
+  depends on an input is still checked as a whole against the current values
+  when the reader presses the button.
+- #605. Generated bar labels such as `{{row.ticker}}` can show a string column.
+  The axis stays numeric.

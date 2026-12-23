@@ -6,7 +6,7 @@ import { checkIndexes, checkLengths } from './lengths.js';
 import { Budget, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 import { suggestion } from './suggest.js';
@@ -30,10 +30,11 @@ type Raw =
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
   | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true }
   /**
-   * `assert expr` (#553): checked during analysis, never evaluated for readers. It defines no name:
-   * `name` is a private key no document name can spell, `nameSpan` the `assert` keyword.
+   * `assert expr` or `assert expr, "message"` (#553, #595): checked during analysis, never evaluated for
+   * readers. It defines no name: `name` is a private key no document name can spell, `nameSpan` the
+   * `assert` keyword.
    */
-  | { kind: 'assert'; name: string; nameSpan: Span; expr: Expr; span: Span; failed?: true };
+  | { kind: 'assert'; name: string; nameSpan: Span; expr: Expr; message?: string; span: Span; failed?: true };
 
 class ParseError extends Error { constructor(message: string, readonly span: Span, readonly recoverFrom?: number) { super(message); } }
 
@@ -1126,12 +1127,14 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule =
   if (first.t === 'name' && first.value === 'assert' && !p.isOp(p.peek(), '=')) {
     if (p.atStatementEnd()) throw new ParseError('assert needs a condition, such as assert len(xs) == 3', first.span);
     const expr = p.expr();
+    // A comma inside a call, an array or a record belongs to the expression, so one here starts the message.
+    const message = p.isOp(p.peek(), ',') ? assertMessage(p) : undefined;
     if (!p.atStatementEnd()) {
       const t = p.peek();
-      throw unexpectedToken(t, `after the assertion`);
+      throw unexpectedToken(t, message === undefined ? 'after the assertion' : "after the assertion's message");
     }
-    // The statement ends at its last token, a closing parenthesis included.
-    return { kind: 'assert', name: `\0assert:${first.span.block}:${first.span.start}`, nameSpan: first.span, expr, span: join(start, p.prev().span) };
+    // The statement ends at its last token, a closing parenthesis or the message included.
+    return { kind: 'assert', name: `\0assert:${first.span.block}:${first.span.start}`, nameSpan: first.span, expr, ...(message === undefined ? {} : { message }), span: join(start, p.prev().span) };
   }
   if (first.t === 'name' && first.value === 'fn' && !(p.peek().t === 'op' && (p.peek() as { value: string }).value === '=')) return parseFunction(p, start);
   if (first.t !== 'name') throw new ParseError('a line must start with a name, "input" or "fn"', first.span);
@@ -1146,6 +1149,26 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule =
     throw unexpectedToken(t, `after the expression`);
   }
   return { kind: 'value', name: first.value, nameSpan: first.span, expr, span: join(start, expr.span) };
+}
+
+/**
+ * The message of `assert expr, "message"` (#595), at its comma: one nonempty string literal of at most
+ * MAX_ASSERT_MESSAGE characters, on this line or the next. It is plain text, never evaluated.
+ */
+function assertMessage(p: ExprParser): string {
+  const comma = p.next();
+  // Go to the next line only for a string, so a forgotten message doesn't take in the statement below.
+  const at = p.pos;
+  while (p.peek().t === 'nl') p.next();
+  if (p.peek().t !== 'str' && p.peek().t !== 'bad') p.pos = at;
+  if (p.atStatementEnd()) throw new ParseError('expected the assertion\'s message after ",", in double quotes', comma.span);
+  const t = p.next();
+  if (t.t === 'bad') throw new ParseError(t.message, t.span);
+  if (t.t !== 'str') throw new ParseError('an assertion\'s message must be a string literal, such as assert len(xs) == 3, "one x per month"', t.span);
+  if (!t.value.trim()) throw new ParseError("an assertion's message can't be empty", t.span);
+  const length = [...t.value].length;
+  if (length > MAX_ASSERT_MESSAGE) throw new ParseError(`an assertion's message can have at most ${MAX_ASSERT_MESSAGE} characters; this one has ${length}`, t.span);
+  return t.value;
 }
 
 /**
@@ -1848,7 +1871,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       if (!problems.length) tooDeep(bound, calls, maxNesting, problems);
       if (problems.length) diagnostics.push(...problems);
       // An assertion over a name with an error says nothing more: that error is already reported.
-      else if (![...freeNames(refs.keys(), calls, functions)].some(name => broken.has(name))) assertions.push({ expr: bound, span: r.span });
+      else if (![...freeNames(refs.keys(), calls, functions)].some(name => broken.has(name))) assertions.push({ expr: bound, span: r.span, ...(r.message === undefined ? {} : { message: r.message }) });
       continue;
     }
     const prior = names.get(r.name);
@@ -2258,17 +2281,25 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
 }
 
 /** A checked `assert` (#553): its expression, calls bound, waiting for the complete program. */
-type Assertion = { expr: Expr; span: Span };
+type Assertion = { expr: Expr; span: Span; message?: string };
+
+/** Text as one unambiguous line: control characters, line separators and bidirectional controls are written as escapes. */
+function visible(text: string): string {
+  return text.replace(/[\u0000-\u001f]/g, c => JSON.stringify(c).slice(1, -1))
+    .replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+}
 
 /**
  * Check an assertion (#553) against the complete program, within its own budget. It must fold to a
  * constant: nonzero passes and says nothing; 0, an error value or a live result is a positioned
  * error. A budget that runs out leaves it unchecked, with a warning. Nothing is added to the
  * program: an assertion is never evaluated for readers and never narrows what later code knows.
+ * With a message (#595), a failure says it first and the detail after it in parentheses.
  */
 function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnostic[] {
   const maxDepth = limits.maxDepth * 5;
   const unchecked = (): Diagnostic[] => [{ severity: 'warning', span: a.span, message: `the assertion could not be checked within calc limits (${limits.maxSteps} steps)` }];
+  const head = `assertion failed${a.message === undefined ? '' : `: ${visible(a.message)}`}`;
   let exhausted = false;
   const fold = (e: Expr): { value?: number; text?: string; error?: Extract<Result, { kind: 'error' }>; deps?: ReadonlySet<string> } => {
     // Simplification proves most assertions without running them; it has a budget of its own.
@@ -2310,7 +2341,7 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
     const why = index ?? error;
     // Inside a function, the error is at the assertion; the message says where (#286).
     const within = why.span && why.span.block === a.expr.span.block && why.span.start >= a.expr.span.start && why.span.end <= a.expr.span.end;
-    return [{ severity: 'error', span: within ? why.span! : a.expr.span, message: `assertion failed: ${why.message}` }];
+    return [{ severity: 'error', span: within ? why.span! : a.expr.span, message: a.message === undefined ? `${head}: ${why.message}` : `${head} (${why.message})` }];
   }
   if (value === undefined) return unchecked();
   if (value !== 0) return [];
@@ -2323,14 +2354,13 @@ function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnos
       if (text === undefined) return value;
       // Keep one-line diagnostics bounded and unambiguous, without splitting a surrogate pair.
       const chars = Array.from(text);
-      const quoted = JSON.stringify(chars.slice(0, 64).join(''))
-        .replace(/[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+      const quoted = visible(JSON.stringify(chars.slice(0, 64).join('')));
       return chars.length > 64 ? quoted + '…' : quoted;
     };
     const left = describe(e.left), right = describe(e.right);
     if (left !== undefined && right !== undefined) detail = ` (the left side is ${left}, the right side is ${right})`;
   }
-  return [{ severity: 'error', span: e.span, message: `assertion failed${detail}` }];
+  return [{ severity: 'error', span: e.span, message: `${head}${detail}` }];
 }
 
 /** Rewrite free names before resolution, respecting parameters, locals and loop variables. */

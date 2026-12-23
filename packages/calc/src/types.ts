@@ -257,7 +257,7 @@ export type Program = {
   /** Whole record inputs (#578). Their lowered fields are private input definitions. */
   recordInputs?: readonly RecordInput[];
   /**
-   * The statements `assert …` (#553), from `assert` to the end of the expression. They are checked
+   * The statements `assert …` (#553), from `assert` to the end of the expression, or of the message (#595). They are checked
    * during analysis and are never evaluated; a host can leave them out of what it ships to readers
    * (ActiveMD blanks them in the runtime's copy of the source).
    */
@@ -319,6 +319,8 @@ export const DEFAULT_LIMITS: Limits = {
 };
 
 export const MAX_STRING_BYTES = 4096;
+/** The most characters (Unicode scalar values) in an assertion's message, `assert expr, "message"` (#595). */
+export const MAX_ASSERT_MESSAGE = 300;
 export const MAX_STRING_RESULT_BYTES = 256 * 1024;
 /** Decoded Unicode scalar values, without a DOM or Node dependency. */
 export function utf8Bytes(value: string): number {

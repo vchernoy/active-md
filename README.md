@@ -210,7 +210,7 @@ rate = sum(for i in range(0, len(terms) - 1) do if terms[i] == term then rates[i
 
 A control, button, saved state or host write can't set `term` to a value outside `terms`, and a
 radio option outside it is an error at render. Terms the radio doesn't offer (6 and 24 here) get a
-warning. An assertion that fails is a positioned error; readers never run assertions. Calc also
+warning. An assertion that fails is a positioned error; readers never run assertions. `assert expr, "message"` (unreleased) adds your own text to that error. Calc also
 bounds the length of every array, folds `len(xs)` when it is known, and reports an index that is
 always outside its array. Since 0.36.0 a domain can also list strings (`input fund = "VOO" in ["VOO", "SPY"]`)
 or records (`input color = Black in [Black, Red]`), and a record domain constrains the whole value. A domain lists 1 to

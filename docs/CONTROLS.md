@@ -66,7 +66,7 @@ For constant labels, use `{{constexpr}}`. In a table cell, escape the pipe: `{{x
 input inputname = constexpr in constexpr..constexpr
 input inputname = constexpr in [constexpr, constexpr, …]
 name = expr
-assert constexpr
+assert constexpr[, "message"]
 name = { local = expr; expr }
 fn name(param, …) { local = expr; expr }
 ```
@@ -74,7 +74,7 @@ fn name(param, …) { local = expr; expr }
 
 - `in a..b` is optional for number fields and required for sliders (or give the slider `min` and `max`).
 - `in [10, 15, 20]` (or `in name` for a constant array) is a finite domain (#566): the input takes only those values, for a radio or a select. Up to 256 unique constants; the default must be one of them. See DESIGN §4.2.
-- `assert expr` (#553) checks a fact about constants when the page renders, such as `assert len(cpi) == 114`: 0 or an error is a positioned error, a live expression is an error ("assert needs a constant expression"), and an assertion too costly to check is a warning. Readers never run it.
+- `assert expr` (#553) checks a fact about constants when the page renders, such as `assert len(cpi) == 114`: 0 or an error is a positioned error, a live expression is an error ("assert needs a constant expression"), and an assertion too costly to check is a warning. Readers never run it. An optional message (#595, unreleased) is shown when it fails: `assert len(cpi) == 114, "one CPI value per year"` says `assertion failed: one CPI value per year (the left side is 113, the right side is 114)`. It is one nonempty string literal of at most 300 characters, plain text, on the same line or the next.
 - Definitions are single assignment and define-before-use. Statements are separated by newlines or `;`.
 - Blocks (0.19.0): `{ defs; result }` is an expression with immutable local definitions and exactly one result, usable wherever an expression is (definitions, `:value[…]`, `when`, quoted attributes, `{{ … }}`). Locals are visible from their definition to the end of the block. In `{{…}}` put a space before a block: `{{ { y = 2; y } }}`. See [CALC-BLOCKS.md](CALC-BLOCKS.md).
 - Functions (0.20.0): `fn name(params) { … }` is a top-level statement; its body is a block. A call, `name(args)`, is an expression valid in later definitions and in bindings; it must be constant where the site needs a `constexpr`. A body sees its parameters and names defined above the `fn`, and calls only functions defined above it. See [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md).

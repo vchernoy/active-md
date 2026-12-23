@@ -4,7 +4,7 @@
  * whenever a name it reads changed, if not.
  */
 import { describe, expect, it } from 'vitest';
-import { createSession, parse } from '../src/index.js';
+import { createSession, DEFAULT_LIMITS, parse } from '../src/index.js';
 
 function session(source: string) {
   const program = parse([{ id: 'b', text: source }]);
@@ -50,6 +50,13 @@ describe('computed arrays in change sets (#413)', () => {
     // The cached, frozen result is the same object: nothing evaluated it again.
     expect(s.get('xs')).toBe(before);
     expect(Object.isFrozen(before)).toBe(true);
+  });
+
+  it('keeps the same object when a read array is evaluated again and stays the same', () => {
+    const { s } = session('input n = 4 in 0..10\nxs = range(1, min(n, 3))');
+    const before = s.get('xs');
+    s.set('n', 5);
+    expect(s.get('xs')).toBe(before);
   });
 
   it('get returns the same frozen result until a change', () => {
@@ -135,5 +142,50 @@ describe('computed arrays in change sets (#413)', () => {
     const calls = heard.length;
     expect(s.apply('{ n: 4 }')).toBeUndefined();
     expect(heard.length).toBe(calls);
+  });
+
+  it("keeps a frozen error, so a host can't change what later calls return", () => {
+    const { s, last } = session('input n = 2 in 0..9\nys = for i in range(1, n) do 1 / (i - 2)');
+    const e = s.get('ys') as { kind: string; message: string; span?: object };
+    expect(e.kind).toBe('error');
+    expect(Object.isFrozen(e)).toBe(true);
+    expect(Object.isFrozen(e.span)).toBe(true);
+    expect(() => { e.message = 'mutated'; }).toThrow();
+    s.set('n', 3);
+    // Still the same error at the same place: not reported.
+    expect(last()).toEqual(['n']);
+    expect(s.get('ys')).toBe(e);
+  });
+
+  it('shares one step budget across the arrays a pass evaluates again', () => {
+    // The four arrays together cost far more than the limit, so one pass can't evaluate them all again.
+    const limits = { ...DEFAULT_LIMITS, maxSteps: 9_000 };
+    const text = 'input n = 1 in 0..9\n' + [0, 1, 2, 3].map(i => `a${i} = for x in range(1, 1000 + n) do x + ${i}`).join('\n');
+    const program = parse([{ id: 'b', text }], limits);
+    expect(program.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const s = createSession(program, limits);
+    const heard: string[][] = [];
+    s.subscribe(changed => heard.push([...changed].sort()));
+    const before = [0, 1, 2, 3].map(i => s.get(`a${i}`));
+    for (const r of before) expect(r?.kind).toBe('array');
+    s.set('n', 2);
+    // Every array changed and is reported, whether it was evaluated again or dropped from the cache.
+    expect(heard).toEqual([['a0', 'a1', 'a2', 'a3', 'n']]);
+    // Each get gives the current value, with its own budget.
+    for (const i of [0, 1, 2, 3]) {
+      const got = items(s.get(`a${i}`)) as number[];
+      expect(got).toHaveLength(1002);
+      expect(got[1001]).toBe(1002 + i);
+    }
+  });
+
+  it('follows a record input, field by field and replaced whole', () => {
+    const { s, last } = session('input r = {a: 1, k: 2} in {a: number, k: number}\nxs = range(1, r.k)\nys = range(1, r.a)');
+    expect(items(s.get('xs'))).toEqual([1, 2]);
+    expect(items(s.get('ys'))).toEqual([1]);
+    s.set('r', { a: 1, k: 3 });
+    expect(last()).toContain('xs');
+    expect(last()).not.toContain('ys');
+    expect(items(s.get('xs'))).toEqual([1, 2, 3]);
   });
 });

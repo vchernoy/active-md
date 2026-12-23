@@ -218,7 +218,9 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   // After each pass, an array is affected when a name it reads was set or changed; a record field
   // counts as a change of its record and the other way round. An affected array a host has read
   // is evaluated again and reported only if its result differs; one nobody has read is reported
-  // without being evaluated, since there is nothing to compare it with.
+  // without being evaluated, since there is nothing to compare it with. The evaluations of one pass
+  // share one step budget (DESIGN §4.10): once it runs out, the remaining affected arrays are
+  // dropped from the cache and reported like unread ones, and the next get evaluates them afresh.
   const arrayCache = new Map<string, NameResult>();
   const computedArrays = [...program.arrays?.keys() ?? []].filter(name => !arrays.has(name));
   const refreshArrays = (dirty: ReadonlySet<string>, changed: Set<string>): void => {
@@ -235,15 +237,19 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       for (let i = dep.indexOf('.'); i > 0; i = dep.indexOf('.', i + 1)) if (touched.has(dep.slice(0, i))) return true;
       return false;
     };
+    let budget: Budget | undefined;
     for (const name of computedArrays) {
       const deps = program.arrayDeps?.get(name);
       // Without known deps (a program built elsewhere), any change may affect the array.
       if (deps ? ![...deps].some(reads) : false) continue;
       const before = arrayCache.get(name);
       if (!before) { changed.add(name); continue; }
-      const after = evaluateArrayName(name, program.arrays!.get(name)!);
-      arrayCache.set(name, after);
-      if (!sameArrayResult(before, after)) changed.add(name);
+      budget ??= new Budget(limits.maxSteps, limits.maxDepth * 5);
+      const after = budget.remaining() > 0 ? evaluateArrayName(name, program.arrays!.get(name)!, budget) : undefined;
+      // Out of steps: the result may be the shared budget's error rather than the array's own.
+      if (!after || (after.kind === 'error' && budget.remaining() <= 0)) { arrayCache.delete(name); changed.add(name); continue; }
+      // An unchanged result keeps the object hosts already hold.
+      if (!sameArrayResult(before, after)) { arrayCache.set(name, after); changed.add(name); }
     }
   };
   // Marks a definition queued in the current pass, so each is queued once without clearing an array per pass.
@@ -321,8 +327,12 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   // Shared by every get: frozen, so a host can't change what later calls return.
   for (const [name, shape] of program.records ?? []) records.set(name, Object.freeze({ kind: 'record', fields: Object.freeze([...shape.keys()]) }));
   // An array name (#406) is evaluated when asked for, with the session's limits, against the current values.
-  const evaluateArrayName = (name: string, expr: Expr): NameResult =>
-    evaluateArray(expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5), name, program.rowShapes?.has(name) ? 'record' : program.nestedArrays?.has(name) ? 'array' : program.stringArrays?.has(name) ? 'string' : false);
+  // Array results are frozen by evaluateArray; an error result is frozen here, so the one result a
+  // session keeps (#413) can't be changed by a host.
+  const evaluateArrayName = (name: string, expr: Expr, budget = new Budget(limits.maxSteps, limits.maxDepth * 5)): NameResult => {
+    const r = evaluateArray(expr, read, budget, name, program.rowShapes?.has(name) ? 'record' : program.nestedArrays?.has(name) ? 'array' : program.stringArrays?.has(name) ? 'string' : false);
+    return r.kind === 'error' ? Object.freeze({ ...r, ...(r.span ? { span: Object.freeze({ ...r.span }) } : {}) }) : r;
+  };
   const arrayResult = (name: string): NameResult | undefined => {
     const expr = program.arrays?.get(name);
     if (expr) {

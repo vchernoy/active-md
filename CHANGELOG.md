@@ -18,9 +18,9 @@ All three packages share one version.
 
 - Playground: a first visit opens a start page with one live calculation and the examples as cards (#540). Saved drafts, `?example=` and share links open as before. `?playground` opens the Playground directly, and the name in its header leads to the start page.
 - Playground: **Share with your AI** copies what you see in View as plain text to paste into an AI chat: every input, the visible values, which conditions hold, and the rows of tables and charts, at most 20 each (#639). Nothing is sent, and quiz questions and answers are left out.
-- Docs: the controls reference, and with it `llms-full.txt`, now has "Calc in one page": operators and their order, every built-in function, whole-number inputs, comparing decimals and `$` in text (#654).
 - Playground on phones: only the name and Edit/View stay at the top; the other controls are one row that scrolls sideways and leaves with the page. The start page is shorter, so its examples begin on the first screen. **Write your own** says that it opens an example to change or delete.
 
+- Docs: the controls reference, and with it `llms-full.txt`, now has "Calc in one page": operators and their order, every built-in function, whole-number inputs, comparing decimals and `$` in text (#654).
 - Docs: README, AGENTS.md, the agent skill, `llms.txt`, docs/DESIGN.md, docs/CONTROLS.md and the CALC-* notes now match 0.37.0 (#633). Shipped features are no longer described as proposals, the DESIGN §14 example passes `npm run check`, the limits and directive tables list every enforced limit and attribute, and CONTROLS.md covers local Calc modules.
 - Docs: the README has a diagram of how a document becomes a live page and what each package does (#642).
 

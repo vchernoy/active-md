@@ -60,6 +60,25 @@ assert ${f}(1) == 2`;
   });
 });
 
+describe('a call where the built-in would take something else (#675)', () => {
+  it('leaves the type of a parameter open in another function', () => {
+    // Read as the built-in, `sum(x)` would make `x` an array and `text(x, "plain")` a string.
+    expect(errors('fn sum(x) x + zz\nfn g(x) sum(x)\na = g(1)')).toEqual([['unknown name "zz"', 1, 15]]);
+    expect(errors('fn text(x, y) x.\nfn g(x) text(x, "plain") + 1\na = g("s")')).toEqual([['expected a field name after "."', 1, 16]]);
+  });
+});
+
+describe('a function above a module that calls it', () => {
+  // A module can't call the document's functions. One that doesn't parse is still the one named, never the built-in.
+  it.each(['x', 'x + zz', 'x.'])('is unknown in the module: %s', body => {
+    const text = (fn: string, call: string) => `fn ${fn}(x) ${body}\nmodule m {\n  v = ${call}\n  export { v }\n}\na = m.v`;
+    expect(errors(text('text', 'text(1, "int")'))).toContainEqual(['unknown function "text" in module "m"', 3, 7]);
+    // As a function with any other name.
+    expect(errors(text('text', 'text(1)')).map(e => e[0])).toEqual(errors(text('foo', 'foo(1)')).map(e => `${e[0]}`.replace('foo', 'text')));
+    expect(createSession(program(text('text', 'text(1, "int")'))).get('a')).toMatchObject({ kind: 'error' });
+  });
+});
+
 describe('what stays', () => {
   it('runs the built-in above the document\'s own function, and where a value has the name', () => {
     // A document that is valid today keeps its values, as `sum = 5` and `sum([1])` do.

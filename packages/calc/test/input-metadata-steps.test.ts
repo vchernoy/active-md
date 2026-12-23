@@ -3,7 +3,8 @@
  * Every input used to prepare all the definitions above it again, even with that budget used up (#673).
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LIMITS, pageStepsUsed, parse, withinPage, type Program } from '../src/index.js';
+import { DEFAULT_LIMITS, pageStepsUsed, parse, withinPage, type InputValue, type Program } from '../src/index.js';
+import { inputKey, sameInput } from '../src/record-input.js';
 
 const lines = (count: number, line: (i: number) => string) => Array.from({ length: count }, (_, i) => line(i)).join('\n');
 const definitions = (count: number) => lines(count, i => `d${i} = ${i} + 1`);
@@ -83,6 +84,36 @@ input f = ["x"] in ["x", "y"]`, 2000);
     expect(errors(program)).toEqual([limit(1, 21)]);
     expect(program.inputs.map(i => i.name)).toEqual(['a', 'b']);
     expect([program.textInputs, program.recordInputs, program.arrayInputs].map(l => l?.length)).toEqual([1, 1, 2]);
+  });
+});
+
+describe('duplicates in a list of records', () => {
+  it('are found in time that grows with the list, not its square', () => {
+    const same = Array.from({ length: 9 }, (_, i) => `f${i}: 1`).join(', ');
+    const start = performance.now();
+    const { program } = analyse(`xs = for i in range(1, 256) do {${same}, z: i}\n${lines(175, i => `input p${i} = {${same}, z: 1} in xs`)}`);
+    expect(program.diagnostics).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(2000); // about 0.4 s; comparing all pairs took 2.5
+  });
+
+  it('are the values that count as the same input', () => {
+    expect(errors(analyse(`input a = {n: 1, t: "x"} in [{n: 1, t: "x"}, {n: 2, t: "x"}, {t: "x", n: 1}]
+input b = {n: 0} in [{n: 0}, {n: 0 * -1}]
+input c = {n: [1]} in [{n: [1]}, {n: [1, 1]}, {n: [1]}]
+input d = {t: "1", u: ""} in [{t: "1", u: ""}, {t: "", u: "1"}, {t: "1,", u: ""}]`).program)).toEqual([
+      { message: 'duplicate domain value at position 3', line: 1, column: 62 },
+      { message: 'duplicate domain value at position 2', line: 2, column: 30 },
+      { message: 'duplicate domain value at position 3', line: 3, column: 47 },
+    ]);
+    const values: InputValue[][] = [
+      [0, -0, 1, -1, 1e21, 0.1, 5e-324, '', '0', '1', '-0', '"', '\\', '\\"', 'a,b', '\u2028', 'é', 'e\u0301', 'null'],
+      [[], [0], [-0], [0, 0], [1, 2], [12], [2, 1]], [[], [''], ['', ''], [','], ['","'], ['a', 'b'], ['a","b']],
+      [[[]], [[], []], [[1], [2]], [[1, 2]], [[1, 2], []]],
+      [{ a: 1, b: '1' }, { b: '1', a: 1 }, { a: 1, b: '1"' }, { a: -0, b: '' }, { a: 0, b: '' }, { a: 1, b: '1,"c":2' }],
+      [{ r: { x: 1, y: [1] }, s: '' }, { s: '', r: { y: [1], x: 1 } }, { r: { x: 1, y: [] }, s: '' }, { r: { x: 1, y: [1] }, s: 'y' }],
+    ];
+    for (const group of values) for (const a of group) for (const b of group)
+      expect(inputKey(a) === inputKey(b), JSON.stringify([a, b])).toBe(sameInput(a, b));
   });
 });
 

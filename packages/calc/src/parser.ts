@@ -1,4 +1,4 @@
-import { sameInput, checkedValue, inputMembers } from './record-input.js';
+import { sameInput, checkedValue, inputKey, inputMembers } from './record-input.js';
 import { parseConstraint, startsConstraint, constraintType, checkConstraint, formatDomain, replaceLists, type InputConstraint, type ListConstraint, type WrittenConstraint } from './input-constraints.js';
 import { inputTemplate, type InputTemplate } from './input-template.js';
 import { growingProgram, MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
@@ -2120,7 +2120,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
             problems.push({ severity: 'error', span: expr.span, message: `a domain needs 1..${MAX_DOMAIN_VALUES} values` });
             return undefined;
           }
-          const texts = new Set<unknown>();
+          const listed = new Set<string>();
           for (let i = 0; i < items.length; i++) {
             if (!leaf && r.template && !isArrayType(r.template.type)) {
               const checked = checkedValue(r.name, r.template.type, items[i]);
@@ -2129,12 +2129,12 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
                 break;
               }
             }
-            const item = items[i]!;
-            if (typeof item === 'string' ? texts.has(item) : items.some((x, j) => j < i && sameInput(x, item))) {
+            const key = inputKey(items[i]!);
+            if (listed.has(key)) {
               problems.push({ severity: 'error', span: expr.kind === 'array' ? expr.items[i]?.span ?? expr.span : expr.span, message: `duplicate domain value at position ${i + 1}` });
               break;
             }
-            texts.add(item);
+            listed.add(key);
           }
           // Strings that differ only in Unicode normalization stay distinct values, but look the same (#603).
           const spelled = new Map<string, number>();

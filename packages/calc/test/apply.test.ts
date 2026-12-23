@@ -224,3 +224,31 @@ describe('constant fields are checked at render (#563)', () => {
     expect(s.checkApply('{rate: sum(for i in range(1, 9000) do i * 2), years: 70}')).toBeUndefined();
   });
 });
+
+describe('the input a problem is about (#671)', () => {
+  it.each([
+    ['input p = {t: "abc"} in {t: string[1..5]}', '{t: "abcdef"}', '"p.t" has string length 6, expected 1..5'],
+    ['input p = {t: {u: 1}} in {t: {u: 0..2}}', '{t: {u: 7}}', '"p.t.u" is outside 0..2'],
+    ['input p = [{t: "abc"}] in array[..2] of {t: string[1..5]}', '[{t: "abcdef"}]', '"p[0].t" has string length 6, expected 1..5'],
+    ['input p = [1] in array[..2] of 0..5', '[9]', '"p[0]" is outside 0..5'],
+    ['input p = "a" in ["a", "b"]', '"c"', '"p" is outside its string domain'],
+    // These problems don't name the input.
+    ['input p = 1 in 0..5', '9', 'p: enter a number from 0 to 5'],
+    ['input p = [1] in 0..5', '[9]', 'p: choose values from 0 to 5'],
+  ])('is named once: %s', (input, value, problem) => {
+    const s = createSession(parse([{ id: 'p', text: `${input}\ninput on = 1` }]));
+    expect(s.program.diagnostics).toEqual([]);
+    expect(s.checkApply(`{p: ${value}}`)).toBe(problem);
+    // A value that depends on an input is checked at the click.
+    const live = `{p: if on then ${value} else p}`;
+    expect(s.checkApply(live)).toBeUndefined();
+    expect(s.apply(live)).toBe(problem);
+  });
+
+  it('is named before a problem of the host, unless that names it', () => {
+    const s = createSession(parse([{ id: 'p', text: 'input p = 1\ninput p2 = 1' }]));
+    expect(s.apply('{p: 2}', undefined, () => 'not now')).toBe('p: not now');
+    expect(s.apply('{p: 2}', undefined, () => '"p2" is locked')).toBe('p: "p2" is locked');
+    expect(s.apply('{p: 2}', undefined, () => '"p" is locked')).toBe('"p" is locked');
+  });
+});

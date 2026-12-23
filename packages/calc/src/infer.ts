@@ -324,7 +324,8 @@ function toType(store: Store, t: T, memo = new Map<T, Type>(), depth = 0): Type 
   return fields;
 }
 
-export type Signatures = (fn: string) => Signature | undefined;
+/** The signature of a document function; null for one with an error, whose calls have an unknown type (#675); undefined for any other name. */
+export type Signatures = (fn: string) => Signature | null | undefined;
 
 /** The column hint for a reduction of an array of records (#507). */
 const columnHint = (fn: string, at: Expr, of: Extract<T, { k: 'rec' }>): string => {
@@ -561,7 +562,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
       case 'call': {
         if (e.qualifier && lookup(e.qualifier) !== undefined) fail(e.span, `"${e.qualifier}" is a local name here, not a module`);
         // Functions over arrays (#376) unless a function of that name hides them, as at the top level.
-        if (arrayFunction(e.fn) && !sigs(e.fn) && lookup(e.fn) === undefined && takes(arrayFunction(e.fn)!, e.args.length)) {
+        if (arrayFunction(e.fn) && sigs(e.fn) === undefined && lookup(e.fn) === undefined && takes(arrayFunction(e.fn)!, e.args.length)) {
           if (e.fn === 'range') return { t: ARR, e: { ...e, args: e.args.map(a => number(walk(a), a)) } };
           // isNone (#547) takes one number, missing or not.
           if (e.fn === 'isNone') return { t: NUM, e: { ...e, args: e.args.map(a => number(walk(a), a)) } };

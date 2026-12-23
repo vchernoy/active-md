@@ -72,6 +72,17 @@ export function sameInput(a: InputValue, b: InputValue): boolean {
   return true;
 }
 
+/**
+ * A text that two values of one schema share exactly when `sameInput` holds, to look for duplicates in a set. Fields
+ * are sorted, since a record's order doesn't count; JSON writes -0 as 0 and quotes a string, unlike a number.
+ */
+export function inputKey(value: InputValue): string {
+  if (typeof value !== 'object' || value === null) return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(inputKey).join()}]`;
+  const record = value as InputRecord;
+  return `{${Object.keys(record).sort().map(field => `${JSON.stringify(field)}:${inputKey(record[field]!)}`).join()}}`;
+}
+
 /** Each leaf has a dotted read name. Only the enclosing record is a writable input. */
 export function writeFields(name: string, value: InputRecord, fields: Map<string, number | string>, arrays: Map<string, InputArray>, dirty?: Set<string>): void {
   for (const [key, item] of Object.entries(value)) {

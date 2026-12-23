@@ -487,7 +487,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       const outside = domain && (Array.isArray(value) ? value : [value]).find(v => !domain.includes(v as number));
       if (domain && outside !== undefined) return `"${name}" takes one of ${formatDomain(domain)}, not ${outside}`;
       const issue = checkInputValue(program, name, value);
-      if (issue) return issue.startsWith(`"${name}"`) ? issue : `${name}: ${issue}`;
+      if (issue) return naming(name, issue);
     }
     return { expr: parsed.expr, guard: condition && guard ? { condition, message: guard.message } : undefined };
   };
@@ -539,7 +539,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
           if (typeof changes === 'string') return changes;
           for (const [name, value] of changes) {
             const problem = stage(name, value);
-            if (problem !== undefined) return `${name}: ${problem}`;
+            if (problem !== undefined) return naming(name, problem);
           }
         }
         if (count > MAX_ARRAY_INPUT_TOTAL) return `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} values in one document`;
@@ -639,8 +639,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       diagnostics: c.diagnostics,
       evaluate() {
         if (!c.expr) return { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) };
-        // A bare name shows that name's own result, including its error message.
-        if (original?.kind === 'ref') {
+        // A bare name shows that name's own result, including its error message. A function's name here is a call to one with an error (#675).
+        if (original?.kind === 'ref' && program.names.get(original.name)?.kind !== 'function') {
           const result = lookup(original.name);
           if (!display && result?.kind === 'string') return { kind: 'error', message: 'this is a string, not a number', span: original.span };
           return result ? present(result) : { kind: 'error', message: `unknown name "${original.name}"` };
@@ -759,5 +759,9 @@ export function structuredInputsRead(program: Program, names: Iterable<string>):
   }
   return [...(program.arrayInputs ?? []), ...(program.recordInputs ?? []), ...(program.textInputs ?? [])].map(i => i.name).filter(name => seen.has(name));
 }
+
+/** A problem with the value of input `name`, naming the input unless the problem starts with its name or a path in it: `"p"`, `"p.t"`, `"p[0]"` (#671). */
+const naming = (name: string, problem: string): string =>
+  ['"', '.', '['].some(end => problem.startsWith(`"${name}${end}`)) ? problem : `${name}: ${problem}`;
 
 const rank = (part: RowsPart): number => (part === 'from' ? -3 : part === 'next' || part === 'rows' ? -2 : part === 'until' ? -1 : part);

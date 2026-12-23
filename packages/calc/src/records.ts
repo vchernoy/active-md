@@ -692,8 +692,8 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       // Functions over arrays (#376): `range(a, b)` makes one; `sum`, `len`, `mean`, and `min`/`max`
       // with a single argument, take one.
-      // A user function of the same name, defined above, takes precedence (#376).
-      if (arrayFunction(e.fn) && !cx.sigs(e.fn)) {
+      // A user function of the same name, defined above, takes precedence (#376), also when it has an error (#675).
+      if (arrayFunction(e.fn) && cx.sigs(e.fn) === undefined) {
         // A wrong number of arguments is reported with the other call checks.
         if (!takes(arrayFunction(e.fn)!, e.args.length)) return { t: e.fn === 'range' ? 'array' : e.fn === 'text' || e.fn === 'join' ? 'string' : 'number', expr: e };
         if (e.fn === 'range') return { t: 'array', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx)) } };

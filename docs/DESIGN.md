@@ -748,8 +748,8 @@ input tags = ["core"] in array[..2] of ["core", "tax", "cash"]
 - **Program.** The leaf of `constraint` has `values`, a `ReadonlySet` in written order. The `range` of a numeric leaf
   is its smallest and largest value, which is what the analyses read.
 - **Limits.** The lists of one input hold at most 1,024 values together (`MAX_CONSTRAINT_VALUES`); a named list counts at each use.
-  Reading named lists also takes steps from the budget shared by the document's input metadata. A value is looked
-  up in a set, so checking an input doesn't slow down with the length of a list.
+  Reading named lists also takes steps from the budget shared by the document's input metadata (§4.10); a written
+  list of plain strings or numbers takes none. A value is looked up in a set, so checking an input doesn't slow down with the length of a list.
 - **Module inputs** have shapes only, without sizes, ranges or lists.
 
 An unannotated empty input `input xs = []` retains the numeric default.
@@ -964,6 +964,20 @@ definitions evaluated by a `session.set` keep only their own limit. Quizzes are 
 group evaluates the definitions again, and a group past that limit says `This quiz cannot be checked here.` The
 largest example here takes about 28,000 steps. A host that evaluates many expressions through a session wraps them in
 `withinPage(limits, run)`, with a synchronous `run`; without it only `maxSteps` applies to each.
+
+**Input metadata (#673).** Defaults, ranges and lists of allowed values must be constants. All of them in a document
+share one budget of `maxSteps`, apart from the pass over the definitions. A plain number, a plain string or a list of
+them takes no steps. For anything else the definitions above the input are prepared, each once for the document, not
+once per input. An array that fails is evaluated once too, unless a later input could give another result (it reads
+the array at a lower nesting, or a part of a chain too long to evaluate at once has a value by then). When the budget
+is used up, the input that used it up and every later one that needs it report `the calculation took too many
+steps (limit 1000000)` at that default, bound or list, and nothing more is prepared.
+
+This budget is charged the steps really taken (#676). Elsewhere a folded constant is charged the most its source could
+take, 10,000 elements for each list of unknown length, so that folding never gets past a limit its source would reach;
+here that bound would refuse documents that do almost nothing. Comparisons of records with no static cost are tried within an
+allowance of their own, as large as the budget had left at the first one. So all the metadata of a document takes at
+most twice `maxSteps` steps.
 
 **Fixed in ActiveMD:** constants in `@vchernoy/remark-active`; hosts cannot change them.
 
@@ -2882,7 +2896,8 @@ rows = [{name: join("2022-", text(last, "plain")), v: 1}]
 - **Limits.** `text` costs 50 steps and one per character, because formatting takes as long as 40 to 150 other steps. `join` costs
   one per character of its result (UTF-16 units). A result over 4,096 UTF-8 bytes is an error, found before it is built.
 - **Names.** Both are function names only in a call, like `sum`: a document's own function, module or value called `text` or
-  `join` keeps working. Code is in `packages/calc/src/text.ts`.
+  `join` keeps working. A call below a document function of such a name never runs the built-in, also when that function has
+  an error: the call says `depends on an error in text` (#675). Above the function's definition the name is still the built-in's. Code is in `packages/calc/src/text.ts`.
 
 ## String and record inputs (#596, 0.36.0)
 

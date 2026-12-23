@@ -33,8 +33,8 @@ describe('values', () => {
     expect(s.set('p', { ticker: 'VTI', shares: -1 })).toBe('"p.shares" is outside 0..');
     expect(s.set('rows', [row('VTI', 1, ['core', 'tax', 'core'])])).toContain('has length 3');
     // An action is rejected as a whole, whether the bad field is a constant or read from an input.
-    expect(s.apply('{edits: 1, p: {ticker: "QQQ", shares: 1}}')).toBe('p: "p.ticker" is outside its string domain');
-    expect(s.apply('{edits: edits + 1, p: {ticker: if edits then "VTI" else "QQQ", shares: 1}}')).toBe('p: "p.ticker" is outside its string domain');
+    expect(s.apply('{edits: 1, p: {ticker: "QQQ", shares: 1}}')).toBe('"p.ticker" is outside its string domain');
+    expect(s.apply('{edits: edits + 1, p: {ticker: if edits then "VTI" else "QQQ", shares: 1}}')).toBe('"p.ticker" is outside its string domain');
     expect(s.apply(undefined, { name: 'p', value: { ticker: 'QQQ', shares: 1 } })).toBe('"p.ticker" is outside its string domain');
     s.batch(() => { expect(s.set('p', { ticker: 'QQQ', shares: 1 })).toContain('p.ticker'); });
     expect(notify).not.toHaveBeenCalled();
@@ -48,10 +48,10 @@ describe('values', () => {
 
   it('rejects a constant field of an action before it runs (#563)', () => {
     const s = session(portfolio);
-    expect(s.checkApply('{p: {ticker: "QQQ", shares: 1}}')).toBe('p: "p.ticker" is outside its string domain');
+    expect(s.checkApply('{p: {ticker: "QQQ", shares: 1}}')).toBe('"p.ticker" is outside its string domain');
     expect(s.checkApply('{p: p with {ticker: "QQQ"}}')).toBeUndefined(); // reads an input: checked when it runs
     expect(s.apply('{p: p with {ticker: "QQQ"}}')).toContain('p.ticker');
-    expect(s.checkApply('{rows: [{ticker: "BND", shares: 1, account: {kind: 5}, tags: []}]}')).toBe('rows: "rows[0].account.kind" takes one of [1, 2]');
+    expect(s.checkApply('{rows: [{ticker: "BND", shares: 1, account: {kind: 5}, tags: []}]}')).toBe('"rows[0].account.kind" takes one of [1, 2]');
     expect(s.checkApply('{p: {ticker: "BND", shares: 1}}')).toBeUndefined();
   });
 

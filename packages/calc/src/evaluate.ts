@@ -58,9 +58,22 @@ export class Budget {
    * `whole` is for a pass over a document's definitions. It counts for the page but the page's limit doesn't stop it:
    * it is one budget for all of them, and its results are kept, so a later update must not find them failed.
    */
-  constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5, private readonly whole = false) {}
+  constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5, private readonly whole = false, readonly metadata = false) {
+    if (metadata) this.failedArrays = new Map();
+  }
+  /**
+   * The budget for the constants in a document's input metadata. It is charged the steps really taken, not the most a
+   * folded constant could have cost: one budget serves every input, and a bound of 10,000 elements for each list whose
+   * length isn't known would use it up in a document that does almost nothing (#676).
+   */
+  static metadata(max: number, maxNesting: number): Budget { return new Budget(max, maxNesting, true, true); }
   /** A budget of `max` steps for a trial within this one. Its steps count for the page; `spend` them here if it is used. */
-  trial(max: number): Budget { return new Budget(max, this.room(), this.whole); }
+  trial(max: number): Budget { return new Budget(max, this.room(), this.whole, this.metadata); }
+  /**
+   * Document arrays that failed while metadata was read, by name, with their error and the nesting they were read at (#673).
+   * Many inputs can read one array, and a long chain of arrays past the nesting limit takes hundreds of steps to fail.
+   */
+  readonly failedArrays?: Map<string, { error: EvalError; depth: number }>;
   enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw this.tooDeep(); } }
   leave(): void { if (this.depth > 0) this.depth--; }
   /** The current nesting, for `overflowed`. */
@@ -78,9 +91,10 @@ export class Budget {
   pageSpent(): boolean { return !!this.page && this.page.used > this.page.max; }
   /** Nesting levels still available. */
   room(): number { return this.maxNesting - this.depth; }
-  /** `work`: the steps the page counts, when `count` is a bound and fewer are taken. */
+  /** `work`: the steps really taken, when `count` is a bound: what the page and a metadata budget count. */
   step(count = 1, work = count): void {
     const { page } = this;
+    if (this.metadata) count = work;
     if (page) {
       // Work this budget refuses isn't done, so it can't use up the page.
       const refused = this.used + count > this.max;
@@ -244,6 +258,7 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       case 'arrayRef':
         if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
         // A document array is evaluated in document scope, never in the frame of the code reading it.
+        if (budget.failedArrays) return metadataArray(expr.name, expr.cell.expr, lookup, budget, budget.failedArrays);
         return budget.documentArrays.get(expr.name) ?? budget.documentArray(expr.name, evalExpr(expr.cell.expr, lookup, budget));
       case 'array': return evalArray(expr, lookup, budget, frame);
       case 'for': return evalFor(expr, lookup, budget, frame);
@@ -252,6 +267,29 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       case 'field': return evalField(expr, lookup, budget, frame);
     }
   } finally { budget.leave(); }
+}
+
+/**
+ * A document array read by input metadata: evaluated once, also when it fails (see `Budget.failedArrays`). An array's
+ * names are constants here, so it fails the same way each time, with two exceptions. One that nests too deeply may
+ * fit where it is read at a lower nesting. It may also fit once an array on the way to the failure has a value,
+ * which is then read at once; only such an array has both an earlier error and a value.
+ */
+function metadataArray(name: string, expr: Expr, lookup: Lookup, budget: Budget, failed: NonNullable<Budget['failedArrays']>): Value {
+  const done = budget.documentArrays.get(name);
+  if (done !== undefined) return done;
+  const before = failed.get(name), depth = budget.nesting();
+  if (before && depth >= before.depth) throw before.error;
+  let value: Value;
+  try { value = evalExpr(expr, lookup, budget); }
+  catch (error) {
+    // With a used-up budget nothing more is evaluated, so its error can be kept too.
+    if (error instanceof EvalError) failed.set(name, { error, depth });
+    throw error;
+  }
+  // The other failures may have been on the way to this one.
+  if (before) failed.clear();
+  return budget.documentArray(name, value);
 }
 
 /**

@@ -43,7 +43,7 @@ Try the [mortgage comparison](examples/mortgage-modules.md). See [module syntax]
 
 [Pick a ticker and a label color](examples/ticker-choice.md) uses string and record inputs with finite domains. Buttons update the choices through `apply`.
 
-[Which plan costs less?](examples/plan-labels.md) demonstrates [Calc strings](docs/CALC-STRINGS.md). Change the number of visits and switch between English and Russian plan names. String values can appear in `:value` and generated table columns.
+[Which plan costs less?](examples/plan-labels.md) demonstrates [Calc strings](docs/CALC-STRINGS.md). Change the number of visits and switch between English and Russian plan names. String values can appear in `:value`, generated table columns and chart labels, so one list of names can feed a table and the chart beside it: `::slice[US ({{name}})]{value=x}` or `::bar[{{row.name}}]{value=row.v}`.
 
 Try the [portfolio builder](examples/portfolio-builder.md), [asset allocation](examples/asset-allocation.md), [investment scenarios](examples/investment-scenarios.md), [matrix calculator](examples/matrix-calculator.md) and [array functions written in Calc](examples/calc-standard-library.md). See the [controls guide](docs/CONTROLS.md#structured-data-and-actions-0360) for guarded actions and sorted tables. Check the [migration notes](CHANGELOG.md#0360) before using the examples in an embedded reader.
 
@@ -385,6 +385,9 @@ it is. Renderer and runtime must be the same version, or the units are lost on t
 ```
 
 See [a month's budget in one table](examples/household-budget.md).
+
+Color the cells of a column with `good` and `bad`, conditions over `row` with the meaning they have on `:value`:
+`::col[Net]{value=row.net good="row.net >= 0" bad="row.net < 0"}`.
 
 A line chart draws one line per `::series` over the same kind of rows (0.24.0):
 

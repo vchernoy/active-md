@@ -15,7 +15,7 @@ best = cheaper(plans[0], plans[1])
 label = if russian then best.ru else best.en
 ```
 
-Display `:value[label]` as plain text. Prices, conditions, chart axes, sorting keys, quiz scoring and arithmetic remain numeric. The example uses two rows to make tie behavior explicit. A longer nonempty table could reduce pairs with the same comparison.
+Display `:value[label]` as plain text. Chart titles and labels take strings too (#605): `::slice[{{best.en}}]{value=best.price}`, or `::bar[{{row.en}}]{value=row.price}` for each row of `plans`; other bracket labels take constant strings, and flowchart node labels only numbers. Prices, conditions, chart axes, sorting keys, quiz scoring and arithmetic remain numeric. The example uses two rows to make tie behavior explicit. A longer nonempty table could reduce pairs with the same comparison.
 
 ## S1 — literals, selection and output
 

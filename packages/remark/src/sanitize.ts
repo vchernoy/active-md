@@ -16,6 +16,8 @@ const ACTIVE = ['dataActiveWhenConstant', 'dataActiveWhen', 'dataActiveWhenId', 
   'dataActiveRowFrom', 'dataActiveRowNext', 'dataActiveRowRows', 'dataActiveRowUntil', 'dataActiveRowLimit', 'dataActiveRowEvery', 'dataActiveRowLabel', 'dataActiveRowShow', 'dataActiveCell', 'dataActiveSortBy', 'dataActiveOrder',
   // Units on a table column (#607): literal text, written into cells as text nodes only.
   'dataActiveCellPrefix', 'dataActiveCellSuffix',
+  // Tone conditions on a table column (#605): calc expressions, as on :value.
+  'dataActiveCellGood', 'dataActiveCellBad',
   // Units on :value (#635), the same literal texts.
   'dataActiveValuePrefix', 'dataActiveValueSuffix',
   // Generated line charts (#365): the shown values as numbers (checked strictly before the SVG is drawn after sanitizing).

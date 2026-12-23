@@ -86,6 +86,17 @@ fn name(param, …) { local = expr; expr }
 - Structured inputs (0.36.0): `in array[N] of a..b`, `in array[..N] of {fund: 1..5, qty: number}`, a record shape, or a finite list. An array input keeps its order and repeats; only a checkbox group or multiple select stores a sorted, distinct selection. See "Structured data and actions" above.
 - Modules (0.37.0): `module`, `import`, `export`; see "Local Calc modules" below.
 
+### Calc in one page
+
+- **Operators,** from the weakest to the strongest: `or`; `and`; `not`; `==` `!=` `<` `<=` `>` `>=` `in` `not in`; `with`; `+` `-`; `*` `/` `%` (remainder); a leading `-`; `^` (power, from the right: `2^3^2` is 512, and `-2^2` is -4). Comparisons and logic give 1 or 0, and any number but 0 counts as true. Write `1 < x and x < 5`: `1 < x < 5` is an error.
+- **Choice:** `if c then a else b`, or `if(c1, a, c2, b, otherwise)` for several cases. Only the chosen part is evaluated, so `if n == 0 then 0 else total / n` is safe.
+- **Functions:** `round(x)`, `round(x, digits)`, `floor`, `ceil`, `abs`, `sqrt`, `min`, `max`, `exp`, `ln` (natural), `log(x)` (base 10), `log(x, base)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)` (radians), `deg`, `rad`, `even`, `odd`. On arrays: `sum`, `len`, `mean`, `min`, `max`, and `range(a, b)`, which takes whole numbers. Repeatable chance: `rand(seed, draw)` from 0 to 1, `randInt(seed, min, max, draw)`. Constants: `pi`, `e`.
+- **Comments** start with `//`. There are no `/* … */` comments, `true` or `false`.
+- **Whole numbers.** An input holds any number in its range, and a reader can type 2.5 even with `step=1`. For a count, round it first: `n = round(years)`, then `range(0, n)`.
+- **Comparing decimals.** Allow a small difference: `assert abs(total - 100) < 0.001`.
+
+Outside calc blocks, two `$` in one paragraph can turn the text between them into math: write `\$5` for money. Attributes take a plain one: `prefix="$"`. On `:value`, write the space you want (`suffix=" %"` shows `5 %`, `suffix="%"` shows `5%`); an edit box keeps its own distance from its units.
+
 ### Local Calc modules (0.37.0)
 
 ````markdown

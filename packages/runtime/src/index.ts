@@ -5,12 +5,12 @@ import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBo
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import { EMPTY_QUIZ_STATE, type QuizState } from './quiz-state.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
-import { canonicalStructuredInput, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type DisplayResult, type Format, type InputValue, type Limits, type Program, type Result, type Session } from '@vchernoy/calc';
+import { canonicalStructuredInput, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type ScalarResult, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
-import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
+import { BAR_LABELS, MISSING_TEXT, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTextHidden, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
-import { STRING_OUTPUT_LIMIT, StringOutput, MAX_ROWS, attributeName, barsCells, barsLabelCells, cellUnits, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, cellText, toneCells, type BarsTemplate, type CellUnits, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
+import { STRING_OUTPUT_LIMIT, StringOutput, MAX_ROWS, attributeName, barsCells, barsLabelCells, barsMissingCells, cellUnits, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, cellText, toneCells, type BarsTemplate, type CellUnits, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -164,6 +164,9 @@ function writeControl(input: Control, value: number | string): void {
 type View = { el: HTMLElement; deps: ReadonlySet<string>; update(): void; readers?: View[] };
 
 const NOTHING: ReadonlySet<string> = new Set();
+
+/** For the expressions the renderer lets show a missing number (#547); the others keep their error, as in the render. */
+const SHOWS_MISSING = { missing: true } as const;
 
 const intersects = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some(x => b.has(x));
 
@@ -1005,10 +1008,10 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
   for (const el of all<HTMLElement>('[data-active-value]')) {
     const expression = el.dataset.activeValue ?? '';
     // Outputs and chart labels (#605) can display plain text; the renderer refuses a string where only a number fits.
-    const compiled = session.compileDisplay(expression, 'value');
+    const compiled = session.compileDisplay(expression, 'value', undefined, SHOWS_MISSING);
     const format = parseFormat(el.dataset.activeFormat);
     const units = cellUnits(el.dataset.activeValuePrefix, el.dataset.activeValueSuffix);
-    // Tone (#170): bad wins over good; an error in either condition gives no tone.
+    // Tone (#170): bad wins over good; an error in either condition, or a missing number, gives no tone.
     const tones = (['bad', 'good'] as const).flatMap(key => {
       const raw = key === 'bad' ? el.dataset.activeBad : el.dataset.activeGood;
       return raw ? [{ key, compiled: session.compile(raw, 'value') }] : [];
@@ -1025,7 +1028,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
         el.classList.toggle('active-text-limit', result.kind === 'error' && result.message === STRING_OUTPUT_LIMIT);
         showResult(el, result, typeof format === 'string' ? { kind: 'auto' } : format, ctx.locale, units);
         const checked = tones.map(t => ({ key: t.key, r: t.compiled.evaluate() }));
-        const tone = result.kind === 'error' || checked.some(c => c.r.kind === 'error') ? undefined : checked.find(c => c.r.kind === 'value' && c.r.value !== 0)?.key;
+        const tone = result.kind === 'error' || result.kind === 'none' || checked.some(c => c.r.kind === 'error') ? undefined : checked.find(c => c.r.kind === 'value' && c.r.value !== 0)?.key;
         el.classList.toggle('active-tone-good', tone === 'good');
         el.classList.toggle('active-tone-bad', tone === 'bad');
       },
@@ -1155,7 +1158,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
   // Pie charts (#143): <figure data-active-chart="pie"> with <li data-active-slice="expr"> legend items.
   for (const fig of all<HTMLElement>('figure[data-active-chart="pie"]')) {
     const items = [...fig.querySelectorAll<HTMLElement>('li[data-active-slice]')];
-    const compiled = items.map(li => session.compile(li.dataset.activeSlice ?? '', 'value'));
+    const compiled = items.map(li => session.compile(li.dataset.activeSlice ?? '', 'value', undefined, SHOWS_MISSING));
     const rawLabels = fig.dataset.activePieLabels as PieLabels | undefined;
     const labels: PieLabels = rawLabels && PIE_LABELS.includes(rawLabels) ? rawLabels : 'percent';
     // The percentage format (#151); HTML rendered before 0.16 carries data-active-pie-digits instead.
@@ -1221,7 +1224,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       const rawLabels = fig.dataset.activeBarLabels;
       const labels = stacked ? (rawLabels && STACK_LABELS.includes(rawLabels as StackLabels) ? rawLabels as StackLabels : 'total') : (rawLabels && BAR_LABELS.includes(rawLabels as BarLabels) ? rawLabels as BarLabels : 'value');
       const status = fig.querySelector<HTMLElement>(':scope > .active-chart-status');
-      const rows = session.compileRows({ ...rowsSpec(spec, barsCells(template)), displayColumns: barsLabelCells(template) });
+      const rows = session.compileRows({ ...rowsSpec(spec, barsCells(template)), displayColumns: barsLabelCells(template), missing: barsMissingCells(template) });
       views.push({
         el: fig, deps: rows.deps,
         update: () => {
@@ -1254,7 +1257,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const rawStack = fig.dataset.activeBarStack;
     if (rawStack === undefined) {
       const rows = [...fig.querySelectorAll<HTMLElement>('li[data-active-bar]')];
-      const compiled = rows.map(li => session.compile(li.dataset.activeBar ?? '', 'value'));
+      const compiled = rows.map(li => session.compile(li.dataset.activeBar ?? '', 'value', undefined, SHOWS_MISSING));
       const shows = rows.map(showOf);
       const rawLabels = fig.dataset.activeBarLabels as BarLabels | undefined;
       const labels: BarLabels = rawLabels && BAR_LABELS.includes(rawLabels) ? rawLabels : 'value';
@@ -1278,8 +1281,8 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
               const message = problem ? `⚠ show: ${r.message}` : texts[i]!;
               if (value.textContent !== message) value.textContent = message;
               value.classList.toggle('active-error', failed || problem);
-              // labels=none hides the value from sight, not from screen readers; an error stays visible.
-              value.classList.toggle('active-visually-hidden', labels === 'none' && !failed && !problem);
+              // labels=none hides the value from sight, not from screen readers; an error or a missing number stays visible.
+              value.classList.toggle('active-visually-hidden', !failed && !problem && barTextHidden(labels, false, message));
             }
             const track = li.querySelector<HTMLElement>('.active-bar-track');
             const bar = layout?.bars[i];
@@ -1298,7 +1301,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       const parts = [...li.querySelectorAll<HTMLElement>('[data-active-segment]')];
       return {
         li, show: showOf(li), parts, track: li.querySelector<HTMLElement>('.active-bar-track'), total: li.querySelector<HTMLElement>('.active-chart-share'),
-        compiled: parts.map(el => session.compile(el.dataset.activeSegment ?? '', 'value')), shows: parts.map(showOf),
+        compiled: parts.map(el => session.compile(el.dataset.activeSegment ?? '', 'value', undefined, SHOWS_MISSING)), shows: parts.map(showOf),
         colors: parts.map((el, s) => sliceColor(s, Number(el.dataset.activeColor))),
       };
     });
@@ -1337,7 +1340,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
             const message = problem ? `⚠ ${problem}` : texts.totals[b]!;
             if (bar.total.textContent !== message) bar.total.textContent = message;
             bar.total.classList.toggle('active-error', failed || !!problem);
-            bar.total.classList.toggle('active-visually-hidden', labels !== 'total' && !failed && !problem);
+            bar.total.classList.toggle('active-visually-hidden', !failed && !problem && barTextHidden(labels, true, message));
             // A total too large for a number has no text, and then no "; total" before it (#372).
             const prefix = bar.total.previousElementSibling as HTMLElement | null;
             if (prefix) prefix.hidden = state.kind === 'ok' && rowShown[b]! && !message;
@@ -1378,7 +1381,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const { activeSortBy, activeOrder } = box.dataset;
     const order = activeSortBy && (activeOrder === 'asc' || activeOrder === 'desc') ? activeOrder : undefined;
     if (order && activeSortBy) cells.push(activeSortBy);
-    const rows = session.compileRows({ ...rowsSpec(spec, cells), displayColumns: heads.length });
+    const rows = session.compileRows({ ...rowsSpec(spec, cells), displayColumns: heads.length, missing: heads.length });
     views.push({
       el: box, deps: rows.deps,
       update: () => {
@@ -1408,7 +1411,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const end = (raw: string | undefined) => { const n = raw === undefined ? NaN : Number(raw); return Number.isFinite(n) ? n : undefined; };
     const min = end(fig.dataset.activeMin), max = end(fig.dataset.activeMax);
     const options = { format: formatOf(fig.dataset.activeFormat), xformat: formatOf(xHead.dataset.activeFormat), locale: ctx.locale, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), limit: spec.limit, hasUntil: spec.until !== undefined };
-    const rows = session.compileRows(rowsSpec(spec, lineCells(template)));
+    const rows = session.compileRows({ ...rowsSpec(spec, lineCells(template)), missing: true });
     const shows = template.series.map(s => (s.show !== undefined ? session.compile(s.show, 'value') : undefined));
     addReader({
       // Series labels with live values (#240) name a series in the status text, so they are read on every update.
@@ -1457,7 +1460,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
   // Formulas: <span|div data-active-tex="…{{expr}}…">, only those that use values.
   for (const el of all<HTMLElement>('[data-active-tex]')) {
     const tex = el.dataset.activeTex ?? '';
-    const exprs = placeholders(tex).map(e => session.compile(e, 'math'));
+    const exprs = placeholders(tex).map(e => session.compile(e, 'math', undefined, SHOWS_MISSING));
     if (!exprs.length && !el.closest('[data-active-when]')) continue;
     const deps = new Set(exprs.flatMap(c => [...c.deps]));
     const display = el.dataset.activeDisplay === 'true';
@@ -1537,8 +1540,8 @@ function textCopies(el: HTMLElement): number {
   return fig ? 1 + fig.querySelectorAll('.active-bars-list > li').length : 1;
 }
 
-function showResult(el: HTMLElement, result: DisplayResult, format: Format, locale: string | undefined, units?: CellUnits): void {
-  const text = result.kind === 'string' ? result.value : result.kind === 'value' ? cellText(result.value, format, locale, units) : `⚠ ${result.message}`;
+function showResult(el: HTMLElement, result: ScalarResult, format: Format, locale: string | undefined, units?: CellUnits): void {
+  const text = result.kind === 'none' ? MISSING_TEXT : result.kind === 'string' ? result.value : result.kind === 'value' ? cellText(result.value, format, locale, units) : `⚠ ${result.message}`;
   if (el.textContent !== text) el.textContent = text;
   el.classList.toggle('active-error', result.kind === 'error');
 }

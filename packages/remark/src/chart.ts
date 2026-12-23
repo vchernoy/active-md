@@ -1,10 +1,17 @@
-import { formatNumber, type Format, type Result } from '@vchernoy/calc';
+import { formatNumber, type Format, type NoneResult, type Result } from '@vchernoy/calc';
 
 /**
  * Pie charts (#143): shared by the server render and the browser runtime. Pure: numbers in, text and
  * SVG geometry out. The SVG is built only from computed numbers and fixed class names, never from
  * document text, so it can be inserted after sanitizing (like KaTeX output).
  */
+
+/** A number a view shows: a value, an error or a missing number (#547). */
+export type NumberResult = Result | NoneResult;
+/** What every view shows for a missing number (#547), without its format, units or tone. */
+export const MISSING_TEXT = '—';
+/** Which items are missing, for a chart's state; absent when none is. In the state's values a missing item is 0, so nothing is drawn for it. */
+const missingItems = <T>(flags: T, some: boolean): { missing?: T } => (some ? { missing: flags } : {});
 
 export const MAX_SLICES = 24;
 /** Slice colors cycle through this many CSS variables (`--active-chart-1` …). */
@@ -14,16 +21,18 @@ export type PieLabels = 'percent' | 'value' | 'both' | 'none';
 export const PIE_LABELS: readonly PieLabels[] = ['percent', 'value', 'both', 'none'];
 
 export type PieState =
-  | { kind: 'ok'; values: number[]; shares: number[] }
-  | { kind: 'empty' }
+  | { kind: 'ok'; values: number[]; shares: number[]; missing?: boolean[] }
+  | { kind: 'empty'; missing?: boolean[] }
   | { kind: 'error'; index: number; message: string };
 
-/** Values are weights: each slice's share is value / total. Negative values are errors; an all-zero total is empty. */
-export function pieState(results: readonly Result[], shown?: readonly boolean[]): PieState {
+/** Values are weights: each slice's share is value / total. Negative values are errors; an all-zero total is empty. A missing
+ * number (#547) has no share: the other slices make up the whole. */
+export function pieState(results: readonly NumberResult[], shown?: readonly boolean[]): PieState {
   const values: number[] = [];
+  const absent = results.map((r, i) => r.kind === 'none' && (!shown || shown[i] === true));
   for (const [index, r] of results.entries()) {
     // A slice hidden by show= (#364) is left out: not checked, and a share of 0.
-    if (shown && !shown[index]) { values.push(0); continue; }
+    if ((shown && !shown[index]) || r.kind === 'none') { values.push(0); continue; }
     if (r.kind === 'error') return { kind: 'error', index, message: r.message };
     if (!Number.isFinite(r.value)) return { kind: 'error', index, message: 'a slice value must be a finite number' };
     if (r.value < 0) return { kind: 'error', index, message: `a slice value can't be negative (got ${r.value})` };
@@ -31,10 +40,11 @@ export function pieState(results: readonly Result[], shown?: readonly boolean[])
   }
   // Scale by the largest weight before summing, so finite weights near the numeric limit can't overflow.
   const max = Math.max(0, ...values);
-  if (max === 0) return { kind: 'empty' };
+  const missing = missingItems(absent, absent.includes(true));
+  if (max === 0) return { kind: 'empty', ...missing };
   const scaled = values.map(v => v / max);
   const total = scaled.reduce((a, b) => a + b, 0);
-  return { kind: 'ok', values, shares: scaled.map(v => v / total) };
+  return { kind: 'ok', values, shares: scaled.map(v => v / total), ...missing };
 }
 
 export type PieText = { texts: string[]; status: string };
@@ -51,10 +61,16 @@ export function pieTexts(state: PieState, count: number, labels: PieLabels, shar
     texts[state.index] = `⚠ ${state.message}`;
     return { texts, status: '' };
   }
-  if (state.kind === 'empty') return { texts, status: shown && !shown.some(Boolean) ? NOTHING_SHOWN : 'Nothing to show: every slice is 0.' };
+  // A missing slice (#547) isn't drawn, so its row says why, with labels=none too.
+  state.missing?.forEach((missing, i) => { if (missing) texts[i] = MISSING_TEXT; });
+  if (state.kind === 'empty') {
+    const visible = texts.filter((_, i) => !shown || shown[i]);
+    const absent = visible.filter(text => text === MISSING_TEXT).length;
+    return { texts, status: !visible.length ? NOTHING_SHOWN : !absent ? 'Nothing to show: every slice is 0.' : absent === visible.length ? 'Nothing to show: no slice has a value.' : 'Nothing to show: every slice is 0 or missing.' };
+  }
   if (labels === 'none') return { texts, status: '' };
   for (let i = 0; i < count; i++) {
-    if (shown && !shown[i]) continue;
+    if ((shown && !shown[i]) || state.missing?.[i]) continue;
     const percent = formatNumber(state.shares[i]!, shareFormat, locale);
     const value = formatNumber(state.values[i]!, format, locale);
     texts[i] = labels === 'percent' ? percent : labels === 'value' ? value : `${value} (${percent})`;
@@ -119,23 +135,33 @@ export type BarLabels = 'value' | 'none';
 export const BAR_LABELS: readonly BarLabels[] = ['value', 'none'];
 
 export type BarState =
-  | { kind: 'ok'; values: number[] }
+  | { kind: 'ok'; values: number[]; missing?: boolean[] }
   | { kind: 'error'; index: number; message: string };
 
-/** Every bar needs a finite number; negative values are allowed (they extend left of zero). */
-export function barState(results: readonly Result[], shown?: readonly boolean[]): BarState {
+/** Every bar needs a finite number; negative values are allowed (they extend left of zero). A missing one (#547) has no bar. */
+export function barState(results: readonly NumberResult[], shown?: readonly boolean[]): BarState {
   const values: number[] = [];
+  const absent = results.map((r, i) => r.kind === 'none' && (!shown || shown[i] === true));
   for (const [index, r] of results.entries()) {
     // A bar hidden by show= (#364) is not checked; it is not drawn or listed.
-    if (shown && !shown[index]) { values.push(0); continue; }
+    if ((shown && !shown[index]) || r.kind === 'none') { values.push(0); continue; }
     if (r.kind === 'error') return { kind: 'error', index, message: r.message };
     if (!Number.isFinite(r.value)) return { kind: 'error', index, message: 'a bar value must be a finite number' };
     values.push(r.value);
   }
-  return { kind: 'ok', values };
+  return { kind: 'ok', values, ...missingItems(absent, absent.includes(true)) };
 }
 
-/** The value text of each bar: the formatted value, or `⚠ message` on the failing bar. With labels=none the
+/**
+ * Whether a bar's value (or a stacked bar's total) is only for screen readers. labels=none hides it from sight, except
+ * for a missing number (#547), whose empty row would look like 0. labels=value shows a stacked bar's segments instead.
+ */
+export function barTextHidden(labels: BarLabels | StackLabels, stacked: boolean, text: string): boolean {
+  if (labels === 'none') return text !== MISSING_TEXT;
+  return stacked && labels === 'value';
+}
+
+/** The value text of each bar: the formatted value, — when it is missing (#547), or `⚠ message` on the failing bar. With labels=none the
  * text is still there, visually hidden, so the list stays the text alternative. */
 export function barTexts(state: BarState, count: number, format: Format, locale?: string, shown?: readonly boolean[]): string[] {
   const texts = Array.from({ length: count }, () => '');
@@ -143,7 +169,7 @@ export function barTexts(state: BarState, count: number, format: Format, locale?
     texts[state.index] = `⚠ ${state.message}`;
     return texts;
   }
-  return state.values.map((v, i) => (shown && !shown[i] ? '' : formatNumber(v, format, locale)));
+  return state.values.map((v, i) => (shown && !shown[i] ? '' : state.missing?.[i] ? MISSING_TEXT : formatNumber(v, format, locale)));
 }
 
 /** A nonzero value is drawn at least this wide (of the row), so it doesn't look like 0. */
@@ -242,19 +268,21 @@ export function shownBarLayout(values: readonly number[], max: number | undefine
 
 /** A stacked chart's values, `[bar][segment]`; hidden items are 0. An error names the bar and segment. */
 export type StackState =
-  | { kind: 'ok'; values: number[][] }
+  | { kind: 'ok'; values: number[][]; missing?: boolean[][] }
   | { kind: 'error'; bar: number; segment: number; message: string };
 
 /**
  * Checks a stacked chart: every shown segment needs a finite number, and with `percent` one of 0 or more. `shown[b][s]`
  * says whether segment s of bar b is shown (the bar's and the segment's own show= together); hidden ones are not checked.
+ * A missing segment (#547) is not drawn, and the shares of `percent` are of the segments that are there.
  */
-export function stackState(results: readonly (readonly Result[])[], shown: readonly (readonly boolean[])[], stack: BarStack): StackState {
+export function stackState(results: readonly (readonly NumberResult[])[], shown: readonly (readonly boolean[])[], stack: BarStack): StackState {
   const values: number[][] = [];
+  const absent = results.map((row, b) => row.map((r, s) => r.kind === 'none' && shown[b]?.[s] === true));
   for (const [bar, row] of results.entries()) {
     const out: number[] = [];
     for (const [segment, r] of row.entries()) {
-      if (!shown[bar]?.[segment]) { out.push(0); continue; }
+      if (!shown[bar]?.[segment] || r.kind === 'none') { out.push(0); continue; }
       if (r.kind === 'error') return { kind: 'error', bar, segment, message: r.message };
       if (!Number.isFinite(r.value)) return { kind: 'error', bar, segment, message: 'a segment value must be a finite number' };
       if (stack === 'percent' && r.value < 0) return { kind: 'error', bar, segment, message: `stack=percent needs values of 0 or more (got ${r.value})` };
@@ -262,7 +290,7 @@ export function stackState(results: readonly (readonly Result[])[], shown: reado
     }
     values.push(out);
   }
-  return { kind: 'ok', values };
+  return { kind: 'ok', values, ...missingItems(absent, absent.some(row => row.includes(true))) };
 }
 
 /** One drawn segment: where it starts and how long it is on the unit scale, and which segment it is. */
@@ -323,7 +351,8 @@ export type StackTexts = { totals: string[]; parts: string[][] };
 /**
  * The texts of a stacked chart, formatted with the chart's format: each bar's total, and each segment's part of the bar's
  * text alternative ("Contributed 70,000", then ", Growth 45,000" …; with `percent` also its share, "(55%)"). Hidden items
- * have no text, and a total too large for a number is empty. On an error, the failing bar's total is `⚠ segment: message` and every other text is empty.
+ * have no text, and a total too large for a number is empty. A missing segment (#547) reads "Growth —", and so does its
+ * bar's total: as in Calc, a sum with a missing part is missing. On an error, the failing bar's total is `⚠ segment: message` and every other text is empty.
  */
 export function stackTexts(state: StackState, shown: readonly (readonly boolean[])[], labels: readonly string[], stack: BarStack, format: Format, locale?: string): StackTexts {
   const count = shown.length;
@@ -343,12 +372,13 @@ export function stackTexts(state: StackState, shown: readonly (readonly boolean[
     // A total beyond the largest number (two segments of 1e308) is left out rather than shown as ∞ (#372); the
     // segments still lay out, and their parts still give each value.
     const sum = total * m;
-    totals[b] = Number.isFinite(sum) ? formatNumber(sum, format, locale) : '';
+    const absent = state.missing?.[b];
+    totals[b] = absent?.includes(true) ? MISSING_TEXT : Number.isFinite(sum) ? formatNumber(sum, format, locale) : '';
     let first = true;
     row.forEach((v, s) => {
       if (!visible[s]) return;
-      const share = stack === 'percent' ? ` (${formatNumber(total > 0 ? v / m / total : 0, { kind: 'percent', digits: 0 }, locale)})` : '';
-      parts[b]![s] = `${first ? '' : ', '}${labels[s] ?? ''} ${formatNumber(v, format, locale)}${share}`;
+      const share = stack === 'percent' && !absent?.[s] ? ` (${formatNumber(total > 0 ? v / m / total : 0, { kind: 'percent', digits: 0 }, locale)})` : '';
+      parts[b]![s] = `${first ? '' : ', '}${labels[s] ?? ''} ${absent?.[s] ? MISSING_TEXT : formatNumber(v, format, locale)}${share}`;
       first = false;
     });
   }

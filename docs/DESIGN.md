@@ -370,7 +370,7 @@ input toppings = [] in [5, 10, 20]   // an array input: every member is one of t
 
 #### Constant assertions (#553)
 
-`assert expr` states a fact about constants, checked during analysis:
+`assert expr`, or `assert expr, "message"`, states a fact about constants, checked during analysis:
 
 ```calc
 cpi = range(1913, 2026)
@@ -381,7 +381,14 @@ assert sum(for i in range(1, len(brackets) - 1) do brackets[i].lo != brackets[i 
 
 - **Syntax.** `assert` is a keyword only at the start of a top-level statement and not before `=`, as `fold` and
   `scan` are only before `name =`; elsewhere it is an ordinary name (`assert = 5`, `fn f(assert) …`). It reads only
-  names defined above it. Assertions have no custom message form.
+  names defined above it.
+- **Message (#595).** `assert expr, "message"` gives a failure its own text. The message is one string literal after
+  the comma, on the same line or the next: nonempty, at most 300 characters (`MAX_ASSERT_MESSAGE`), never a name or an
+  expression; anything else is a positioned error. A comma inside a call, an array or a record belongs to the
+  expression. A failure says "assertion failed: one CPI value per year (the left side is 113, the right side is 114)":
+  the message, then the usual detail (both sides, or the error value) in parentheses, at the usual position. The other
+  diagnostics of an assertion don't change. The message is plain text: control characters and bidirectional controls
+  are written as escapes, and a host that shows diagnostics escapes them like any other text.
 - **Semantics.** The expression must fold to a constant. Nonzero passes and says nothing. Zero is a positioned error
   at the expression ("assertion failed", with "(the left side is 113, the right side is 114)" for a comparison of
   two constants); an error value is "assertion failed: division by zero", and an index outside its array uses the
@@ -392,7 +399,7 @@ assert sum(for i in range(1, len(brackets) - 1) do brackets[i].lo != brackets[i 
 - **Budget.** Each assertion has its own step budget (`maxSteps`), apart from the document's. When it runs out the
   assertion is a warning, "the assertion could not be checked within calc limits", and the document still renders.
 - **Never evaluated for readers.** An assertion defines no name and isn't a definition, so sessions never evaluate it.
-  `Program.assertions` lists the statements' spans; ActiveMD blanks them in the source it ships to the runtime
+  `Program.assertions` lists the statements' spans, messages included; ActiveMD blanks them in the source it ships to the runtime
   (`data-active-calc`), keeping lines and columns. Assertions are not assumptions: they never narrow a range,
   a length or a type for later code.
 - **Later.** Assertions over inputs (an error only when one fails for every input) and fixtures with private
@@ -867,6 +874,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | Fields in one record literal / leaf fields in one record, nested ones included | 64 / 2,000 | `records.ts` (`MAX_FIELDS`, `MAX_LEAVES`) |
 | Members of one array input / of all array inputs together (slots in records included) | 256 / 2,000 | `types.ts` (`MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`) |
 | Values in a finite domain | 256 | `types.ts` (`MAX_DOMAIN_VALUES`) |
+| Message of one `assert` | 1–300 characters | `types.ts` (`MAX_ASSERT_MESSAGE`) |
 | One string literal or string input leaf | 4,096 UTF-8 bytes | `types.ts` (`MAX_STRING_BYTES`) |
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
@@ -972,7 +980,7 @@ Also exported from `packages/calc/src/index.ts`: `formatDomain` (writes a domain
 `lengthOf` and `possibleLength` (the length analysis), `checkConstraint`, `inputMembers` and `validText`
 (structured input checks), `prepareModules` (host-supplied modules, [CALC-REGISTRY.md](CALC-REGISTRY.md)),
 `utf8Bytes`, and the constants `MAX_DOMAIN_VALUES`, `MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`,
-`MAX_HOST_ITEMS`, `MAX_STRING_BYTES` and `MAX_STRING_RESULT_BYTES` (§4.10). The source of `index.ts` and its
+`MAX_HOST_ITEMS`, `MAX_ASSERT_MESSAGE`, `MAX_STRING_BYTES` and `MAX_STRING_RESULT_BYTES` (§4.10). The source of `index.ts` and its
 doc comments are the authoritative list of signatures.
 
 `set` and `reset` recompute only what the change reaches (#371). The session lists, once, the later definitions that read each definition, and visits them in document order from the changed input. A definition is recomputed when its input or a definition it reads changed in this pass. So a `set` costs the definitions it reaches, not the length of the program, and listeners get exactly the names whose results changed. Computed arrays have no definition, so after the pass the session checks them against the names they read (`Program.arrayDeps`, #413). An array a host has read with `get` is evaluated again when one of those names changed, and listed only if its result differs: items compared deeply, an error by its message and position, so a change to or from an error counts. `get` then returns that kept, frozen result (an unchanged one stays the same object) without evaluating it again. These evaluations share one step budget per `set`, `apply` or `reset` (§4.10); once it runs out, the remaining affected arrays are dropped from the kept results and listed without being evaluated, and the next `get` evaluates them with its own budget. An array nobody has read is listed whenever a name it reads changed, without being evaluated. Array inputs are listed whenever they are set to a different value.

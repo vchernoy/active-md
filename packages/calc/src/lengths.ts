@@ -180,7 +180,7 @@ function namesIn(e: Expr, out: Set<string> = new Set(), depth = 0): Set<string> 
   if (depth > MAX_DEPTH) return out;
   if (e.kind === 'ref' || e.kind === 'arrayRef') out.add(e.name);
   else if (e.kind === 'call' && e.fn === 'len') out.add('len()');
-  const kids: Expr[] = e.kind === 'bin' ? [e.left, e.right] : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
+  const kids: Expr[] = e.kind === 'bin' || e.kind === 'coalesce' ? [e.left, e.right] : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
     : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result] : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of]
     : e.kind === 'index' ? [e.of, e.index] : e.kind === 'with' ? [e.base, e.rec] : e.kind === 'array' ? e.items
     : e.kind === 'for' ? [e.source, ...(e.filter ? [e.filter] : []), e.body] : e.kind === 'loop' ? [e.init, e.over, e.body] : [];
@@ -407,6 +407,15 @@ export class LengthAnalysis {
       case 'num': return point(e.value);
       case 'str': return { k: 'str', safe: true };
       case 'skip': return undefined;
+      // A missing number (#547) is unknown, and so is all that can be missing: an interval is always of a
+      // number that is there, so no length, index or constant is ever proven from a value that may be missing.
+      case 'none': return undefined;
+      case 'coalesce': {
+        const left = this.av(e.left, deeper);
+        // The right side runs only when the left is missing: what they both read guards its indexes.
+        this.av(e.right, { ...deeper, guards: union(cx.guards, this.tokens(e.left, left)) });
+        return left?.k === 'num' ? left : undefined;
+      }
       case 'ref': {
         const local = cx.env.get(e.name);
         if (local) return local.force(cx.guards);
@@ -620,6 +629,7 @@ export class LengthAnalysis {
       const l = xs.len;
       return num(l.min, l.max, { int: true, exact: l.exact, deps: l.deps, safe: xs.safe });
     }
+    if (e.fn === 'isNone') return num(0, 1, { int: true });
     if (!args.length || args.some(a => a?.k !== 'num')) return undefined;
     const xs = args as Num[];
     const deps = xs.reduce((d, x) => union(d, x.deps), EMPTY);
@@ -909,7 +919,7 @@ function hasIndex(e: Expr, depth = 0): boolean {
   else if (e.kind === 'arrayRef') r = !!e.cell.expr && hasIndex(e.cell.expr, depth + 1);
   else if (e.kind === 'call' && e.target && hasIndex(e.target.body, depth + 1)) r = true;
   else {
-    const kids: Expr[] = e.kind === 'bin' ? [e.left, e.right] : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
+    const kids: Expr[] = e.kind === 'bin' || e.kind === 'coalesce' ? [e.left, e.right] : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
       : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result] : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of]
       : e.kind === 'with' ? [e.base, e.rec] : e.kind === 'array' ? e.items
       : e.kind === 'for' ? [e.source, ...(e.filter ? [e.filter] : []), e.body] : e.kind === 'loop' ? [e.init, e.over, e.body] : [];

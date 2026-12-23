@@ -18,7 +18,7 @@ const LOOKALIKES: Record<string, string> = {
   '“': 'straight double quotes "…"', '”': 'straight double quotes "…"', '‘': 'straight double quotes "…"', '’': 'straight double quotes "…"',
 };
 
-const OPS = ['==', '!=', '<=', '>=', '<', '>', '..', '(', ')', '{', '}', '[', ']', ':', ',', '=', '+', '-', '*', '/', '%', '^', '×', '÷'];
+const OPS = ['??', '==', '!=', '<=', '>=', '<', '>', '..', '(', ')', '{', '}', '[', ']', ':', ',', '=', '+', '-', '*', '/', '%', '^', '×', '÷'];
 
 /**
  * Tokenize one block. Newlines and semicolons separate statements at the top level and directly

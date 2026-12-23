@@ -56,10 +56,11 @@ export function builtin(name: string): Builtin | undefined {
 /**
  * Functions over arrays (#376). They are apart from BUILTINS so their names stay usable for values
  * (`range = 5`, `sum = a + b`); only a call means the function. `range` makes an array, the others
- * take one.
+ * take one. `isNone` (#547) is here for the same reason: it takes a number, and a document's own
+ * value or function of that name keeps working.
  */
 export const ARRAY_FUNCTIONS: Readonly<Record<string, { args: number }>> = Object.freeze(Object.assign(Object.create(null) as Record<string, { args: number }>, {
-  sum: { args: 1 }, len: { args: 1 }, mean: { args: 1 }, range: { args: 2 },
+  sum: { args: 1 }, len: { args: 1 }, mean: { args: 1 }, range: { args: 2 }, isNone: { args: 1 },
 }));
 export function arrayFunction(name: string): { args: number } | undefined {
   return Object.hasOwn(ARRAY_FUNCTIONS, name) ? ARRAY_FUNCTIONS[name] : undefined;

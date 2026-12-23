@@ -452,6 +452,14 @@ const differ = (a: Shape, b: Shape): string => (fieldList(a) === fieldList(b) ? 
 /** ": { a } and { b }" when the field lists differ, otherwise nothing. */
 const lists = (a: Shape, b: Shape): string => (fieldList(a) === fieldList(b) ? '' : `: { ${fieldList(a)} } and { ${fieldList(b)} }`);
 
+/** Whether `e` is `none` where its value comes from: itself, a block's result or a branch of an `if` (#547). */
+export function endsInNone(e: Expr): boolean {
+  return e.kind === 'none' || (e.kind === 'block' && endsInNone(e.result))
+    || (e.kind === 'if' && e.args.some((a, i) => (i % 2 === 1 || i === e.args.length - 1) && endsInNone(a)));
+}
+/** `none` where a string, a record or an array is expected (#547): only a number can be missing. */
+export const onlyNumbers = (other: string): string => `none stands for a missing number, so it can't take the place of ${other}`;
+
 type RecordResolved = Extract<Resolved, { t: 'record' }>;
 /**
  * What `==` decides about two operands before run time (R7, #327), shared by `!=` and `in` (#423).
@@ -591,7 +599,10 @@ function resolve(e: Expr, cx: Context): Resolved {
   const num = (x: Expr): Expr => numeric(resolve(x, cx), cx);
   switch (e.kind) {
     case 'str': return { t: 'string', expr: e };
-    case 'num': return { t: 'number', expr: e };
+    case 'num':
+    // A missing number is a number (#547): where it can go is checked by the analysis in missing.ts.
+    case 'none': return { t: 'number', expr: e };
+    case 'coalesce': return { t: 'number', expr: { ...e, left: num(e.left), right: num(e.right) } };
     case 'arrayRef': { const t = cx.doc(e.name); return toArray(e, isArrayType(t) ? t : 'array'); }
     // A left-out element (#396) fits the other branches of its if, whatever their type (#507).
     case 'skip': return { t: 'unknown', expr: e };
@@ -640,6 +651,9 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       if (e.op === '==' || e.op === '!=') {
         const check = equality(left, right);
+        // A string, a record or an array is never missing (#547).
+        const none = e.left.kind === 'none' ? { at: e.left, other: right } : e.right.kind === 'none' ? { at: e.right, other: left } : undefined;
+        if (none && (check.k === 'mixed' || check.k === 'kind')) return fail(onlyNumbers(typeName(none.other)), none.at.span);
         if (check.k === 'mixed') return fail(check.why);
         if (check.k === 'arrays') {
           // Arrays compare by length, then element by element (#507). Lengths known from the text that
@@ -680,6 +694,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         // A wrong number of arguments is reported with the other call checks.
         if (e.args.length !== arrayFunction(e.fn)!.args) return { t: e.fn === 'range' ? 'array' : 'number', expr: e };
         if (e.fn === 'range') return { t: 'array', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx)) } };
+        // isNone (#547) takes one number, missing or not.
+        if (e.fn === 'isNone') return { t: 'number', expr: { ...e, args: [num(e.args[0]!)] } };
         return { t: 'number', expr: { ...e, args: e.args.map(a => arrayArgument(e.fn, resolve(a, cx), cx, a)) } };
       }
       if ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1) {
@@ -709,6 +725,13 @@ function resolve(e: Expr, cx: Context): Resolved {
       all.forEach((r, i) => (i % 2 === 0 && i < all.length - 1 ? conds.push(numeric(r, cx)) : values.push(r)));
       const records = values.filter((v): v is Extract<Resolved, { t: 'record' }> => v.t === 'record');
       const strings = values.some(v => v.t === 'string');
+      // `none` joins numbers only (#547): the branch that gives it is the one to change.
+      const other = values.find(v => v.t === 'string' || v.t === 'record' || v.t === 'array');
+      const none = other && values.findIndex((v, i) => v.t === 'number' && endsInNone(e.args[i === values.length - 1 ? e.args.length - 1 : 2 * i + 1]!));
+      if (other && none !== undefined && none >= 0) {
+        cx.problems.push({ severity: 'error', span: e.args[none === values.length - 1 ? e.args.length - 1 : 2 * none + 1]!.span, message: onlyNumbers(typeName(other)) });
+        return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
+      }
       if (strings && values.some(v => v.t !== 'string' && v.t !== 'unknown')) {
         cx.problems.push({ severity: 'error', span: e.span, message: 'a string branch of if requires strings in all branches' });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
@@ -747,8 +770,7 @@ function resolve(e: Expr, cx: Context): Resolved {
       // A branch of unknown type (it reads a name with an error, #331) is not a mismatch: it takes
       // the known branches' shape, so the record still works when another branch is taken, and
       // reading a field of the unknown branch reaches its error.
-      const other = values.find(v => v.t === 'number');
-      if (other) {
+      if (values.some(v => v.t === 'number')) {
         cx.problems.push({ severity: 'error', span: e.span, message: 'the branches of if must all be records with the same fields, or all numbers' });
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       }
@@ -807,6 +829,12 @@ function resolve(e: Expr, cx: Context): Resolved {
           const why = first.r.t !== r.t ? '' : r.t === 'record' ? sameShape(refined!, r.shape) : r.t === 'array' ? sameArray(arrays!, arrayType(r)) : undefined;
           if (why !== undefined) {
             const was = first.r.t === 'array' ? arrayTypeName(arrays!) : typeName(first.r);
+            // `none` among strings, records or arrays (#547), whichever comes first.
+            if (first.r.t !== r.t && (endsInNone(item) || endsInNone(e.items[first.index]!))) {
+              const here = endsInNone(item);
+              cx.problems.push({ severity: 'error', span: (here ? item : e.items[first.index]!).span, message: onlyNumbers(here ? was : typeName(r)) });
+              return placeholder;
+            }
             cx.problems.push({ severity: 'error', span: item.span, message: `every element of an array has the same type: element ${first.index + 1} is ${was}, element ${index + 1} is ${r.t === 'array' ? arrayTypeName(arrayType(r)) : typeName(r)}${why && r.t !== 'array' ? `; ${why}` : ''}` });
             return placeholder;
           }
@@ -1213,7 +1241,7 @@ export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): 
     n++;
     switch (e.kind) {
       case 'neg': case 'not': stack.push(e.arg); break;
-      case 'bin': stack.push(e.left, e.right); break;
+      case 'bin': case 'coalesce': stack.push(e.left, e.right); break;
       // Pushed one at a time: spreading a very long list into push() can overflow the call stack.
       case 'if': case 'call': for (const a of e.args) stack.push(a); break;
       case 'block': for (const d of e.defs) stack.push(d.expr); stack.push(e.result); break;

@@ -3,7 +3,9 @@ import { Budget, evaluateDisplay, isStackOverflow } from './evaluate.js';
 import { arrayInputDeclarations, LengthAnalysis, type World } from './lengths.js';
 import { DEFAULT_LIMITS, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
 
-type Scalar = number | string;
+/** A missing number (#547) among proven values: a constant like any other. */
+const NONE: unique symbol = Symbol('none');
+type Scalar = number | string | typeof NONE;
 type Fact = { value?: Scalar; range?: Range; size?: Range };
 type Simplified = { expr: Expr; deps: ReadonlySet<string>; constant?: number };
 const facts = new WeakMap<Program, ReadonlyMap<string, Fact>>();
@@ -25,12 +27,14 @@ export function nesting(e: Expr, local: ReadonlyMap<string, number>): number {
   const n = (x: Expr): number => nesting(x, local);
   switch (e.kind) {
     case 'num':
+    case 'none':
     case 'str':
     case 'skip': return 1;
     case 'ref': return 1 + (local.get(e.name) ?? 0);
     case 'neg':
     case 'not': return 1 + n(e.arg);
     case 'if': return 1 + Math.max(...e.args.map(n));
+    case 'coalesce':
     case 'bin': return 1 + Math.max(n(e.left), n(e.right));
     case 'call': return 1 + (e.target?.depth ?? 0) + Math.max(0, ...e.args.map(n));
     case 'array': return 1 + Math.max(0, ...e.items.map(n));
@@ -125,7 +129,7 @@ function arrayCost(e: Expr): number {
   // Membership (#423): a step per element compared, and the field comparisons of each.
   if (e.kind === 'bin' && e.op === 'in') { const n = arrayLength(e.right); return n && n * (1 + (e.compareSteps ?? 0)); }
   if (e.kind === 'arrayRef') return e.cell.expr ? byArray(e.cell.expr, arrayCosts, cost) : 0;
-  if (e.kind === 'call' && !e.target && (arrayFunction(e.fn) || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))
+  if (e.kind === 'call' && !e.target && ((arrayFunction(e.fn) && e.fn !== 'isNone') || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))
     return e.fn === 'range' ? MAX_ARRAY_LENGTH : arrayLength(e.args[0]!);
   return 0;
 }
@@ -150,7 +154,7 @@ function bodyCost(fn: UserFunction): number {
   if (c === undefined) bodyCosts.set(fn, c = cost(fn.body));
   return c;
 }
-const children = (e: Expr): Expr[] => e.kind === 'bin' ? [e.left, e.right]
+const children = (e: Expr): Expr[] => e.kind === 'bin' || e.kind === 'coalesce' ? [e.left, e.right]
   : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
   : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result]
   : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of] : e.kind === 'index' ? [e.of, e.index]
@@ -309,11 +313,13 @@ function fieldsRead(e: Expr, name: string): Set<string> | undefined {
   return walk(e) ? out : undefined;
 }
 
+const NOWHERE: Span = { block: '', start: 0, end: 0, line: 1, column: 1 };
 /** What the length analysis knows of document names while simplifying: proven constants and input ranges. */
 function lengthWorld(known: ReadonlyMap<string, Fact>, names: Program['names']): World {
   return {
     input: name => { const f = known.get(name); return f?.range && f.value === undefined ? { range: f.range } : undefined; },
-    value: name => known.get(name)?.value,
+    // A missing number has no interval: unknown, like every value that can be missing.
+    value: name => { const v = known.get(name)?.value; return v === NONE ? { kind: 'none', span: NOWHERE } : v; },
     array: () => undefined,
     arrayInput: name => (names.get(name)?.kind === 'array' ? {} : undefined),
   };
@@ -341,13 +347,17 @@ function tryEvaluate(e: Expr, budget: Budget): ReturnType<typeof evaluateDisplay
 
 /** Block locals in scope: a proven value, or null for a live local. */
 type Locals = ReadonlyMap<string, Scalar | null>;
-function scalar(e: Expr): e is Extract<Expr, { kind: 'num' | 'str' }> {
-  return e.kind === 'num' || e.kind === 'str';
+function scalar(e: Expr): e is Extract<Expr, { kind: 'num' | 'str' | 'none' }> {
+  return e.kind === 'num' || e.kind === 'str' || e.kind === 'none';
 }
+const scalarOf = (e: Extract<Expr, { kind: 'num' | 'str' | 'none' }>): Scalar => (e.kind === 'none' ? NONE : e.value);
+/** The value of a finished evaluation; undefined for an error, which stays an expression. */
+const settled = (r: ReturnType<typeof evaluateDisplay> | undefined): Scalar | undefined =>
+  (r?.kind === 'none' ? NONE : r?.kind === 'value' || r?.kind === 'string' ? r.value : undefined);
 
 function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program['names'], budget: Budget, prepared: Map<string, UserFunction> = new Map()): Simplified {
-  const literal = (e: Expr, value: Scalar, steps = cost(e)): Expr => typeof value === 'number'
-    ? { kind: 'num', value, span: e.span, steps }
+  const literal = (e: Expr, value: Scalar, steps = cost(e)): Expr => value === NONE ? { kind: 'none', span: e.span, steps }
+    : typeof value === 'number' ? { kind: 'num', value, span: e.span, steps }
     : { kind: 'str', value, span: e.span, steps };
   // A declared size holds for every accepted input. Never infer it from the default,
   // a shadowing local, or a computed array whose evaluation might fail.
@@ -414,7 +424,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
    * still takes every argument, but never reads the constant ones, whose cost moves to the call.
    */
   const specialise = (e: Extract<Expr, { kind: 'call' }>, fn: UserFunction, args: Expr[]): Expr | undefined => {
-    const constants = args.map(a => (scalar(a) ? a.value : null));
+    const constants = args.map(a => (scalar(a) ? scalarOf(a) : null));
     if (!constants.some(v => v !== null) || specialisations >= MAX_SPECIALISATIONS) return undefined;
     specialisations++;
     const body = visit(fn.body, new Map(fn.params.map((p, i) => [p, constants[i]!])));
@@ -453,7 +463,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       for (const d of e.defs) {
         if (!needed.has(d.name)) { inner.set(d.name, null); continue; }
         const expr = visit(d.expr, inner);
-        if (scalar(expr)) { steps += cost(expr); inner.set(d.name, expr.value); }
+        if (scalar(expr)) { steps += cost(expr); inner.set(d.name, scalarOf(expr)); }
         else { defs.push({ ...d, expr }); inner.set(d.name, null); }
       }
       const result = visit(e.result, inner);
@@ -504,6 +514,14 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         }
         if (value !== undefined) return literal(next, Number(value));
       }
+    } else if (e.kind === 'coalesce') {
+      // `a ?? b` (#547): a proven number never needs its fallback, and `none` is always the fallback. A left
+      // side that is anything else stays: it may be missing, or fail, and only evaluation can tell.
+      const left = visit(e.left, scope);
+      if (left.kind === 'num') return literal(e, left.value, (e.steps ?? 1) + cost(left));
+      const right = visit(e.right, scope);
+      if (left.kind === 'none') return { ...right, steps: (right.steps ?? 1) + (e.steps ?? 1) + cost(left) };
+      next = { ...e, left, right };
     } else if (e.kind === 'neg' || e.kind === 'not') next = { ...e, arg: visit(e.arg, scope) };
     else if (e.kind === 'call' && e.target) {
       const fn = prepare(e.target);
@@ -602,8 +620,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     if (!references(next).size) {
       const bound = cost(next);
       if (Number.isFinite(bound)) {
-        const result = tryEvaluate(next, budget);
-        if (result?.kind === 'value' || result?.kind === 'string') return literal(next, result.value);
+        const value = settled(tryEvaluate(next, budget));
+        if (value !== undefined) return literal(next, value);
       } else {
         // A comparison of records in a function body has no static cost (#327): its shape comes
         // from the call. Closed, it is tried on a budget of its own and charged to the pass's
@@ -616,12 +634,12 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         const limit = Math.min(budget.remaining(), allowance);
         if (limit > 0) {
           const trial = new Budget(limit, budget.room());
-          const result = tryEvaluate(next, trial);
+          const value = settled(tryEvaluate(next, trial));
           const steps = limit - trial.remaining();
           trialAllowance.set(budget, allowance - steps);
-          if (result?.kind === 'value' || result?.kind === 'string') {
+          if (value !== undefined) {
             budget.step(steps);
-            return literal(next, result.value, steps);
+            return literal(next, value, steps);
           }
         }
       }
@@ -707,7 +725,7 @@ export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LI
       return def;
     }
     const alias = next.expr.kind === 'ref' ? known.get(next.expr.name)?.range : undefined;
-    known.set(def.name, scalar(next.expr) ? { value: next.expr.value } : alias ? { range: alias } : {});
+    known.set(def.name, scalar(next.expr) ? { value: scalarOf(next.expr) } : alias ? { range: alias } : {});
     const root = !scalar(next.expr) ? fieldsOfCall(def.expr) : undefined;
     const call = root && (readers.get(callKey(root.call)) ?? 0) > 1 ? sharedCall(root.call) : null;
     if (root && call) {

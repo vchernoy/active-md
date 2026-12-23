@@ -26,6 +26,7 @@ All three packages share one version.
 - A `:::when` condition inside a quiz question that reads an array, record or string input is now an error when the page renders, like every other display in a question (#412). Before, the page had no message and the quiz showed only `This quiz cannot be checked here`. As with any render error, the page then publishes none of its quizzes until the condition is fixed.
 - Playground on phones: only the name and Edit/View stay at the top; the other controls are one row that scrolls sideways and leaves with the page. The start page is shorter, so its examples begin on the first screen. **Write your own** says that it opens an example to change or delete.
 
+- Docs: the controls reference, and with it `llms-full.txt`, now has "Calc in one page": operators and their order, every built-in function, whole-number inputs, comparing decimals and `$` in text (#654).
 - Docs: README, AGENTS.md, the agent skill, `llms.txt`, docs/DESIGN.md, docs/CONTROLS.md and the CALC-* notes now match 0.37.0 (#633). Shipped features are no longer described as proposals, the DESIGN §14 example passes `npm run check`, the limits and directive tables list every enforced limit and attribute, and CONTROLS.md covers local Calc modules.
 - Docs: the README has a diagram of how a document becomes a live page and what each package does (#642).
 

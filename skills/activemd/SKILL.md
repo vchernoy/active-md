@@ -33,7 +33,7 @@ For [two saved offers](https://github.com/vchernoy/active-md/blob/main/examples/
 
 ## Structured data (0.36.0+)
 
-Check the target package versions first. Give empty typed arrays a shape, e.g. `input lots = [] in array[..10] of {fund: number, qty: 1..}`. Use whole-input patches. Keep order and repeated purchases. Use `assert` for declared bounds, never to validate live reader choices. For live feedback pair `require` and a literal `message` on the owner of `apply`. An edit sees the proposal as `event.value`. For stable display ordering add `sortBy=row.qty order=desc` to a generated table. Test ties, rejection, reset and restored state. See examples/etf-lots.md and examples/lot-editor.md for guarded actions, and examples/etf-portfolio.md and examples/plan-labels.md for sorted tables. For bilingual labels use a string result such as `label = if ru then "Да" else "Yes"` and `:value[label]` or a table cell without numeric formatting. Bind string choices to a radio, select, checkbox group or list box. Use buttons for record choices as in examples/ticker-choice.md. Bind numeric controls to numbers only. See examples/plan-labels.md.
+Check the target package versions first. Give empty typed arrays a shape, e.g. `input lots = [] in array[..10] of {fund: number, qty: 1..}`. Use whole-input patches. Keep order and repeated purchases. Use `assert` for declared bounds, never to validate live reader choices. From the release after 0.37.0, `assert len(rates) == len(terms), "one rate per term"` adds a message, a string literal of at most 300 characters. For live feedback pair `require` and a literal `message` on the owner of `apply`. An edit sees the proposal as `event.value`. For stable display ordering add `sortBy=row.qty order=desc` to a generated table. Test ties, rejection, reset and restored state. See examples/etf-lots.md and examples/lot-editor.md for guarded actions, and examples/etf-portfolio.md and examples/plan-labels.md for sorted tables. For bilingual labels use a string result such as `label = if ru then "Да" else "Yes"` and `:value[label]` or a table cell without numeric formatting. Bind string choices to a radio, select, checkbox group or list box. Use buttons for record choices as in examples/ticker-choice.md. Bind numeric controls to numbers only. See examples/plan-labels.md.
 
 For free text use `::edit[Name]{input=name}` with a string input. For a catalogue, declare a constant array of records named funds with string ticker and name fields. Declare `tickers = for f in funds do f.ticker` and `input fund = "VOO" in tickers` if VOO is a member. Use `:::select[Fund]{input=fund options=funds}` with one `::option{value=row.ticker label=row.name}` and close with `:::`. The same template supports radio, array checkbox groups and list boxes. Avoid live catalogue dependencies. Use examples/etf-portfolio.md for unique positions and examples/etf-lots.md for repeated purchases. Test empty state, row deletion and restored inputs.
 
@@ -49,9 +49,15 @@ For financial calculators, specify payment timing and the period of each rate. A
 
 Bind controls to document inputs. Use `module loan = mortgage with {principal: amount, rate: annualRate}` to follow edits. Call `loan()` for the default term and `loan({years: 20})` to override it for just one calculation. Only fully bound instances expose results directly as fields. Check both cases after an edit. See [Mortgage terms](https://github.com/vchernoy/active-md/blob/main/examples/mortgage-modules.md).
 
+## Names in charts (after 0.37.0)
+
+On versions after 0.37.0 a chart label can show a Calc string, so keep names in the data once: `::bar[{{row.name}}]{value=row.amount}` beside `::col[Name]{value=row.name}`, or `::slice[{{fund.name}}]{value=fund.amount}`. Never put a number format on a string. Other bracket labels take constant strings only. On 0.37.0 and older a string there is an error; type the name in the label.
+
 ## Units in generated tables (0.37.0+)
 
 These need a renderer and runtime of 0.37.0 or later; on older versions the attributes are errors, so keep the unit in the column header there. Put a unit around the numbers of a generated table column with `prefix` and `suffix` on `::col`, e.g. `::col[Amount]{value=row.amount format=int prefix="$"}` or `suffix=" %"`. Both are literal text of up to 16 characters, for numeric columns only. A negative number reads `-$1,234`. When a heading right above a generated table already names it, add `caption=hidden` to `:::table`: the bracket title is still required and stays the table's name for screen readers. See examples/household-budget.md.
+
+After 0.37.0, `good` and `bad` on `::col` color a cell by its row, as on `:value`: `::col[Net]{value=row.net bad="row.net < 0"}`. On 0.37.0 and older they are errors.
 
 ## Worked example
 

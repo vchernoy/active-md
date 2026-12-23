@@ -43,7 +43,7 @@ Try the [mortgage comparison](examples/mortgage-modules.md). See [module syntax]
 
 [Pick a ticker and a label color](examples/ticker-choice.md) uses string and record inputs with finite domains. Buttons update the choices through `apply`.
 
-[Which plan costs less?](examples/plan-labels.md) demonstrates [Calc strings](docs/CALC-STRINGS.md). Change the number of visits and switch between English and Russian plan names. String values can appear in `:value` and generated table columns.
+[Which plan costs less?](examples/plan-labels.md) demonstrates [Calc strings](docs/CALC-STRINGS.md). Change the number of visits and switch between English and Russian plan names. String values can appear in `:value`, generated table columns and chart labels, so one list of names can feed a table and the chart beside it: `::slice[US ({{name}})]{value=x}` or `::bar[{{row.name}}]{value=row.v}`.
 
 Try the [portfolio builder](examples/portfolio-builder.md), [asset allocation](examples/asset-allocation.md), [investment scenarios](examples/investment-scenarios.md), [matrix calculator](examples/matrix-calculator.md) and [array functions written in Calc](examples/calc-standard-library.md). See the [controls guide](docs/CONTROLS.md#structured-data-and-actions-0360) for guarded actions and sorted tables. Check the [migration notes](CHANGELOG.md#0360) before using the examples in an embedded reader.
 
@@ -210,7 +210,7 @@ rate = sum(for i in range(0, len(terms) - 1) do if terms[i] == term then rates[i
 
 A control, button, saved state or host write can't set `term` to a value outside `terms`, and a
 radio option outside it is an error at render. Terms the radio doesn't offer (6 and 24 here) get a
-warning. An assertion that fails is a positioned error; readers never run assertions. Calc also
+warning. An assertion that fails is a positioned error; readers never run assertions. `assert expr, "message"` (unreleased) adds your own text to that error. Calc also
 bounds the length of every array, folds `len(xs)` when it is known, and reports an index that is
 always outside its array. Since 0.36.0 a domain can also list strings (`input fund = "VOO" in ["VOO", "SPY"]`)
 or records (`input color = Black in [Black, Red]`), and a record domain constrains the whole value. A domain lists 1 to
@@ -385,6 +385,9 @@ it is. Renderer and runtime must be the same version, or the units are lost on t
 ```
 
 See [a month's budget in one table](examples/household-budget.md).
+
+Color the cells of a column with `good` and `bad`, conditions over `row` with the meaning they have on `:value`:
+`::col[Net]{value=row.net good="row.net >= 0" bad="row.net < 0"}`.
 
 A line chart draws one line per `::series` over the same kind of rows (0.24.0):
 

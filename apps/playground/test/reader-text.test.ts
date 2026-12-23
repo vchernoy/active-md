@@ -45,14 +45,14 @@ base = {rate: 5, name: "a"}
 });
 
 it('leaves out what a condition hides, and never says yes or no for an unchecked one', () => {
-  const body = ':::::when[a > 5]\nBig :value[a * 10]\n\n::::when[a > 1]\nInner :value[a * 100]\n::::\n:::::\n\n:::when[1 / (a - 2) > 0]\nx\n:::\n\n:::when[a > 1]\nSmall :value[a + 1]\n:::';
+  const body = ':::::when[a > 5]\nBig :value[a * 10]\n\n::::when[a > 1]\nInner :value[a * 100]\n::::\n\n::::when[a > 0]\nAlso\n::::\n:::::\n\n:::when[1 / (a - 2) > 0]\nx\n:::\n\n:::when[a > 1]\nSmall :value[a + 1]\n:::';
   const small = copied(calc('input a = 2\nsecret = a * 3', body))!;
   expect(small).toContain('Values\na + 1 = 3\n\n');
-  expect(small).toContain('a > 5: no\na > 1: not checked, it is inside a hidden part\n1 / (a - 2) > 0: ⚠ ');
-  expect(small).toMatch(/\na > 1: yes\n/);
+  // a > 1 is unchecked in the hidden part, but checked below it.
+  expect(small).toContain('a > 5: no\na > 1: yes\na > 0: not checked, it is inside a hidden part\n1 / (a - 2) > 0: ⚠ ');
   expect(small).not.toContain('secret');
   page!.destroy();
-  expect(copied(calc('input a = 2', body), { a: 6 })).toContain('Values\na * 10 = 60\na * 100 = 600\na + 1 = 7\n\nConditions\na > 5: yes\na > 1: yes\n1 / (a - 2) > 0: yes\n');
+  expect(copied(calc('input a = 2', body), { a: 6 })).toContain('Values\na * 10 = 60\na * 100 = 600\na + 1 = 7\n\nConditions\na > 5: yes\na > 1: yes\na > 0: yes\n1 / (a - 2) > 0: yes\n');
 });
 
 it('caps long tables and charts, and keeps cells in their columns', () => {
@@ -88,7 +88,31 @@ it('leaves quizzes out and says so', () => {
   const text = copied(calc('input price = 80\npay = price / 2', ':value[pay]\n\n## Quiz\n\n:::question{type=number}\nWhat is half of :value[price + 1]?\n\n:answer[pay]\n:::\n\n::quiz-submit[Check]'))!;
   expect(text).toContain('pay = 40');
   expect(text).not.toContain('price + 1');
-  expect(text).toContain('quiz. Its questions and answers are not included.');
+  expect(text).toContain('quiz. Its questions, its answers and any input without');
+});
+
+it('does not give a quiz answer away through its inputs', () => {
+  const text = copied(calc('input work = 1\ninput key = 42\ninput seen = 3', ':edit[Seen]{input=seen}\n\n:::question{type=number}\n:slider[Guess]{input=work min=0 max=50}\n\n:answer[key]\n:::\n\n::quiz-submit[Check]'), { work: 41 })!;
+  expect(text).toContain('Inputs\nseen = 3   (Seen)\n\nThe document');
+  expect(text).not.toMatch(/work|key|4[12]/);
+});
+
+it('takes the label and units from any control of an input', () => {
+  const text = copied(calc('input years = 30 in 5..40\ninput p = 9 in 0..99', ':slider{input=years} :edit[Term, years]{input=years} :slider[Price]{input=p} :edit[Price]{input=p prefix="$" suffix="a month"}'));
+  expect(text).toContain('years = 30   (Term, years)\np = 9   (Price, $ a month)\n');
+});
+
+it('keeps odd text intact: backslashes in cells, a value equal to its name, generated headings, a failed pie, deep nesting', () => {
+  const deep = Array.from({ length: 9 }, (_, i) => `${':'.repeat(12 - i)}when[a > ${i - 9}]`).join('\n') + '\nx\n' + Array.from({ length: 9 }, (_, i) => ':'.repeat(4 + i)).join('\n');
+  const text = copied(calc('input a = 0\nbest = "best"\nrows = [{t: "C:\\\\|D", n: 7}]', [
+    'Text[^1] :value[best]', ':::table[Paths]{rows=rows limit=5}\n::col[T]{value=row.t}\n::col[N]{value=row.n}\n:::',
+    ':::pie[Split]\n::slice[X]{value=1/a}\n::slice[Y]{value=1234567}\n:::', deep, '[^1]: Note',
+  ].join('\n\n')))!;
+  expect(text).toMatch(/^ActiveMD document\n/);
+  expect(text).toContain('best = best\n');
+  expect(text).toContain('| C:\\\\\\|D | 7 |');
+  expect(text).not.toContain('1,234,567');
+  expect(text).toContain('a > -2: yes\na > -1: not checked, it is nested too deeply\n');
 });
 
 it('has nothing to copy for a document without inputs or live values', () => {

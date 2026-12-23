@@ -45,20 +45,21 @@ export function readerText(doc: HTMLElement, page: Page, options: { locale?: str
     return oneLine(out);
   };
 
-  const controls = all(doc, ':is(input, select, fieldset)[data-active-input]').filter(el => !el.closest(QUIZ));
-  /** An input can have several controls; one the reader sees names it best. */
-  const controlOf = (name: string) => {
-    const own = controls.filter(el => el.dataset.activeInput === name);
-    return own.find(shown) ?? own[0];
-  };
-  const inputs = [...page.session.allInputValues()]
-    .filter(([name]) => !options.hidden?.has(name))
-    .map(([name, value]) => inputLine(name, value, defaultOf(page.program, name), controlOf(name)));
+  const hasQuiz = doc.querySelector('[data-active-question]') !== null;
+  const controls = all(doc, ':is(input, select, fieldset)[data-active-input]').filter(el => !el.closest(QUIZ)) as Control[];
+  const inputs = [...page.session.allInputValues()].flatMap(([name, value]) => {
+    // An input can have several controls; the ones the reader sees name it best.
+    const own = controls.filter(el => el.dataset.activeInput === name).sort((a, b) => Number(shown(b)) - Number(shown(a)));
+    // An input set only inside a quiz, or read by it without a control, can give an answer away.
+    if (options.hidden?.has(name) || (hasQuiz && !own.length)) return [];
+    return [inputLine(name, value, defaultOf(page.program, name), own)];
+  });
 
   const values = new Set<string>();
   const addValue = (expression: string, text: string, label = '') => {
     const name = oneLine(expression);
-    if (name && text && name !== text) values.add(`${name} = ${text}${label && `   (${label})`}`);
+    // A number written in a formula, such as {{12}}, isn't a result.
+    if (name && text && !Number.isFinite(Number(name))) values.add(`${name} = ${text}${label && `   (${label})`}`);
   };
   // A slider's own readout repeats its input, and a value in a chart's label is copied with the chart.
   for (const el of visible('output[data-active-value], [data-active-tex], [data-active-meter], [data-active-chart="grid"]')) {
@@ -75,12 +76,16 @@ export function readerText(doc: HTMLElement, page: Page, options: { locale?: str
     } else if (activeValue !== undefined && !el.closest('.active-input')) addValue(activeValue, plain(el));
   }
 
-  const conditions = new Set(all(doc, '[data-active-when]').filter(el => !el.closest(QUIZ)).map(el => {
-    const problem = visible('[data-active-when-error]').find(error => error.dataset.activeWhenError === el.dataset.activeWhenId);
-    // A condition in a hidden part isn't checked, so neither yes nor no would be true of it.
-    const state = problem ? plain(problem) : el.parentElement?.closest('[hidden]') ? 'not checked, it is inside a hidden part' : el.hidden ? 'no' : 'yes';
-    return `${oneLine(el.dataset.activeWhen ?? '')}: ${state}`;
-  }));
+  // The same condition can stand in several places; a place where it was checked says more than one where it wasn't.
+  const unchecked = 'not checked, it is inside a hidden part';
+  const conditions = new Map<string, string>();
+  const errors = new Map(visible('[data-active-when-error]').map(el => [el.dataset.activeWhenError, plain(el)]));
+  for (const el of all(doc, '[data-active-when]').filter(el => !el.closest(QUIZ))) {
+    const condition = oneLine(el.dataset.activeWhen ?? '');
+    const state = errors.get(el.dataset.activeWhenId)
+      ?? (el.dataset.activeWhenDisabled === 'true' ? 'not checked, it is nested too deeply' : el.parentElement?.closest('[hidden]') ? unchecked : el.hidden ? 'no' : 'yes');
+    if (!conditions.has(condition) || conditions.get(condition) === unchecked) conditions.set(condition, state);
+  }
 
   const blocks = visible('[data-active-chart]').flatMap(el => {
     const title = plain(el.querySelector('caption, figcaption'));
@@ -91,7 +96,7 @@ export function readerText(doc: HTMLElement, page: Page, options: { locale?: str
     let rows: string[];
     if (kind === 'table' || kind === 'line') {
       if (kind === 'table') head = `Table: ${title}`;
-      const cells = (row: Element) => `| ${[...row.children].filter(shown).map(cell => plain(cell).replace(/\|/g, '\\|')).join(' | ')} |`;
+      const cells = (row: Element) => `| ${[...row.children].filter(shown).map(cell => plain(cell).replace(/[\\|]/g, '\\$&')).join(' | ')} |`;
       const columns = items('thead th').length;
       intro = [...items('thead tr').map(cells), `|${'---|'.repeat(columns)}`];
       rows = items('tbody tr').map(cells);
@@ -99,8 +104,9 @@ export function readerText(doc: HTMLElement, page: Page, options: { locale?: str
       rows = items(kind === 'bars' ? '.active-bars-list > li' : '.active-chart-legend > li').map(li => {
         // A stacked bar's text already names its segments and total.
         if (li.querySelector('.active-bar-parts')) return plain(li);
-        const slice = li.dataset.activeSlice;
-        const text = plain(li.querySelector('.active-chart-share')) || (slice === undefined ? '' : valueText(evaluate(slice), locale));
+        // labels=none shows a pie's proportions only as a picture, so the text gives the numbers it is drawn from.
+        const drawn = el.dataset.activePieLabels === 'none' && !el.querySelector('.active-error') ? li.dataset.activeSlice : undefined;
+        const text = plain(li.querySelector('.active-chart-share')) || (drawn === undefined ? '' : valueText(evaluate(drawn), locale));
         return [plain(li.querySelector('.active-chart-label')), text].filter(Boolean).join(': ');
       });
     } else if (kind === 'flow') {
@@ -115,12 +121,13 @@ export function readerText(doc: HTMLElement, page: Page, options: { locale?: str
   const sections = [
     ...(inputs.length ? [['Inputs', ...inputs].join('\n')] : []),
     ...(values.size ? [['Values', ...values].join('\n')] : []),
-    ...(conditions.size ? [['Conditions', ...conditions].join('\n')] : []),
+    ...(conditions.size ? [['Conditions', ...[...conditions].map(([condition, state]) => `${condition}: ${state}`)].join('\n')] : []),
     ...blocks,
   ];
   if (!sections.length) return undefined;
-  const title = plain(visible('h1')[0] ?? visible('h2, h3, h4, h5, h6')[0]) || 'ActiveMD document';
-  const quiz = doc.querySelector('[data-active-question]') ? ['The document also has a quiz. Its questions and answers are not included.'] : [];
+  const headings = visible('h1, h2, h3, h4, h5, h6').filter(el => !el.closest('[data-footnotes]'));
+  const title = plain(headings.find(el => el.tagName === 'H1') ?? headings[0]) || 'ActiveMD document';
+  const quiz = hasQuiz ? ['The document also has a quiz. Its questions, its answers and any input without a control outside it are not included.'] : [];
   return `${[title, ...sections, ...quiz].join('\n\n')}\n`;
 }
 
@@ -144,27 +151,36 @@ function literal(value: InputValue): string {
   return `{${Object.entries(value).map(([key, item]) => `${key}: ${literal(item as InputValue)}`).join(', ')}}`;
 }
 
-function inputLine(name: string, value: InputValue, authored: InputValue | undefined, control: HTMLElement | undefined): string {
+function inputLine(name: string, value: InputValue, authored: InputValue | undefined, controls: readonly Control[]): string {
   const now = literal(value);
   const before = authored === undefined ? now : literal(authored);
-  const notes = [control ? labelOf(control as Control, name, now) : '', now === before ? '' : `default ${before}`].filter(Boolean);
+  const notes = [labelOf(controls, name, now), now === before ? '' : `default ${before}`].filter(Boolean);
   return `${name} = ${now}${notes.length ? `   (${notes.join('; ')})` : ''}`;
 }
 
-/** A control's label with its units, and the label of the choice the reader made: "Plan: Premium". */
-function labelOf(control: Control, name: string, now: string): string {
-  const wrapper = control.closest('label');
-  const text = (el: Element | null | undefined) => oneLine(el?.textContent ?? '');
-  const toggle = wrapper?.classList.contains('active-toggle');
-  let label = text(control.querySelector(':scope > legend')) || text(wrapper?.querySelector('.active-input-label'))
-    || oneLine(control.getAttribute('aria-label') ?? '') || (toggle ? text(wrapper) : '');
-  if (label === name) label = '';
-  const units = [...(wrapper?.querySelectorAll('.active-edit-prefix, .active-edit-suffix') ?? [])].map(text).filter(Boolean).join(' ');
-  if (units) label = [label, units].filter(Boolean).join(', ');
-  let choice: string | undefined;
-  if (toggle) choice = (control as HTMLInputElement).checked ? 'on' : 'off';
-  else if (control.tagName === 'SELECT') choice = [...(control as HTMLSelectElement).selectedOptions].map(text).join(', ');
-  else if (control.tagName === 'FIELDSET') choice = [...control.querySelectorAll<HTMLInputElement>('label > input')].filter(option => option.checked).map(option => text(option.parentElement)).join(', ');
+const textOf = (el: Element | null | undefined) => oneLine(el?.textContent ?? '');
+const isToggle = (control: Control) => control.closest('label')?.classList.contains('active-toggle') ?? false;
+
+/** An input's label with its units, and the label of the choice the reader made: "Plan: Premium". */
+function labelOf(controls: readonly Control[], name: string, now: string): string {
+  const first = (read: (control: Control) => string) => {
+    for (const control of controls) { const text = read(control); if (text) return text; }
+    return '';
+  };
+  const title = first(control => {
+    const wrapper = control.closest('label');
+    const label = textOf(control.querySelector(':scope > legend')) || textOf(wrapper?.querySelector('.active-input-label'))
+      || oneLine(control.getAttribute('aria-label') ?? '') || (isToggle(control) ? textOf(wrapper) : '');
+    return label === name ? '' : label;
+  });
+  const units = first(control => [...(control.closest('label')?.querySelectorAll('.active-edit-prefix, .active-edit-suffix') ?? [])].map(textOf).filter(Boolean).join(' '));
+  const label = [title, units].filter(Boolean).join(', ');
+  const choice = first(control => {
+    if (isToggle(control)) return (control as HTMLInputElement).checked ? 'on' : 'off';
+    if (control.tagName === 'SELECT') return [...(control as HTMLSelectElement).selectedOptions].map(textOf).join(', ');
+    if (control.tagName === 'FIELDSET') return [...control.querySelectorAll<HTMLInputElement>('label > input')].filter(option => option.checked).map(option => textOf(option.parentElement)).join(', ');
+    return '';
+  });
   if (!choice || choice === now) return label;
   return label ? `${label}: ${choice}` : choice;
 }

@@ -31,6 +31,19 @@ it('updates segments, totals and the text alternative live', () => {
   expect(rects()[0]).toEqual(['active-chart-c1:0+0.5517', 'active-chart-c2:0.5517+0.1552', 'active-chart-c6:0.7069+0.0414']);
 });
 
+it('draws nothing in a generated bar whose segments are all hidden, as on the server (#665)', () => {
+  const page = (n: number) => `\`\`\`calc\ninput a = ${n} in 0..3\nrows = [{ i: 1, v: 2 }, { i: 2, v: 3 }]\n\`\`\`\n\n:edit{input=a}\n\n:::bars[B]{rows=rows limit=2}\n::bar[{{row.i}}]\n::segment[P]{value="row.v + a" show="row.i > a"}\n:::`;
+  const tracks = (host: HTMLElement) => [...host.querySelectorAll('.active-bar-track')].map(track => track.innerHTML);
+  const { host, set } = setup(page(0));
+  expect(tracks(host).map(html => html.includes('<svg'))).toEqual([true, true]);
+  set('a', '1');
+  expect(tracks(host)[0]).toBe('');
+  expect(tracks(host).map(html => html.includes('<svg'))).toEqual(tracks(setup(page(1)).host).map(html => html.includes('<svg')));
+  const fresh = document.createElement('div');
+  fresh.innerHTML = renderActive(page(1), { locale: 'en-US' }).html;
+  expect(tracks(fresh)[0]).toBe('');
+});
+
 it('toggles a segment with show=: drawing, legend and text', () => {
   const { host, set, texts, rects } = setup(calc + STACKED);
   const key = () => [...host.querySelectorAll<HTMLElement>('.active-bars-key li')].map(li => li.hidden);

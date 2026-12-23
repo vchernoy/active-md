@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSession, parse } from '../src/index.js';
+import { checkLengths } from '../src/lengths.js';
 
 /** The part of the length analysis (CALC-NESTED "Lengths") that rows= needs: CompiledRows.rowsLength(). */
 
@@ -200,9 +201,65 @@ describe('index checks', () => {
     expect(messages(`${doc}y = for k in range(0, 4) if k < len(xs) then xs[k]`)).toEqual([]);
     expect(messages(`${doc}y = if i < len(xs) then xs[i] else 0`)).toEqual([]);
     expect(messages(`${doc}fn at(a, k) if k < len(a) then a[k] else 0\ny = at(xs, i)`)).toEqual([]);
-    // Ruled out entirely: the guarded index is always outside.
-    expect(messages(`${doc}y = if len(xs) < 2 then xs[3] else 0`)).toEqual([['error', 'xs[3] is always outside xs: the index is 3, and xs has 1 element (indexes 0 to 0)']]);
+    // Ruled out entirely: the guarded index is always outside. The page still works for the other inputs, so it's a warning.
+    expect(messages(`${doc}y = if len(xs) < 2 then xs[3] else 0`)).toEqual([['warning', 'xs[3] is always outside xs: the index is 3, and xs has 1 element (indexes 0 to 0)']]);
   });
+
+  it('never gives an error for an index that may never run (#663)', () => {
+    const doc = 'input flag = 0 in 0..1\ninput n = 2 in 0..5\ndata = range(2, 1)\nxs = [1, 2]\n';
+    // `flag and 0` is 0, so the branch never runs and nothing is said.
+    expect(messages(`${doc}d = if flag == 1 and len(data) > 0 then data[0] else 0`)).toEqual([]);
+    expect(messages(`${doc}d = if len(data) == 0 or flag == 1 then 0 else data[0]`)).toEqual([]);
+    expect(messages(`${doc}d = if flag == 1 or len(data) == 0 then 0 else data[0]`)).toEqual([]);
+    // Not decided: a warning, for a condition, `??` or a loop that may have no elements.
+    for (const d of ['if n >= 1 and n <= len(data) then data[n] else 0', 'if flag then xs[5] else 0', 'flag and xs[5] > 0', 'n ?? xs[5]', 'sum(for i in range(1, n) do xs[5])', 'fold s = 0 for i in range(1, n) do s + xs[5]'])
+      expect(messages(`${doc}d = ${d}`).map(([severity, message]) => [severity, message!.includes('is always outside')]), d).toEqual([['warning', true]]);
+    // The left side is always there, or the filter never holds.
+    expect(messages(`${doc}d = min(n, 0) ?? xs[9]`).map(([severity]) => severity)).toEqual(['warning']);
+    expect(messages(`${doc}input one = 1 in 1..1\nd = sum(for y in xs if one > 1 then xs[one + 3])`)).toEqual([]);
+    // Reached for every input: still an error.
+    for (const d of ['xs[5]', 'sum(for i in [1, 2] do xs[5])', 'if 1 then xs[5] else 0', '{ i = 5; xs[i] }'])
+      expect(messages(`${doc}d = ${d}`).map(([severity]) => severity), d).toEqual(['error']);
+  });
+
+  it('gives an error for a problem in a function once a call always reaches it (#663)', () => {
+    const doc = 'input flag = 0 in 0..1\ndata = range(2, 1)\nxs = [1, 2]\nfn first(z) data[0] + z\n';
+    const severities = (text: string) => messages(doc + text).map(([severity]) => severity);
+    expect(severities('d = if len(data) > 0 then first(1) else 0')).toEqual(['warning']);
+    expect(severities('d = if flag then first(1) else 0')).toEqual(['warning']);
+    expect(severities('d = first(1)')).toEqual(['error']);
+    expect(severities('d = (if flag then first(1) else 0) + first(2)')).toEqual(['error']);
+    expect(messages('input flag = 0 in 0..1\nxs = [1, 2]\nfn g(i) xs[i]\nfn h(z, j) (if z then g(j) else 0) + g(j)\nd = h(flag, 5)').map(([severity]) => severity)).toEqual(['error']);
+    expect(severities('d = (1 and xs[5]) + first(1)')).toEqual(['error', 'error']);
+  });
+
+  it('names what the author wrote in a module, and keeps parentheses (#664)', () => {
+    expect(messages('module lib {\n  base = [1, 2]\n  r = base[5]\n  export { r }\n}'))
+      .toEqual([['error', 'base[5] is always outside base: the index is 5, and base has 2 elements (indexes 0 to 1)']]);
+    expect(messages('module lib {\n  input k = 3\n  fn mk(a) range(1, a)\n  r = mk(k)[9]\n  export { r }\n}\nv = lib({ k: 2 }).r').map(([, message]) => message).join('\n')).not.toMatch(/[@$]|::/);
+    expect(messages('input n = 1 in 1..2\nxs = [1, 2]\nv = xs[2 * (n + 4) - (n - 1)]').map(([, message]) => message)).toEqual([expect.stringContaining('xs[2 * (n + 4) - (n - 1)] is always outside xs')]);
+  });
+
+  it('counts everything it copies or reads against its budget (#662)', () => {
+    const fns = Array.from({ length: 5 }, (_, i) => `fn f${i + 1}(z) ${Array(8).fill(`f${i}(z)`).join(' + ')}`);
+    const doc = (before: string[], body: string) => program([...before, 'input b0 = 1 in 0..9', 'q0 = [1, 2, 3]', 'q1 = q0[b0]', `fn f0(z) ${body}`, ...fns, 'out = f5(b0)'].join('\n'));
+    const list = (n: number, item: (i: number) => string, separator = ', ') => Array.from({ length: n }, (_, i) => item(i)).join(separator);
+    const sums = [...Array.from({ length: 1000 }, (_, i) => `input a${i} = 1 in 0..9`), ...Array.from({ length: 50 }, (_, c) => `s${c} = ${c ? `s${c - 1} + ` : ''}${list(20, j => `a${c * 20 + j}`, ' + ')}`)];
+    const docs = {
+      'large dependency sets': doc(sums, 's49 + s49 + z'),
+      'many block locals': doc([], `{ ${list(100, i => `l${i} = z + ${i}`, '; ')}; if z > 100 then max(${list(100, i => `l${i}`)}) else z }`),
+      'a long condition': doc(['input m = 1 in 0..5'], `(if z > 100 then max(${list(3000, () => 'm*2')}) else z) and 1`),
+      'many arguments': doc([], `max(z, ${list(9000, () => '1')})`),
+      'many parameters': doc([`fn g(${list(900, i => `p${i}`)}) p0`], `g(${list(900, () => 'z')})`),
+      'records with many fields': doc([`r = { ${list(60, i => `f${i}: ${i}`)} }`, `rr = [${list(100, () => 'r')}]`], 'rr[z].f1'),
+    };
+    for (const [name, p] of Object.entries(docs)) {
+      const start = performance.now();
+      checkLengths(p);
+      // Each took 2 to 12 seconds when only the visits counted; the bound leaves room for a slow machine.
+      expect(performance.now() - start, name).toBeLessThan(1500);
+    }
+  }, 30_000);
 
   it('gives array inputs no warnings: their members are the options of a checkbox group', () => {
     expect(messages('input picks = [1] in 1..9\nv = picks[0]\nw = picks[300]')).toEqual([]);
@@ -364,7 +421,7 @@ describe('mean, min and max of an array that can be empty (#547)', () => {
     expect(found('fn mk(j) range(1, j)\nm = mean(mk(2 * (n - 1)))').map(([, message]) => message)).toEqual([expect.stringContaining('(name it and test its len first)')]);
     const module = (r: string) => messages(`module lib {\n  base = range(3, 1)\n  fn rev(a) for x in a do -x\n  r = ${r}\n  export { r }\n}`);
     expect(module('min(base)')).toEqual(warned('base is always empty; min needs at least one element'));
-    expect(module('min(rev(base))')).toEqual(warned('the array is always empty; min needs at least one element'));
+    expect(module('min(rev(base))')).toEqual(warned('rev(base) is always empty; min needs at least one element'));
   });
 
   it('says nothing when the array has an element for every input', () => {

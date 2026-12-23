@@ -19,6 +19,8 @@ All three packages share one version.
   - A string after an expression reads `unexpected string after the expression`.
   - `:::else`, `:::elif`, `:::elseif` and `:::otherwise` now give a warning. There is no such container, so its text still shows on the page. Right after a `:::when`, the warning suggests the negated condition, such as `:::when[not (a > 3)]`; for `:::elif[c]` it adds `and (c)`.
 
+- Index checks: an index that is always outside its array is now a warning instead of an error where it may never run: under a condition, or in a loop that may have no elements (#663). `if flag == 1 and len(data) > 0 then data[0] else 0` with an empty `data` says nothing, since `and` with a side that is always 0 is 0. In a module, the messages show the names you wrote, and an index keeps its parentheses (#664). The check is now bounded for documents with many inputs: one that took 3.6 seconds takes about 0.1 (#662).
+- Fixed: a generated stacked bar whose segments are all hidden no longer gets an empty drawing in the browser (#665).
 - Fixed: `if (x in [1, 2]) then 10 else 20` is read as `if … then … else`. Before, the comma inside the brackets made it the call form `if(c, a, b)`, and it was an error.
 - Clearer messages for common mistakes (#613):
   - An unknown name or function suggests a close one: `unknown name "totl"; did you mean "total"?`. This covers formulas, `:value`, conditions, math, `apply` targets and the `input=` of an edit or slider. Names of one or two letters get a suggestion only for their other case, and names inside a module body get none.

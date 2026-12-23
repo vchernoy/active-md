@@ -14,6 +14,25 @@ export type ArrayRead = { readonly kind: 'array'; readonly items: HostArray };
  */
 export type Lookup = (name: string) => NameResult | ArrayRead | undefined;
 
+/** The steps of one page's work (#661), shared by the budgets made during it. */
+type PageSteps = { used: number; readonly max: number };
+let page: PageSteps | undefined;
+
+/**
+ * Runs `run`, one render or one update of a page, with a step limit for all the calc work in it together (#661).
+ * Each expression keeps its own `maxSteps`; once the page has taken `maxPageSteps`, every further expression is an
+ * error. `run` must be synchronous. Called during another page's work, it is part of that work.
+ */
+export function withinPage<T>(limits: Limits | undefined, run: () => T): T {
+  if (page) return run();
+  const { maxSteps, maxPageSteps } = limits ?? DEFAULT_LIMITS;
+  page = { used: 0, max: maxPageSteps ?? 10 * Math.max(maxSteps, DEFAULT_LIMITS.maxSteps) };
+  try { return run(); } finally { page = undefined; }
+}
+
+/** Whether the steps of the page's work under way are used up, for a host about to start more of it. */
+export function pageStepsSpent(): boolean { return !!page && page.used >= page.max; }
+
 /** A step budget shared by one evaluation pass. */
 export class Budget {
   private used = 0;
@@ -33,7 +52,14 @@ export class Budget {
   documentArray(name: string, value: Value): Value { this.documentArrays.set(name, value); return value; }
   /** Record-valued folds in document scope (#482), computed once per pass: a document record's fields each read the same fold. */
   readonly sharedLoops = new WeakMap<object, Value>();
-  constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5) {}
+  private readonly page = page;
+  /**
+   * `whole` is for a pass over a document's definitions. It counts for the page but the page's limit doesn't stop it:
+   * it is one budget for all of them, and its results are kept, so a later update must not find them failed.
+   */
+  constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5, private readonly whole = false) {}
+  /** A budget of `max` steps for a trial within this one. Its steps count for the page; `spend` them here if it is used. */
+  trial(max: number): Budget { return new Budget(max, this.room(), this.whole); }
   enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw this.tooDeep(); } }
   leave(): void { if (this.depth > 0) this.depth--; }
   /** The current nesting, for `overflowed`. */
@@ -44,10 +70,26 @@ export class Budget {
    */
   overflowed(depth: number): EvalError { this.depth = depth; return this.tooDeep(); }
   private tooDeep(): EvalError { return new EvalError({ kind: 'error', message: `the calculation is nested too deeply (limit ${this.maxNesting})` }); }
-  remaining(): number { return this.max - this.used; }
+  remaining(): number {
+    const own = this.max - this.used;
+    return this.page && !this.whole ? Math.min(own, this.page.max - this.page.used) : own;
+  }
+  /** Whether the page's steps are used up, so an error may be the page's rather than the expression's own. */
+  pageSpent(): boolean { return !!this.page && this.page.used > this.page.max; }
   /** Nesting levels still available. */
   room(): number { return this.maxNesting - this.depth; }
-  step(count = 1): void { if ((this.used += count) > this.max) throw new EvalError({ kind: 'error', message: `the calculation took too many steps (limit ${this.max})` }); }
+  step(count = 1): void {
+    const { page } = this;
+    if (page) {
+      // Work this budget refuses isn't done, so it can't use up the page.
+      const refused = this.used + count > this.max;
+      page.used += refused ? 1 : count;
+      if (page.used > page.max && !refused && !this.whole) throw new EvalError({ kind: 'error', message: `the page took too many steps (limit ${page.max})` });
+    }
+    this.spend(count);
+  }
+  /** Take steps from this budget alone: a trial's, which the page has counted. */
+  spend(count: number): void { if ((this.used += count) > this.max) throw new EvalError({ kind: 'error', message: `the calculation took too many steps (limit ${this.max})` }); }
 }
 
 /**
@@ -884,7 +926,7 @@ export function evaluate(program: Program, values: ReadonlyMap<string, InputValu
   program = evaluationProgram(program, limits);
   const results = new Map<string, ScalarResult>();
   for (const [name, d] of program.broken) results.set(name, { kind: 'error', message: d.message, span: d.span });
-  const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+  const budget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
   const accepted = canonicalStructuredInputs(program, values);
   const arrays = new Map<string, InputArray>();
   for (const input of program.arrayInputs ?? []) arrays.set(input.name, (accepted.get(input.name) ?? input.default) as InputArray);

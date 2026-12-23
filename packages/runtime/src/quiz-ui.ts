@@ -1,4 +1,4 @@
-import { structuredInputsRead, createSession, DEFAULT_LIMITS, shuffleChoiceIds, type Limits, type Program, type Session } from '@vchernoy/calc';
+import { withinPage, pageStepsSpent, structuredInputsRead, createSession, DEFAULT_LIMITS, shuffleChoiceIds, type Limits, type Program, type Session } from '@vchernoy/calc';
 import type { QuizGroup } from '@vchernoy/remark-active';
 import { checkQuizGroup, type QuizGroupCheck } from './quiz-check.js';
 import { compileQuizManifest } from './quiz-compile.js';
@@ -218,6 +218,8 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
   for (const planned of plan.groups) {
     const { group, submit, button, status, questions, bounds } = planned;
     const seed = group.seed;
+    // A group evaluates the whole program again (#661).
+    if (pageStepsSpent()) { status.textContent = INERT; continue; }
     const groupSession = createSession(host.program, host.limits);
     const compiled = compileQuizManifest(plan.manifest, groupSession, group.id);
     if (compiled.kind !== 'compiled') { status.textContent = INERT; continue; }
@@ -430,7 +432,7 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
         if (notify) given.problem?.focus();
         return false;
       }
-      const result = checkQuizGroup(compiled, group.id, given.responses);
+      const result = withinPage(host.limits, () => checkQuizGroup(compiled, group.id, given.responses));
       if (result.kind === 'hidden') { status.textContent = 'This quiz is not shown.'; return false; }
       if (result.kind === 'invalid') { status.textContent = 'This quiz could not be checked.'; return false; }
       clearFeedback();

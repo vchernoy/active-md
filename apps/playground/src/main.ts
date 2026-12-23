@@ -1,4 +1,4 @@
-import type { InputValue } from '@vchernoy/calc';
+import { withinPage, type InputValue } from '@vchernoy/calc';
 import { readSnapshot, snapshot } from './snapshot';
 import { ACTIVE_STYLES, activeStyle, mount, type ActiveStyle, type Mounted } from '@vchernoy/active-runtime';
 import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
@@ -361,7 +361,9 @@ $('share-ai-close').addEventListener('click', () => shareAIFallback.close());
 $('share-ai').addEventListener('click', () => {
   if (!live) return;
   const { quiz } = renderActive(source.value, { locale, output, quizManifest: true });
-  const text = readerText(doc, live, { locale, hidden: seedNames(quiz) });
+  const page = live;
+  // It evaluates the formulas again, within one step limit (#661).
+  const text = withinPage(undefined, () => readerText(doc, page, { locale, hidden: seedNames(quiz) }));
   if (text === undefined) say('This document has no inputs or live values to copy.');
   else void copyOrShow(text, shareAIFallback, () => say('Copied. Paste it into your AI chat.'));
 });

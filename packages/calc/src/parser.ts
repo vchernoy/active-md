@@ -1863,7 +1863,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const names = new Map<string, NameInfo>();
   const broken = new Map<string, Diagnostic>();
   const definitions: Definition[] = [];
-  const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+  const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
   const locals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
   const records = new Map<string, Shape>();

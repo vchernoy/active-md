@@ -5,7 +5,7 @@ import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBo
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import { EMPTY_QUIZ_STATE, type QuizState } from './quiz-state.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
-import { canonicalStructuredInput, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type ScalarResult, type Session } from '@vchernoy/calc';
+import { withinPage, canonicalStructuredInput, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type ScalarResult, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, MISSING_TEXT, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTextHidden, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
@@ -200,6 +200,11 @@ function blockLines(doc: HTMLElement): unknown[] {
  * contains it. Controls update the session; only views and formulas whose inputs changed are redrawn.
  */
 export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
+  // The first pass over the page shares a step limit (#661), and so does each update after it.
+  return withinPage(options.limits, () => mountPage(root, options));
+}
+
+function mountPage(root: HTMLElement, options: MountOptions): Mounted {
   const doc = root.matches('.active-doc') ? root : root.querySelector<HTMLElement>('.active-doc');
   if (!doc) throw new Error('active-md: no .active-doc element to mount');
   const blocks = readBlocks(doc);
@@ -388,10 +393,10 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
   const documentScope = buildScope([doc], session, ctx, outsideQuizzes, controlViews);
   /** Quiz group scopes: their own sessions drive them, but document conditions can hide or show them. */
   const groupScopes: Scope[] = [];
-  const refresh = (changed: ReadonlySet<string>, initial = false): void => {
+  const refresh = (changed: ReadonlySet<string>, initial = false): void => withinPage(options.limits, () => {
     documentScope.refresh(changed, initial);
     for (const scope of groupScopes) scope.refresh(NOTHING);
-  };
+  });
 
   /** Every control of each input: a number box and a slider may edit the same input and stay in sync. */
   let editing: Control | undefined;
@@ -672,7 +677,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
       const scope = buildScope(roots, groupSession, ctx, () => true);
       groupScopes.push(scope);
       scope.refresh(NOTHING, true);
-      cleanups.push(groupSession.subscribe(changed => scope.refresh(changed)));
+      cleanups.push(groupSession.subscribe(changed => withinPage(options.limits, () => scope.refresh(changed))));
       return scope.deps;
     },
   }, options.quizState) : undefined;

@@ -268,10 +268,10 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       const name = computedArrays[i]!;
       const before = arrayCache.get(name);
       if (!before) { changed.add(name); continue; }
-      budget ??= new Budget(limits.maxSteps, limits.maxDepth * 5);
+      budget ??= new Budget(limits.maxSteps, limits.maxDepth * 5, true);
       const after = budget.remaining() > 0 ? evaluateArrayName(name, program.arrays!.get(name)!, budget) : undefined;
       // Out of steps: the result may be the shared budget's error rather than the array's own.
-      if (!after || (after.kind === 'error' && budget.remaining() <= 0)) { arrayCache.delete(name); changed.add(name); continue; }
+      if (!after || (after.kind === 'error' && (budget.remaining() <= 0 || budget.pageSpent()))) { arrayCache.delete(name); changed.add(name); continue; }
       // An unchanged result keeps the object hosts already hold.
       if (!sameArrayResult(before, after)) { arrayCache.set(name, after); changed.add(name); }
     }
@@ -281,7 +281,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   let pass = 0;
   const recompute = (dirty: ReadonlySet<string>): void => {
     const changed = new Set<string>();
-    const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+    const budget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
     pass++;
     const heap: number[] = [];
     const queue = (i: number): void => {
@@ -364,9 +364,13 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       // reads changes (#413), so a host that re-reads after a notification gets the same value
       // without a second evaluation. Array inputs are read fresh: they are reported directly.
       if (arrays.has(name)) return evaluateArrayName(name, expr);
-      let cached = arrayCache.get(name);
-      if (!cached) arrayCache.set(name, cached = evaluateArrayName(name, expr));
-      return cached;
+      const cached = arrayCache.get(name);
+      if (cached) return cached;
+      const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+      const result = evaluateArrayName(name, expr, budget);
+      // An error of the page's limit (#661) is not the array's own: the next page's work evaluates it again.
+      if (!budget.pageSpent()) arrayCache.set(name, result);
+      return result;
     }
     // An array name with an error reads as that error.
     const broken = program.names.get(name)?.kind === 'array' ? program.broken.get(name) : undefined;

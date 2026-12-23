@@ -915,9 +915,19 @@ Status: proposal. The original v1–v3 lists, without the entries that the table
 |---|---|
 | Calc source size (`maxSourceLength`) | 64 KB (65,536 characters) |
 | Definitions (`maxDefinitions`) | 2,000 |
-| Steps per full evaluation (`maxSteps`) | 1,000,000 |
+| Steps per full evaluation (`maxSteps`): one pass over the definitions, or one expression on the page | 1,000,000 |
+| Steps of the whole page (`maxPageSteps`, optional), in one render or one update (#661) | 10 × `maxSteps`, and at least 10,000,000 |
 | Expression nesting depth (`maxDepth`) | 200 |
 | Evaluation nesting (block locals, calls), derived from `maxDepth` | 5 × `maxDepth` (1000 by default; `Budget` in `evaluate.ts`) |
+
+**The whole page (#661).** `maxPageSteps` adds up every expression, generated row and array read in one render, in
+`mount`'s first pass, or in one update after an input changes. Past it, each further expression shows
+`the page took too many steps (limit 10000000)` in its place, in document order when rendering; what came before keeps
+its value. The definitions count too, but keep their own `maxSteps`, so a name never fails because of the page. An
+update evaluates only what the change reaches, so on a page past the limit it may show values that a render replaces
+with the error, and `mount`'s first pass can stop at a slightly different value than the render. The largest example here takes about 28,000 steps. Quiz groups that `mount` would set up past the limit
+say `This quiz cannot be checked here.` A host that evaluates many expressions through a session wraps them in
+`withinPage(limits, run)`, with a synchronous `run`; without it only `maxSteps` applies to each.
 
 **Fixed in ActiveMD:** constants in `@vchernoy/remark-active`; hosts cannot change them.
 
@@ -1055,6 +1065,9 @@ evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string
 // DisplayResult: Result | { kind: 'string', value: string } (0.36.0)
 // ScalarResult: DisplayResult | { kind: 'none' }, a missing number (#547, unreleased)
 evaluateDisplay(expr, lookup, budget?): ScalarResult   // like evaluateExpr below, but may give a string
+
+withinPage(limits: Limits | undefined, run: () => T): T   // the expressions `run` evaluates share maxPageSteps (#661, §4.10)
+pageStepsSpent(): boolean                                 // whether the page's work under way has used them up
 
 createSession(program: Program, limits?: Limits): Session
 session.get(name): NameResult | undefined   // Result, StringResult, NoneResult (#547), RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)

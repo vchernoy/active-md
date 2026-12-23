@@ -8,7 +8,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, MISSING_TEXT, PIE_LABELS, STACK_LABELS, barState, barTextHidden, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type NumberResult, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, suggestion, type CompiledMissingExpression, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec, type ScalarResult } from '@vchernoy/calc';
+import { withinPage, DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, suggestion, type CompiledMissingExpression, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec, type ScalarResult } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -74,6 +74,12 @@ const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'labe
  * Use after remark-directive and remark-math. Diagnostics are vfile messages with document positions.
  */
 export function remarkActive(options: ActiveOptions = {}) {
+  const transform = activeTransform(options);
+  // All the calculations of one render share a step limit (#661).
+  return (tree: Root, file: VFile): void => withinPage(options.limits, () => transform(tree, file));
+}
+
+function activeTransform(options: ActiveOptions) {
   return (tree: Root, file: VFile): void => {
     // Only a document with an escaped pipe can have one in a cell's directive label (#605).
     if (String(file.value).includes('\\|')) markCellDirectives(tree);

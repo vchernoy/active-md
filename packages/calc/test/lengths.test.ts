@@ -189,6 +189,12 @@ describe('index checks', () => {
     expect(messages('input n = 3 in 1..10\nxs = range(1, n)\nw = xs[n - 1]\nk = sum(for i in range(0, len(xs) - 1) do xs[i])')).toEqual([]);
   });
 
+  it('tells the elements of two loops apart', () => {
+    expect(messages('g = [[1], [1, 2]]\nt = for i in range(0, 1) do sum(for j in range(0, 1) do g[i][j])'))
+      .toEqual([['warning', 'g[i][j] can be outside g[i]: the index is 0 to 1, and g[i] has 1 to 2 elements']]);
+    expect(messages('sizes = [1, 3]\nt = for s in sizes do { ys = range(1, s); ys[s - 1] }')).toEqual([]);
+  });
+
   it('narrows lengths by len(xs) tests, and is silent on indexes under other guards', () => {
     const doc = 'input n = 2 in 1..3\ninput i = 0 in 0..10\nxs = range(1, n)\n';
     expect(messages(`${doc}y = if len(xs) > 2 then xs[2] else 0`)).toEqual([]);
@@ -269,8 +275,107 @@ describe('open items', () => {
     expect(messages('input n = 3 in 0..5\nxs = range(1, n)\nv = if len(xs) > 0 then xs[len(xs) - 1] else 0')).toEqual([]);
     expect(messages('input n = 3 in 1..5\nxs = range(1, n)\nv = xs[len(xs) - 1]')).toEqual([]);
   });
+});
 
-  it('says nothing yet about mean, min or max of an array that can be empty (a planned "can be empty" warning)', () => {
-    expect(messages('input a = 1 in 0..5\nstarts = range(a, 3)\nm = mean(starts) + min(starts) + max(starts)')).toEqual([]);
+describe('mean, min and max of an array that can be empty (#547)', () => {
+  const DOC = 'input n = 3 in 0..5\ninput k = 0 in 0..2\ninput flag = 0 in 0..1\nxs = range(1, n)\n';
+  const canBe = (name: string, fn = 'mean') => `${name} can be empty; ${fn} needs at least one element (guard it: if len(${name}) == 0 then none else ${fn}(${name}))`;
+  const UNNAMED = 'the array can be empty; mean needs at least one element (name it and test its len first)';
+  const found = (source: string) => program(DOC + source).diagnostics.map(d => [d.severity, d.message]);
+  const warned = (message: string) => [['warning', message]];
+
+  it('warns at the call, and leaves evaluation as it was', () => {
+    const p = program(`${DOC}m = 1 + mean(xs)`);
+    expect(p.diagnostics).toEqual([expect.objectContaining({ severity: 'warning', name: 'm', message: canBe('xs') })]);
+    const { line, column, start, end } = p.diagnostics[0]!.span!;
+    expect([line, column, (`${DOC}m = 1 + mean(xs)`).slice(start, end)]).toEqual([5, 9, 'mean(xs)']);
+    const s = createSession(p);
+    expect(s.get('m')).toEqual({ kind: 'value', value: 3 });
+    s.set('n', 0);
+    // The run-time error is at the same place.
+    expect(s.get('m')).toMatchObject({ kind: 'error', message: 'mean of an empty array', span: { start, end } });
+  });
+
+  it('warns for each of the three, once for each place', () => {
+    expect(messages('input a = 1 in 0..5\nstarts = range(a, 3)\nm = mean(starts) + min(starts) + max(starts)'))
+      .toEqual(['mean', 'min', 'max'].map(fn => ['warning', canBe('starts', fn)]));
+    expect(found('m = mean(xs)\nk2 = m + 1\nk3 = m + k2')).toEqual(warned(canBe('xs')));
+    expect(found('r = { avg: mean(xs), n: 2 }\ny = r.avg')).toEqual(warned(canBe('xs')));
+  });
+
+  it('names the array, or says how to when it has no name', () => {
+    expect(found('m = mean(range(1, n))')).toEqual(warned(UNNAMED));
+    expect(found('m = mean(for x in xs do x * 2)')).toEqual(warned(UNNAMED));
+    expect(found('m = { ys = xs; mean(ys) }')).toEqual(warned(canBe('ys')));
+    expect(found('m = for s in [0, 2] do mean(range(1, s))')).toEqual(warned(UNNAMED));
+    // The fix it shows works.
+    expect(found('m = if len(xs) == 0 then none else mean(xs)')).toEqual([]);
+  });
+
+  it('is an error when the array is always empty', () => {
+    expect(found('m = mean(range(2, 1))')).toEqual([['error', 'the array is always empty; mean needs at least one element']]);
+    expect(found('ys = range(5, 4)\nm = if flag then max(ys) else 0')).toEqual([['error', 'ys is always empty; max needs at least one element']]);
+    expect(found('m = if len(xs) == 0 then mean(xs) else 0')).toEqual([['error', 'xs is always empty; mean needs at least one element']]);
+  });
+
+  it('says nothing when the array has an element for every input', () => {
+    expect(messages('input n = 3 in 1..5\nxs = range(1, n)\nm = mean(xs) + min(xs) + max(xs)')).toEqual([]);
+    expect(found('ys = [n, k]\nm = mean(ys) + max(range(0, n)) + min(range(1, max(1, n)))')).toEqual([]);
+  });
+
+  it('says nothing for sum and len, two numbers, or a document function of the name', () => {
+    expect(found('m = sum(xs) + len(xs) + sum(range(2, 1))')).toEqual([]);
+    expect(found('m = min(n, k) + max(n, 0) + max(n)')).toEqual([]);
+    expect(found('fn mean(q) sum(q)\nm = mean(xs)')).toEqual([]);
+  });
+
+  it.each([
+    ['len == 0', 'm = if len(xs) == 0 then 0 else mean(xs)'],
+    ['len > 0', 'm = if len(xs) > 0 then mean(xs) else 0'],
+    ['0 < len', 'm = if 0 < len(xs) then mean(xs) else 0'],
+    ['the input that decides the length', 'm = if n > 0 then max(xs) else 0'],
+    ['a named test', 'none0 = len(xs) == 0\nm = if not none0 then min(xs) else 0'],
+    ['and', 'm = len(xs) > 0 and mean(xs) > 2'],
+    ['or', 'm = len(xs) == 0 or mean(xs) > 2'],
+    ['a comparison with []', 'm = if xs != [] then mean(xs) else 0'],
+    ['a sum by name, which the analysis cannot follow', 'total = sum(xs)\nm = if total > 0 then max(xs) else 0'],
+    ['a count read from a table', 'sizes = [0, 3, 5]\nc = sizes[k]\nys = range(1, c)\nm = if c > 0 then mean(ys) else 0'],
+    ['a count read from a table of records', 'rows = [{ c: 0 }, { c: 3 }, { c: 5 }]\nr = { a = rows[k]; c = a.c; ys = range(1, c); if c > 0 then mean(ys) else 0 }'],
+    ['a loop element', 'm = for s in [0, 3] do { ys = range(1, s); if s > 0 then mean(ys) else 0 }'],
+    ['a for filter', 'm = for s in range(0, 3) if s > 0 then mean(range(1, s))'],
+    ['a guard in a function', 'fn avg(a) if len(a) == 0 then none else mean(a)\nm = avg(xs)\nz = avg([])'],
+    ['a guard around a call', 'fn avg(a) mean(a)\nm = if len(xs) > 0 then avg(xs) else 0'],
+    ['a count passed with the array', 'fn top(a, total) if total > 0 then max(a) else 0\nm = top([], sum([]))'],
+  ])('says nothing under a guard: %s', (_name, source) => {
+    expect(found(source)).toEqual([]);
+  });
+
+  it('is not guarded by an unrelated condition, or by ??, since the mean is an error and not missing', () => {
+    expect(found('m = if flag then mean(xs) else 0')).toEqual(warned(canBe('xs')));
+    expect(found('m = mean(xs) ?? 0')).toEqual(warned(canBe('xs')));
+  });
+
+  it('says nothing where a length is not reached for certain, as for an index', () => {
+    expect(found('m = mean(for x in xs if x > 1 then x)')).toEqual([]);
+    expect(messages('input picks = [1] in 1..9\nm = mean(picks)')).toEqual([]);
+    expect(messages('input ys = [1] in array[..5] of 1..9\nm = mean(ys)')).toEqual([]);
+    expect(messages('input q = 3\nm = mean(range(1, q))')).toEqual([]);
+  });
+
+  it('reports a problem a call causes at the outermost call, naming the function, and one in the body once', () => {
+    const p = program(`${DOC}fn avg(a) mean(a)\nfn more(b) avg(b) + 1\nm = more(xs)\nok = more([1, 2])`);
+    expect(p.diagnostics.map(d => [d.message, d.span.line, d.span.column])).toEqual([[`in avg(…): ${canBe('a')}`, 7, 5]]);
+    const q = program(`${DOC}fn times(q) q * mean(xs)\nm = times(1) + times(2)`);
+    expect(q.diagnostics.map(d => [d.message, d.span.line, d.span.column])).toEqual([[canBe('xs'), 5, 17]]);
+  });
+
+  it('keeps an assertion on its own error', () => {
+    expect(messages('assert mean([]) > 0')).toEqual([['error', 'assertion failed: mean of an empty array']]);
+  });
+
+  it('stays within the analysis budget', () => {
+    // 2^18 calls of the innermost function: past the budget nothing more is known, and nothing is said.
+    const fns = Array.from({ length: 18 }, (_, i) => `fn f${i + 1}(a) f${i}(a) + f${i}(a)`).join('\n');
+    expect(found(`fn f0(a) mean(a)\n${fns}\nm = f18(xs)`).length).toBeLessThanOrEqual(1);
   });
 });

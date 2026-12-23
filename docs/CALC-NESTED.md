@@ -1,7 +1,7 @@
 # Calc nested data: arrays of records, arrays of arrays, records holding arrays
 
 Status: **implemented** (#492): milestones 1–4 (0.28.0–0.31.0) and the length analysis (0.32.0,
-0.35.0). Still open: the evaluation shortcuts and the "can be empty" warning in "Lengths", and the
+0.35.0). Still open: the evaluation shortcuts in "Lengths", and the
 open questions below. The note was written as the design; the details follow. Milestone 1, arrays of records with numeric fields, is **implemented in
 0.28.0 (#507)**. Milestone 2, record state for `fold` and `scan`, is **implemented in 0.29.0
 (#482)**: the 530A acceptance test compares one `scan` with the 39 names it replaces. Milestone 3,
@@ -220,6 +220,15 @@ folded `len` against an unfolded count on random programs and inputs.
 - evaluation is unchanged: such an index is still an error value at run time, for the inputs
   where it is outside.
 
+**Empty arrays (#547, unreleased):** `mean`, `min` and `max` of one array need an element, so the same
+analysis checks them, at the call. An array that is always empty is an **error** ("xs is always empty;
+mean needs at least one element"). One that can be empty is a **warning**: with `xs = range(1, n)` and
+`n in 0..5`, "xs can be empty; mean needs at least one element (guard it: if len(xs) == 0 then none
+else mean(xs))". It is given only when the smallest length 0 is reached for some inputs, so a filtered
+`for` or an array input says nothing, and never under a condition that reads what the array reads, or
+one the analysis can't follow (`if total > 0` with `total = sum(xs)`). In a function, it is reported
+at the call. `mean(xs) ?? 0` is no guard: the mean of an empty array is an error, not a missing number.
+
 **Narrowing:** `len(xs)` compared with a constant (`>`, `>=`, `<`, `<=`, `==`, `!=`, either side),
 `not`, and `and`/`or` of such tests narrow the length in the branch they guard, in the right side
 of `and`/`or`, and in a `for` body after its filter. `if len(xs) > 2 then xs[2] else 0` gives
@@ -237,13 +246,11 @@ It is still used for the two `rows=` render warnings at the control:
   earlier, so nothing is said before render; at render, rows cut at `limit` with `until` still
   false give the note and the warning, as with `next`.
 
-What is **not** built: a **"can be empty" warning** for `mean`, `min` and `max` of an array that can be
-empty (planned: `starts = range(a, b - n)` with 0 to 155 elements gives no diagnostic today, and
-`mean(starts)` is "mean of an empty array" at run time for some inputs); inputs without a range; `/`, `^`, `%` and other operators in a range end
+What is **not** built: inputs without a range; `/`, `^`, `%` and other operators in a range end
 or an index (no bound, so no check); lists of possible values (only intervals, so an element of a
 ragged literal has the union of the lengths: `[[1, 2], [3]][1][1]` is not found); the option count
 of a checkbox group (the remark side knows it, calc doesn't); the "when" of a warning (which input
-values make it fail); `fold` and `scan` states (unknown inside the body); index checks in host
+values make it fail); `fold` and `scan` states (unknown inside the body); index and empty-array checks in host
 expressions (`:value`, `{{…}}`, `rows=`), which are compiled apart from the program; the length
 warnings for `==`/`in` beyond what they did before; and the evaluation shortcuts (index checks
 skipped, arrays made at their final size, cost estimates from the largest length).

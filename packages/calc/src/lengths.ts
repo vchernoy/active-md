@@ -28,7 +28,8 @@ type Deps = ReadonlySet<string>;
 type Num = { k: 'num'; lo: number; hi: number; int: boolean; exact: boolean; deps: Deps; safe: boolean };
 type Len = { min: number; max: number; exact: boolean; deps: Deps; loose?: boolean };
 type Arr = { k: 'arr'; len?: Len; elem?: AV; safe: boolean };
-type Rec = { k: 'rec'; safe: boolean; fields: ReadonlyMap<string, Lazy> };
+/** `deps`: what decides which record it is (`rows[i]`), so every field of it depends on that too. */
+type Rec = { k: 'rec'; safe: boolean; fields: ReadonlyMap<string, Lazy>; deps?: Deps };
 // Text contributes to array cardinality but never supplies a numeric interval.
 type Str = { k: 'str'; safe: boolean };
 type AV = Num | Arr | Rec | Str;
@@ -52,6 +53,8 @@ type Cx = {
   /** Inputs and names read by the conditions this expression is under: an index they touch is guarded. */
   guards: Deps;
   depth: number;
+  /** Enclosing `for` bodies: each one's element is a dependency of its own (`for:0`, `for:1`, …). */
+  loops: number;
   /** In a function call: the outermost call in document code (where problems are reported) and the function. */
   site?: Site;
   fns: ReadonlySet<string>;
@@ -59,6 +62,9 @@ type Cx = {
 };
 
 const EMPTY: Deps = new Set();
+/** In `deps`: the value also depends on something the analysis can't follow (`sum(xs) > 0`). */
+const UNKNOWN = '?';
+const UNTRACED: Deps = new Set([UNKNOWN]);
 const MAX_DEPTH = 64;
 /** Document names analysed one inside another (each in document scope) before the chain is cut. */
 const MAX_DOC_DEPTH = 100;
@@ -102,6 +108,7 @@ const disjoint = (a: Deps, b: Deps): boolean => { for (const x of a) if (b.has(x
 const num = (lo: number, hi: number, o: Partial<Num> = {}): Num => ({ k: 'num', lo, hi, int: false, exact: false, deps: EMPTY, safe: false, ...o });
 const point = (v: number): Num => num(v, v, { int: Number.isInteger(v), exact: true, safe: Number.isFinite(v) });
 const isPoint = (v: AV | undefined): v is Num => v?.k === 'num' && v.lo === v.hi && Number.isFinite(v.lo);
+const depsOf = (v: AV | undefined): Deps => (v?.k === 'num' ? v.deps : UNTRACED);
 const known = (v: AV | undefined): Lazy => ({ force: () => v });
 /** A declaration bounds every future edit. The default alone never proves a length.
  * Leave reachability conservative because shared document budgets can narrow a domain. */
@@ -126,6 +133,22 @@ const made = (v: AV | undefined): AV | undefined => {
   const elem = made(v.elem);
   return { k: 'arr', ...(v.len ? { len: v.len } : {}), ...(elem ? { elem } : {}), safe: true };
 };
+/** `v`, also depending on `deps`: which element or record it is, or which branch gave it. */
+function reading(v: AV | undefined, deps: Deps | undefined): AV | undefined {
+  if (!v || !deps?.size || v.k === 'str') return v;
+  if (v.k !== 'arr') return { ...v, deps: union(v.deps ?? EMPTY, deps) };
+  const elem = reading(v.elem, deps);
+  return { ...v, ...(v.len ? { len: { ...v.len, deps: union(v.len.deps, deps) } } : {}), ...(elem ? { elem } : {}) };
+}
+/** `v` outside the loop whose element is the dependency `which`. */
+function leaving(v: AV | undefined, which: string): AV | undefined {
+  const rest = (deps: Deps): Deps => { if (!deps.has(which)) return deps; const out = new Set(deps); out.delete(which); return out; };
+  if (v?.k === 'num') return { ...v, deps: rest(v.deps) };
+  if (v?.k === 'rec') return v.deps ? { ...v, deps: rest(v.deps) } : v;
+  if (v?.k !== 'arr') return v;
+  const elem = leaving(v.elem, which);
+  return { ...v, ...(v.len ? { len: { ...v.len, deps: rest(v.len.deps) } } : {}), ...(elem ? { elem } : {}) };
+}
 const lenText = (l: Len): string => l.min === l.max
   ? l.max === 0 ? 'no elements' : `${l.max} element${l.max === 1 ? '' : 's'} (indexes 0 to ${l.max - 1})`
   : `${l.min} to ${l.max} elements`;
@@ -170,7 +193,7 @@ function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps =
       if (!y) return undefined;
       fields.set(name, fieldUnion(x, y));
     }
-    return { k: 'rec', fields, safe: a.safe && b.safe };
+    return { k: 'rec', fields, safe: a.safe && b.safe, deps: union(union(a.deps ?? EMPTY, b.deps ?? EMPTY), deps) };
   }
   return undefined;
 }
@@ -221,8 +244,8 @@ const FLIP: Record<string, string> = { '>': '<', '>=': '<=', '<': '>', '<=': '>=
 export type AnalysisOptions = {
   /** Abstract evaluation steps for the whole analysis; past it, everything is unknown. */
   budget?: number;
-  /** Collect index checks (CALC-NESTED "Checks"). */
-  check?: boolean;
+  /** Collect the checks (CALC-NESTED "Checks"): of indexes, or also of `mean`, `min` and `max` of an empty array (#547). */
+  check?: 'indexes' | 'all';
   /** Names that are block locals or parameters where the analysed expression is (unknown values). */
   opaque?: Iterable<string>;
 };
@@ -242,19 +265,19 @@ export class LengthAnalysis {
   /** The remembered value being analysed, innermost. */
   private scope: Scope = { settled: false, home: () => undefined };
   private readonly budget: number;
-  private readonly check: boolean;
+  private readonly check: AnalysisOptions['check'];
   private readonly memo = new Map<string, AV | undefined | null>();
   private readonly reported = new Set<string>();
-  /** Index positions with a problem found without call context: the same problem in a call is not repeated. */
+  /** Positions with a problem found without call context: the same problem in a call is not repeated. */
   private readonly plain = new Set<string>();
   private readonly root: Cx;
 
   constructor(private readonly world: World, options: AnalysisOptions = {}) {
     this.budget = options.budget ?? 10_000;
-    this.check = options.check ?? false;
+    this.check = options.check;
     const env = new Map<string, Lazy>();
     for (const name of options.opaque ?? []) env.set(name, known(undefined));
-    this.root = { env, guards: EMPTY, depth: 0, fns: new Set() };
+    this.root = { env, guards: EMPTY, depth: 0, loops: 0, fns: new Set() };
   }
 
   /** The length of an expression in document scope, and whether it comes from an array input (whose members calc doesn't see). */
@@ -466,7 +489,7 @@ export class LengthAnalysis {
       case 'field': {
         const of = this.av(e.of, deeper);
         if (of?.k !== 'rec') return undefined;
-        const value = of.fields.get(e.name)?.force(cx.guards);
+        const value = reading(of.fields.get(e.name)?.force(cx.guards), of.deps);
         return value && { ...value, safe: of.safe && value.safe };
       }
       case 'with': {
@@ -474,7 +497,7 @@ export class LengthAnalysis {
         if (rec?.k !== 'rec') return undefined;
         const fields = new Map(base?.k === 'rec' ? base.fields : []);
         for (const [n, f] of rec.fields) fields.set(n, f);
-        return { k: 'rec', fields, safe: base?.k === 'rec' && base.safe && rec.safe };
+        return { k: 'rec', fields, safe: base?.k === 'rec' && base.safe && rec.safe, deps: union(base?.k === 'rec' ? base.deps ?? EMPTY : EMPTY, rec.deps ?? EMPTY) };
       }
       case 'array': {
         const items = e.items.map(item => this.av(item, deeper));
@@ -503,7 +526,8 @@ export class LengthAnalysis {
         if (of?.k !== 'arr') return undefined;
         let inBounds = false;
         if (of.len && index?.k === 'num' && Number.isFinite(index.lo) && Number.isFinite(index.hi)) inBounds = this.checkIndex(e, of.len, index, cx);
-        const elem = made(of.elem);
+        // Which element it is depends on what the index reads.
+        const elem = reading(made(of.elem), depsOf(index));
         return elem ? { ...elem, safe: of.safe && index?.k === 'num' && index.safe && index.int && inBounds } : elem;
       }
     }
@@ -547,15 +571,15 @@ export class LengthAnalysis {
       const inner = this.narrow(e.left, e.op === 'and', { ...cx, guards: union(cx.guards, this.tokens(e.left, a)) });
       if (!inner) return a?.k === 'num' ? { ...point(e.op === 'or' ? 1 : 0), safe: a.safe, deps: a.deps } : undefined;
       const b = this.av(e.right, inner);
-      const deps = union(a?.k === 'num' ? a.deps : EMPTY, b?.k === 'num' ? b.deps : EMPTY);
+      const deps = union(depsOf(a), depsOf(b));
       const safe = a?.k === 'num' && a.safe && b?.k === 'num' && b.safe;
       if (isPoint(b) && isPoint(a)) return { ...point(Number(b.lo !== 0)), safe, deps };
       return num(0, 1, { int: true, deps, safe });
     }
     const a = this.av(e.left, cx), b = this.av(e.right, cx);
-    if (e.op === 'in') return num(0, 1, { int: true });
+    if (e.op === 'in') return num(0, 1, { int: true, deps: UNTRACED });
     if (e.op === '==' || e.op === '!=' || e.op === '<' || e.op === '<=' || e.op === '>' || e.op === '>=') {
-      if (a?.k !== 'num' || b?.k !== 'num') return num(0, 1, { int: true });
+      if (a?.k !== 'num' || b?.k !== 'num') return num(0, 1, { int: true, deps: union(depsOf(a), depsOf(b)) });
       const deps = union(a.deps, b.deps);
       const safe = a.safe && b.safe;
       let decided: boolean | undefined;
@@ -596,7 +620,7 @@ export class LengthAnalysis {
       if (cx.fns.has(fn.name)) return undefined;
       const env = new Map<string, Lazy>();
       fn.params.forEach((p, i) => env.set(p, this.lazy(e.args[i]!, cx)));
-      return this.av(fn.body, { env, guards: cx.guards, depth: cx.depth, site: { span: cx.site?.span ?? e.span, fn: fn.name }, fns: new Set([...cx.fns, fn.name]), ...(cx.owner ? { owner: cx.owner } : {}) });
+      return this.av(fn.body, { env, guards: cx.guards, depth: cx.depth, loops: cx.loops, site: { span: cx.site?.span ?? e.span, fn: fn.name }, fns: new Set([...cx.fns, fn.name]), ...(cx.owner ? { owner: cx.owner } : {}) });
     }
     if (e.fn === 'range' && e.args.length === 2) {
       const a = this.av(e.args[0]!, cx), b = this.av(e.args[1]!, cx);
@@ -625,11 +649,12 @@ export class LengthAnalysis {
     const args = e.args.map(a => this.av(a, cx));
     if (e.fn === 'len' && args.length === 1) {
       const xs = args[0];
-      if (xs?.k !== 'arr' || !xs.len) return num(0, MAX_ARRAY_LENGTH, { int: true, safe: xs?.k === 'arr' && xs.safe });
+      if (xs?.k !== 'arr' || !xs.len) return num(0, MAX_ARRAY_LENGTH, { int: true, deps: UNTRACED, safe: xs?.k === 'arr' && xs.safe });
       const l = xs.len;
       return num(l.min, l.max, { int: true, exact: l.exact, deps: l.deps, safe: xs.safe });
     }
-    if (e.fn === 'isNone') return num(0, 1, { int: true });
+    if (e.fn === 'isNone') return num(0, 1, { int: true, deps: UNTRACED });
+    if ((e.fn === 'mean' || e.fn === 'min' || e.fn === 'max') && args.length === 1 && args[0]?.k === 'arr' && args[0].len) this.checkEmpty(e, args[0].len, cx);
     if (!args.length || args.some(a => a?.k !== 'num')) return undefined;
     const xs = args as Num[];
     const deps = xs.reduce((d, x) => union(d, x.deps), EMPTY);
@@ -664,7 +689,8 @@ export class LengthAnalysis {
         break;
       }
       decidedAll = false;
-      if (c?.k === 'num') { condDeps = union(condDeps, c.deps); if (e.args.length === 3) two = c; }
+      condDeps = union(condDeps, depsOf(c));
+      if (c?.k === 'num' && e.args.length === 3) two = c;
       const guards = union(rest.guards, this.tokens(e.args[i]!, c));
       const yes = this.narrow(e.args[i]!, true, { ...rest, guards });
       if (yes) taken.push({ v: this.av(branch, yes), skip: branch.kind === 'skip' });
@@ -690,16 +716,18 @@ export class LengthAnalysis {
     const filtered = !!e.filter || leavesOut(e.body);
     if (src?.len && src.len.max === 0)
       return { k: 'arr', len: { min: 0, max: 0, exact: src.len.exact, deps: src.len.deps }, safe: src.safe && !filtered };
-    const env = new Map(cx.env).set(e.name, known(made(src?.elem)));
+    // Which element it is, as a dependency: a length and a condition that both read the element are related.
+    const which = `for:${cx.loops}`;
+    const env = new Map(cx.env).set(e.name, known(reading(made(src?.elem), new Set([which]))));
     env.delete('@' + e.name);
-    let inner: Cx | null = { ...cx, env };
+    let inner: Cx | null = { ...cx, env, loops: cx.loops + 1 };
     let filter: AV | undefined;
     if (e.filter) {
       filter = this.av(e.filter, inner);
       const guards = union(cx.guards, this.tokens(e.filter, filter));
       inner = this.narrow(e.filter, true, { ...inner, guards });
     }
-    const body = inner ? this.av(e.body, inner) : undefined;
+    const body = inner ? leaving(this.av(e.body, inner), which) : undefined;
     if (!src) return undefined;
     const len: Len | undefined = src.len && (filtered ? { min: 0, max: src.len.max, exact: false, deps: src.len.deps, ...(src.len.loose ? { loose: true } : {}) } : src.len);
     const elem = body && (filtered ? hull(body, body, false) : body);
@@ -710,7 +738,7 @@ export class LengthAnalysis {
   /** What a condition reads, for guards: the inputs it depends on and the names in it. */
   private tokens(c: Expr, v: AV | undefined): Deps {
     const out = namesIn(c);
-    if (v?.k === 'num') for (const d of v.deps) out.add(d);
+    for (const d of depsOf(v)) out.add(d);
     return out;
   }
 
@@ -784,18 +812,38 @@ export class LengthAnalysis {
         message = `${at} can be outside ${name}: the index is ${rangeText(i.lo, i.hi)}, and ${name} has ${lenText(len)}`;
       }
     }
-    if (!message) return inside;
-    const indexKey = `${e.index.span.block}:${e.index.span.start}:${e.index.span.end}`;
+    if (message) this.report('index', severity, message, e.index.span, cx);
+    return inside;
+  }
+
+  /**
+   * `mean`, `min` and `max` of one array are errors when it is empty (#547): an error here when it always
+   * is, a warning when it can be. Like an index, it is not warned about under a condition that reads what
+   * the array reads. Under one that reads something the analysis can't follow (`if total > 0 then mean(xs)`,
+   * where `total` is a sum) nothing is said, since that can be a guard too.
+   */
+  private checkEmpty(e: Extract<Expr, { kind: 'call' }>, len: Len, cx: Cx): void {
+    if (this.check !== 'all' || len.loose || len.min > 0 || cx.guards.has(UNKNOWN)) return;
+    const of = e.args[0]!, name = arrayName(of);
+    const needs = `${e.fn} needs at least one element`;
+    if (len.max === 0) return this.report('empty', 'error', `${name} is always empty; ${needs}`, e.span, cx);
+    if (!len.exact || !disjoint(union(len.deps, namesIn(of)), cx.guards)) return;
+    const fix = name === 'the array' ? 'name it and test its len first' : `guard it: if len(${name}) == 0 then none else ${e.fn}(${name})`;
+    this.report('empty', 'warning', `${name} can be empty; ${needs} (${fix})`, e.span, cx);
+  }
+
+  /** Reports a problem at `at`, or at the outermost call that causes it, once. */
+  private report(check: 'index' | 'empty', severity: 'error' | 'warning', message: string, at: Span, cx: Cx): void {
+    const place = `${check}:${at.block}:${at.start}:${at.end}`;
     if (cx.site) {
-      if (this.plain.has(indexKey)) return inside;
+      if (this.plain.has(place)) return;
       message = `in ${cx.site.fn}(…): ${message}`;
-    } else this.plain.add(indexKey);
-    const span = cx.site?.span ?? e.index.span;
+    } else this.plain.add(place);
+    const span = cx.site?.span ?? at;
     const key = `${span.block}:${span.start}:${span.end}:${message}`;
-    if (this.reported.has(key)) return inside;
+    if (this.reported.has(key)) return;
     this.reported.add(key);
     this.diagnostics.push({ severity, message, span, ...(cx.owner ? { name: cx.owner } : {}) });
-    return inside;
   }
 }
 
@@ -886,14 +934,17 @@ export function possibleLength(program: Program, e: Expr): LengthRange | undefin
   return r && !r.loose ? r.range : undefined;
 }
 
-/** Index checks over a whole program (CALC-NESTED "Checks"): errors for indexes always outside, warnings for ones that can be. */
+/**
+ * The checks over a whole program (CALC-NESTED "Checks"): errors for indexes always outside and for `mean`,
+ * `min` or `max` of an array that is always empty, warnings for ones that can be.
+ */
 export function checkLengths(program: Program, budget = 200_000): Diagnostic[] {
-  if (!program.definitions.some(d => d.kind === 'value' && hasIndex(d.expr)) && ![...(program.arrays?.values() ?? [])].some(hasIndex)
-    && ![...(program.functions?.values() ?? [])].some(f => hasIndex(f.body))) return [];
-  const a = new LengthAnalysis(programWorld(program), { budget, check: true });
-  // The problems found before running out of stack stand: each is about one index.
+  if (!program.definitions.some(d => d.kind === 'value' && hasCheck(d.expr)) && ![...(program.arrays?.values() ?? [])].some(hasCheck)
+    && ![...(program.functions?.values() ?? [])].some(f => hasCheck(f.body))) return [];
+  const a = new LengthAnalysis(programWorld(program), { budget, check: 'all' });
+  // The problems found before running out of stack stand: each is about one place.
   return unlessOverflow(() => {
-    for (const fn of program.functions?.values() ?? []) if (hasIndex(fn.body)) a.analyseFunction(fn);
+    for (const fn of program.functions?.values() ?? []) if (hasCheck(fn.body)) a.analyseFunction(fn);
     // In document order, so each name's analysis finds the names it reads already done.
     for (const [name, info] of program.names) if (info.kind === 'array' || info.kind === 'value') a.doc(name);
     for (const d of program.definitions) if (d.kind === 'value') a.doc(d.name);
@@ -903,28 +954,29 @@ export function checkLengths(program: Program, budget = 200_000): Diagnostic[] {
 
 /** Index checks over one expression in document scope, such as an assertion's (#553), with the same wording as `checkLengths`. */
 export function checkIndexes(program: Program, e: Expr, budget = 200_000): Diagnostic[] {
-  if (!hasIndex(e)) return [];
-  const a = new LengthAnalysis(programWorld(program), { budget, check: true });
+  if (!hasCheck(e)) return [];
+  const a = new LengthAnalysis(programWorld(program), { budget, check: 'indexes' });
   return unlessOverflow(() => { a.lengthAndSource(e); return a.diagnostics; }, () => a.diagnostics);
 }
 
-/** Whether an expression (or a function it calls) indexes an array: only then are there checks to make. */
-const indexed = new WeakMap<object, boolean>();
-function hasIndex(e: Expr, depth = 0): boolean {
-  const cached = indexed.get(e);
+/** Whether an expression (or a function it calls) indexes an array, or takes its `mean`, `min` or `max`: only then are there checks to make. */
+const checked = new WeakMap<object, boolean>();
+function hasCheck(e: Expr, depth = 0): boolean {
+  const cached = checked.get(e);
   if (cached !== undefined) return cached;
   if (depth > 200) return true;
   let r: boolean;
   if (e.kind === 'index') r = true;
-  else if (e.kind === 'arrayRef') r = !!e.cell.expr && hasIndex(e.cell.expr, depth + 1);
-  else if (e.kind === 'call' && e.target && hasIndex(e.target.body, depth + 1)) r = true;
+  else if (e.kind === 'arrayRef') r = !!e.cell.expr && hasCheck(e.cell.expr, depth + 1);
+  else if (e.kind === 'call' && e.target && hasCheck(e.target.body, depth + 1)) r = true;
+  else if (e.kind === 'call' && !e.target && e.args.length === 1 && (e.fn === 'mean' || e.fn === 'min' || e.fn === 'max')) r = true;
   else {
     const kids: Expr[] = e.kind === 'bin' || e.kind === 'coalesce' ? [e.left, e.right] : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
       : e.kind === 'block' ? [...e.defs.map(d => d.expr), e.result] : e.kind === 'record' ? e.fields.map(f => f.expr) : e.kind === 'field' ? [e.of]
       : e.kind === 'with' ? [e.base, e.rec] : e.kind === 'array' ? e.items
       : e.kind === 'for' ? [e.source, ...(e.filter ? [e.filter] : []), e.body] : e.kind === 'loop' ? [e.init, e.over, e.body] : [];
-    r = kids.some(k => hasIndex(k, depth + 1));
+    r = kids.some(k => hasCheck(k, depth + 1));
   }
-  indexed.set(e, r);
+  checked.set(e, r);
   return r;
 }

@@ -1,5 +1,5 @@
 import { arrayType, fieldsOf, isArrayType, isArrays, isRows, sameArray, sameShape, toExpr, type Resolved } from './records.js';
-import { constraintType, type InputConstraint } from './input-constraints.js';
+import { constraintType, type WrittenConstraint } from './input-constraints.js';
 import { MAX_ARRAY_INPUT_LENGTH, type ArrayCell, type ArrayType, type Diagnostic, type Expr, type FieldType, type Range, type Shape, type Span } from './types.js';
 
 /**
@@ -34,7 +34,7 @@ function closeEmpty(t: FieldType, seen = new Map<FieldType, FieldType>()): Field
   return result;
 }
 
-export function inputTemplate(name: string, result: Extract<Resolved, { t: 'array' | 'record' }>, constraint: InputConstraint | undefined, problems: Diagnostic[]): InputTemplate | undefined {
+export function inputTemplate(name: string, result: Extract<Resolved, { t: 'array' | 'record' }>, constraint: WrittenConstraint | undefined, problems: Diagnostic[]): InputTemplate | undefined {
   const inferred = result.t === 'array' ? arrayType(result) : result.shape;
   const declared = constraint && constraintType(constraint);
   const mismatch = declared === undefined ? undefined
@@ -58,7 +58,7 @@ export function inputTemplate(name: string, result: Extract<Resolved, { t: 'arra
   // Keep the existing projection of numeric record fields, including conditional
   // subrecords whose fields individually evaluate to constants.
   const projected = result.t === 'record' ? new Map(fieldsOf(name, result).map(([path, e]) => [path, e])) : undefined;
-  const walk = (path: string, expr: Expr, field: FieldType, named: boolean, c?: InputConstraint): Builder => {
+  const walk = (path: string, expr: Expr, field: FieldType, named: boolean, c?: WrittenConstraint): Builder => {
     spans.set(path, expr.span);
     if (field === 'number' || field === 'string') {
       if (field === 'string') text.add(leaves.length);

@@ -25,7 +25,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [What fees cost over time](fees-over-time.md) | Starting balance, monthly saving, growth, fees and years; a generated line chart follows the balance with and without fees and what was paid in, year by year, and hides the no-fee line when fees are 0 | 0.24.0 (line chart) |
 | [Compare two fund fees](compare-fees.md) | Copy rates into A and B, swap them and compare costs on the same balance | 0.34.0 (apply) |
 | [Build a two-fund portfolio](linked-allocation.md) | Presets, linked sliders, grouped results and a fee you can switch off | 0.34.0 (apply and controls) |
-| [Build an ETF portfolio](etf-portfolio.md) | Choose from a catalogue, edit positions and sort by value | 0.36.0 |
+| [Build an ETF portfolio](etf-portfolio.md) | Choose from a catalogue, edit positions and sort by value; the saved positions accept only the catalogue's tickers | After 0.37.0 (a list inside a constraint, #578) |
 | [What did each lot cost?](lot-editor.md) | Load, edit and remove repeated ETF purchases by stable ID in a sorted table | 0.36.0 |
 | [Track ETF purchases by lot](etf-lots.md) | Repeated purchases with Calc recipes for concat, append, removeAt and replaceAt | 0.36.0 |
 | [Track individual purchases](portfolio-builder.md) | Add and undo lots in an ordered array of records | 0.36.0 (structured inputs) |

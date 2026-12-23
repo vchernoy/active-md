@@ -1,13 +1,13 @@
 import { sameInput, checkedValue, inputMembers } from './record-input.js';
-import { parseConstraint, startsConstraint, constraintType, checkConstraint, type InputConstraint } from './input-constraints.js';
+import { parseConstraint, startsConstraint, constraintType, checkConstraint, formatDomain, replaceLists, type InputConstraint, type ListConstraint, type WrittenConstraint } from './input-constraints.js';
 import { inputTemplate, type InputTemplate } from './input-template.js';
 import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { checkIndexes, checkLengths } from './lengths.js';
-import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
+import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr } from './evaluate.js';
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, readsNoArray, RESERVED, takes, wrongCount } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
-import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
-import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
+import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_CONSTRAINT_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_STRING_BYTES, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type Range, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
+import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Resolved, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 import { keepAnalysis, mentionsNone, missingIn, MissingAnalysis, PRESENT } from './missing.js';
 import { suggestion } from './suggest.js';
@@ -18,7 +18,7 @@ type PatternField = { field: string; fieldSpan: Span; name: string; nameSpan: Sp
 type Raw =
   /** `cell`: set for an array input (#86), whose default is an array literal; its uses read the input through it. */
   /** `domain` (#566): `in [10, 15, 20]` or `in name`, an array of constants, instead of a range. */
-  | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; domain?: Expr; text?: true; span: Span; cell?: ArrayCell; constraint?: InputConstraint; template?: InputTemplate }
+  | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; domain?: Expr; text?: true; span: Span; cell?: ArrayCell; constraint?: WrittenConstraint; template?: InputTemplate }
   /** `record`: the record-valued name this numeric field belongs to (#298). */
   | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string; string?: true; binding?: CalculatorLiteral }
   /** `signature`: the function's inferred types (#316), set once its records check. */
@@ -755,6 +755,8 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
       const error: Diagnostic = { severity: 'error', message: e.message, span: e.span };
       const named = definedName(stmt);
       const pattern = named ? [] : patternNames(stmt);
+      // A name with an error is still a name defined above.
+      for (const n of named ? [named] : pattern) declared.add(n.value);
       if (named) out.push({ kind: 'broken', name: named.value, nameSpan: named.span, error });
       // A malformed destructuring still defines its names, as errors (#357), so their uses don't add
       // "unknown name". The shared error is reported once.
@@ -826,7 +828,7 @@ function patternNames(tokens: Token[]): { value: string; span: Span }[] {
 
 /** Defaults are data, never computations or references to the caller. A literal
  * or its declared shape must determine every array element type. */
-function checkModuleLiteral(e: Expr, shape?: InputConstraint): void {
+function checkModuleLiteral(e: Expr, shape?: WrittenConstraint): void {
   if (shape) {
     const kind = e.kind === 'str' ? 'string' : e.kind === 'num' || (e.kind === 'neg' && e.arg.kind === 'num') ? 'number' : e.kind;
     if (shape.kind !== kind) throw new ParseError(`module default must match the declared ${shape.kind} shape`, e.span);
@@ -1137,7 +1139,7 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule =
     p.expectOp('=');
     const def = p.beforeIn();
     let range: { min: Expr; max: Expr } | undefined;
-    let constraint: InputConstraint | undefined;
+    let constraint: WrittenConstraint | undefined;
     let domain: Expr | undefined;
     p.continueIf(t => t.t === 'name' && t.value === 'in');
     const t = p.peek();
@@ -1147,7 +1149,7 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule =
       const token = p.peek();
       // Preserve domains and range expressions referencing a prior binding named string.
       const scalarShape = token.t === 'name' && (token.value === 'string' || (inModule && token.value === 'number')) && !declared.has(token.value);
-      if (scalarShape || startsConstraint(p, def.kind === 'record')) constraint = parseConstraint(p, ParseError, inModule);
+      if (scalarShape || startsConstraint(p, def.kind === 'record')) constraint = parseConstraint(p, ParseError, declared, inModule);
       else {
         const min = p.expr();
         p.continueIf(t => t.t === 'op' && t.value === '..');
@@ -1654,6 +1656,31 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       continue;
     }
     if (r.kind === 'input') {
+      // A list of allowed values that reads a name with an error, or one not defined above, says nothing about
+      // the types: the names pass reports that name, and the input, which then has an error, stays untyped.
+      let typed = true;
+      const untypedList = (e: Expr, result: Resolved): boolean => {
+        const refs = new Map<string, Span>();
+        collectRefs(e, refs, [], { calls: [] });
+        const open = result.t === 'unknown' || (result.t === 'array' && !!result.open)
+          || [...refs.keys()].some(ref => !types.has(ref) && (constant(ref) === undefined || raws.some(d => d.name === ref)));
+        if (open) typed = false;
+        return open;
+      };
+      // The lists inside a constraint (#578).
+      const lists: Expr[] = [];
+      const constraint = r.constraint && replaceLists(r.name, r.constraint, (list): ListConstraint => {
+        const { result, problems: found } = resolveRecords(list.expr, doc, { sigs, arrays });
+        problems.push(...found);
+        const t = result.t === 'array' ? arrayType(result) : undefined;
+        const open = found.length > 0 || untypedList(list.expr, result);
+        if (t === 'empty') problems.push({ severity: 'error', span: list.expr.span, message: 'a domain needs at least one value' });
+        else if (!open && t !== 'array' && t !== 'strings') problems.push({ severity: 'error', span: list.expr.span,
+          message: `a domain inside a constraint lists numbers or strings, such as ["A", "B"]; this is ${t !== undefined ? `an array of ${isRows(t) ? 'records' : 'arrays'}` : result.t === 'record' ? 'a record' : result.t === 'string' ? 'a string' : list.expr.kind === 'none' ? 'none, a missing number' : 'a number'}` });
+        const expr = result.t === 'array' ? result.expr : list.expr;
+        lists.push(expr);
+        return { kind: 'list', expr, of: t === 'strings' ? 'string' : 'number' };
+      });
       // Resolve a literal as a whole so empty children can learn their element types from
       // siblings, using exactly the same rules as ordinary computed arrays and records.
       const list = r.default.kind === 'array' ? r.default : undefined;
@@ -1661,11 +1688,13 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       const domainResult = r.domain && (result.t === 'string' || result.t === 'record' || result.t === 'array')
         ? resolveRecords(r.domain, doc, { sigs, arrays }) : undefined;
       const domainType = domainResult?.result.t === 'array' ? arrayType(domainResult.result) : undefined;
+      const openDomain = !!r.domain && !!domainResult && !domainResult.problems.length && untypedList(r.domain, domainResult.result);
       const choices = (expected: Shape | 'string') => {
         if (!r.domain || !domainResult) return;
         const checked = domainResult;
         problems.push(...checked.problems);
         const t = domainType;
+        if (openDomain) return checked.result.t === 'array' ? checked.result.expr : r.domain;
         if (!t || (expected === 'string' ? t !== 'strings' : !isRows(t) || sameShape(t.rows, expected))) {
           problems.push({ severity: 'error', span: r.domain.span, message: expected === 'string'
             ? 'a string domain needs a list of strings' : 'a domain cannot constrain a record input unless it lists records of the same shape' });
@@ -1693,18 +1722,18 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
             : result.t === 'array' && arrayType(result) === 'empty' && domainType === 'strings'
               ? { t: 'array' as const, expr: result.expr, strings: true as const } : result;
           const inferred = refined.t === 'record' ? refined.shape : arrayType(refined);
-          const declared = r.constraint && constraintType(r.constraint);
+          const declared = typed && constraint ? constraintType(constraint) : undefined;
           // The original array syntax (including bare []) remains a numeric sequence.
           const numeric = (inferred === 'array' || inferred === 'empty') && (!declared || declared === 'array');
           if (numeric && result.t === 'array') {
             const range = r.range ? { min: number(r.range.min), max: number(r.range.max) } : undefined;
             const domain = r.domain ? domainList(r.domain) : undefined;
-            tooLarge(r, [result.expr, ...(range ? [range.min, range.max] : []), ...(domain ? [domain] : [])], problems);
+            tooLarge(r, [result.expr, ...(range ? [range.min, range.max] : []), ...(domain ? [domain] : []), ...lists], problems);
             if (!problems.length) {
               const cell: ArrayCell = {};
               cells.set(r.name, cell);
-              types.set(r.name, 'array');
-              out.push({ ...r, default: result.expr, ...(range ? { range } : {}), ...(domain ? { domain } : {}), cell });
+              types.set(r.name, typed ? 'array' : 'unknown');
+              out.push({ ...r, default: result.expr, ...(range ? { range } : {}), ...(domain ? { domain } : {}), ...(constraint ? { constraint } : {}), cell });
               continue;
             }
           } else {
@@ -1714,16 +1743,16 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
               message: 'a domain cannot constrain a structured array input' });
             if (r.range) problems.push({ severity: 'error', span: r.range.min.span,
               message: result.t === 'record' ? 'a numeric range cannot constrain a record input' : 'a numeric range cannot constrain a structured array input' });
-            const template = !problems.length && inputTemplate(r.name, refined, r.constraint, problems);
+            const template = !problems.length && inputTemplate(r.name, refined, typed ? constraint : undefined, problems);
             if (template && !problems.length) {
-              tooLarge(r, [...template.leaves.map(([, e]) => e), ...(domain ? [domain] : [])], problems);
+              tooLarge(r, [...template.leaves.map(([, e]) => e), ...(domain ? [domain] : []), ...lists], problems);
               if (!problems.length) {
-                types.set(r.name, template.type);
-                for (const [path, entry] of template.arrays) {
+                types.set(r.name, typed ? template.type : 'unknown');
+                if (typed) for (const [path, entry] of template.arrays) {
                   types.set(path, entry.type);
                   cells.set(path, entry.cell);
                 }
-                out.push({ ...r, template, ...(domain ? { domain } : {}) });
+                out.push({ ...r, template, ...(domain ? { domain } : {}), ...(constraint ? { constraint } : {}) });
                 continue;
               }
             }
@@ -1991,7 +2020,9 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       // Validate all source references before simplifying lazy branches. Only
       // preceding definitions are visible; an input default is never a fact.
       const warnings: Diagnostic[] = [];
-      for (const expr of [...expressions, ...(r.domain && !problems.length ? [r.domain] : [])]) {
+      const lists: Expr[] = r.domain ? [r.domain] : [];
+      if (r.constraint) replaceLists(r.name, r.constraint, list => { lists.push(list.expr); return list; });
+      for (const expr of [...expressions, ...(problems.length ? [] : lists)]) {
         const refs = new Map<string, Span>();
         const calls: Call[] = [];
         collectRefs(expr, refs, problems, { warnings, locals, calls, ...localContext(r.name) });
@@ -2009,7 +2040,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       if (missing && !problems.length) {
         const ends = r.range ? 2 : 0;
         expressions.forEach((e, i) => problems.push(...missing.require(bindCalls(e, functions), i < expressions.length - ends ? 'an input always has a value' : 'a range needs numbers')));
-        if (r.domain) problems.push(...missing.require(bindCalls(r.domain, functions), 'a domain lists numbers'));
+        for (const list of lists) problems.push(...missing.require(bindCalls(list, functions), 'a domain lists numbers'));
       }
       for (const w of warnings) diagnostics.push({ ...w, name: r.name });
       let prepared: Program | undefined;
@@ -2040,10 +2071,12 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       };
       const mixed = problems.length ? [] : expressions.map((e, i) => r.text || r.template?.text.has(i) ? resolveText(e) : resolve(e, i));
       const values = mixed.map(v => typeof v === 'number' ? v : undefined);
-      let choices: readonly string[] | readonly InputRecord[] | undefined;
-      /** Numeric domains supply analysis bounds. String and record domains use exact choices. */
-      const resolveDomain = (expr: Expr): readonly number[] | undefined => {
-        const composite = r.text || r.template !== undefined;
+      /**
+       * The constant values a domain lists. Numeric domains supply analysis bounds. String and record domains
+       * use exact choices. `leaf`: the list is a constraint's (#578), so its values are strings or numbers.
+       */
+      const resolveDomain = (expr: Expr, leaf = false): readonly number[] | readonly string[] | readonly InputRecord[] | undefined => {
+        const composite = leaf || r.text || r.template !== undefined;
         let items: readonly number[] | undefined;
         // Literal values need no evaluation, even under a restrictive budget.
         if (expr.kind === 'array' && expr.items.every(e => e.kind === 'num' || (e.kind === 'neg' && e.arg.kind === 'num')))
@@ -2078,18 +2111,21 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
             if (!items.length || items.length > MAX_DOMAIN_VALUES)
               problems.push({ severity: 'error', span: expr.span, message: `a domain needs 1..${MAX_DOMAIN_VALUES} values` });
             else {
+              const texts = new Set<unknown>();
               for (let i = 0; i < items.length; i++) {
-                if (r.template && !isArrayType(r.template.type)) {
+                if (!leaf && r.template && !isArrayType(r.template.type)) {
                   const checked = checkedValue(r.name, r.template.type, items[i]);
                   if (typeof checked === 'string') {
                     problems.push({ severity: 'error', span: expr.span, message: `domain choice ${i + 1}: ${checked}` });
                     break;
                   }
                 }
-                if (items.some((x, j) => j < i && sameInput(x, items[i]!))) {
+                const item = items[i]!;
+                if (typeof item === 'string' ? texts.has(item) : items.some((x, j) => j < i && sameInput(x, item))) {
                   problems.push({ severity: 'error', span: expr.kind === 'array' ? expr.items[i]?.span ?? expr.span : expr.span, message: `duplicate domain value at position ${i + 1}` });
                   break;
                 }
+                texts.add(item);
               }
               // Strings that differ only in Unicode normalization stay distinct values, but look the same (#603).
               const spelled = new Map<string, number>();
@@ -2100,9 +2136,9 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
                   message: `domain values ${first + 1} and ${i + 1} are the same text after Unicode normalization (NFC) but are stored differently, so a reader can't tell them apart; keep one spelling` });
                 break;
               }
-              choices = items;
+              return items;
             }
-            return;
+            return undefined;
           }
           if (evaluated.kind === 'error' || evaluated.element !== undefined || metadataBudget.remaining() < 0) {
             problems.push({ severity: 'error', span: evaluated.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
@@ -2124,10 +2160,29 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         }
         return Object.freeze([...seen]);
       };
-      const domain = r.domain && !problems.length ? resolveDomain(r.domain) : undefined;
+      const listed = r.domain && !problems.length ? resolveDomain(r.domain) : undefined;
+      const [domain, choices] = typeof listed?.[0] === 'number' ? [listed as readonly number[]] : [undefined, listed as readonly string[] | readonly InputRecord[] | undefined];
+      let allowed = 0;
+      /** The hull of each numeric list in the constraint, by the path of its leaf. */
+      const hulls = new Map<string, Range>();
+      const constraint = r.constraint && replaceLists(r.name, r.constraint, ({ expr }, path): InputConstraint => {
+        const none: InputConstraint = { kind: 'number' };
+        if (problems.length) return none;
+        const values = resolveDomain(expr, true);
+        if (!values || problems.length) return none;
+        if ((allowed += values.length) > MAX_CONSTRAINT_VALUES) {
+          problems.push({ severity: 'error', span: expr.span, message: `the lists in the constraint of "${r.name}" can hold at most ${MAX_CONSTRAINT_VALUES} values together` });
+          return none;
+        }
+        if (typeof values[0] === 'string') return { kind: 'string', size: { min: 0, max: MAX_STRING_BYTES }, values: new Set(values as readonly string[]) };
+        const numbers = values as readonly number[];
+        const range = { min: Math.min(...numbers), max: Math.max(...numbers) };
+        hulls.set(path, range);
+        return { kind: 'number', range, values: new Set(numbers) };
+      });
       if (r.text) {
         const value = mixed[0];
-        const issue = typeof value === 'string' && r.constraint ? checkConstraint(r.name, value, r.constraint) : undefined;
+        const issue = typeof value === 'string' && constraint ? checkConstraint(r.name, value, constraint) : undefined;
         if (!problems.length && (issue || (choices && !choices.some(item => item === value))))
           problems.push({ severity: 'error', span: r.default.span, message: issue ?? 'default is outside the string domain' });
         if (typeof value !== 'string' || problems.length) {
@@ -2141,7 +2196,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         definitions.push({
           kind: 'input', text: true, name: r.name, default: value, span: r.span, deps: new Set(),
           ...(choices ? { choices: choices as readonly string[] } : {}),
-          ...(r.constraint ? { constraint: r.constraint } : {}),
+          ...(constraint ? { constraint } : {}),
         });
         continue;
       }
@@ -2157,9 +2212,9 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         let value = problems.length ? undefined : checkedValue(r.name, type, r.template.build(mixed as (string | number)[]));
         if (typeof value === 'string') report(value);
         if (value !== undefined && typeof value !== 'string') {
-          if (r.constraint) {
+          if (constraint) {
             let at = r.name;
-            const error = checkConstraint(r.name, value, r.constraint, path => { at = path; });
+            const error = checkConstraint(r.name, value, constraint, path => { at = path; });
             if (error) report(error, at);
           }
           if (choices) {
@@ -2191,14 +2246,14 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
           continue;
         }
         arrayInputMembers += inputMembers(value);
-        const meta = { name: r.name, span: r.span, ...(r.constraint ? { constraint: r.constraint } : {}) };
+        const meta = { name: r.name, span: r.span, ...(constraint ? { constraint } : {}) };
         if (isArrayType(type)) arrayInputs.push({ ...meta, type, ...(normalize ? { normalize } : {}), ...(choices ? { choices: choices as readonly string[] } : {}), default: value as InputArray });
         else {
           records.set(r.name, type);
           for (const [name, child] of nested) records.set(name, child);
           recordInputs.push({ ...meta, ...(choices ? { choices: choices as readonly InputRecord[] } : {}), shape: type, default: value as InputRecord });
         }
-        for (const [name, { index, range }] of numeric) {
+        for (const [name, { index, range = hulls.get(name) }] of numeric) {
           const span = spans.get(name)!;
           names.set(name, { kind: 'input', span, index: definitions.length });
           if (r.template.text.has(index)) {
@@ -2230,9 +2285,9 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         const normalize = bindings?.get(r.name);
         const defaults = values.slice(0, members.length);
         // Check constraints in source order before a selection binding sorts the members.
-        if (!problems.length && r.constraint) {
+        if (!problems.length && constraint) {
           let at = r.default.span;
-          const error = checkConstraint(r.name, defaults as number[], r.constraint, path => {
+          const error = checkConstraint(r.name, defaults as number[], constraint, path => {
             const index = /\[(\d+)\]$/.exec(path)?.[1];
             if (index !== undefined) at = members[Number(index)]?.span ?? at;
           });
@@ -2253,7 +2308,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         const read: Expr = { kind: 'ref', name: r.name, span: r.nameSpan };
         arrays.set(r.name, read);
         r.cell.expr = read;
-        arrayInputs.push({ name: r.name, default: chosen, ...(r.constraint ? { constraint: r.constraint } : {}), ...(normalize ? { normalize } : {}), ...bounds, span: r.span });
+        arrayInputs.push({ name: r.name, default: chosen, ...(constraint ? { constraint } : {}), ...(normalize ? { normalize } : {}), ...bounds, span: r.span });
         continue;
       }
       if (def !== undefined && domain) { if (!domain.includes(def)) problems.push({ severity: 'error', span: r.default.span, message: `the default ${def} is not in the domain ${formatDomain(domain)}` }); }

@@ -138,7 +138,8 @@ type Form =
 export type Resolved =
   | { t: 'number' | 'string' | 'unknown'; expr: Expr }
   /** An array of numbers (#376), of records of shape `rows` (#507), or of arrays of type `of` (milestone 4c). */
-  | { t: 'array'; expr: Expr; rows?: Shape; empty?: true; of?: ArrayType; strings?: true }
+  /** `open`: a literal whose every element reads a name with an error, so its element type isn't known. */
+  | { t: 'array'; expr: Expr; rows?: Shape; empty?: true; of?: ArrayType; strings?: true; open?: true }
   | { t: 'record'; shape: Shape; form: Form; span: Span; label?: string };
 
 /** Document names as the resolver sees them: a type, or undefined when the name isn't defined (yet). */
@@ -862,7 +863,7 @@ function resolve(e: Expr, cx: Context): Resolved {
         return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
       }
       if (arrays && tooDeep({ of: arrays }, e.span, cx)) return { t: 'unknown', expr: { kind: 'num', value: 0, span: e.span } };
-      return { t: 'array', expr: { ...e, items }, ...(rows ? { rows } : arrays ? { of: arrays } : first?.r.t === 'string' ? { strings: true } : !items.length ? { empty: true } : {}) };
+      return { t: 'array', expr: { ...e, items }, ...(rows ? { rows } : arrays ? { of: arrays } : first?.r.t === 'string' ? { strings: true } : !items.length ? { empty: true } : !first ? { open: true } : {}) };
     }
     case 'for': {
       const source = resolve(e.source, cx);
@@ -873,8 +874,8 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       // The name is an element of the source: a number, or a run-time record (#507). It is visible in the filter and the body.
       // `[]` has no elements, so its element is left open: the body type-checks with any fields.
-      // An element of an array of arrays is an array (milestone 4c).
-      const element: Type = source.t === 'array' ? elementType(arrayType(source)) : 'number';
+      // An element of an array of arrays is an array (milestone 4c). A source with an error leaves it open too.
+      const element: Type = source.t === 'array' ? elementType(arrayType(source)) : 'unknown';
       cx.layers.push({ vars: new Map([[e.name, element]]), runtime: true });
       const filter = e.filter ? numeric(resolve(e.filter, cx), cx) : undefined;
       const body = resolve(e.body, cx);
@@ -891,6 +892,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         }
         value = toExpr(body);
       } else value = body.expr;
+      // A column of a name with an error: what it holds isn't known, so its readers say nothing more.
+      if (body.t === 'unknown' && source.t === 'unknown' && !cx.layers.length) return { t: 'unknown', expr: { ...e, source: from, ...(filter ? { filter } : {}), body: value } };
       return { t: 'array', expr: { ...e, source: from, ...(filter ? { filter } : {}), body: value }, ...(body.t === 'record' ? { rows: body.shape } : body.t === 'array' ? { of: arrayType(body) } : body.t === 'string' ? { strings: true } : {}) };
     }
     case 'loop': {
@@ -931,8 +934,8 @@ function resolve(e: Expr, cx: Context): Resolved {
       }
       // The element is a number, a run-time record (CALC-NESTED milestone 4a) or an array
       // (milestone 4c), like a `for` element. An element of `[]` is left open, so the body
-      // type-checks with any fields. A record or array state is a run-time value too.
-      const element: Type = source.t === 'array' ? elementType(arrayType(source)) : 'number';
+      // type-checks with any fields, as does one of a source with an error. A record or array state is a run-time value too.
+      const element: Type = source.t === 'array' ? elementType(arrayType(source)) : 'unknown';
       // A `[]` in the initial value takes the type a step gives it (milestone 4b), and the body is
       // checked again with that type, until a step gives the state's own type: so `[]` in a state
       // type still means an empty array at every step (milestone 4c).

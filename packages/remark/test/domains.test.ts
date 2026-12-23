@@ -153,3 +153,25 @@ describe('constant apply fields outside a range (#563)', () => {
     expect(html).toContain('<button');
   });
 });
+
+describe('lists inside a constraint (#578)', () => {
+  const group = (kind: string, options: (string | number)[]) => `:::${kind === 'checkbox' ? 'checkbox[Picks]{input=picks' : 'select[Picks]{input=picks multiple'}}\n${options.map(o => `::option[${o}]{value=${o}}`).join('\n')}\n:::\n`;
+  const strings = calc('input picks = ["VTI"] in array[..2] of ["VTI", "BND", "BIL"]');
+  const numbers = calc('input picks = [10] in array of [10, 15, 20]');
+
+  it.each(['checkbox', 'multiple select'])('checks the options of a %s against the list of its members', kind => {
+    expect(renderActive(strings + group(kind, ['VTI', 'BND', 'BIL'])).messages).toEqual([]);
+    expect(renderActive(numbers + group(kind, [10, 15, 20])).messages).toEqual([]);
+    expect(renderActive(strings + group(kind, ['VTI', 'BND', 'VTX'])).messages).toMatchObject([{ severity: 'error', line: 5, message: `${kind} option "VTX" is not in the calc domain of picks, ["VTI", "BND", "BIL"]` }]);
+    expect(renderActive(numbers + group(kind, [10, 12])).messages).toMatchObject([{ severity: 'error', line: 5, message: `${kind} option 12 is not in the calc domain of picks, [10, 15, 20]` }]);
+    expect(renderActive(strings + group(kind, ['VTI', 'BND'])).messages).toMatchObject([{ severity: 'warning', line: 5, message: `${kind} offers no option for ["BIL"] in the calc domain of picks; readers can't choose it here` }]);
+  });
+
+  it('reports a declaration at its document line, and a constant action outside a list at the button', () => {
+    expect(renderActive('# Title\n\n' + calc('input p = {t: "VTX"} in {t: ["VTI", "BND"]}')).messages)
+      .toEqual([{ severity: 'error', line: 4, column: 15, message: '"p.t" is outside its string domain' }]);
+    const button = (t: string) => renderActive(calc('input rows = [] in array[..3] of {t: ["VTI", "BND"], n: 0..}') + `::button[Add]{apply='{rows: [{t: "${t}", n: 1}]}'}\n`);
+    expect(button('BND').messages).toEqual([]);
+    expect(button('VTX').messages).toMatchObject([{ severity: 'error', line: 5, message: 'apply: rows: "rows[0].t" is outside its string domain' }]);
+  });
+});

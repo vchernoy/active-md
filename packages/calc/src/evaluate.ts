@@ -1,4 +1,4 @@
-import { checkConstraint } from './input-constraints.js';
+import { checkConstraint, formatDomain } from './input-constraints.js';
 import { checkedValue, inputMembers, writeFields, sameInput, validText } from './record-input.js';
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { numberText, TEXT_STEPS } from './text.js';
@@ -835,14 +835,6 @@ export function evaluateChanges(expr: Expr, lookup: Lookup, budget: Budget, edit
   } catch (e) {
     return calcError(e, budget, depth).result.message;
   }
-}
-
-/**
- * A finite domain (#566) as text for messages: `[10, 15, 20]`, or its first ten values and how many
- * more, so a message stays short.
- */
-export function formatDomain(domain: readonly number[]): string {
-  return domain.length <= 10 ? `[${domain.join(', ')}]` : `[${domain.slice(0, 10).join(', ')}, … ${domain.length - 10} more]`;
 }
 
 /** Check a reader-supplied value for an input. Returns an error message, or undefined if it's acceptable. */

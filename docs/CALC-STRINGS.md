@@ -68,7 +68,7 @@ input portfolio = [] in array[..30] of {
 }
 ```
 
-A finite domain constrains membership, a length range only constrains size. The second declaration alone allows other tickers. A future nested finite-domain grammar needs its own decision. Keep stable ticker values across languages and translate the option labels in the host. Verify domain uniqueness using decoded equality. Preserve leading zeros and whitespace. Use the same validation on initial values, edits, action patches, imports and restore.
+A finite domain constrains membership, a length range only constrains size. The second declaration alone allows other tickers. To list them, put the domain inside the constraint, after 0.37.0 (#578): `ticker: ["VTI", "BND"]`, or `ticker: tickers` for a constant array defined above. Keep stable ticker values across languages and translate the option labels in the host. Verify domain uniqueness using decoded equality. Preserve leading zeros and whitespace. Use the same validation on initial values, edits, action patches, imports and restore.
 
 Use Unicode scalar counts for `string[1]`, ranges and future `len`, indexing and slicing. “😀” has length 1, “é” with a combining accent has length 2 and “👩‍💻” has length 3. A user-visible grapheme can span several positions. Keep cursor movement and grapheme-aware truncation in the UI. Future indexing would return a one-scalar string. Prefer bounded copies for small slices to avoid retaining large backing strings. Budget scans, including repeated random indexing. Defer indexing until there is a measured need.
 
@@ -90,7 +90,7 @@ Still out: length, slices, search, upper and lower case, and reading a number fr
 
 ## Later decisions
 
-Keep currency formatting and translation in ActiveMD. Decide whether to permit control characters in identifiers and whether a separate string domain syntax inside records is worth the extra grammar. Benchmark long equal prefixes, nested equality, fan-out through arrays and mobile rendering before selecting final limits.
+Keep currency formatting and translation in ActiveMD. Decide whether to permit control characters in identifiers. Benchmark long equal prefixes, nested equality, fan-out through arrays and mobile rendering before selecting final limits.
 
 ## Related proposals in dependency order
 

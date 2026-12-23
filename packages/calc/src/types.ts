@@ -151,6 +151,8 @@ export type Range = { min: number; max: number };
 
 /** The most values a finite input domain (#566) can list. */
 export const MAX_DOMAIN_VALUES = 256;
+/** The most values the lists inside one input's constraint (#578) can hold together. A named list counts at each use. */
+export const MAX_CONSTRAINT_VALUES = 1024;
 
 export type TextInput = {
   kind: 'input'; name: string; record?: string; default: string; text: true;

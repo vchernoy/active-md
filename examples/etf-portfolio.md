@@ -12,7 +12,7 @@ funds = [
   {ticker: "SGOV", name: "SGOV — Treasury bills", price: 100}
 ]
 tickers = for f in funds do f.ticker
-input holdings = [{ticker: "VOO", qty: 4}, {ticker: "VXUS", qty: 10}] in array[..4] of {ticker: string[1..5], qty: 1..10000}
+input holdings = [{ticker: "VOO", qty: 4}, {ticker: "VXUS", qty: 10}] in array[..4] of {ticker: tickers, qty: 1..10000}
 input fund = "VOO" in tickers
 input shares = 4 in 1..10000
 

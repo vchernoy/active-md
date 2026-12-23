@@ -22,6 +22,12 @@ it('puts ticks on multiples of the step, or only at the ends', () => {
   expect(ticksOf(0, 1e308, 1e307)).toHaveLength(11);
 });
 
+it('writes the ticks of a compact number line in one notation (#408)', () => {
+  const texts = (max: number, ticks: number[]) => numberLine(0, max, ticks, [], { kind: 'compact', digits: 2 }, 'en-US').shapes.filter(s => s.tag === 'text').map(s => s.text);
+  expect(texts(1e15, [0, 5e14, 1e15])).toEqual(['0', '5E14', '1E15']);
+  expect(texts(1e12, [0, 5e11, 1e12])).toEqual(['0', '500B', '1T']);
+});
+
 it('clamps points outside the line to its ends and marks them', () => {
   const d = numberLine(0, 10, [0, 10], [{ kind: 'point', value: 20, color: 2 }, { kind: 'range', from: 8, to: 2, color: 8 }], { kind: 'auto' });
   const point = d.shapes.find(s => s.tag === 'circle')!;

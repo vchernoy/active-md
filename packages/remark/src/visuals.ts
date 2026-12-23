@@ -1,4 +1,4 @@
-import { formatNumber, type Format } from '@vchernoy/calc';
+import { axisFormat, formatNumber, type Format } from '@vchernoy/calc';
 import { CHART_COLORS } from './chart.js';
 
 /**
@@ -103,10 +103,11 @@ export function numberLine(min: number, max: number, ticks: readonly number[], m
   const width = 90;
   const axis = 4;
   const at = (v: number) => left + (width * (Math.min(Math.max(v, min), max) - min)) / (max - min);
+  const tickFormat = axisFormat(format, ticks);
   const shapes: Shape[] = [{ tag: 'line', cls: 'active-numberline-axis', a: { x1: left, y1: axis, x2: left + width, y2: axis } }];
   for (const t of ticks) {
     shapes.push({ tag: 'line', cls: 'active-numberline-tick', a: { x1: at(t), y1: axis - 1.5, x2: at(t), y2: axis + 1.5 } });
-    shapes.push({ tag: 'text', cls: 'active-numberline-number', a: { x: at(t), y: axis + 5.5 }, text: formatNumber(t, format, locale), anchor: 'middle' });
+    shapes.push({ tag: 'text', cls: 'active-numberline-number', a: { x: at(t), y: axis + 5.5 }, text: formatNumber(t, tickFormat, locale), anchor: 'middle' });
   }
   for (const m of marks) {
     if (m.kind !== 'range') continue;

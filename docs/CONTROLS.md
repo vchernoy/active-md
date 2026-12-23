@@ -47,7 +47,7 @@ The 4096-byte UTF-8 limit also applies.
 | `literal` | A finite number (`0.5`, `1e-3`), not an expression. |
 | `inputname` | The name of an `input` declared in a calc block. |
 | `id` | A flowchart node id: a lowercase letter, then up to 31 lowercase letters, digits, `_` or `-`. |
-| `fmt` | A number format: `auto`, `int`, `fixed` (= `fixed:0`), `fixed:N`, `percent:N` (a fraction: 0.08 → 8%), `pct:N` (already in percent: 8 → 8%), `plain` and `plain:N` (like `auto` and `fixed:N` but without digit grouping, for years: 2026), `compact` and `compact:N` (short large numbers in the locale's words: 1.2K, 3.4M, "1,2 млн"; N significant digits, 2 by default; below 0.000001 or from 10¹⁵ in size, the locale's scientific notation with the same digits, 1.2E-7, so the text stays short), with N from 0 to 15 (1 to 15 for `compact`). `percent` and `pct` alone mean N = 0. |
+| `fmt` | A number format: `auto`, `int`, `fixed` (= `fixed:0`), `fixed:N`, `percent:N` (a fraction: 0.08 → 8%), `pct:N` (already in percent: 8 → 8%), `plain` and `plain:N` (like `auto` and `fixed:N` but without digit grouping, for years: 2026), `compact` and `compact:N` (short large numbers in the locale's words: 1.2K, 3.4M, "1,2 млн"; N significant digits, 2 by default; below 0.000001 or from 10¹⁵ in size, the locale's scientific notation with the same digits, 1.2E-7, so the text stays short; on the value axis of a line chart and on a number line, one such number puts every tick but 0 in scientific notation), with N from 0 to 15 (1 to 15 for `compact`). `percent` and `pct` alone mean N = 0. |
 | `[Label {{constexpr \| fmt}}]` | A bracket label. `{{…}}` inside it is a constant, optionally formatted. |
 | `?` | Optional. |
 | `a\|b` | One of the listed words. |

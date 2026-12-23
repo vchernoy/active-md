@@ -352,6 +352,22 @@ describe(':::line', () => {
     expect(d.querySelector('svg path')!.getAttribute('d')).toBe('M0.125 1L0.375 0.5L0.625 0L0.875 0');
   });
 
+  it('writes a compact axis in one notation (#408)', () => {
+    const axis = (values: number[], spec = 'compact', min?: number, max?: number, locale = 'en-US') => {
+      const format = parseFormat(spec) as Format;
+      return scaleLabels(formatScale(values, format, min, max).ticks, format, locale);
+    };
+    // One tick from 1e15 up, or below 1e-6, puts every tick but zero in scientific notation.
+    expect(axis([1.2e15])).toEqual(['0', '5E14', '1E15', '1.5E15']);
+    expect(axis([], 'compact', 5e-7, 1e-6).every(t => /E-7$|E-6$/.test(t))).toBe(true);
+    expect(axis([1.2e15], 'compact', undefined, undefined, 'de-DE')).toEqual(['0', '5E14', '1E15', '1,5E15']);
+    // Extra precision for close ends keeps the notation.
+    expect(axis([], 'compact', 1e15, 1.001e15)).toEqual(['1E15', '1.001E15']);
+    // An axis that fits the locale's words, and other formats, are unchanged.
+    expect(axis([1.2e12])).toEqual(['0', '500B', '1T', '1.5T']);
+    expect(axis([1.2e15], 'int')[1]).toBe('500,000,000,000,000');
+  });
+
   it('shows fixed ends the format cannot tell apart with more precision (#391)', () => {
     const ends = (spec: string, min: number, max: number, locale = 'en-US') => {
       const format = parseFormat(spec) as Format;

@@ -104,6 +104,18 @@ describe('if then else: form and evaluation', () => {
 });
 
 describe('if then else: compatibility with if(…) and names', () => {
+  it('does not take a comma inside brackets for the call form', () => {
+    expect(v('if (x in [1, 2]) then 10 else 20', 'x = 2')).toEqual(num(10));
+    expect(v('if (x in [1, 2]) then 10 else 20', 'x = 3')).toEqual(num(20));
+    expect(v('if ([4, 5, 6][1] == 5) then 1 else 0')).toEqual(num(1));
+    expect(v('if (len([[1, 2], [3]]) == 2) then 1 else 0')).toEqual(num(1));
+    // A comma outside the brackets still makes it the call form.
+    expect(v('if(x in [1, 2], 10, 20)', 'x = 2')).toEqual(num(10));
+    expect(v('if([1, 2][0] == 1, [7, 8][1], 0)')).toEqual(num(8));
+    // An unclosed bracket stays an error and ends.
+    expect(errors(program('x = 1\nv = if (x in [1, 2) then 1 else 2')).length).toBeGreaterThan(0);
+  });
+
   it('keeps the call form when the parentheses hold a comma', () => {
     expect(v('if(0, 2, 3)')).toEqual(num(3));
     expect(v('if (1, 2, 3)')).toEqual(num(2));

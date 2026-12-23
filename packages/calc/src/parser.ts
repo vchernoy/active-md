@@ -449,8 +449,8 @@ class ExprParser {
     if (this.isOp(this.tokens[k + 1]!, ')')) return true; // `if()` keeps the call form's arity message
     for (let depth = 0; this.tokens[k]!.t !== 'eof'; k++) {
       const t = this.tokens[k]!;
-      if (this.isOp(t, '(') || this.isOp(t, '{')) depth++;
-      else if (this.isOp(t, ')') || this.isOp(t, '}')) { if (--depth === 0) return false; }
+      if (this.isOp(t, '(') || this.isOp(t, '{') || this.isOp(t, '[')) depth++;
+      else if (this.isOp(t, ')') || this.isOp(t, '}') || this.isOp(t, ']')) { if (--depth === 0) return false; }
       else if (depth === 1 && this.isOp(t, ',')) return true;
     }
     return false;

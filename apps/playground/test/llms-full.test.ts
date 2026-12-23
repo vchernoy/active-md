@@ -59,6 +59,6 @@ it('builds both authoring files at the GitHub Pages project root', async () => {
 
 it('lists every built-in Calc function in the one-page summary (#654)', () => {
   const summary = fullReference().split('### Calc in one page')[1]?.split('\n### ')[0] ?? '';
-  const names = [...Object.keys(BUILTINS), 'sum', 'len', 'mean', 'range'];
+  const names = [...Object.keys(BUILTINS), 'sum', 'len', 'mean', 'range', 'text', 'join'];
   expect(names.filter(name => !new RegExp('`' + name + '[`(]').test(summary))).toEqual([]);
 });

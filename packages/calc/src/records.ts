@@ -1,5 +1,6 @@
 import { moduleArguments } from './module-arguments.js';
-import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
+import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, takes } from './builtins.js';
+import { formatProblem, joinProblem, PLUS_STRING } from './text.js';
 import { checkCall, recordFromFields, type Signatures } from './infer.js';
 import type { ArrayCell, ArraysOf, ArrayType, Diagnostic, Expr, FieldType, LocalDefinition, RowsOf, Shape, Span } from './types.js';
 
@@ -671,7 +672,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         if (check.k === 'shape') return fail(`records ${differ(check.left, check.right)} can't be compared${lists(check.left, check.right)}; ${check.why}`);
         if (check.k === 'records' || check.k === 'strings') return { t: 'number', expr: { ...e, left: operand(left), right: operand(right), compareSteps: check.steps } };
       }
-      return { t: 'number', expr: { ...e, left: numeric(left, cx), right: numeric(right, cx) } };
+      const hint = (r: Resolved) => (e.op === '+' && r.t === 'string' ? PLUS_STRING : undefined);
+      return { t: 'number', expr: { ...e, left: numeric(left, cx, hint(left)), right: numeric(right, cx, hint(right)) } };
     }
     case 'call': {
       const root = e.qualifier;
@@ -692,10 +694,21 @@ function resolve(e: Expr, cx: Context): Resolved {
       // A user function of the same name, defined above, takes precedence (#376).
       if (arrayFunction(e.fn) && !cx.sigs(e.fn)) {
         // A wrong number of arguments is reported with the other call checks.
-        if (e.args.length !== arrayFunction(e.fn)!.args) return { t: e.fn === 'range' ? 'array' : 'number', expr: e };
+        if (!takes(arrayFunction(e.fn)!, e.args.length)) return { t: e.fn === 'range' ? 'array' : e.fn === 'text' || e.fn === 'join' ? 'string' : 'number', expr: e };
         if (e.fn === 'range') return { t: 'array', expr: { ...e, args: e.args.map(a => numeric(resolve(a, cx), cx)) } };
         // isNone (#547) takes one number, missing or not.
         if (e.fn === 'isNone') return { t: 'number', expr: { ...e, args: [num(e.args[0]!)] } };
+        if (e.fn === 'text') {
+          const problem = formatProblem(e);
+          if (problem) cx.problems.push({ severity: 'error', ...problem });
+          return { t: 'string', expr: { ...e, args: [num(e.args[0]!), e.args[1]!] } };
+        }
+        if (e.fn === 'join') return { t: 'string', expr: { ...e, args: e.args.map(a => {
+          const r = resolve(a, cx);
+          if (r.t === 'string' || r.t === 'unknown') return r.expr;
+          cx.problems.push({ severity: 'error', span: a.span, message: joinProblem(typeName(r), r.t === 'number', describe(a)) });
+          return { kind: 'str', value: '', span: a.span };
+        }) } };
         return { t: 'number', expr: { ...e, args: e.args.map(a => arrayArgument(e.fn, resolve(a, cx), cx, a)) } };
       }
       if ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1) {

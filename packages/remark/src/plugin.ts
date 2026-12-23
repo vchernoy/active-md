@@ -170,7 +170,7 @@ function activeTransform(options: ActiveOptions) {
         bindings.set(controlName(node), normalizeSelection);
       }
     }
-    const program = parse(blocks, options.limits, bindings);
+    const program = parse(blocks, options.limits, bindings, options.locale);
     let textLimitReported = false;
     const report = (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => {
       if (d.message.endsWith(STRING_OUTPUT_LIMIT)) {

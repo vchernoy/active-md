@@ -1,7 +1,8 @@
 import { checkConstraint } from './input-constraints.js';
 import { checkedValue, inputMembers, writeFields, sameInput, validText } from './record-input.js';
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, MAX_STRING_RESULT_BYTES, utf8Bytes, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type RecordInput, type InputRecord, type InputArray, type InputValue, type Limits, type NameResult, type NoneResult, type Program, type Result, type ResultArray, type ResultRecord, type ScalarResult, type DisplayResult, type Span, type UserFunction } from './types.js';
+import { numberText, TEXT_STEPS } from './text.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, MAX_STRING_BYTES, MAX_STRING_RESULT_BYTES, utf8Bytes, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type RecordInput, type InputRecord, type InputArray, type InputValue, type Limits, type NameResult, type NoneResult, type Program, type Result, type ResultArray, type ResultRecord, type ScalarResult, type DisplayResult, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
@@ -231,7 +232,7 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
           default: return arithmetic(expr, maybe(evalExpr(expr.left, lookup, budget, frame), expr.left), maybe(evalExpr(expr.right, lookup, budget, frame), expr.right));
         }
       case 'call':
-        if (!expr.target) return builtinCall(expr, lookup, budget, frame);
+        if (!expr.target) return expr.fn === 'text' || expr.fn === 'join' ? textCall(expr, lookup, budget, frame) : builtinCall(expr, lookup, budget, frame);
         // At document level a call reads only document names, fixed for the pass: reuse its value.
         return frame ? call(expr, expr.target, lookup, budget, frame)
           : budget.documentCalls.get(expr) ?? budget.documentCall(expr, call(expr, expr.target, lookup, budget, frame));
@@ -399,6 +400,32 @@ function compare(expr: Node<'bin'>, lookup: Lookup, budget: Budget, frame: Frame
     if (typeof l === 'number' && typeof x === 'number' ? l === x : equal(l, x, expr, lookup, budget)) return 1;
   }
   return 0;
+}
+
+/** `text(value, format)` and `join(a, b, …)` (#551): a step per character of the result, and more for formatting. */
+function textCall(expr: Node<'call'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
+  if (expr.fn === 'text') {
+    if (expr.args.length !== 2) return builtinCall(expr, lookup, budget, frame);
+    const value = num(evalExpr(expr.args[0]!, lookup, budget, frame), expr.args[0]!);
+    budget.step(TEXT_STEPS);
+    const text = numberText(value, expr);
+    if (text === undefined) return builtinCall(expr, lookup, budget, frame);
+    budget.step(text.length);
+    return text;
+  }
+  const parts: string[] = [];
+  let units = 0;
+  for (const e of expr.args) {
+    const v = evalExpr(e, lookup, budget, frame);
+    if (typeof v !== 'string') throw new EvalError({ kind: 'error', message: 'join takes strings', span: e.span });
+    parts.push(v);
+    units += v.length;
+  }
+  // Checked before anything is built. A UTF-16 unit takes at least a byte, so counting bytes is bounded work too.
+  if (units <= MAX_STRING_BYTES) budget.step(units);
+  if (units > MAX_STRING_BYTES || parts.reduce((n, p) => n + utf8Bytes(p), 0) > MAX_STRING_BYTES)
+    throw new EvalError({ kind: 'error', message: `the joined text is too long (limit ${MAX_STRING_BYTES} UTF-8 bytes)`, span: expr.span });
+  return parts.join('');
 }
 
 /** A call that is not to a user function: a built-in, or a name that is not a function. */

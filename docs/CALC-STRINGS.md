@@ -1,6 +1,6 @@
 # Strings and structured data in Calc
 
-S1 is implemented in 0.36.0 (#593). [Try the bilingual plan example](../examples/plan-labels.md). S2 input data and finite choices are implemented in 0.36.0 (#596). Single-line edits and string choices are available in 0.36.0 (#598). Everything through "String controls" describes shipped behaviour. The sections "Later decisions" and "Related proposals in dependency order" remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
+S1 is implemented in 0.36.0 (#593). [Try the bilingual plan example](../examples/plan-labels.md). S2 input data and finite choices are implemented in 0.36.0 (#596). Single-line edits and string choices are available in 0.36.0 (#598). Everything through "String controls" describes shipped behaviour. "Text from numbers" is implemented and not released yet. The sections "Later decisions" and "Related proposals in dependency order" remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
 
 ## Which labels belong in the document?
 
@@ -39,7 +39,7 @@ When in doubt, define the text or the comparison in a calc block (`ok = r == "a]
 
 Limits are 4 KiB of decoded UTF-8 per literal, 256 KiB of string data per materialized array or table result and 256 KiB of displayed Calc text per document. Source and literal limits bound decoding. Equality charges the UTF-16 lengths of both operands. Materializing arrays and cells charges UTF-8 bytes per appearance, including repeated references. The evaluation step limit can be reached before the byte limit.
 
-The string budget counts decoded UTF-8. Direct text output normalizes carriage returns for HTML and replaces NUL with the replacement character. The evaluator preserves the original scalar sequence. Strings can occur inside row records. To show a flat string array, first project each item to a record. The table key remains numeric. String length, indexing, joining and input declarations are outside S1.
+The string budget counts decoded UTF-8. Direct text output normalizes carriage returns for HTML and replaces NUL with the replacement character. The evaluator preserves the original scalar sequence. Strings can occur inside row records. To show a flat string array, first project each item to a record. The table key remains numeric. String length, indexing, joining (since added, see “Text from numbers”) and input declarations are outside S1.
 
 ## S2 — constrained inputs and persistence
 
@@ -74,9 +74,23 @@ Use Unicode scalar counts for `string[1]`, ranges and future `len`, indexing and
 
 The Playground uses tagged strings within structured snapshots. Legacy numeric values remain separate. Only include values in a shared link when they are safe for recipients. Embedding apps manage their own persistence.
 
+## Text from numbers (#551, unreleased)
+
+`join("2022-", text(last, "plain"))` names a table row after a live year. `text(value, format)` turns a number into a string with a format of `:value`, written as a literal, and `join` puts 2 to 8 strings together. The result works wherever a string does: names, records, arrays, functions, branches, `==`, table cells, chart labels and `:value`.
+
+Decided against:
+
+- **`+` for strings.** `a + b` in a function settles both as numbers, and `"1" + 1` would need a rule.
+- **Placeholders in a literal** (`"2022-{{last | plain}}"`). Such a literal is plain text today, and the braces already mean something when it stands inside a label.
+- **A default format.** `text(last)` would print a year as `2,025`.
+
+The text follows the page's locale, so a string built from a number can differ between readers. Compare and store the number. A string input whose default or domain uses `text` can refuse a value saved in another locale. See [the rules](DESIGN.md#text-from-numbers-551-unreleased).
+
+Still out: length, slices, search, upper and lower case, and reading a number from text. Each needs a rule for Unicode.
+
 ## Later decisions
 
-Defer joining strings until a real example needs it. Compare explicit `concat` with overloaded `+` using homogeneous operands and preflight the result length. Keep currency formatting and translation in ActiveMD. Decide whether to permit control characters in identifiers and whether a separate string domain syntax inside records is worth the extra grammar. Benchmark long equal prefixes, nested equality, fan-out through arrays and mobile rendering before selecting final limits.
+Keep currency formatting and translation in ActiveMD. Decide whether to permit control characters in identifiers and whether a separate string domain syntax inside records is worth the extra grammar. Benchmark long equal prefixes, nested equality, fan-out through arrays and mobile rendering before selecting final limits.
 
 ## Related proposals in dependency order
 

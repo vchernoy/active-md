@@ -1,7 +1,8 @@
-import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
+import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, readsNoArray } from './builtins.js';
 import { Budget, evaluateDisplay, isStackOverflow } from './evaluate.js';
 import { arrayInputDeclarations, LengthAnalysis, type World } from './lengths.js';
-import { DEFAULT_LIMITS, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
+import { textCost } from './text.js';
+import { DEFAULT_LIMITS, MAX_STRING_BYTES, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 /** A missing number (#547) among proven values: a constant like any other. */
 const NONE: unique symbol = Symbol('none');
@@ -129,7 +130,8 @@ function arrayCost(e: Expr): number {
   // Membership (#423): a step per element compared, and the field comparisons of each.
   if (e.kind === 'bin' && e.op === 'in') { const n = arrayLength(e.right); return n && n * (1 + (e.compareSteps ?? 0)); }
   if (e.kind === 'arrayRef') return e.cell.expr ? byArray(e.cell.expr, arrayCosts, cost) : 0;
-  if (e.kind === 'call' && !e.target && ((arrayFunction(e.fn) && e.fn !== 'isNone') || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))
+  if (e.kind === 'call' && !e.target && (e.fn === 'text' || e.fn === 'join')) return textCost(e, MAX_STRING_BYTES);
+  if (e.kind === 'call' && !e.target && ((arrayFunction(e.fn) && !readsNoArray(e.fn)) || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))
     return e.fn === 'range' ? MAX_ARRAY_LENGTH : arrayLength(e.args[0]!);
   return 0;
 }

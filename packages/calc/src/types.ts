@@ -28,7 +28,8 @@ export type Expr = Preparation & (
   | { kind: 'bin'; op: '+' | '-' | '*' | '/' | '%' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or' | 'in'; left: Expr; right: Expr; span: Span; compareSteps?: number; compareArrays?: true }
   /** A built-in call, or a user function call (#275) when `target` is set. */
   /** `site`: the call's document line, when it is in a calc block whose line the host gave to `parse` (#286). */
-  | { kind: 'call'; fn: string; moduleKeys?: readonly string[]; qualifier?: string; authored?: { name: string; hidden: number }; args: Expr[]; span: Span; target?: UserFunction; site?: number }
+  /** `locale`: what a call to `text` (#551) prints its number with; en-US when absent. */
+  | { kind: 'call'; locale?: string; fn: string; moduleKeys?: readonly string[]; qualifier?: string; authored?: { name: string; hidden: number }; args: Expr[]; span: Span; target?: UserFunction; site?: number }
   /** `{ defs; result }` (#217): immutable locals visible from their definition to the end of the block. */
   | { kind: 'block'; defs: LocalDefinition[]; result: Expr; span: Span }
   /**
@@ -219,6 +220,8 @@ export type ModuleCalls = ReadonlyMap<string, Calculator>;
 
 export type Program = {
   moduleCalls?: ModuleCalls;
+  /** The locale given to `parse`, for the `text` calls (#551) of expressions compiled later. */
+  locale?: string;
   /** Original dependency graph, retained for restrictive host evaluation budgets. */
   source?: Program;
   /** Valid definitions, in document order (which is also a valid evaluation order). */

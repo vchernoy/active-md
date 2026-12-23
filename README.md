@@ -656,6 +656,18 @@ A long run is at least :slider[Shortest long run in km]{input=least} km. They av
 
 The page shows `—` for a missing number, without its format, units or color. A line chart leaves a gap, and a bar or a slice isn't drawn. Arithmetic with a missing number is missing too. `average ?? 0` gives a fallback, and `isNone(average)` is 1 or 0, as in `:::when[isNone(average)]`. A condition, a comparison, `sum` or an action that could read a missing number is an error when the page renders, so test it first. Errors such as a division by zero stay errors. See [How fast are my long runs?](examples/long-runs.md) and [the rules](docs/DESIGN.md#missing-numbers-547-unreleased).
 
+### Text from numbers (unreleased)
+
+A row's name can hold a number that updates (#551):
+
+```calc
+input last = 2025 in 2022..2030
+rows = [{name: join("2022-", text(last, "plain")), v: 1}]
+```
+
+`text(x, format)` takes the formats of `:value` and prints in the page's locale. `join` takes 2 to 8 strings. The result is a
+string: show it, compare it or use it as a label, but not in arithmetic. See [the rules](docs/DESIGN.md#text-from-numbers-551-unreleased).
+
 ### Arrays of records (0.28.0)
 
 An array can hold records, all with the same fields (#507):

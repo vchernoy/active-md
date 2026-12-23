@@ -51,7 +51,7 @@ Bind controls to document inputs. Use `module loan = mortgage with {principal: a
 
 ## Names in charts (after 0.37.0)
 
-On versions after 0.37.0 a chart label can show a Calc string, so keep names in the data once: `::bar[{{row.name}}]{value=row.amount}` beside `::col[Name]{value=row.name}`, or `::slice[{{fund.name}}]{value=fund.amount}`. Never put a number format on a string. Other bracket labels take constant strings only. On 0.37.0 and older a string there is an error; type the name in the label.
+On versions after 0.37.0 a chart label can show a Calc string, so keep names in the data once: `::bar[{{row.name}}]{value=row.amount}` beside `::col[Name]{value=row.name}`, or `::slice[{{fund.name}}]{value=fund.amount}`. Build a name from a live number in Calc with `join("2022-", text(last, "plain"))`, always with a format; compare the numbers, never their text. Never put a number format on a string. Other bracket labels take constant strings only. On 0.37.0 and older a string there is an error; type the name in the label.
 
 ## Units in generated tables (0.37.0+)
 

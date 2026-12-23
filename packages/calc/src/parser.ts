@@ -4,7 +4,7 @@ import { inputTemplate, type InputTemplate } from './input-template.js';
 import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { checkIndexes, checkLengths } from './lengths.js';
 import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
-import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, RESERVED } from './builtins.js';
+import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, readsNoArray, RESERVED, takes, wrongCount } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
@@ -131,8 +131,11 @@ class ExprParser {
    * `input x = 5 in 0..10`, so it ends the expression. Brackets clear it, so `(e in xs)` still works.
    */
   private noIn = false;
-  /** `firstLine`: the document line of the block's first line; calls then record their document line (#286). */
-  constructor(private tokens: Token[], readonly maxDepth: number, private firstLine?: number, readonly calculators?: ModuleCalls) {}
+  /**
+   * `firstLine`: the document line of the block's first line; calls then record their document line (#286).
+   * `locale`: the host's, kept on each `text` call (#551).
+   */
+  constructor(private tokens: Token[], readonly maxDepth: number, private firstLine?: number, readonly calculators?: ModuleCalls, private locale?: string) {}
   peek(): Token { return this.tokens[this.p]!; }
   next(): Token { return this.tokens[this.p++]!; }
   /** Record a new node's height and reject trees deeper than the limit, so later recursive walks stay bounded. */
@@ -438,7 +441,7 @@ class ExprParser {
     }
     if (RESERVED.has(fn)) throw new ParseError(`"${fn}" is a reserved word`, start);
     const span = join(start, close.span);
-    return this.node({ kind: 'call', fn, args, span, ...(moduleKeys ? { moduleKeys } : {}), ...(authored ? { authored } : {}), ...(qualifier ? { qualifier } : {}), ...(this.firstLine !== undefined ? { site: this.firstLine + span.line - 1 } : {}) }, ...args);
+    return this.node({ kind: 'call', fn, args, span, ...(moduleKeys ? { moduleKeys } : {}), ...(authored ? { authored } : {}), ...(qualifier ? { qualifier } : {}), ...(fn === 'text' && this.locale !== undefined ? { locale: this.locale } : {}), ...(this.firstLine !== undefined ? { site: this.firstLine + span.line - 1 } : {}) }, ...args);
   }
   isOp(t: Token, value: string): boolean { return t.t === 'op' && t.value === value; }
   private isWord(t: Token, value: string): boolean { return t.t === 'name' && t.value === value; }
@@ -715,9 +718,9 @@ export type Glue = { block: string; start: number; end: number; line: number; pr
  * token can continue it (#361); a newline or `;` ends it only where nothing can follow. Errors are
  * per statement: after one, parsing resumes at the next newline or `;` outside braces.
  */
-function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, Calculator>): Raw[] {
+function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, Calculator>, locale: string | undefined): Raw[] {
   const tokens = tokenize(block, text);
-  const p = new ExprParser(tokens, limits.maxDepth, firstLine, calculators);
+  const p = new ExprParser(tokens, limits.maxDepth, firstLine, calculators, locale);
   const out: Raw[] = [];
   for (;;) {
     while (p.peek().t === 'nl' || p.peek().t === 'sep') p.next();
@@ -860,7 +863,7 @@ function bindModule(p: ExprParser, name: string, nameSpan: Span, start: Span, ca
   const base = p.next();
   const source = base.t === 'name' && calculators.get(base.value);
   if (!source) throw new ParseError('expected an earlier calculator module', base.span);
-  if (arrayFunction(name) && name !== 'isNone') throw new ParseError('instance name conflicts with an array built-in', nameSpan);
+  if (arrayFunction(name) && !readsNoArray(name)) throw new ParseError('instance name conflicts with an array built-in', nameSpan);
   p.continueLine();
   const op = p.next();
   if (op.t !== 'name' || op.value !== 'with') throw new ParseError('expected "with" and a binding record', op.span);
@@ -1098,7 +1101,7 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   }
   const span = join(start, close);
   if (defaults.size) {
-    if (arrayFunction(name) && name !== 'isNone') throw new ParseError('calculator name conflicts with an array built-in', id.span);
+    if (arrayFunction(name) && !readsNoArray(name)) throw new ParseError('calculator name conflicts with an array built-in', id.span);
     if (!fields.length) throw new ParseError('a calculator must export at least one data value', close);
     if (fields.length > MAX_FIELDS) throw new ParseError(`at most ${MAX_FIELDS} module outputs`, close);
     const result: Expr = { kind: 'record', fields, span };
@@ -1326,7 +1329,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         // An array function (#376) is checked with the user's functions: a function of the same name, defined above, wins.
         else if (context.calls) context.calls.push({ name: expr.fn, span: expr.span, args: expr.args.length });
         else if (array) {
-          if (expr.args.length !== array.args) problems.push({ severity: 'error', message: `${expr.fn} takes ${array.args} argument${array.args === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
+          if (!takes(array, expr.args.length)) problems.push({ severity: 'error', message: wrongCount(expr.fn, array, expr.args.length), span: expr.span });
         }
         else problems.push({ severity: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
       } else if (expr.args.length < b.min || expr.args.length > b.max) {
@@ -1493,7 +1496,7 @@ function checkCalls(calls: readonly Call[], self: string | undefined, names: Rea
     const array = arrayFunction(c.name);
     // An array function (#376), unless a function of that name is defined above.
     if (array && !(info?.kind === 'function')) {
-      if (c.args !== array.args) problems.push({ severity: 'error', span: c.span, message: `${c.name} takes ${array.args} argument${array.args === 1 ? '' : 's'}, got ${c.args}` });
+      if (!takes(array, c.args)) problems.push({ severity: 'error', span: c.span, message: wrongCount(c.name, array, c.args) });
       continue;
     }
     if (!info) {
@@ -1819,8 +1822,10 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
 /**
  * `line` (optional): the document line where a block's text starts, so an error inside a function
  * names the document line of its call (#286). Without it, lines count from 1 in each block.
+ * `locale`: what `text` prints numbers with (#551), here and in every expression later compiled against the program;
+ * give the one the host formats values with. Without it, en-US, never the environment's.
  */
-export function parse(blocks: readonly { id: string; text: string; line?: number }[], limits: Limits = DEFAULT_LIMITS, bindings?: ReadonlyMap<string, ArrayNormalizer>): Program {
+export function parse(blocks: readonly { id: string; text: string; line?: number }[], limits: Limits = DEFAULT_LIMITS, bindings?: ReadonlyMap<string, ArrayNormalizer>, locale?: string): Program {
   const diagnostics: Diagnostic[] = [];
   // A source block can occur in several flattened field definitions. Uses in any copy count,
   // including scope-only copies that retain discarded fields for validation (#325).
@@ -1840,7 +1845,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const emptySpan: Span = { block: blocks[0]?.id ?? '', start: 0, end: 0, line: 1, column: 1 };
   if (total > limits.maxSourceLength) {
     diagnostics.push({ severity: 'error', message: `calc source is too long (${total} characters, limit ${limits.maxSourceLength})`, span: emptySpan });
-    return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
+    return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics, ...(locale !== undefined ? { locale } : {}) };
   }
   const untyped = new Set<string>();
   const glues: Glue[] = [];
@@ -1848,13 +1853,13 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const modules = new Set<string>();
   const shadowed = new Set<string>();
   const calculators = new Map<string, Calculator>();
-  const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues, declared, modules, shadowed, calculators));
+  const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues, declared, modules, shadowed, calculators, locale));
   const members = parsed.reduce((n, r) => n + (r.kind === 'function' ? r.memberCount ?? 0 : 0), 0);
   const raws = resolveDocument(parsed, diagnostics, untyped);
   const definitionCount = raws.reduce((n, r) => n + 1 + (r.kind === 'input' ? r.template?.definitionCount ?? 0 : 0), members);
   if (definitionCount > limits.maxDefinitions) {
     diagnostics.push({ severity: 'error', message: `too many definitions (${definitionCount}, limit ${limits.maxDefinitions})`, span: emptySpan });
-    return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics };
+    return { definitions: [], inputs: [], names: new Map(), broken: new Map(), diagnostics, ...(locale !== undefined ? { locale } : {}) };
   }
   // Where each name is first defined, so "used before it is defined" can say where.
   const firstAt = new Map<string, Span>();
@@ -2332,7 +2337,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     return true;
   };
   const textInputs = definitions.filter((d): d is Extract<Definition, { text: true }> => d.kind === 'input' && !!d.text && !d.record);
-  const program = simplifyProgram({ definitions, ...(calculators.size ? { moduleCalls: calculators } : {}), ...(textInputs.length ? { textInputs } : {}), inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(arrayDeps.size ? { arrayDeps } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(strings.size ? { strings } : {}), ...(stringArrays.size ? { stringArrays } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), ...(missing ? { optional: new Set([...missing.names.keys()].filter(name => !/[@:]/.test(name))) } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) }, new Budget(DEFAULT_LIMITS.maxSteps, undefined, true));
+  const program = simplifyProgram({ definitions, ...(locale !== undefined ? { locale } : {}), ...(calculators.size ? { moduleCalls: calculators } : {}), ...(textInputs.length ? { textInputs } : {}), inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, ...(records.size ? { records } : {}), ...(arrays.size ? { arrays } : {}), ...(arrayDeps.size ? { arrayDeps } : {}), ...(rowShapes.size ? { rowShapes } : {}), ...(strings.size ? { strings } : {}), ...(stringArrays.size ? { stringArrays } : {}), ...(emptyArrays.size ? { emptyArrays } : {}), ...(nestedArrays.size ? { nestedArrays } : {}), ...(arrayInputs.length ? { arrayInputs } : {}), ...(recordInputs.length ? { recordInputs } : {}), ...(untyped.size ? { untyped } : {}), ...(assertionSpans.length ? { assertions: assertionSpans } : {}), ...(missing ? { optional: new Set([...missing.names.keys()].filter(name => !/[@:]/.test(name))) } : {}), names, broken, diagnostics: diagnostics.filter(d => !suppressed.has(d) && once(d)).map(d => withGlueHint(d, glues)) }, new Budget(DEFAULT_LIMITS.maxSteps, undefined, true));
   if (missing) keepAnalysis(program, missing);
   // Index checks from the length analysis (CALC-NESTED "Checks"): diagnostics only, evaluation is unchanged.
   (program.diagnostics as Diagnostic[]).push(...checkLengths(program));
@@ -2492,7 +2497,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
     else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
     return t.t !== 'nl' || braces > 0;
   });
-  const p = new ExprParser(tokens, limits.maxDepth, undefined, program.moduleCalls);
+  const p = new ExprParser(tokens, limits.maxDepth, undefined, program.moduleCalls, program.locale);
   let expr: Expr;
   try {
     expr = p.expr();
@@ -2576,7 +2581,7 @@ export function parseRowExpression(program: Program, text: string, options: { id
     else if (t.t === 'op' && t.value === '}') braces = Math.max(0, braces - 1);
     return t.t !== 'nl' || braces > 0;
   });
-  const p = new ExprParser(tokens, limits.maxDepth, undefined, program.moduleCalls);
+  const p = new ExprParser(tokens, limits.maxDepth, undefined, program.moduleCalls, program.locale);
   let expr: Expr;
   try {
     expr = p.expr();

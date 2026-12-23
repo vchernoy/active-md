@@ -168,8 +168,8 @@ describe('one message when the named declaration already failed (#603, #601)', (
   it.each([
     ['a string input with a bad default', 'input t = "abcdefgh" in string[1..5]', 't', '"t" has string length 8, expected 1..5', 'value=a'],
     ['a numeric input with a default outside its range', 'input t = 7 in 1..5', 't', 'the default 7 is outside 1..5', 'value=1'],
-    ['a numeric input with a type error', 'input t = 1 + "x"', 't', 'a number is needed here; this is a string', 'value=1'],
-    ['a constant with an error', 't = 1 + "x"', 't', 'a number is needed here; this is a string', 'value=1'],
+    ['a numeric input with a type error', 'input t = 1 * "x"', 't', 'a number is needed here; this is a string', 'value=1'],
+    ['a constant with an error', 't = 1 * "x"', 't', 'a number is needed here; this is a string', 'value=1'],
   ])('keeps every control kind quiet for %s', (_kind, calc, name, message, value) => {
     const controls = [
       `::edit[T]{input=${name}}`, `x :edit[T]{input=${name}} y`, `::slider[T]{input=${name}}`, `x :input[${name}] y`,
@@ -199,7 +199,7 @@ describe('one message when the named declaration already failed (#603, #601)', (
     ['a checkbox group', ':::checkbox[F]{input=h options=funds}\n::option{value=row.k label=row.k}\n:::'],
     ['a multiple select', ':::select[F]{input=h options=funds multiple}\n::option{value=row.k label=row.k}\n:::'],
   ])('keeps %s quiet when its options= catalogue failed', (_kind, control) => {
-    const result = render('funds = [{k: "A", n: 1 + "x"}]\ninput f = "A"\ninput g = 1\ninput h = ["A"]', control);
+    const result = render('funds = [{k: "A", n: 1 * "x"}]\ninput f = "A"\ninput g = 1\ninput h = ["A"]', control);
     expect(result.list).toEqual(['error: a number is needed here; this is a string']);
     expect(texts(result.dom, '.active-error')).toEqual([note('funds')]);
     expect(result.dom.querySelector('[data-active-input]')).toBeNull();

@@ -37,3 +37,11 @@ it('rejects missing inputs, unknown flags, extra files and read failures with pa
     expect(JSON.parse(result.output)).toEqual({ error: expect.any(String) });
   }
 });
+
+it('checks the README starter, and names the closest name when its result is misspelled (#613)', async () => {
+  const readme = readFileSync('README.md', 'utf8');
+  const starter = /smallest useful document[^`]*````markdown\n([\s\S]*?)````/.exec(readme)[1];
+  expect(await check(['-'], () => starter)).toEqual({ code: 0, output: 'OK' });
+  const shown = /The message gives the line[^`]*```text\n(.*)\n```/.exec(readme)[1];
+  expect(await check(['-'], () => starter.replace('[total]', '[totl]'))).toEqual({ code: 1, output: shown });
+});

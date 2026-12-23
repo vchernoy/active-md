@@ -17,6 +17,10 @@ All three packages share one version.
   - A string after an expression reads `unexpected string after the expression`.
   - `:::else`, `:::elif`, `:::elseif` and `:::otherwise` now give a warning. There is no such container, so its text still shows on the page. Right after a `:::when`, the warning suggests the negated condition, such as `:::when[not (a > 3)]`; for `:::elif[c]` it adds `and (c)`.
 
+- Clearer messages for common mistakes (#613):
+  - An unknown name or function suggests a close one: `unknown name "totl"; did you mean "total"?`. This covers formulas, `:value`, conditions, math, `apply` targets and the `input=` of an edit or slider. Names of one or two letters get a suggestion only for their other case, and names inside a module body get none.
+  - A `min` or `max` outside the input's range is named: `max 20 is outside n's range 1..10; min and max can only narrow it`. `range=` on an edit or slider says where the range goes, and `in 0 to 5` says to write `0..5`.
+- Docs: a starter document with its first repaired error, and an example of replacing and cleaning up a mounted document in a host (#613).
 - Playground: a first visit opens a start page with one live calculation and the examples as cards (#540). Saved drafts, `?example=` and share links open as before. `?playground` opens the Playground directly, and the name in its header leads to the start page.
 - Playground: **Share with your AI** copies what you see in View as plain text to paste into an AI chat: every input, the visible values, which conditions hold, and the rows of tables and charts, at most 20 each (#639). Nothing is sent, and quiz questions and answers are left out.
 - A `:::when` condition inside a quiz question that reads an array, record or string input is now an error when the page renders, like every other display in a question (#412). Before, the page had no message and the quiz showed only `This quiz cannot be checked here`. As with any render error, the page then publishes none of its quizzes until the condition is fixed.

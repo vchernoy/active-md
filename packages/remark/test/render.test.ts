@@ -64,7 +64,7 @@ describe('calc blocks and bindings', () => {
     const m = (s: string) => render(calc('input x = 5 in 0..10\ninput y = 1') + s).messages.map(e => e.message);
     expect(m(':input[x]{widget=dial}')).toEqual(['unknown widget "dial" (use number or slider)']);
     expect(m(':input[y]{widget=slider}')).toEqual(['a slider needs a range: give y "in a..b" or min and max']);
-    expect(m(':input[x]{min=-5}')).toEqual(["min/max can only narrow x's range 0..10"]);
+    expect(m(':input[x]{min=-5}')).toEqual(["min -5 is outside x's range 0..10; min and max can only narrow it"]);
     expect(m(':input[x]{step=abc}')).toEqual(['step needs a finite numeric constant (unknown name "abc")']);
     expect(m(':input[x]{step=0}')).toEqual(['step must be positive']);
     expect(m(':value[x]{format=money}')[0]).toMatch(/unknown format "money"/);
@@ -249,5 +249,21 @@ describe('several controls for one input', () => {
     expect(messages).toEqual([{ message: 'every control of r must use the same range: 0..30 (line 5), not 0..10', line: 7, column: 1, severity: 'error' }]);
     expect(html.match(/data-active-input="r"/g)?.length).toBe(1);
     expect(render(calc('input r = 8 in 0..30') + ':input[r]{max=20} :input[r]{widget=slider max=20}').messages).toEqual([]);
+  });
+});
+
+describe('hints for common mistakes (#613)', () => {
+  const messages = (body: string) => renderActive('```calc\ninput years = 2 in 1..10\ntotal = years * 2\n```\n\n' + body + '\n').messages.map(m => m.message);
+  it.each([
+    [':value[totl]', 'unknown name "totl"; did you mean "total"?'],
+    [':::when[totl > 1]\nx\n:::', 'in :::when[totl > 1]: unknown name "totl"; did you mean "total"?'],
+    ['$x = {{totl}}$', 'in {{totl}}: unknown name "totl"; did you mean "total"?'],
+    ['::edit[N]{input=yeras}', 'unknown input "yeras"; did you mean "years"?'],
+    ['::edit[N]{input=totl}', 'unknown input "totl"'],
+    ['::slider[N]{input=years max=20}', "max 20 is outside years's range 1..10; min and max can only narrow it"],
+    ['::slider[N]{input=years min=0 max=20}', "min 0 is outside years's range 1..10; min and max can only narrow it"],
+    ['::slider[N]{input=years range=1..5}', 'slider has no range attribute; give the range in calc, such as input n = 2 in 1..10, or narrow it with min= and max='],
+  ])('%s', (body, message) => {
+    expect(messages(body)).toEqual([message]);
   });
 });

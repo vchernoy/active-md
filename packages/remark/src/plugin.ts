@@ -8,7 +8,7 @@ import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, colorOf, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barState, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from './chart.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, suggestion, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -195,6 +195,8 @@ export function remarkActive(options: ActiveOptions = {}) {
     const inputNames = new Set(program.inputs.map(input => input.name));
     const arrayInputNames = new Set((program.arrayInputs ?? []).map(input => input.name));
     const textInputs = new Map(program.textInputs?.map(input => [input.name, input]));
+    /** The inputs one :edit, :slider or :input can hold, for its unknown-input hint. */
+    const controlInputs = new Set([...inputNames, ...textInputs.keys()]);
     const inputDependent = new Set([...inputNames, ...arrayInputNames, ...textInputs.keys()]);
     for (const def of program.definitions) if (def.kind === 'input' && def.record) inputDependent.add(def.name);
     /** Quiz snapshots copy numeric inputs only (#86, #578). */
@@ -695,6 +697,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
         if (!attrs.input?.trim()) showError(node, `${node.name} needs input= naming a declared calc input`);
+        else if (attrs.range !== undefined) showError(node, `${node.name} has no range attribute; give the range in calc, such as input n = 2 in 1..10, or narrow it with min= and max=`);
         else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', 'disabled', ...actionKeys, ...(node.name === 'slider' ? ['output'] : ['prefix', 'suffix', 'help'])].includes(key)))
           showError(node, node.name === 'slider'
             ? 'slider accepts only input, min, max, step, output, format, disabled, apply, require and message; labels go in brackets and defaults in calc'
@@ -2591,7 +2594,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         return;
       }
       if (!def && brokenNote(node, name)) return;
-      if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; this control edits one number, so use :::checkbox` : program.names.has(name) ? `"${name}" is not an input, so it can't have a control` : `unknown input "${name}"`);
+      if (!def) return fail(arrayInputNames.has(name) ? `"${name}" is an array input; this control edits one number, so use :::checkbox` : program.names.has(name) ? `"${name}" is not an input, so it can't have a control` : `unknown input "${name}"${suggestion(name, controlInputs)}`);
       const widget = attrs.widget ?? 'number';
       if (widget !== 'number' && widget !== 'slider') return fail(`unknown widget "${widget}" (use number or slider)`);
       // A box or slider would offer values between the listed ones (#566).
@@ -2606,7 +2609,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       const lo = (min as number | undefined) ?? def.range?.min;
       const hi = (max as number | undefined) ?? def.range?.max;
       if (def.range && ((lo !== undefined && lo < def.range.min) || (hi !== undefined && hi > def.range.max)))
-        return fail(`min/max can only narrow ${name}'s range ${def.range.min}..${def.range.max}`);
+        return fail(`${lo !== undefined && lo < def.range.min ? `min ${lo}` : `max ${hi}`} is outside ${name}'s range ${def.range.min}..${def.range.max}; min and max can only narrow it`);
       if (widget === 'slider' && (lo === undefined || hi === undefined)) return fail(`a slider needs a range: give ${name} "in a..b" or min and max`);
       if (lo !== undefined && hi !== undefined && lo > hi) return fail(`min ${lo} is greater than max ${hi}`);
       if (step !== undefined && (step as number) <= 0) return fail('step must be positive');

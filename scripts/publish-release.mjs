@@ -4,7 +4,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// Published in this order, dependencies first.
 const PACKAGES = ['packages/calc', 'packages/remark', 'packages/runtime'];
+// Packages that npm does not let this workflow publish yet, so a release must not try: it would fail after the
+// others are already out. Move one to the end of PACKAGES once its first version is on npm and this workflow is
+// its trusted publisher (docs/RELEASING.md).
+const BY_HAND = ['packages/cli'];
 
 export function publishedVersion(spec, run = execFileSync) {
   let json;
@@ -24,6 +29,7 @@ export async function publishRelease(expectedSha, manifests, {
   lookup = publishedVersion,
   publish = dir => execFileSync('npm', ['publish', '--workspace', dir, '--provenance', '--access', 'public'], { stdio: 'inherit' }),
   log = console.log,
+  byHand = [],
 } = {}) {
   if (!/^[0-9a-f]{40}$/.test(expectedSha ?? '')) throw new Error('A full source commit SHA is required');
   const plan = [];
@@ -42,12 +48,16 @@ export async function publishRelease(expectedSha, manifests, {
     if (item.exists) log(`${item.spec} already published from ${expectedSha}; skipping.`);
     else await publish(item.dir);
   }
+  // "::warning::" shows the line on the summary page of the GitHub Actions run.
+  for (const { name, version } of byHand) {
+    log(`::warning::${name}@${version} was not published: this workflow does not publish ${name} yet. See "First version of a new package" in docs/RELEASING.md.`);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const manifests = PACKAGES.map(dir => {
+  const manifest = dir => {
     const { name, version } = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8'));
     return { dir, name, version };
-  });
-  await publishRelease(process.argv[2], manifests);
+  };
+  await publishRelease(process.argv[2], PACKAGES.map(manifest), { byHand: BY_HAND.map(manifest) });
 }

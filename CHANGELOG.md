@@ -1,6 +1,6 @@
 # Changelog
 
-All three packages share one version.
+All packages share one version.
 
 ## Unreleased
 
@@ -22,6 +22,7 @@ All three packages share one version.
 - Index checks: an index that is always outside its array is now a warning instead of an error where it may never run: under a condition, or in a loop that may have no elements (#663). `if flag == 1 and len(data) > 0 then data[0] else 0` with an empty `data` says nothing, since `and` with a side that is always 0 is 0. In a module, the messages show the names you wrote, and an index keeps its parentheses (#664). The check is now bounded for documents with many inputs: one that took 3.6 seconds takes about 0.1 (#662).
 - A page has a step limit of its own (#661): 10,000,000 steps for all the calculations of one render, or of one update after an input changes. Each expression already had 1,000,000, so a page of 9 KB could keep a server or a browser busy for 25 seconds; it now takes about 1.5. Past the limit, each further value, chart or table shows `the page took too many steps (limit 10000000)` in its place. The examples here take 28,000 steps at most, so ordinary pages don't change. Hosts can set `limits.maxPageSteps`, and `withinPage` from `@vchernoy/calc` applies it to their own evaluations. `session.batch` makes several `set` calls one change, and `mount` uses it for `initialInputs`: a page of 1,000 of them opens in under a second instead of half a minute. Calling a function or entering a block with hundreds of names is much faster.
 - Fixed: a generated stacked bar whose segments are all hidden no longer gets an empty drawing in the browser (#665).
+- New package `packages/cli` with one command, `activemd check` (#537). It is what `npm run check` runs here, and is meant for authors outside the repository; it is not on npm yet. Output and exit codes for one file are the same as before. New: several files in one call (each line names its file, `--json` gives an array with one object per file, and the exit code is the highest one), `--strict` (warnings also exit with 1), `--help` and `--version`. A document over 1 MiB is refused, a slow writer on standard input no longer fails the check, and control characters in file names and messages are printed as `\u001b`.
 - Fixed: `if (x in [1, 2]) then 10 else 20` is read as `if … then … else`. Before, the comma inside the brackets made it the call form `if(c, a, b)`, and it was an error.
 - Clearer messages for common mistakes (#613):
   - An unknown name or function suggests a close one: `unknown name "totl"; did you mean "total"?`. This covers formulas, `:value`, conditions, math, `apply` targets and the `input=` of an edit or slider. Names of one or two letters get a suggestion only for their other case, and names inside a module body get none.

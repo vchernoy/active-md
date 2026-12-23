@@ -289,7 +289,9 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   retained across session updates (#481). Generated arrays are still computed strictly in full, without a
   lazy prefix. An error in an array is an error in every reader ("depends on an error in xs").
 - **Hosts:** `names` lists an array name with kind `'array'` and `Program.arrays` holds its
-  expression. Since phase 2a, `session.get` returns its elements (below).
+  expression. Since phase 2a, `session.get` returns its elements (below). Since #413 a computed array
+  is in a session's change set when its value changed (or, if no host has read it, when a name it
+  reads changed); see DESIGN §5.
 - **Array inputs (#86, 0.26.0):** `input extras = [10] in 0..100` declares an input whose value is
   an array of numbers. In 0.26.0 the value was canonical (sorted, distinct, `-0` as `0`); since
   0.35.0 (#579) an array input keeps its order and repetitions (`input extras = [20, 10, 10] in 0..100`

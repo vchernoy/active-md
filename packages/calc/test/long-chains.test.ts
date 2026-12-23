@@ -172,7 +172,11 @@ describe('long chains of arrays that read an input', () => {
     expect(s.get('ok')).toEqual({ kind: 'value', value: 2 });
     // The run-time path: an input changes, and every definition that reads it is evaluated again.
     expect(s.set('k', k = 2)).toBeUndefined();
-    expect(changes).toEqual([['k', 'ok']]);
+    // The arrays nobody read are reported without being evaluated (#413); the last one was read,
+    // and its error stays the same, so it isn't.
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toEqual(expect.arrayContaining(['k', 'ok', 'a1']));
+    expect(changes[0]).not.toContain(last);
     check();
     expect(s.get('ok')).toEqual({ kind: 'value', value: 3 });
     const all = evaluate(program, new Map([['k', 5]]), limits);

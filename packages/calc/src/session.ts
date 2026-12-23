@@ -136,6 +136,41 @@ function same(a: DisplayResult | undefined, b: DisplayResult | undefined): boole
   return a.kind === b.kind && Object.is(a.value, b.value);
 }
 
+/**
+ * Whether two results of `session.get` for an array name are the same (#413): equal items, compared
+ * deeply (numbers, strings, records in written order, nested arrays), or errors with the same message
+ * and position. Iterative, so a deeply nested value can't overflow the stack; the items are already
+ * bounded by the array and host-result limits.
+ */
+function sameArrayResult(a: NameResult, b: NameResult): boolean {
+  if (a.kind === 'error' || b.kind === 'error') {
+    if (a.kind !== 'error' || b.kind !== 'error' || a.message !== b.message) return false;
+    const [x, y] = [a.span, b.span];
+    return x === y || (!!x && !!y && x.block === y.block && x.start === y.start && x.end === y.end);
+  }
+  if (a.kind !== 'array' || b.kind !== 'array') return a === b;
+  const stack: [unknown, unknown][] = [[a.items, b.items]];
+  while (stack.length) {
+    const [x, y] = stack.pop()!;
+    if (Object.is(x, y)) continue;
+    if (typeof x !== 'object' || typeof y !== 'object' || x === null || y === null) return false;
+    if (Array.isArray(x) !== Array.isArray(y)) return false;
+    if (Array.isArray(x)) {
+      const ys = y as readonly unknown[];
+      if (x.length !== ys.length) return false;
+      for (let i = 0; i < x.length; i++) stack.push([x[i], ys[i]]);
+      continue;
+    }
+    const kx = Object.keys(x), ky = Object.keys(y);
+    if (kx.length !== ky.length) return false;
+    for (let i = 0; i < kx.length; i++) {
+      if (kx[i] !== ky[i]) return false;
+      stack.push([(x as Record<string, unknown>)[kx[i]!], (y as Record<string, unknown>)[kx[i]!]]);
+    }
+  }
+  return true;
+}
+
 /** A live evaluation of a program: inputs can change, and only affected names are recomputed. */
 export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS): Session {
   const prepared = program;
@@ -179,6 +214,38 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       arrayReaders.get(dep)?.push(i);
     }
   });
+  // Computed arrays (#413) have no definition, so the definition pass above can't see them change.
+  // After each pass, an array is affected when a name it reads was set or changed; a record field
+  // counts as a change of its record and the other way round. An affected array a host has read
+  // is evaluated again and reported only if its result differs; one nobody has read is reported
+  // without being evaluated, since there is nothing to compare it with.
+  const arrayCache = new Map<string, NameResult>();
+  const computedArrays = [...program.arrays?.keys() ?? []].filter(name => !arrays.has(name));
+  const refreshArrays = (dirty: ReadonlySet<string>, changed: Set<string>): void => {
+    if (!computedArrays.length) return;
+    const touched = new Set<string>();
+    const touch = (name: string) => {
+      touched.add(name);
+      for (let i = name.indexOf('.'); i > 0; i = name.indexOf('.', i + 1)) touched.add(name.slice(0, i));
+    };
+    for (const name of dirty) touch(name);
+    for (const name of changed) touch(name);
+    const reads = (dep: string): boolean => {
+      if (touched.has(dep)) return true;
+      for (let i = dep.indexOf('.'); i > 0; i = dep.indexOf('.', i + 1)) if (touched.has(dep.slice(0, i))) return true;
+      return false;
+    };
+    for (const name of computedArrays) {
+      const deps = program.arrayDeps?.get(name);
+      // Without known deps (a program built elsewhere), any change may affect the array.
+      if (deps ? ![...deps].some(reads) : false) continue;
+      const before = arrayCache.get(name);
+      if (!before) { changed.add(name); continue; }
+      const after = evaluateArrayName(name, program.arrays!.get(name)!);
+      arrayCache.set(name, after);
+      if (!sameArrayResult(before, after)) changed.add(name);
+    }
+  };
   // Marks a definition queued in the current pass, so each is queued once without clearing an array per pass.
   const queued = new Uint32Array(defs.length);
   let pass = 0;
@@ -241,6 +308,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       }
       results.set(def.name, r);
     }
+    refreshArrays(dirty, changed);
     if (changed.size) for (const l of [...listeners]) l(changed);
   };
 
@@ -253,9 +321,19 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   // Shared by every get: frozen, so a host can't change what later calls return.
   for (const [name, shape] of program.records ?? []) records.set(name, Object.freeze({ kind: 'record', fields: Object.freeze([...shape.keys()]) }));
   // An array name (#406) is evaluated when asked for, with the session's limits, against the current values.
+  const evaluateArrayName = (name: string, expr: Expr): NameResult =>
+    evaluateArray(expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5), name, program.rowShapes?.has(name) ? 'record' : program.nestedArrays?.has(name) ? 'array' : program.stringArrays?.has(name) ? 'string' : false);
   const arrayResult = (name: string): NameResult | undefined => {
     const expr = program.arrays?.get(name);
-    if (expr) return evaluateArray(expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5), name, program.rowShapes?.has(name) ? 'record' : program.nestedArrays?.has(name) ? 'array' : program.stringArrays?.has(name) ? 'string' : false);
+    if (expr) {
+      // A computed array's result is kept once read, and refreshed by recompute when a name it
+      // reads changes (#413), so a host that re-reads after a notification gets the same value
+      // without a second evaluation. Array inputs are read fresh: they are reported directly.
+      if (arrays.has(name)) return evaluateArrayName(name, expr);
+      let cached = arrayCache.get(name);
+      if (!cached) arrayCache.set(name, cached = evaluateArrayName(name, expr));
+      return cached;
+    }
     // An array name with an error reads as that error.
     const broken = program.names.get(name)?.kind === 'array' ? program.broken.get(name) : undefined;
     return broken ? { kind: 'error', message: broken.message, ...(broken.span ? { span: broken.span } : {}) } : undefined;

@@ -236,6 +236,11 @@ export type Program = {
    * reads the array's expression; session.get evaluates a frozen ArrayResult for hosts (#406).
    */
   arrays?: ReadonlyMap<string, Expr>;
+  /**
+   * The document names each computed array in `arrays` reads, nested arrays and function bodies
+   * expanded (#413). A session reports an array in a change set only when one of these changed.
+   */
+  arrayDeps?: ReadonlyMap<string, ReadonlySet<string>>;
   /** The element shape of each array name in `arrays` that holds records (#507). */
   rowShapes?: ReadonlyMap<string, Shape>;
   /** Array names whose elements are arrays (CALC-NESTED milestone 4c), with the elements' type. */

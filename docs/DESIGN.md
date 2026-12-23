@@ -1007,7 +1007,7 @@ including `when` branches, and a number line refused for another reason uses non
 
 **Nesting (#670).** Quotes, list items, footnotes and `:::` containers past the limit are refused while the parser reads
 them, so a deep line inside a code block is never counted, and nesting inside a line (emphasis, links, labels) becomes
-its source text before anything else walks the tree. The page gets one error, at the first marker that was too deep; the
+its source text before anything else walks the tree. The page gets one nesting error, at the first marker that was too deep (a directive cut in two can add its own); the
 rest renders, and every position stays the same. Fifty levels need about a tenth of the stack Node has.
 
 **The size of the Markdown is the host's to limit.** Nothing here bounds it: `renderActive` renders what it is given. A

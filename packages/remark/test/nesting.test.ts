@@ -86,6 +86,31 @@ describe('Markdown nesting (#670)', () => {
     }
   });
 
+  it('leaves nothing in the data that a copy of a used processor takes', () => {
+    let p = createProcessor();
+    const pages = ['- a', '> a', '1 a', '[link](u)', '> - *a*', ':::note\n- b\n:::'];
+    const expected = pages.map(page => String(p.processSync(page)));
+    for (let i = 0; i < 3; i++) {
+      p = p();
+      expect(pages.map(page => String(p.processSync(page)))).toEqual(expected);
+      expect(p.processSync(nested('- ', '', MAX + 1)).messages).toHaveLength(1);
+    }
+  });
+
+  it.each([
+    ['- > - - -', ['list', 'listItem', 'blockquote', 'thematicBreak']],
+    ['* > * * *', ['list', 'listItem', 'blockquote', 'thematicBreak']],
+    ['- 1. - - -', ['list', 'listItem', 'list', 'listItem', 'thematicBreak']],
+    ['* 1. * * *', ['list', 'listItem', 'list', 'listItem', 'thematicBreak']],
+    ['- * - - -', ['list', 'listItem', 'list', 'listItem', 'thematicBreak']],
+    ['- - * * *', ['list', 'listItem', 'list', 'listItem', 'thematicBreak']],
+  ])('keeps a thematic break after containers of another kind: %s', (page, expected) => {
+    const types: string[] = [];
+    const visit = (node: Nodes): void => { types.push(node.type); if ('children' in node) node.children.forEach(visit); };
+    visit(createProcessor().parse(page));
+    expect(types).toEqual(['root', ...expected]);
+  });
+
   it('leaves the tree of a page within the limit as it was', () => {
     const tree = createProcessor().parse('> - *a [**b**](c)*\n>   1. d\n\n:::note\n- e\n:::');
     const types: string[] = [];

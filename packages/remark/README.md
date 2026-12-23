@@ -64,7 +64,7 @@ The document is wrapped in `<div class="active-doc" data-active-calc="[…calc s
 
 ## Using the plugin in your own pipeline
 
-Use `createProcessor(options)`: it returns the full unified pipeline that `renderActive` runs, so you can add your own plugins to it or call `process`/`processSync` yourself. The order is `remark-parse`, `remark-gfm`, `remark-directive`, `remark-math`, `remarkActive` (which also limits nesting while parsing), `remark-rehype`, then `rehypeActiveWrap`, image links, heading ids, footnote links, `rehype-sanitize` with `activeSchema`, `rehypeActiveKatex`, `rehypeActivePies` and `rehype-stringify` with `allowDangerousHtml`.
+Use `createProcessor(options)`: it returns the full unified pipeline that `renderActive` runs, so you can add your own plugins to it or call `process`/`processSync` yourself. The order is `remark-parse`, `remark-gfm`, `remark-directive`, `remark-math`, `remarkActive` (which also limits nesting while parsing, so attach it directly, after `remark-parse`), `remark-rehype`, then `rehypeActiveWrap`, image links, heading ids, footnote links, `rehype-sanitize` with `activeSchema`, `rehypeActiveKatex`, `rehypeActivePies` and `rehype-stringify` with `allowDangerousHtml`.
 
 A hand-built pipeline from the exported pieces (`remarkActive` after `remark-directive` and `remark-math`; `rehypeActiveWrap` after `remark-rehype`, then the sanitizer, `rehypeActiveKatex` and `rehypeActivePies`) is partial. The image, heading and footnote steps are not exported, so it loses:
 

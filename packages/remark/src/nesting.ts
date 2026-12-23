@@ -104,11 +104,15 @@ export function limitNesting(processor: Processor): void {
       const asking = askOnce(effects, line);
       if (line.outer + line.own - (again ? 1 : 0) >= MAX_MARKDOWN_DEPTH)
         return construct.tokenize.call(this, asking, code => { refuse(at); return nok(code); }, nok);
-      return construct.tokenize.call(this, asking, code => {
+      let marker: number | null = null;
+      const start = construct.tokenize.call(this, asking, code => {
         if (!again) line.own++;
         line.last = at.offset;
+        // What follows a container of another kind can be a break again: `- > - - -`.
+        if (marker !== line.noBreak) delete line.noBreak;
         return ok(code);
       }, nok);
+      return code => { marker = code; return start(code); };
     },
     ...(construct.continuation ? {
       continuation: {
@@ -153,25 +157,23 @@ export function limitNesting(processor: Processor): void {
     },
   };
 
-  let ready = false;
-  const prepare = (): void => {
-    ready = true;
+  /** Parses with guarded extensions. They stand in the processor's data for this parse only: a copy of it copies its data. */
+  const parseGuarded = (document: string, file: VFile): ReturnType<typeof parse> => {
     const data = processor.data() as { micromarkExtensions?: Extension[]; fromMarkdownExtensions?: unknown[] };
-    const extensions = data.micromarkExtensions ??= [];
-    extensions.forEach((extension, i) => {
+    const { micromarkExtensions = [], fromMarkdownExtensions = [] } = data;
+    data.micromarkExtensions = [...micromarkExtensions.map(extension => {
       const colon = extension.flow?.[COLON];
-      if (colon) extensions[i] = { ...extension, flow: { ...extension.flow, [COLON]: [colon].flat().map(guardDirective) } };
-    });
-    extensions.push({ document: Object.fromEntries(CONTAINER_CODES.map(code => [code, install])) });
+      return colon ? { ...extension, flow: { ...extension.flow, [COLON]: [colon].flat().map(guardDirective) } } : extension;
+    }), { document: Object.fromEntries(CONTAINER_CODES.map(code => [code, install])) }];
     // First: the transforms of other extensions (GFM's links) recurse into the tree.
-    (data.fromMarkdownExtensions ??= []).unshift({ transforms: [(tree: Root) => flatten(tree, source, refuse)] });
+    data.fromMarkdownExtensions = [{ transforms: [(tree: Root) => flatten(tree, source, refuse)] }, ...fromMarkdownExtensions];
+    try { return parse(document, file); } finally { Object.assign(data, { micromarkExtensions, fromMarkdownExtensions }); }
   };
 
   processor.parser = (document: string, file: VFile) => {
-    if (!ready) prepare();
     refused = undefined;
     source = document;
-    const tree = parse(document, file);
+    const tree = parseGuarded(document, file);
     if (refused) {
       const { line, column } = refused as Point;
       const message = file.message(MARKDOWN_TOO_DEEP, { place: { line, column } });

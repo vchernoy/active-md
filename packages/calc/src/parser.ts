@@ -4,11 +4,11 @@ import { inputTemplate, type InputTemplate } from './input-template.js';
 import { growingProgram, MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { checkIndexes, checkLengths } from './lengths.js';
 import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr } from './evaluate.js';
-import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, readsNoArray, RESERVED, takes, wrongCount } from './builtins.js';
+import { ARRAY_FUNCTIONS, arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, readsNoArray, RESERVED, takes, wrongCount } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_CONSTRAINT_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_STRING_BYTES, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type Range, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Resolved, type Type } from './records.js';
-import { inferFunction } from './infer.js';
+import { inferFunction, type Signatures } from './infer.js';
 import { keepAnalysis, mentionsNone, missingIn, MissingAnalysis, PRESENT } from './missing.js';
 import { suggestion } from './suggest.js';
 
@@ -757,7 +757,9 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
       const pattern = named ? [] : patternNames(stmt);
       // A name with an error is still a name defined above.
       for (const n of named ? [named] : pattern) declared.add(n.value);
-      if (named) out.push({ kind: 'broken', name: named.value, nameSpan: named.span, error });
+      const fn = stmt[0]!.t === 'name' && stmt[0]!.value === 'fn';
+      if (named && fn && arrayFunction(named.value)) shadowed.add(named.value);
+      if (named) out.push({ kind: 'broken', name: named.value, nameSpan: named.span, error, ...(fn ? { function: true as const } : {}) });
       // A malformed destructuring still defines its names, as errors (#357), so their uses don't add
       // "unknown name". The shared error is reported once.
       else if (pattern.length) for (const n of pattern) out.push({ kind: 'broken', name: n.value, nameSpan: n.span, error });
@@ -1559,10 +1561,26 @@ function tooDeep(e: Expr, calls: readonly Call[], maxNesting: number, problems: 
   if (depth > maxNesting) problems.push({ severity: 'error', span: e.span, message: `the calculation nests too deeply with the functions it calls (${depth} levels, limit ${maxNesting})` });
 }
 
-/** Link each call to a user function with its definition (#275). Built-in calls are unchanged. */
-function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undefined): Expr {
-  if (!functions?.size) return e;
-  const bind = (x: Expr): Expr => bindCalls(x, functions);
+/** The signatures of a program's functions, for an expression compiled against it. */
+function signaturesOf(program: Program): Signatures {
+  return fn => program.functions?.get(fn)?.signature ?? (program.names.get(fn)?.kind === 'function' ? null : undefined);
+}
+
+/** Whether `name`, a name of an array built-in, is a document function with an error. */
+const failedFunction = (name: string, functions: ReadonlyMap<string, UserFunction> | undefined, names: ReadonlyMap<string, NameInfo>): boolean =>
+  arrayFunction(name) !== undefined && names.get(name)?.kind === 'function' && !functions?.has(name);
+
+/**
+ * Link each call to a user function with its definition (#275). Built-in calls are unchanged. A call to a function
+ * with an error never runs the array built-in of the same name (#675): it becomes a read of that name, whose
+ * result is `depends on an error in text`, as evaluation gives for a call to any other function with an error.
+ */
+function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undefined, names: ReadonlyMap<string, NameInfo>): Expr {
+  if (!functions?.size && !Object.keys(ARRAY_FUNCTIONS).some(name => failedFunction(name, functions, names))) return e;
+  return link(e, functions, names);
+}
+function link(e: Expr, functions: ReadonlyMap<string, UserFunction> | undefined, names: ReadonlyMap<string, NameInfo>): Expr {
+  const bind = (x: Expr): Expr => link(x, functions, names);
   switch (e.kind) {
     case 'str': case 'num': case 'none':
     case 'ref':
@@ -1582,7 +1600,8 @@ function bindCalls(e: Expr, functions: ReadonlyMap<string, UserFunction> | undef
     case 'for': return { ...e, source: bind(e.source), ...(e.filter ? { filter: bind(e.filter) } : {}), body: bind(e.body) };
     case 'loop': return { ...e, init: bind(e.init), over: bind(e.over), body: bind(e.body) };
     case 'call': {
-      const target = builtin(e.fn) ? undefined : functions.get(e.fn);
+      if (failedFunction(e.fn, functions, names)) return { kind: 'ref', name: e.fn, span: e.span };
+      const target = builtin(e.fn) ? undefined : functions?.get(e.fn);
       return { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
     }
   }
@@ -1612,11 +1631,12 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
   // Lengths of document arrays known from their text (#507), for the "always 0" warning on ==.
   const knownLengths = new Map<string, number>();
   const lengths = (name: string): number | undefined => knownLengths.get(name);
-  const signatures = new Map<string, Signature>();
-  const sigs = (fn: string): Signature | undefined => signatures.get(fn);
+  const signatures = new Map<string, Signature | null>();
+  const sigs: Signatures = fn => signatures.get(fn);
   const out: Raw[] = [];
   const failed = (r: Raw, problems: Diagnostic[], array = false): void => {
     types.set(r.name, 'unknown');
+    if (r.kind === 'function') signatures.set(r.name, null);
     for (const d of problems.slice(1)) diagnostics.push({ ...d, name: r.name });
     out.push({ kind: 'broken', name: r.name, nameSpan: r.nameSpan, error: problems[0]!, ...(r.kind === 'function' ? { function: true as const } : {}), ...(array ? { array: true as const } : {}) });
   };
@@ -1626,7 +1646,14 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
   };
   for (const r of raws) {
     // A repeated name is reported as such and never analysed.
-    if (types.has(r.name) || r.kind === 'broken' || r.kind === 'record' || r.kind === 'array') { if (!types.has(r.name)) types.set(r.name, 'unknown'); out.push(r); continue; }
+    if (types.has(r.name) || r.kind === 'broken' || r.kind === 'record' || r.kind === 'array') {
+      if (!types.has(r.name)) {
+        types.set(r.name, 'unknown');
+        if (r.kind === 'broken' && r.function) signatures.set(r.name, null);
+      }
+      out.push(r);
+      continue;
+    }
     const problems: Diagnostic[] = [];
     const number = (e: Expr): Expr => {
       const { result, problems: found } = resolveRecords(e, doc, { sigs, arrays });
@@ -1949,7 +1976,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         problems.push({ severity: 'error', span, message: later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals, names) });
       }
       checkCalls(calls, undefined, names, firstAt, functions, problems);
-      const bound = bindCalls(r.expr, functions);
+      const bound = bindCalls(r.expr, functions, names);
       if (!problems.length) tooDeep(bound, calls, maxNesting, problems);
       if (!problems.length && missing) problems.push(...missing.require(bound, 'an assertion needs a number'));
       if (problems.length) diagnostics.push(...problems);
@@ -1987,7 +2014,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       if (problems.length) { for (const d of problems) diagnostics.push({ ...d, name: r.name }); broken.set(r.name, { ...problems[0]!, name: r.name }); }
       else {
         // Calls bind to the functions visible here, and every use shares this one expression.
-        const bound = bindCalls(r.expr, functions);
+        const bound = bindCalls(r.expr, functions, names);
         arrays.set(r.name, bound);
         if (r.rows) rowShapes.set(r.name, r.rows);
         if (r.strings) stringArrays.add(r.name);
@@ -2028,7 +2055,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         const calls: Call[] = [];
         collectRefs(expr, refs, problems, { warnings, locals, calls, ...localContext(r.name) });
         checkCalls(calls, undefined, names, firstAt, functions, problems);
-        if (!problems.length) tooDeep(bindCalls(expr, functions), calls, maxNesting, problems);
+        if (!problems.length) tooDeep(bindCalls(expr, functions, names), calls, maxNesting, problems);
         for (const [ref, span] of refs) {
           if (names.get(ref)?.kind === 'function') { problems.push({ severity: 'error', span, message: functionAsValue(ref) }); continue; }
           if (names.has(ref) || (!firstAt.has(ref) && constant(ref) !== undefined)) continue;
@@ -2040,8 +2067,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       // An input always has a value (#547): neither its default nor its range or domain can be missing.
       if (missing && !problems.length) {
         const ends = r.range ? 2 : 0;
-        expressions.forEach((e, i) => problems.push(...missing.require(bindCalls(e, functions), i < expressions.length - ends ? 'an input always has a value' : 'a range needs numbers')));
-        for (const list of lists) problems.push(...missing.require(bindCalls(list, functions), 'a domain lists numbers'));
+        expressions.forEach((e, i) => problems.push(...missing.require(bindCalls(e, functions, names), i < expressions.length - ends ? 'an input always has a value' : 'a range needs numbers')));
+        for (const list of lists) problems.push(...missing.require(bindCalls(list, functions, names), 'a domain lists numbers'));
       }
       for (const w of warnings) diagnostics.push({ ...w, name: r.name });
       const tooManySteps = `the calculation took too many steps (limit ${limits.maxSteps})`;
@@ -2059,7 +2086,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         if (expr.kind === 'neg' && expr.arg.kind === 'num') return -expr.arg.value;
         const prepared = prepare(expr.span);
         if (!prepared) return undefined;
-        const result = simplifyExpression(prepared, bindCalls(expr, functions), metadataBudget);
+        const result = simplifyExpression(prepared, bindCalls(expr, functions, names), metadataBudget);
         if (result.constant !== undefined && metadataBudget.remaining() >= 0 && (result.expr.sourceDepth ?? 0) <= limits.maxDepth * 5) return result.constant;
         // A closed expression the simplifier didn't fold: a comparison of records of unknown cost
         // (#328), or one that fails. Evaluate the prepared expression itself: its source still reads
@@ -2075,7 +2102,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         if (expr.kind === 'str') return expr.value;
         const prepared = prepare(expr.span);
         if (!prepared) return undefined;
-        const folded = simplifyExpression(prepared, bindCalls(expr, functions), metadataBudget);
+        const folded = simplifyExpression(prepared, bindCalls(expr, functions, names), metadataBudget);
         if (!folded.deps.size && folded.expr.kind === 'str' && (folded.expr.sourceDepth ?? 0) <= limits.maxDepth * 5 && metadataBudget.remaining() >= 0) return folded.expr.value;
         problems.push({ severity: 'error', span: expr.span, message: metadataBudget.remaining() < 0 ? tooManySteps : 'a string default must be constant' });
       };
@@ -2129,7 +2156,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         else {
           const prepared = prepare(expr.span);
           if (!prepared) return undefined;
-          const bound = bindCalls(expr, functions);
+          const bound = bindCalls(expr, functions, names);
           const result = simplifyExpression(prepared, bound, metadataBudget);
           const arrayInput = [...result.deps].find(d => arrayInputs.some(i => i.name === d));
           if (result.deps.size) {
@@ -2364,7 +2391,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       });
     }
     checkCalls(calls, r.kind === 'function' ? r.name : undefined, names, firstAt, functions, problems);
-    const bound = bindCalls(r.kind === 'function' ? r.body : r.expr, functions);
+    const bound = bindCalls(r.kind === 'function' ? r.body : r.expr, functions, names);
     const depth = nesting(bound, new Map(r.kind === 'function' ? r.params.map(param => [param, 0]) : []));
     if (r.kind === 'function' && !problems.length && depth > maxNesting) problems.push({ severity: 'error', name: r.name, span: r.nameSpan, message: `${r.name} nests too deeply with the functions it calls (${depth} levels, limit ${maxNesting})` });
     if (r.kind === 'value' && !problems.length) tooDeep(bound, calls, maxNesting, problems);
@@ -2579,7 +2606,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
     const doc: DocTypes = name => constants?.has(name) ? 'number' : program.records?.get(name)
       ?? (program.strings?.has(name) ? 'string' : arrayTypeOf(program, name))
       ?? (program.broken.has(name) || program.untyped?.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
-    const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, arrays: name => {
+    const { result, problems } = resolveRecords(expr, doc, { sigs: signaturesOf(program), arrays: name => {
       const expr = constants?.has(name) ? undefined : program.arrays?.get(name);
       return expr ? { expr } : undefined;
     } });
@@ -2614,7 +2641,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
     else if (program.names.get(ref)!.kind === 'function') diagnostics.push({ severity: 'error', message: functionAsValue(ref), span });
   }
   checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);
-  const bound = bindCalls(expr, program.functions);
+  const bound = bindCalls(expr, program.functions, program.names);
   if (!diagnostics.length) tooDeep(bound, calls, MAX_NESTING, diagnostics);
   const sourceDeps = freeNames(refs.keys(), calls, program.functions);
   if (diagnostics.length) return { deps: sourceDeps, sourceDeps, diagnostics };
@@ -2667,7 +2694,7 @@ export function parseRowExpression(program: Program, text: string, options: { id
       ?? (program.strings?.has(name) ? 'string' : arrayTypeOf(program, name))
       ?? (program.broken.has(name) || program.untyped?.has(name) ? 'unknown' : program.names.has(name) ? (program.names.get(name)!.kind === 'function' ? 'unknown' : 'number') : undefined);
     const arrays = (name: string) => { const e = program.arrays?.get(name); return e ? { expr: e } : undefined; };
-    const { result, problems } = resolveRecords(expr, doc, { sigs: fn => program.functions?.get(fn)?.signature, arrays, ...(scope ? { scoped: new Map<string, Type>([[scope.name, scope.type]]) } : {}) });
+    const { result, problems } = resolveRecords(expr, doc, { sigs: signaturesOf(program), arrays, ...(scope ? { scoped: new Map<string, Type>([[scope.name, scope.type]]) } : {}) });
     if (options.array) {
       if (result.t === 'array' && arrayType(result) === 'strings') {
         return fail([{ severity: 'error', span: expr.span, message: 'rows needs numbers or records; wrap each string in a record' }]);
@@ -2707,7 +2734,7 @@ export function parseRowExpression(program: Program, text: string, options: { id
     else if (program.names.get(ref)!.kind === 'function') diagnostics.push({ severity: 'error', message: functionAsValue(ref), span });
   }
   checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);
-  const bound = bindCalls(expr, program.functions);
+  const bound = bindCalls(expr, program.functions, program.names);
   if (!diagnostics.length) tooDeep(bound, calls, MAX_NESTING, diagnostics);
   const deps = freeNames(refs.keys(), calls, program.functions);
   // Array names have no session result of their own. Subscribe to the document names their

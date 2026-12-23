@@ -2873,7 +2873,8 @@ rows = [{name: join("2022-", text(last, "plain")), v: 1}]
 - **Limits.** `text` costs 50 steps and one per character, because formatting takes as long as 40 to 150 other steps. `join` costs
   one per character of its result (UTF-16 units). A result over 4,096 UTF-8 bytes is an error, found before it is built.
 - **Names.** Both are function names only in a call, like `sum`: a document's own function, module or value called `text` or
-  `join` keeps working. Code is in `packages/calc/src/text.ts`.
+  `join` keeps working. A call below a document function of such a name never runs the built-in, also when that function has
+  an error: the call says `depends on an error in text` (#675). Above the function's definition the name is still the built-in's. Code is in `packages/calc/src/text.ts`.
 
 ## String and record inputs (#596, 0.36.0)
 

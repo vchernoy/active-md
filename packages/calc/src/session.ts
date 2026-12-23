@@ -639,8 +639,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       diagnostics: c.diagnostics,
       evaluate() {
         if (!c.expr) return { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) };
-        // A bare name shows that name's own result, including its error message.
-        if (original?.kind === 'ref') {
+        // A bare name shows that name's own result, including its error message. A function's name here is a call to one with an error (#675).
+        if (original?.kind === 'ref' && program.names.get(original.name)?.kind !== 'function') {
           const result = lookup(original.name);
           if (!display && result?.kind === 'string') return { kind: 'error', message: 'this is a string, not a number', span: original.span };
           return result ? present(result) : { kind: 'error', message: `unknown name "${original.name}"` };

@@ -133,6 +133,14 @@ describe('reading files', () => {
   beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'activemd-')); });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('ignores a byte order mark (#674)', async () => {
+    const file = join(dir, 'mark.md');
+    writeFileSync(file, '\uFEFF:value[1 + 2]\n');
+    expect(await check([file])).toEqual({ code: 0, output: 'OK' });
+    writeFileSync(file, '\uFEFF:value[y]\n');
+    expect(await check([file])).toEqual({ code: 1, output: '1: 1: error: unknown name "y"' });
+  });
+
   it('refuses a document over the size limit and accepts one at the limit', async () => {
     const file = join(dir, 'large.md');
     const text = 'é'.repeat(MAX_BYTES / 2);

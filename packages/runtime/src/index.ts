@@ -1541,18 +1541,24 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
       }
       wasVisible.set(v.el, visible);
     }
+    // Views stopped by the page's limit are tried again in page order, after the changed ones. A chart named by a live
+    // label is drawn once, after its labels: a second drawing could run out of steps where the first did not.
+    const drawn = new Set(pending);
+    const retry = (v: View, stoppedAt: number): void => {
+      if (pageStepsUsed() >= 1 || pageStepsUsed() >= stoppedAt || drawn.has(v) || v.el.closest('[data-active-when][hidden]')) return;
+      ctx.textOutput.release(v.el);
+      update(v);
+      for (const reader of v.readers ?? []) if (!drawn.has(reader) && !unfinished.has(reader)) unfinished.set(reader, Infinity);
+    };
+    if (!initial) for (const [v, stoppedAt] of [...unfinished]) {
+      if (!v.readers?.some(reader => drawn.has(reader))) continue;
+      retry(v, stoppedAt);
+      drawn.add(v);
+    }
     for (const v of pending) update(v);
-    if (!initial) {
-      const refreshed = new Set(pending);
-      const readers = new Set<View>();
-      for (const [v, stoppedAt] of [...unfinished]) {
-        if (pageStepsUsed() >= 1) break;
-        if (pageStepsUsed() >= stoppedAt || refreshed.has(v) || readers.has(v) || v.el.closest('[data-active-when][hidden]')) continue;
-        ctx.textOutput.release(v.el);
-        update(v);
-        for (const reader of v.readers ?? []) readers.add(reader);
-      }
-      for (const reader of readers) update(reader);
+    if (!initial && unfinished.size) for (const v of views) {
+      const stoppedAt = unfinished.get(v);
+      if (stoppedAt !== undefined) retry(v, stoppedAt);
     }
     // One pass only, across the document and its quiz scopes. Retry previously blocked
     // views when an unrelated edit frees space, without rerunning successful bindings.

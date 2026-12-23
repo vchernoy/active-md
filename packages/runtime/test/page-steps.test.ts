@@ -173,3 +173,28 @@ it('a display that can never fit is not tried again by every change', () => {
   live.session.set('n', 1);
   expect(root.textContent).not.toContain(FULL);
 });
+
+it('a chart with a live label keeps its drawing when other values are tried again', () => {
+  // The chart costs little and comes first; the values after it take more than the limit together.
+  const chart = ':::bars[B]\n::bar[Row]\n::segment[S {{light}}]{value="light + 1"}\n::segment[T]{value=3}\n:::\n\n';
+  const page = chart + Array.from({ length: 9 }, (_, i) => `:value[sum(range(1, light + 898)) + ${i}]\n\n`).join('') + ':value[sum(range(1, n))]\n';
+  const { root, live } = setup(calc(900).replace(':edit{input=free}', ':edit{input=other}').replace('light =', 'input other = 1 in 0..9\nlight =') + page);
+  const figure = () => root.querySelector('figure')!.textContent;
+  const before = figure();
+  expect(before).not.toContain('⚠');
+  live.session.set('n', 3);
+  expect(figure()).toBe(before);
+  live.session.set('other', 2);
+  expect(figure()).toBe(before);
+});
+
+it('a heavy chart with a live label is drawn once by an update', () => {
+  // The chart takes more than half of the limit.
+  const chart = ':::bars[B]\n::bar[Row]\n::segment[S {{light}}]{value="sum(range(1, 750 + n)) + light"}\n::segment[T]{value="sum(range(1, 750 + n)) * 2"}\n:::\n\n';
+  const page = (n: number) => calc(n) + chart + Array.from({ length: 4 }, (_, i) => `:value[sum(range(1, n)) + ${i}]\n\n`).join('');
+  const { root, live } = setup(page(1000));
+  expect(root.textContent).toContain('⚠');
+  live.session.set('n', 5);
+  expect(renderActive(page(5), { limits }).html).not.toContain('⚠');
+  expect(root.textContent).not.toContain('⚠');
+});

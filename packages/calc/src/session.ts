@@ -293,13 +293,13 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   /** Evaluate what a batch has set so far, for a reader inside it. */
   const settle = (): void => {
     if (!held?.size) return;
-    const names = held, passes = Math.min(sets, MAX_BATCH_PASSES);
+    const names = held, passes = Math.min(2 * sets, MAX_BATCH_PASSES);
     held = undefined;
     sets = 0;
     try { recompute(names, passes); } finally { held = new Set(); }
   };
-  // `passes`: a batch has the steps its `set` calls would have had one by one, up to a limit, so making them one
-  // change never fails a definition that each of them alone could reach.
+  // `passes`: a batch has at least the steps its `set` calls would have had one by one, up to a limit. Twice the
+  // calls, because a budget ends at the definition that doesn't fit in it.
   const recompute = (dirty: ReadonlySet<string>, passes = 1): void => {
     if (held) { for (const name of dirty) held.add(name); sets++; return; }
     const changed = new Set<string>();

@@ -1595,7 +1595,8 @@ unchanged (`compileRows`, `generator.ts`): the cells are `x` (when given) and th
   chose both numbers, so they are kept and their labels get the least extra precision that tells them apart, up to 15
   digits (#391): more significant digits for `compact` (`min=9950 max=10050` reads 9.95K and 10.1K, not 10K twice),
   more decimals for the others (`int` reads as `fixed:1` and up, `auto` as `fixed:7` and up). Labels that already
-  differ keep the format, so `min=0 max=0.5 format=int` still reads 0 and 1. The data table keeps the format. A flat series at a fixed `min` steps up by at least 1, and a scale whose rounded
+  differ keep the format, so `min=0 max=0.5 format=int` still reads 0 and 1. A `compact` axis uses one notation (#408):
+  if a tick needs scientific notation, every tick but 0 has it (0, 5E14, 1E15, 1.5E15); so does a number line's axis. The data table keeps the format. A flat series at a fixed `min` steps up by at least 1, and a scale whose rounded
   ends overflow near ±1.7e308 falls back to equal steps instead of failing. `min` and `max` fix an end: both give up to four equal steps, never narrower than
   the format shows; `max` alone (> 0) counts
   round steps down from it (or those equal steps from 0 when nothing is negative); `min` alone counts round steps up.

@@ -16,7 +16,8 @@ export type Format =
   | { kind: 'pct'; digits: number }
   | { kind: 'int' }
   | { kind: 'plain'; digits?: number }
-  | { kind: 'compact'; digits: number };
+  /** `scientific` writes every nonzero number in scientific notation. No format name sets it; see axisFormat (#408). */
+  | { kind: 'compact'; digits: number; scientific?: true };
 
 const FORMATS = 'auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent';
 
@@ -44,6 +45,15 @@ function compactScientific(value: number, digits: number): boolean {
   if (value === 0 || !Number.isFinite(value)) return false;
   const rounded = Math.abs(Number(value.toPrecision(digits)));
   return rounded < COMPACT_TINY || rounded >= COMPACT_HUGE;
+}
+
+/**
+ * The format for the numbers of one axis (#408). compact switches to scientific notation per number, so an axis from
+ * 0 to 1.5e15 would read 0, 500T, 1E15, 1.5E15. When one of `values` needs scientific notation, all of them use it
+ * (0, 5E14, 1E15, 1.5E15); zero stays 0. Every other format is returned as is.
+ */
+export function axisFormat(format: Format, values: readonly number[]): Format {
+  return format.kind === 'compact' && values.some(v => compactScientific(v, format.digits)) ? { ...format, scientific: true } : format;
 }
 
 /**
@@ -93,7 +103,7 @@ export function formatNumber(value: number, format: Format = { kind: 'auto' }, l
     : format.kind === 'percent' ? { style: 'percent', minimumFractionDigits: format.digits, maximumFractionDigits: format.digits }
     : format.kind === 'int' ? { maximumFractionDigits: 0 }
     : format.kind === 'plain' ? (format.digits === undefined ? { maximumFractionDigits: 6, useGrouping: false } : { minimumFractionDigits: format.digits, maximumFractionDigits: format.digits, useGrouping: false })
-    : format.kind === 'compact' ? { notation: compactScientific(value, format.digits) ? 'scientific' : 'compact', maximumSignificantDigits: format.digits }
+    : format.kind === 'compact' ? { notation: (format.scientific && value !== 0) || compactScientific(value, format.digits) ? 'scientific' : 'compact', maximumSignificantDigits: format.digits }
     : { maximumFractionDigits: 6 };
   const nf = numberFormat(locale, opts);
   // A negative value that rounds to zero would show as "-0" in any locale's spelling; show zero instead.

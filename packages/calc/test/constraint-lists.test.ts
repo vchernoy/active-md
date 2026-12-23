@@ -124,6 +124,8 @@ describe('declarations', () => {
     // What a list can hold, and the shape it gives its field.
     ['input p = {r: {a: 1}} in {r: [{a: 1}]}', error('a domain inside a constraint lists numbers or strings, such as ["A", "B"]; this is an array of records', 1, 30)],
     ['n = 1\ninput p = {n: 1} in {n: n}', error('a domain inside a constraint lists numbers or strings, such as ["A", "B"]; this is a number', 2, 25)],
+    ['input p = {n: 1} in {n: none}', error('a domain inside a constraint lists numbers or strings, such as ["A", "B"]; this is none, a missing number', 1, 25)],
+    ['input p = {n: 1} in {n: not 1}', error('a domain inside a constraint lists numbers or strings, such as ["A", "B"]; this is a number', 1, 25)],
     ['input p = {t: "A"} in {t: [1, 2]}', error('the default for "p" does not match its constraint: "t" is a string in one and a number in the other', 1, 11)],
     ['input p = {t: ["A"]} in {t: ["A", "B"]}', error('the default for "p" does not match its constraint: "t" is an array in one and a string in the other', 1, 11)],
     // Names: a list defined above, and nothing else.
@@ -133,9 +135,53 @@ describe('declarations', () => {
     ['input p = {n: 1} in {n: list(3)}', error('unknown function "list"', 1, 25)],
     ['lo = 0\ninput p = {n: 1} in {n: lo..5}', error('a range inside a record or array constraint has literal bounds, such as 0..10', 2, 25)],
     ['input p = {t: "A"} in {t: ["A"] n: 1}', error('expected "," in input constraint', 1, 33)],
+    ['module m {\n  input p = {n: 1} in {n: foo}\n  export p\n}', error('expected number, string, a record or an array constraint', 2, 27)],
     ['module m {\n  input p = {t: "A"} in {t: ["A"]}\n  export p\n}', error('module inputs support shapes only, without sizes, ranges or lists of values', 2, 29)],
   ])('reports %s', (text, expected) => {
     expect(diagnostics(text)).toEqual([expected]);
+  });
+
+  // A list that reads a name with an error, or one not defined above: that name is reported, and nothing else.
+  const later = (line: number, column: number) => error(`"later" is used before it is defined (line ${line})`, 1, column);
+  it.each([
+    ['input p = {ticker: "VTI"} in {ticker: [VTI, BND]}\nz = p.ticker == "VTI"', [error('unknown name "VTI"', 1, 40), error('unknown name "BND"', 1, 45)]],
+    ['input p = {t: "BRK-B"} in {t: [BRK-B]}', [error('unknown name "BRK"', 1, 32), error('unknown name "B"', 1, 36)]],
+    ['input p = {t: "A"} in {t: ["A", BND]}', [error('unknown name "BND"', 1, 33)]],
+    ['input p = {t: "A"} in {t: [later]}\nlater = "A"\nz = p.t == "A"', [later(2, 28)]],
+    ['input p = {t: "A"} in {t: for x in later do x}\nlater = ["A"]', [later(2, 36)]],
+    ['fn f(x) x\ninput p = {t: "A"} in {t: [f(zz)]}', [error('unknown name "zz"', 2, 30)]],
+    ['input p = {t: "A"} in {t: [label("A")]}', [error('unknown function "label"', 1, 28)]],
+    ['input p = {t: "A", n: 1} in {t: [zz], n: 2..}', [error('unknown name "zz"', 1, 34)]],
+    ['input rows = [] in array of {t: [VTI], n: 0..}\nn = sum(for r in rows if r.t == "VTI" then r.n)\nts = for r in rows do r.t\nheld = "VTI" in ts\ntotal = fold s = 0 for r in rows do s + r.n\nfirst = rows[0].t == "VTI"', [error('unknown name "VTI"', 1, 34)]],
+    // The same for a list for the whole input (#671).
+    ['input t = "VTI" in [VTI, BND]\nz = t == "VTI"', [error('unknown name "VTI"', 1, 21), error('unknown name "BND"', 1, 26)]],
+    ['input t = "VTI" in later\nlater = ["VTI"]', [later(2, 20)]],
+    ['input ts = ["VTI"] in [VTI]\nz = "VTI" in ts', [error('unknown name "VTI"', 1, 24)]],
+    ['input ts = [] in [VTI]\nz = "VTI" in ts', [error('unknown name "VTI"', 1, 19)]],
+    ['input r = {a: 1} in [VTI]\nz = r.a', [error('unknown name "VTI"', 1, 22)]],
+  ])('reports only the unknown name: %s', (text, expected) => {
+    expect(diagnostics(text)).toEqual(expected);
+  });
+
+  it('still reports a list of the other type, and a wrong name for a type', () => {
+    expect(diagnostics('input t = "A" in [1, 2]')).toEqual([error('a string domain needs a list of strings', 1, 18)]);
+    expect(diagnostics('input p = {t: "A"} in {t: [pi]}')).toEqual([error('the default for "p" does not match its constraint: "t" is a string in one and a number in the other', 1, 11)]);
+  });
+
+  it('treats a list with an error as defined above', () => {
+    const depends = (column: number) => error('the domain depends on "xs", which is not a proven constant; input metadata must be a constant', 2, column);
+    const syntax = expect.objectContaining({ message: expect.stringContaining('in the array'), line: 1 });
+    expect(diagnostics('xs = ["A" "B"]\ninput p = {t: "A", n: 1} in {t: xs, n: 0..}\nz = p.n')).toEqual([syntax, depends(33)]);
+    expect(diagnostics('{xs, n} = {xs: ["A" "B"], n: 1}\ninput p = {t: "A"} in {t: xs}')).toEqual([syntax, depends(27)]);
+    expect(diagnostics('xs = zz\ninput p = {t: "A"} in {t: [xs]}\nz = p.t == "A"')).toEqual([error('unknown name "zz"', 1, 6), depends(27)]);
+  });
+
+  it('adds no errors in the loops over an array input with an error (#671)', () => {
+    const readers = '\nz = for x in p do x.u\nheld = "a" in z\nsame = z[0] == "a"\nk = {all: for x in p do x.u}\nn = fold s = 0 for x in p do s + len(x.u)';
+    expect(diagnostics('xs = zz\ninput p = [] in array of {t: xs, u: string}' + readers)).toEqual([
+      error('unknown name "zz"', 1, 6), error('the domain depends on "xs", which is not a proven constant; input metadata must be a constant', 2, 30)]);
+    expect(diagnostics('input p = [] in array of {u: string[9..1]}' + readers)).toEqual([error('the length range 9..1 is empty', 1, 37)]);
+    expect(diagnostics('input p = [] in array of {u: strng}' + readers)).toEqual([error('expected number, string, a range, a list of values, a record or an array constraint; "strng" is not a list defined above', 1, 30)]);
   });
 
   it('warns about look-alike values and keeps both', () => {

@@ -159,7 +159,8 @@ export function parseConstraint(p: Cursor, ParseError: new (message: string, spa
       return { kind: 'list', expr };
     }
     if (t.t !== 'num' && !is(t, '..') && !is(t, '-') && !is(t, '+'))
-      throw new ParseError('expected number, string, a range, a list of values, a record or an array constraint' + (t.t === 'name' && !shapeOnly ? `; "${t.value}" is not a list defined above` : ''), t.span);
+      throw new ParseError(shapeOnly ? 'expected number, string, a record or an array constraint'
+        : 'expected number, string, a range, a list of values, a record or an array constraint' + (t.t === 'name' ? `; "${t.value}" is not a list defined above` : ''), t.span);
     return { kind: 'number', range: bounds(false) };
   };
   return read(1);

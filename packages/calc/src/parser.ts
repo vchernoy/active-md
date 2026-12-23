@@ -7,7 +7,7 @@ import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr } f
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_CONSTRAINT_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_STRING_BYTES, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type Range, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
-import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
+import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Resolved, type Type } from './records.js';
 import { inferFunction } from './infer.js';
 import { keepAnalysis, mentionsNone, missingIn, MissingAnalysis, PRESENT } from './missing.js';
 import { suggestion } from './suggest.js';
@@ -752,6 +752,8 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
       const error: Diagnostic = { severity: 'error', message: e.message, span: e.span };
       const named = definedName(stmt);
       const pattern = named ? [] : patternNames(stmt);
+      // A name with an error is still a name defined above.
+      for (const n of named ? [named] : pattern) declared.add(n.value);
       if (named) out.push({ kind: 'broken', name: named.value, nameSpan: named.span, error });
       // A malformed destructuring still defines its names, as errors (#357), so their uses don't add
       // "unknown name". The shared error is reported once.
@@ -1651,18 +1653,27 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       continue;
     }
     if (r.kind === 'input') {
-      // The lists of allowed values inside a constraint (#578). A list that isn't one yet, such as an unknown
-      // name, is left for the names pass to report; the default alone then gives the types.
-      const lists: Expr[] = [];
+      // A list of allowed values that reads a name with an error, or one not defined above, says nothing about
+      // the types: the names pass reports that name, and the input, which then has an error, stays untyped.
       let typed = true;
+      const untypedList = (e: Expr, result: Resolved): boolean => {
+        const refs = new Map<string, Span>();
+        collectRefs(e, refs, [], { calls: [] });
+        const open = result.t === 'unknown' || (result.t === 'array' && !!result.open)
+          || [...refs.keys()].some(ref => !types.has(ref) && (constant(ref) === undefined || raws.some(d => d.name === ref)));
+        if (open) typed = false;
+        return open;
+      };
+      // The lists inside a constraint (#578).
+      const lists: Expr[] = [];
       const constraint = r.constraint && replaceLists(r.name, r.constraint, (list): ListConstraint => {
         const { result, problems: found } = resolveRecords(list.expr, doc, { sigs, arrays });
         problems.push(...found);
         const t = result.t === 'array' ? arrayType(result) : undefined;
+        const open = found.length > 0 || untypedList(list.expr, result);
         if (t === 'empty') problems.push({ severity: 'error', span: list.expr.span, message: 'a domain needs at least one value' });
-        else if (result.t === 'unknown') typed = false;
-        else if (t !== 'array' && t !== 'strings') problems.push({ severity: 'error', span: list.expr.span,
-          message: `a domain inside a constraint lists numbers or strings, such as ["A", "B"]; this is ${t !== undefined ? `an array of ${isRows(t) ? 'records' : 'arrays'}` : result.t === 'record' ? 'a record' : result.t === 'string' ? 'a string' : 'a number'}` });
+        else if (!open && t !== 'array' && t !== 'strings') problems.push({ severity: 'error', span: list.expr.span,
+          message: `a domain inside a constraint lists numbers or strings, such as ["A", "B"]; this is ${t !== undefined ? `an array of ${isRows(t) ? 'records' : 'arrays'}` : result.t === 'record' ? 'a record' : result.t === 'string' ? 'a string' : list.expr.kind === 'none' ? 'none, a missing number' : 'a number'}` });
         const expr = result.t === 'array' ? result.expr : list.expr;
         lists.push(expr);
         return { kind: 'list', expr, of: t === 'strings' ? 'string' : 'number' };
@@ -1674,11 +1685,13 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       const domainResult = r.domain && (result.t === 'string' || result.t === 'record' || result.t === 'array')
         ? resolveRecords(r.domain, doc, { sigs, arrays }) : undefined;
       const domainType = domainResult?.result.t === 'array' ? arrayType(domainResult.result) : undefined;
+      const openDomain = !!r.domain && !!domainResult && !domainResult.problems.length && untypedList(r.domain, domainResult.result);
       const choices = (expected: Shape | 'string') => {
         if (!r.domain || !domainResult) return;
         const checked = domainResult;
         problems.push(...checked.problems);
         const t = domainType;
+        if (openDomain) return checked.result.t === 'array' ? checked.result.expr : r.domain;
         if (!t || (expected === 'string' ? t !== 'strings' : !isRows(t) || sameShape(t.rows, expected))) {
           problems.push({ severity: 'error', span: r.domain.span, message: expected === 'string'
             ? 'a string domain needs a list of strings' : 'a domain cannot constrain a record input unless it lists records of the same shape' });
@@ -1716,7 +1729,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
             if (!problems.length) {
               const cell: ArrayCell = {};
               cells.set(r.name, cell);
-              types.set(r.name, 'array');
+              types.set(r.name, typed ? 'array' : 'unknown');
               out.push({ ...r, default: result.expr, ...(range ? { range } : {}), ...(domain ? { domain } : {}), ...(constraint ? { constraint } : {}), cell });
               continue;
             }
@@ -1731,8 +1744,8 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
             if (template && !problems.length) {
               tooLarge(r, [...template.leaves.map(([, e]) => e), ...(domain ? [domain] : []), ...lists], problems);
               if (!problems.length) {
-                types.set(r.name, template.type);
-                for (const [path, entry] of template.arrays) {
+                types.set(r.name, typed ? template.type : 'unknown');
+                if (typed) for (const [path, entry] of template.arrays) {
                   types.set(path, entry.type);
                   cells.set(path, entry.cell);
                 }

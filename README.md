@@ -716,6 +716,26 @@ The second command deliberately fails. Replace `:value[amount]` with `:value[2 +
 and run it again. Use `-` for stdin or supply one file. With `--json`, use npm's
 `--silent` flag as above to keep its banner off stdout.
 
+Here is the smallest useful document to start from: one input, one formula, one result.
+
+````markdown
+```calc
+input price = 80 in 0..1000
+total = price * 1.2
+```
+
+::edit[Price before tax]{input=price}
+
+Total with 20% tax: :value[total]{format=fixed:2}
+````
+
+Save it as `price.md` and run `npm run check -- price.md`. It prints `OK`. Now misspell the result as `:value[totl]`
+and check again. The message gives the line, the column and the closest name:
+
+```text
+8: 21: error: unknown name "totl"; did you mean "total"?
+```
+
 - Exit 0 means no errors. Exit 1 means the document has errors. Both return
   `{"messages":[...]}` in JSON mode. Messages include `severity`, `message` and
   available `line` and `column`. Warnings alone pass.

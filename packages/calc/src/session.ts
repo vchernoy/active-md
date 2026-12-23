@@ -1,5 +1,6 @@
 import { inputMembers, sameInput, writeFields } from './record-input.js';
 import { constant } from './builtins.js';
+import { suggestion } from './suggest.js';
 import { Budget, canonicalStructuredInput, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateDisplay, evaluateExpr, evaluateRows, evaluationProgram, formatDomain, withArrays, type RowsResult } from './evaluate.js';
 import { parseExpression, parseRowExpression } from './parser.js';
 import { lengthOf, possibleLength, type LengthRange } from './lengths.js';
@@ -348,6 +349,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     for (const d of defs) if (d.kind !== 'input' && [...d.deps].every(dep => names.has(dep))) names.add(d.name);
     return fixed = names;
   };
+  let inputs: ReadonlySet<string> | undefined;
+  const inputNames = () => inputs ??= new Set([...values.keys(), ...arrayInputs.keys(), ...recordInputs.keys()]);
   const check = (text: string, source?: string, protectedNames?: ReadonlySet<string>, guard?: ApplyGuard) => {
     if (text.length > limits.maxSourceLength) return 'apply expression is too long';
     // Like a generated row, event lives only in this expression's frame. A called function
@@ -369,7 +372,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       return parsed.diagnostics[0]?.message ?? 'apply needs a nonempty record of input values';
     const target = (name: string) => protectedNames?.has(name) ? `"${name}" is a protected input`
       // A target whose declaration failed already has its own error (#603), as a read of it does.
-      : !values.has(name) && !arrayInputs.has(name) && !recordInputs.has(name) ? (program.broken.has(name) ? `depends on an error in ${name}` : `"${name}" is not an input`) : undefined;
+      : !values.has(name) && !arrayInputs.has(name) && !recordInputs.has(name) ? (program.broken.has(name) ? `depends on an error in ${name}` : `"${name}" is not an input${program.names.has(name) ? '' : suggestion(name, inputNames())}`) : undefined;
     if (source !== undefined) {
       const problem = target(source);
       if (problem) return problem;

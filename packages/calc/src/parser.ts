@@ -9,6 +9,7 @@ import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Type } from './records.js';
 import { inferFunction } from './infer.js';
+import { suggestion } from './suggest.js';
 
 /** One name of a destructuring pattern (#357): `field` read into `name` (the same unless renamed). */
 type PatternField = { field: string; fieldSpan: Span; name: string; nameSpan: Span };
@@ -1113,7 +1114,10 @@ function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule =
         } else domain = min;
       }
     }
-    if (!p.atStatementEnd()) throw new ParseError(`unexpected "${(p.peek() as { value?: string }).value ?? ''}" after the input definition`, p.peek().span);
+    if (!p.atStatementEnd()) {
+      const word = (p.peek() as { value?: string }).value ?? '';
+      throw new ParseError(`unexpected "${word}" after the input definition${domain && word === 'to' ? '; write a range with two dots, such as in 0..5' : ''}`, p.peek().span);
+    }
     const end = p.prev().span;
     return { kind: 'input', name: name.value, nameSpan: name.span, default: def, span: join(start, end),
       ...(range ? { range } : {}), ...(domain ? { domain } : {}), ...(constraint ? { constraint } : {}) };
@@ -1404,10 +1408,10 @@ function throughLocal(expr: Expr, name: string): string | undefined {
 /** The name spans of `for` loops and of `fold`/`scan` (#451), so the unknown-name hint can say which construct a name belongs to (#376). */
 const loopNames = new WeakMap<Span, string>();
 
-/** The unknown-name message, with a hint when the name exists only inside a block or a `for`. */
-function unknownName(ref: string, locals: ReadonlyMap<string, Span>): string {
+/** The unknown-name message, with a hint when the name exists only inside a block or a `for`, or a known name is close (#613). */
+function unknownName(ref: string, locals: ReadonlyMap<string, Span>, names: ReadonlyMap<string, NameInfo>): string {
   const local = locals.get(ref);
-  if (!local) return `unknown name "${ref}"`;
+  if (!local) return `unknown name "${ref}"${suggestion(ref, names)}`;
   return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.get(local) ?? 'block'} on line ${local.line}`;
 }
 
@@ -1428,7 +1432,7 @@ function checkCalls(calls: readonly Call[], self: string | undefined, names: Rea
     if (!info) {
       const later = firstAt.get(c.name);
       problems.push({ severity: 'error', span: c.span, message: c.name === self ? `"${c.name}" can't call itself; a function can call only functions defined above it`
-        : later ? `"${c.name}" is defined later (line ${later.line}); a function must be defined above its calls` : `unknown function "${c.name}"` });
+        : later ? `"${c.name}" is defined later (line ${later.line}); a function must be defined above its calls` : `unknown function "${c.name}"${suggestion(c.name, names, true)}` });
       continue;
     }
     if (info.kind !== 'function') { problems.push({ severity: 'error', span: c.span, message: `"${c.name}" is not a function` }); continue; }
@@ -1837,7 +1841,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         if (names.get(ref)?.kind === 'function') { problems.push({ severity: 'error', span, message: functionAsValue(ref) }); continue; }
         if (names.has(ref) || (!firstAt.has(ref) && constant(ref) !== undefined)) continue;
         const later = firstAt.get(ref);
-        problems.push({ severity: 'error', span, message: later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals) });
+        problems.push({ severity: 'error', span, message: later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals, names) });
       }
       checkCalls(calls, undefined, names, firstAt, functions, problems);
       const bound = bindCalls(r.expr, functions);
@@ -1867,7 +1871,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         if (names.has(ref)) continue;
         if (!firstAt.has(ref) && constant(ref) !== undefined) continue;
         const later = firstAt.get(ref);
-        problems.push({ severity: 'error', name: r.name, span, message: ref === r.name ? `"${ref}" can't refer to itself` : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals) });
+        problems.push({ severity: 'error', name: r.name, span, message: ref === r.name ? `"${ref}" can't refer to itself` : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals, names) });
       }
       names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
       // Nothing can be added to an array later (single assignment), so `xs = []` stays empty (#388).
@@ -1921,7 +1925,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
           if (names.has(ref) || (!firstAt.has(ref) && constant(ref) !== undefined)) continue;
           const later = firstAt.get(ref);
           problems.push({ severity: 'error', span, message: ref === r.name ? `"${ref}" can't refer to itself`
-            : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals) });
+            : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals, names) });
         }
       }
       for (const w of warnings) diagnostics.push({ ...w, name: r.name });
@@ -2203,7 +2207,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         severity: 'error', name: r.name, span,
         message: ref === r.name ? `"${ref}" can't refer to itself`
           : later ? `"${ref}" is used before it is defined (line ${later.line}${later.block !== span.block ? ` of block ${later.block}` : ''})`
-          : unknownName(ref, locals),
+          : unknownName(ref, locals, names),
       });
     }
     checkCalls(calls, r.kind === 'function' ? r.name : undefined, names, firstAt, functions, problems);
@@ -2430,7 +2434,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
   }
   for (const [ref] of refs) if (!program.names.has(ref) && constant(ref) !== undefined) refs.delete(ref);
   for (const [ref, span] of refs) {
-    if (!program.names.has(ref)) diagnostics.push({ severity: 'error', message: unknownName(ref, locals), span });
+    if (!program.names.has(ref)) diagnostics.push({ severity: 'error', message: unknownName(ref, locals, program.names), span });
     else if (program.names.get(ref)!.kind === 'function') diagnostics.push({ severity: 'error', message: functionAsValue(ref), span });
   }
   checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);
@@ -2521,7 +2525,7 @@ export function parseRowExpression(program: Program, text: string, options: { id
     diagnostics.push({ severity: 'error', message: options.unbound.message, span: refs.get(options.unbound.name)! });
   for (const [ref] of refs) if (!program.names.has(ref) && constant(ref) !== undefined) refs.delete(ref);
   for (const [ref, span] of refs) {
-    if (!program.names.has(ref)) { if (ref !== options.unbound?.name) diagnostics.push({ severity: 'error', message: unknownName(ref, locals), span }); }
+    if (!program.names.has(ref)) { if (ref !== options.unbound?.name) diagnostics.push({ severity: 'error', message: unknownName(ref, locals, program.names), span }); }
     else if (program.names.get(ref)!.kind === 'function') diagnostics.push({ severity: 'error', message: functionAsValue(ref), span });
   }
   checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);

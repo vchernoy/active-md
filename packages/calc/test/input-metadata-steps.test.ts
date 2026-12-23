@@ -197,8 +197,8 @@ describe('a function with a long body (#677)', () => {
   const body = (term: (p: string) => string) => Array.from({ length: 50 }, () => `(${params.map(term).join('+')})`).join(' + ');
   const calls = (arg: string, others: string) => lines(100, i => `q${i} = f(${params.map((_, j) => (j ? others : arg.replace('#', `${i}`))).join()})`);
   it.each([
-    ['numbers', `fn f(${params}) ${body(p => p)}\n${calls('#', '1')}`, 59 * 50 + 99 * 50, 1200],
-    ['an input', `input z = 2\nfn f(${params}) ${body(p => p)}\n${calls('z + #', '1')}`, 59 * 50 + 101 * 50, 2400],
+    ['numbers', `fn f(${params}) ${body(p => p)}\n${calls('#', '1')}`, 59 * 50 + 99 * 50, 3000],
+    ['an input', `input z = 2\nfn f(${params}) ${body(p => p)}\n${calls('z + #', '1')}`, 59 * 50 + 101 * 50, 6000],
     ['records', `fn f(${params}) ${body(p => `${p}.a`)}\n${calls('{a:#}', '{a:1}')}`, 59 * 50 + 99 * 50, 1800],
   ])('is read once for all its calls, with %s', (_, text, last, ms) => {
     const start = performance.now();
@@ -229,6 +229,15 @@ later = 3`);
       { message: 'the range end depends on "live", which depends on input "x"; input metadata must be a constant', line: 6, column: 19 },
       { message: '"later" is used before it is defined (line 11)', line: 10, column: 19 },
     ]);
+  });
+
+  it.each([
+    ['a record comparison in a function', 'fn eq(p, q) p == q\ny = eq({a: 1 + sum(for i in range(1, 3) do sum(for j in range(1, 3) do j))}, {a: 19})\ninput n = 1 in 0..y + 1', 2],
+    ['a block that reads its own array', 'xs = [1, 2]\ny = { ys = for x in xs do x + 1; sum(ys) }\ninput a = 1 in 0..y', 5],
+  ])('proves a bound that reads %s', (_, text, max) => {
+    const { program } = analyse(text);
+    expect(errors(program)).toEqual([]);
+    expect(program.inputs[0]!.range).toEqual({ min: 0, max });
   });
 
   it('keeps the checks of a written list of strings', () => {

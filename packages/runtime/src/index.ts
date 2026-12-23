@@ -10,7 +10,7 @@ import { renderKatex, placeholders, substitute, type MathOutput } from '@vcherno
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
 import { flowGeometry, parseFlowEdges, parseFlowSize } from '@vchernoy/remark-active/flow';
-import { STRING_OUTPUT_LIMIT, StringOutput, MAX_ROWS, attributeName, barsCells, barsLabelCells, cellUnits, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, cellText, type BarsTemplate, type CellUnits, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
+import { STRING_OUTPUT_LIMIT, StringOutput, MAX_ROWS, attributeName, barsCells, barsLabelCells, cellUnits, generatedBars, generatedLine, generatedTable, lineCells, parseLabelTemplate, rowsSource, cellText, toneCells, type BarsTemplate, type CellUnits, type RowsSource, type LineTemplate, type Piece, type SvgPiece } from '@vchernoy/remark-active/generator';
 import type katex from 'katex';
 
 let nextProblemId = 0;
@@ -1364,7 +1364,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
 
   // Generated tables (#365): <div data-active-chart="table" data-active-row-from|next|until|limit|every> with one
   // <th data-active-cell="expr"> per column. The rows are rebuilt from the shared generator code on every change.
-  // A column's units (#607) are on its header cell, read once here; the caption is constant and never rewritten.
+  // A column's units (#607) and tone conditions (#605) are on its header cell, read once here; the caption is constant and never rewritten.
   for (const box of all<HTMLElement>('[data-active-chart="table"]')) {
     const spec = rowSpec(box);
     const body = box.querySelector('tbody');
@@ -1373,7 +1373,8 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     const heads = [...box.querySelectorAll<HTMLElement>('thead th[data-active-cell]')];
     const formats = heads.map(th => formatOf(th.dataset.activeFormat ?? box.dataset.activeFormat));
     const units = heads.map(th => cellUnits(th.dataset.activeCellPrefix, th.dataset.activeCellSuffix));
-    const cells = heads.map(th => th.dataset.activeCell ?? '');
+    const tones = heads.map(({ dataset: { activeCellGood: good, activeCellBad: bad } }) => (good || bad ? { ...(good ? { good } : {}), ...(bad ? { bad } : {}) } : undefined));
+    const cells = [...heads.map(th => th.dataset.activeCell ?? ''), ...toneCells(tones)];
     const { activeSortBy, activeOrder } = box.dataset;
     const order = activeSortBy && (activeOrder === 'asc' || activeOrder === 'desc') ? activeOrder : undefined;
     if (order && activeSortBy) cells.push(activeSortBy);
@@ -1381,7 +1382,7 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     views.push({
       el: box, deps: rows.deps,
       update: () => {
-        const built = generatedTable(rows.evaluate(spec.limit, spec.every), formats, ctx.locale, spec.limit, spec.until !== undefined, order, ctx.textOutput, box, units);
+        const built = generatedTable(rows.evaluate(spec.limit, spec.every), formats, ctx.locale, spec.limit, spec.until !== undefined, order, ctx.textOutput, box, units, tones);
         body.replaceChildren(...built.rows.map(row => fromPiece(body.ownerDocument, row)));
         if (status) { status.hidden = !built.status; status.textContent = built.status; }
       },

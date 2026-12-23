@@ -19,7 +19,7 @@ import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
-import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, barsLabelCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, cellText, cellUnits, unitFits, unitText, type BarsTemplate, type CellUnits, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
+import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, barsLabelCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, cellText, cellUnits, toneCells, unitFits, unitText, type BarsTemplate, type CellTone, type CellUnits, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
 
 /** A generated control's attributes, checked (#365, #517). */
 type Generator = RowsSource & { until?: string; limit: number; every: number };
@@ -285,6 +285,7 @@ export function remarkActive(options: ActiveOptions = {}) {
                 const names = node.name === 'table' ? ['col'] : node.name === 'line' ? ['series'] : ['bar', 'segment'];
                 if (!names.includes(child.name)) continue;
                 checkCell(child.attributes?.value, child);
+                if (node.name === 'table') for (const key of ['good', 'bad']) checkCell(child.attributes?.[key], child);
                 if (node.name === 'bars') checkCell(child.attributes?.show, child);
                 if (node.name === 'bars' && child.name === 'bar') {
                   const scan = scanPlaceholders(labelSource(child, file).trim(), { escapes: true });
@@ -1452,10 +1453,10 @@ export function remarkActive(options: ActiveOptions = {}) {
 
     /**
      * :::table[Title]{from next until? limit every? format? caption=hidden?} with
-     * ::col[Header]{value=expr format=fmt? prefix=text? suffix=text?} children (#365): a real table, one row per
+     * ::col[Header]{value=expr format=fmt? prefix=text? suffix=text? good=expr? bad=expr?} children (#365): a real table, one row per
      * generated row (every Nth with every=, always the last). The row count is live; the columns and the limit are
      * constant. Each cell reads `row`. prefix and suffix are literal texts around a numeric cell, and caption=hidden
-     * keeps the title for assistive technology only (#607).
+     * keeps the title for assistive technology only (#607). good and bad are conditions over row, as on :value (#605).
      */
     function table(node: ContainerDirective): void {
       const attrs = node.attributes ?? {};
@@ -1479,11 +1480,11 @@ export function remarkActive(options: ActiveOptions = {}) {
       const title = titleOf(node);
       if (!title) return fail('table needs a nonempty bracket title, e.g. :::table[Year by year]');
       const cols = node.children.slice(1);
-      const columns: { header: string; expression: string; format: Format; spec?: string; units?: CellUnits; node: LeafDirective }[] = [];
+      const columns: { header: string; expression: string; format: Format; spec?: string; units?: CellUnits; tone?: CellTone; node: LeafDirective }[] = [];
       for (const col of cols) {
         if (col.type !== 'leafDirective' || col.name !== 'col') return fail('table children must be ::col[Header]{value=expression}', col);
         const a = col.attributes ?? {};
-        if (Object.keys(a).some(key => !['value', 'format', 'prefix', 'suffix'].includes(key)) || !a.value?.trim()) return fail('each column needs value= with a calc expression over row, and optionally format=, prefix= and suffix=', col);
+        if (Object.keys(a).some(key => !['value', 'format', 'prefix', 'suffix', 'good', 'bad'].includes(key)) || !a.value?.trim()) return fail('each column needs value= with a calc expression over row, and optionally format=, prefix=, suffix=, good= and bad=', col);
         const header = controlLabel(col).trim();
         if (!header) return fail('each column needs a nonempty bracket header, e.g. ::col[Year]{value=row.year}', col);
         const format = a.format === undefined ? tableFormat : formatAttribute(a.format);
@@ -1494,16 +1495,27 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (text !== undefined && !unitFits(text)) return fail(`column "${header}": ${name} can have at most ${MAX_UNIT_LENGTH} characters`, col);
         }
         const units = cellUnits(a.prefix, a.suffix);
-        columns.push({ header, expression: a.value.trim(), format, ...(a.format !== undefined ? { spec: a.format ?? '' } : {}), ...(units ? { units } : {}), node: col });
+        const tone: CellTone = {};
+        for (const key of ['good', 'bad'] as const) {
+          if (a[key] === undefined) continue;
+          const condition = a[key]?.trim();
+          if (!condition) return fail(`column "${header}": ${key} needs a calc expression over row`, col);
+          tone[key] = condition;
+        }
+        columns.push({ header, expression: a.value.trim(), format, ...(a.format !== undefined ? { spec: a.format ?? '' } : {}), ...(units ? { units } : {}), ...(tone.good !== undefined || tone.bad !== undefined ? { tone } : {}), node: col });
       }
       if (!columns.length || columns.length > MAX_COLUMNS) return fail(`table needs 1 to ${MAX_COLUMNS} columns`);
-      // A hidden final cell gives the key the same row binding, dependencies and budget as each column.
-      const cells = columns.map(c => c.expression);
+      // Hidden cells give the tone conditions, and last the key, the same row binding, dependencies and budget as each column.
+      const tones = columns.map(c => c.tone);
+      const cells = [...columns.map(c => c.expression), ...toneCells(tones)];
+      /** The tone condition a cell index is, in toneCells order; undefined for a column's value and the key. */
+      const toneParts = columns.flatMap((c, column) => (['bad', 'good'] as const).flatMap(key => (c.tone?.[key] !== undefined ? [{ c, column, key }] : [])));
+      const toneOf = (part: unknown) => (typeof part === 'number' ? toneParts[part - columns.length] : undefined);
       if (sortBy) cells.push(sortBy);
       const rows = session.compileRows({ ...rowsSpec(gen, cells), displayColumns: columns.length });
       const chain = chainProblem(rows);
       if (chain) return fail(`table "${title}": ${chain}`);
-      const cellProblem = rows.problems.find(p => typeof p.part === 'number');
+      const cellProblem = rows.problems.find(p => typeof p.part === 'number' && !toneOf(p.part));
       if (cellProblem) {
         const c = columns[cellProblem.part as number];
         return fail(`table "${title}", ${c ? `column "${c.header}"` : 'sortBy'}: ${cellProblem.diagnostic.message}`, c?.node ?? node);
@@ -1523,13 +1535,22 @@ export function remarkActive(options: ActiveOptions = {}) {
       tableCells += cost;
       warnRowShadow(node, 'table');
       const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
-      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined, sortBy ? order : undefined, textOutput, undefined, columns.map(c => c.units)) : undefined;
+      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined, sortBy ? order : undefined, textOutput, undefined, columns.map(c => c.units), tones) : undefined;
       if (result) {
         reportRows(node, `table "${title}"`, result, gen.limit, gen.until !== undefined);
         reportRowsLength(node, `table "${title}"`, rows, gen);
+        // A condition that doesn't compile leaves the column without a tone, as on :value; it is reported once, not at a row.
+        const broken = new Set<string>();
+        for (const p of rows.problems) {
+          const tone = toneOf(p.part);
+          if (!tone) continue;
+          broken.add(`${tone.column} ${tone.key}`);
+          report({ message: `table "${title}", column "${tone.c.header}" ${tone.key}: ${p.diagnostic.message}`, severity: 'error' }, at(tone.c.node));
+        }
         for (const e of built!.errors) {
+          if (e.tone && broken.has(`${e.column} ${e.tone}`)) continue;
           const c = columns[e.column];
-          report({ message: `table "${title}", ${c ? `column "${c.header}"` : 'sortBy'} (row ${e.row + 1}): ${e.message}`, severity: 'error' }, at(c?.node ?? node));
+          report({ message: `table "${title}", ${c ? `column "${c.header}"${e.tone ? ` ${e.tone}` : ''}` : 'sortBy'} (row ${e.row + 1}): ${e.message}`, severity: 'error' }, at(c?.node ?? node));
         }
       }
       node.children = [];
@@ -1542,7 +1563,7 @@ export function remarkActive(options: ActiveOptions = {}) {
             { type: 'element', tagName: 'table', properties: {}, children: [
               { type: 'element', tagName: 'caption', properties: { className: ['active-chart-title', ...(attrs.caption === 'hidden' ? ['active-visually-hidden'] : [])] }, children: [{ type: 'text', value: title }] },
               { type: 'element', tagName: 'thead', properties: {}, children: [{ type: 'element', tagName: 'tr', properties: {}, children: columns.map((c): ElementContent => ({
-                type: 'element', tagName: 'th', properties: { scope: 'col', dataActiveCell: c.expression, ...(c.spec !== undefined ? { dataActiveFormat: c.spec } : {}), ...(c.units?.prefix !== undefined ? { dataActiveCellPrefix: c.units.prefix } : {}), ...(c.units?.suffix !== undefined ? { dataActiveCellSuffix: c.units.suffix } : {}) }, children: [{ type: 'text', value: c.header }],
+                type: 'element', tagName: 'th', properties: { scope: 'col', dataActiveCell: c.expression, ...(c.spec !== undefined ? { dataActiveFormat: c.spec } : {}), ...(c.units?.prefix !== undefined ? { dataActiveCellPrefix: c.units.prefix } : {}), ...(c.units?.suffix !== undefined ? { dataActiveCellSuffix: c.units.suffix } : {}), ...(c.tone?.good !== undefined ? { dataActiveCellGood: c.tone.good } : {}), ...(c.tone?.bad !== undefined ? { dataActiveCellBad: c.tone.bad } : {}) }, children: [{ type: 'text', value: c.header }],
               })) }] },
               { type: 'element', tagName: 'tbody', properties: {}, children: (built?.rows ?? []).map(toHast) },
             ] },

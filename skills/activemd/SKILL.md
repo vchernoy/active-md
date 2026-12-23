@@ -57,6 +57,8 @@ On versions after 0.37.0 a chart label can show a Calc string, so keep names in 
 
 These need a renderer and runtime of 0.37.0 or later; on older versions the attributes are errors, so keep the unit in the column header there. Put a unit around the numbers of a generated table column with `prefix` and `suffix` on `::col`, e.g. `::col[Amount]{value=row.amount format=int prefix="$"}` or `suffix=" %"`. Both are literal text of up to 16 characters, for numeric columns only. A negative number reads `-$1,234`. When a heading right above a generated table already names it, add `caption=hidden` to `:::table`: the bracket title is still required and stays the table's name for screen readers. See examples/household-budget.md.
 
+After 0.37.0, `good` and `bad` on `::col` color a cell by its row, as on `:value`: `::col[Net]{value=row.net bad="row.net < 0"}`. On 0.37.0 and older they are errors.
+
 ## Worked example
 
 Copy the contents of the outer fence into `example.md`, including the inner Calc fence.

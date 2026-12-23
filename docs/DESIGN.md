@@ -1072,7 +1072,7 @@ forward/back target handling. Released in 0.6.2.
 | `::grid[Label]{total=n filled=expr}` | N of M as a grid of cells (#169) | `total` (1–400), `columns` (1–20), `color` |
 | `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
 | `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N` \| `plain[:N]` \| `compact[:N]`); `prefix`/`suffix` units on a number, as on `::col` (#635); `good`/`bad` conditions for tone (#170). Other attributes give a warning |
-| `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365), or are the elements of a computed array (`rows=`, #517) | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`, `sortBy`, `order` (`asc` \| `desc`), `caption=hidden` (#607); per column `format`, `prefix`, `suffix` (#607) |
+| `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365), or are the elements of a computed array (`rows=`, #517) | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`, `sortBy`, `order` (`asc` \| `desc`), `caption=hidden` (#607); per column `format`, `prefix`, `suffix` (#607), `good`, `bad` (#605) |
 | `:::line[Title]{from=… next=… until=… limit=…}` with `::series[Label]{value=expr}` | A line chart over generated rows (#365), or over the elements of a computed array (`rows=`): one line per series on one value axis, with a data table for screen readers that "Show data" shows on screen | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`, `min`, `max` (constants), `x`, `xformat`, `xlabel`; per series `color`, `show` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
 
@@ -1472,8 +1472,8 @@ first row and a step function instead, with no list value in calc (§4.8) and no
   `<span dir="auto">` of plain text and counts toward the 256 KiB of Calc text once per row; a format on it is an error
   at the `::bar` line. Values and `show=` stay numeric. Only the first cells of a row can be strings (`displayColumns`),
   so the label's placeholders are evaluated before the row's values.
-- **Budgets:** a table counts `min(limit, ceil(limit / every) + 1)` rows times its columns toward 4,000 generated
-  table cells per document; a generated chart counts the same rows times its segments (1 for plain) toward the 2,000
+- **Budgets:** a table counts `min(limit, ceil(limit / every) + 1)` rows times its columns (and its `good`/`bad`
+  conditions and sort key, each a hidden cell per row) toward 4,000 generated table cells per document; a generated chart counts the same rows times its segments (1 for plain) toward the 2,000
   bars and segments of all bar charts. Both are constants, counted in source order including hidden `when` branches.
 - **Sanitizing:** `<caption>` and the `data-active-row-*`/`data-active-cell` attributes are allowed; rows contain only
   fixed tags, fixed classes, numbers and text.
@@ -1483,6 +1483,23 @@ first row and a step function instead, with no list value in calc (§4.8) and no
   show."). Pies have no generated form. The length analysis (CALC-NESTED "Lengths") warns at
   render when `rows` is always empty, and, without `until`, when it can have more rows than `limit` shows.
 - **Later:** a `repeat(n, init, f)` built-in for a final value in prose.
+
+#### Tone on a column (#605)
+
+`good=` and `bad=` on `::col` are conditions over `row`, evaluated for every shown row, with the meaning they have on
+`:value` (#170): the cell gets `active-tone-good` or `active-tone-bad`, `bad` wins, both are always checked, and an error
+in either gives that cell no tone. A cell that shows `⚠ message` has no tone. They work on numeric and string columns
+and on the row header column.
+
+- **Errors.** A condition that fails is reported once per column and condition, at the `::col` line, with the first row:
+  `table "T", column "Net" good (row 3): division by zero`. One that doesn't compile is reported once, and the table
+  still shows, without a tone in that column, as a `:value` does. An empty `good=` is an error in place of the table,
+  like an empty `value=`.
+- **Evaluation.** The conditions are hidden cells after the columns and before the sort key, so they share the rows'
+  dependencies, step budget and cell budget.
+- **Live updates.** They travel as `data-active-cell-good` and `data-active-cell-bad` on the column's
+  `<th scope="col">` (allowed by the sanitize schema), and `generatedTable` builds the class for the server and the
+  runtime alike. The renderer and runtime must be the same version, as for units.
 
 #### Column units and a hidden caption (#607)
 
@@ -1710,7 +1727,8 @@ and every visual has a text alternative that carries the same data.
 - **Tone** (`:value[expr]{good=cond bad=cond}`): adds `active-tone-good` / `active-tone-bad`; `bad` wins. CSS colors
   the value and appends ▲ / ▼ with the alternative text "(good)" / "(bad)", so the meaning isn't color-only. Both
   conditions are always checked; an error in either is reported and gives no tone. Hosts
-  can override `--active-tone-good` / `--active-tone-bad`.
+  can override `--active-tone-good` / `--active-tone-bad`. A generated table's `::col` takes the same two conditions
+  over `row` (#605).
 - **Shapes** (`::triangle{a b angle}`, `::rect{width height}`, `::circle{r}`): drawn to scale (uniformly into a
   100 × 70 box, after dividing the sizes by the largest, so 1e-300 and 1e300 draw like 1). The triangle's `angle` (degrees, default 90, a live expression) lies between sides `a` and `b`;
   the third side follows from the law of cosines, and a right angle gets its mark. `labels` names the sides

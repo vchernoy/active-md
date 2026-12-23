@@ -386,6 +386,9 @@ it is. Renderer and runtime must be the same version, or the units are lost on t
 
 See [a month's budget in one table](examples/household-budget.md).
 
+Color the cells of a column with `good` and `bad`, conditions over `row` with the meaning they have on `:value`:
+`::col[Net]{value=row.net good="row.net >= 0" bad="row.net < 0"}`.
+
 A line chart draws one line per `::series` over the same kind of rows (0.24.0):
 
 ```markdown

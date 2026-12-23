@@ -12,7 +12,7 @@ import { NOTHING_SHOWN, barState, barTexts, shownBarLayout, shownBy, sliceColor,
 export const MAX_ROWS = 200;
 /** Columns of one generated table. */
 export const MAX_COLUMNS = 12;
-/** Cells of all generated tables of a document together: each counts its shown-row capacity times its columns (including a sort key). */
+/** Cells of all generated tables of a document together: each counts its shown-row capacity times its columns (tone conditions and a sort key included). */
 export const MAX_TABLE_CELLS = 4000;
 /** The attributes that make a container generate its rows. */
 export const GENERATOR_KEYS: readonly string[] = ['from', 'next', 'rows', 'until', 'limit', 'every'];
@@ -133,21 +133,44 @@ export function cellText(value: number, format: Format, locale: string | undefin
   return prefix + text + suffix;
 }
 
-export type GeneratedTable = { rows: Piece[]; status: string; errors: { column: number; row: number; message: string }[] };
+/** The conditions over `row` that color a column's cells: `good` and `bad` on `::col` (#605), as on `:value` (#170). */
+export type CellTone = { good?: string; bad?: string };
+const TONES = ['bad', 'good'] as const;
+
+/** The tone conditions of a table's columns as cell expressions, which follow the column values: per column, bad and then good. */
+export function toneCells(tones: readonly (CellTone | undefined)[]): string[] {
+  return tones.flatMap(tone => TONES.flatMap(key => tone?.[key] ?? []));
+}
+
+/** `errors`: the first problem of each column, and of each of its tone conditions (`tone`). */
+export type GeneratedTable = { rows: Piece[]; status: string; errors: { column: number; row: number; message: string; tone?: 'good' | 'bad' }[] };
 
 /**
  * Build each `<tr>` with a row header first. An error cell shows `⚠ message`, without its column's units;
- * a string cell has none either. With order, the final cell of each result is a hidden numeric key.
+ * a string cell has none either. With tones (one entry per column), the results of `toneCells` follow the columns';
+ * bad wins over good, and an error in either condition gives no tone, as on `:value`. With order, the final cell of
+ * each result is a hidden numeric key.
  */
-export function generatedTable(result: RowsResult<DisplayResult>, formats: readonly Format[], locale: string | undefined, limit: number, hasUntil: boolean, order?: 'asc' | 'desc', output = new StringOutput(), view?: object, units?: readonly (CellUnits | undefined)[]): GeneratedTable {
+export function generatedTable(result: RowsResult<DisplayResult>, formats: readonly Format[], locale: string | undefined, limit: number, hasUntil: boolean, order?: 'asc' | 'desc', output = new StringOutput(), view?: object, units?: readonly (CellUnits | undefined)[], tones?: readonly (CellTone | undefined)[]): GeneratedTable {
   const errors: GeneratedTable['errors'] = [];
+  const note = (error: GeneratedTable['errors'][number]) => { if (!errors.some(e => e.column === error.column && e.tone === error.tone)) errors.push(error); };
+  let next = tones?.length ?? 0;
+  const toneAt = tones?.map(tone => TONES.flatMap(key => (tone?.[key] !== undefined ? [{ key, at: next++ }] : [])));
+  /** A cell's tone from its column's conditions, both checked. */
+  const toneOf = (cells: readonly DisplayResult[], column: number, row: number): 'good' | 'bad' | undefined => {
+    const checked = (toneAt?.[column] ?? []).map(({ key, at }) => ({ key, r: cells[at]! }));
+    for (const { key, r } of checked) if (r.kind === 'error') note({ column, row, message: r.message, tone: key });
+    if (checked.some(({ r }) => r.kind !== 'value')) return undefined;
+    return checked.find(({ r }) => r.kind === 'value' && r.value !== 0)?.key;
+  };
   const rows = result.cells.map((cells, r): Piece => ({
     tag: 'tr',
-    children: (order ? cells.slice(0, -1) : cells).map((raw, c): Piece => {
+    children: (tones ? cells.slice(0, tones.length) : order ? cells.slice(0, -1) : cells).map((raw, c): Piece => {
       const cell = output.accept(raw, view);
-      if (cell.kind === 'error' && !errors.some(e => e.column === c)) errors.push({ column: c, row: result.shown[r]!, message: cell.message });
+      if (cell.kind === 'error') note({ column: c, row: result.shown[r]!, message: cell.message });
+      const tone = toneOf(cells, c, result.shown[r]!);
       const text = cell.kind === 'string' ? cell.value : cell.kind === 'value' ? cellText(cell.value, formats[c] ?? { kind: 'auto' }, locale, units?.[c]) : `⚠ ${cell.message}`;
-      return { tag: c === 0 ? 'th' : 'td', props: { ...(cell.kind === 'string' ? { dir: 'auto' } : {}), ...(c === 0 ? { scope: 'row' } : {}), ...(cell.kind === 'error' ? { className: ['active-error', ...(cell.message === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : [])] } : {}) }, children: [text] };
+      return { tag: c === 0 ? 'th' : 'td', props: { ...(cell.kind === 'string' ? { dir: 'auto' } : {}), ...(c === 0 ? { scope: 'row' } : {}), ...(cell.kind === 'error' ? { className: ['active-error', ...(cell.message === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : [])] } : tone ? { className: [`active-tone-${tone}`] } : {}) }, children: [text] };
     }),
   }));
   const status = rowsStatus(result.end, limit, hasUntil);

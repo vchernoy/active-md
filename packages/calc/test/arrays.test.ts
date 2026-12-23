@@ -63,7 +63,7 @@ describe('arrays: making and reading them', () => {
 
   it('follows inputs, lengths included', () => {
     const p = program('input rate = 5 in 0..20\ninput n = 3 in 0..24\nmonths = range(1, n)\ngrowth = for m in months do 1000 * (1 + rate / 100) ^ (m / 12)\nlast = max(growth)\ncount = len(growth)');
-    expect(p.diagnostics).toEqual([]);
+    expect(p.diagnostics.map(d => [d.severity, d.message])).toEqual([['warning', 'growth can be empty; max needs at least one element (guard it: if len(growth) == 0 then none else max(growth))']]);
     // Arrays are strict, so the count depends on what the elements read too.
     expect([...p.definitions.find(d => d.name === 'count')!.deps].sort()).toEqual(['n', 'rate']);
     const s = createSession(p);
@@ -154,7 +154,7 @@ describe('arrays: the empty literal [] (#388)', () => {
   });
 
   it('gives errors for mean, min and max of it, as for any empty array', () => {
-    for (const fn of ['mean', 'min', 'max']) expect(v(`${fn}([])`)).toMatchObject({ kind: 'error', message: `${fn} of an empty array`, span: { line: 1, column: 5 } });
+    for (const fn of ['mean', 'min', 'max']) expect(v(`${fn}([])`, '', [`the array is always empty; ${fn} needs at least one element`])).toMatchObject({ kind: 'error', message: `${fn} of an empty array`, span: { line: 1, column: 5 } });
   });
 
   it('warns when a name is only ever empty', () => {

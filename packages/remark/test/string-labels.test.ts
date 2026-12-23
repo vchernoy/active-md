@@ -200,6 +200,26 @@ describe('constant strings in control labels, column headers and constant titles
     expect(edit('{{name | int}}')).toEqual([[11, 1, 'error', 'control label: format requires a number']]);
   });
 
+  it.each([
+    ['a record array', 'picks = for p in [1, 2] do {label: if n > 1 then "High" else "Low", v: p}', 'picks[0].label'],
+    ['a string array', 'names = [if n > 1 then "High" else "Low", "Other"]', 'names[0]'],
+    ['an array built on another', 'base = for p in [1, 2] do {label: if n > 1 then "High" else "Low", v: p}\nmore = for b in base do {label: b.label}', 'more[1].label'],
+  ])('refuses a string read from %s that depends on an input', (_, calc, expression) => {
+    const page = (body: string) => render(`${body}\n`, `\`\`\`calc\ninput n = 1 in 0..3\nrows = [{v: 1}, {v: 2}]\n${calc}\n\`\`\`\n\n`).messages.map(m => m[3]);
+    const refused = [expect.stringMatching(/interpolation depends on a Calc input/)];
+    expect(page(`::edit[Plan {{${expression}}}]{input=n}`)).toEqual(refused);
+    expect(page(`:::table[Plan {{${expression}}}]{rows=rows limit=2}\n::col[V]{value=row.v}\n:::`)).toEqual(refused);
+    expect(page(`:::table[T]{rows=rows limit=2}\n::col[{{${expression}}}]{value=row.v}\n:::`)).toEqual(refused);
+  });
+
+  it('treats a constant string label as its text: duplicates and empty labels are errors', () => {
+    const texts = (body: string) => render(`${body}\n`, '```calc\nname = "VTI"\nempty = ""\nrows = [{v: 1}, {v: 2}]\n```\n\n').messages.map(m => m[3]);
+    expect(texts(':::bars[T]\n::bar[A]\n::segment[{{name}}]{value=1}\n::segment[VTI]{value=1}\n:::')).toEqual([expect.stringContaining('appears twice')]);
+    expect(texts(':::line[T]{rows=rows limit=2}\n::series[{{name}}]{value=row.v}\n::series[VTI]{value=row.v}\n:::')).toEqual([expect.stringContaining('appears twice')]);
+    expect(texts(':::pie[P]\n::slice[{{empty}}]{value=1}\n:::')).toHaveLength(1);
+    expect(texts(':::bars[{{empty}}]\n::bar[A]{value=1}\n:::')).toEqual([expect.stringContaining('nonempty')]);
+  });
+
   it('leaves flowchart node labels numeric', () => {
     expect(render(':::flow[F]\n::node[{{name}}]{id=a}\n:::\n').messages).toEqual([[12, 1, 'error', expect.stringContaining('a number is needed here; this is a string')]]);
   });

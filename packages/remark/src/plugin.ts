@@ -2361,7 +2361,7 @@ export function remarkActive(options: ActiveOptions = {}) {
           return fail('use {{value}} alone to show a string option');
         const diagnostic = compiled.diagnostics[0];
         if (diagnostic) return fail(diagnostic.message + blockSpaceHint(source, piece));
-        if ([...compiled.sourceDeps].some(name => inputDependent.has(name))) return fail('interpolation depends on a Calc input. Control labels use constants. Use :value beside the control to show a live result');
+        if (readsInput(compiled)) return fail('interpolation depends on a Calc input. Control labels use constants. Use :value beside the control to show a live result');
         if (compiled.string) {
           // A string that reads no input is a constant (#605): plain text, never Markdown, Calc or HTML.
           if (format) return fail('format requires a number');
@@ -2377,6 +2377,11 @@ export function remarkActive(options: ActiveOptions = {}) {
         rendered += formatNumber(compiled.constant, format, options.locale);
       }
       return rendered;
+    }
+
+    /** Whether an expression reads an input, directly, through a definition or through a computed array (only `deps` sees those). */
+    function readsInput(compiled: { deps: ReadonlySet<string>; sourceDeps: ReadonlySet<string> }): boolean {
+      return [...compiled.sourceDeps, ...compiled.deps].some(name => inputDependent.has(name));
     }
 
     /**
@@ -2415,8 +2420,11 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (source.length > limit) return fail('label exceeds the source limit');
       const base = node.children[0]?.position?.start.offset ?? 0;
       const parts: (string | ElementContent)[] = [];
+      // Whether the text can change. If not, it is what identifies the label, as for a label written out.
+      let varies = false;
       const live = (expression: string, spec: string | undefined, format: Format, compiled: ReturnType<typeof session.compileDisplay>, where: { position?: Root['position'] }): ElementContent => {
         const result: DisplayResult = shown ? textOutput.accept(compiled.evaluate(), undefined, copies) : { kind: 'value', value: 0 };
+        varies ||= !shown || result.kind !== 'string' || readsInput(compiled);
         if (result.kind === 'error' && shown) report({ message: `chart label: ${expression}: ${result.message}`, severity: 'error' }, at(where));
         return {
           type: 'element', tagName: 'span',
@@ -2472,6 +2480,7 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (problem2) {
           // Reported whether or not the chart is shown, like an invalid {{…}}: it doesn't depend on values (#392).
           report({ message: `chart label: ${problem2}`, severity: 'error' }, at(v));
+          varies = true;
           parts.push({ type: 'element', tagName: 'span', properties: { className: ['active-error'] }, children: [{ type: 'text', value: `⚠ ${problem2}` }] });
           continue;
         }
@@ -2492,7 +2501,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         else content.push({ type: 'text', value: part });
       }
       const text = content.map(c => (c.type === 'text' ? c.value : c.type === 'element' ? c.children.map(t => (t.type === 'text' ? t.value : '')).join('') : '')).join('');
-      return { text, name: source.trim(), key, content };
+      // A constant that is empty text leaves no label, so it gets the message of a missing one.
+      return { text, name: source.trim(), key: varies ? key : text, content: varies || text.trim() ? content : [] };
     }
 
     /** A label's markup shown a second time (a line chart's data table): its strings are repeated text for the budget. */

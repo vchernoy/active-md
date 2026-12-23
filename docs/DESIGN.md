@@ -2515,6 +2515,9 @@ constant. Any direct or transitive reference to an input is rejected even if
 simplification could remove it. Labels use the ordinary localized numeric
 format and are computed before mounting.
 
+A computed array counts as a whole: if any element reads an input, a label can't
+use the others either; name the text on its own instead.
+
 A string that reads no input is a constant too (#605): `{{name}}` prints its
 text, normalized as in `:value`, and never as Markdown or HTML. A format on it
 is an error (`format requires a number`). This covers every constant label:

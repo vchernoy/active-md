@@ -231,8 +231,8 @@ describe('constant strings in control labels, column headers and constant titles
     expect([shown, hidden]).toEqual([[], []]);
     const page = render('::::when[n > 2]\n:::bars[T]\n::bar[A]\n::segment[{{name}}]{value=1}\n::bar[B]\n::segment[VTI]{value=1}\n:::\n::::\n', '```calc\ninput n = 1 in 0..3\nname = "VTI"\n```\n\n');
     expect(page.doc.body.textContent).not.toContain('⚠');
-    const twice = both(':::bars[T]\n::bar[A]\n::segment[{{name}}]{value=1}\n::segment[VTI]{value=1}\n:::');
-    expect(twice[0]).toEqual([expect.stringContaining('appears twice')]);
+    const twice = messages(':::bars[T]\n::bar[A]\n::segment[{{name}}]{value=1}\n::segment[VTI]{value=1}\n:::');
+    expect(twice).toEqual([expect.stringContaining('appears twice')]);
   });
 
   it('leaves flowchart node labels numeric', () => {

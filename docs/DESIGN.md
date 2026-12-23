@@ -748,8 +748,8 @@ input tags = ["core"] in array[..2] of ["core", "tax", "cash"]
 - **Program.** The leaf of `constraint` has `values`, a `ReadonlySet` in written order. The `range` of a numeric leaf
   is its smallest and largest value, which is what the analyses read.
 - **Limits.** The lists of one input hold at most 1,024 values together (`MAX_CONSTRAINT_VALUES`); a named list counts at each use.
-  Reading named lists also takes steps from the budget shared by the document's input metadata. A value is looked
-  up in a set, so checking an input doesn't slow down with the length of a list.
+  Reading named lists also takes steps from the budget shared by the document's input metadata (§4.10); a written
+  list of plain strings or numbers takes none. A value is looked up in a set, so checking an input doesn't slow down with the length of a list.
 - **Module inputs** have shapes only, without sizes, ranges or lists.
 
 An unannotated empty input `input xs = []` retains the numeric default.
@@ -964,6 +964,12 @@ definitions evaluated by a `session.set` keep only their own limit. Quizzes are 
 group evaluates the definitions again, and a group past that limit says `This quiz cannot be checked here.` The
 largest example here takes about 28,000 steps. A host that evaluates many expressions through a session wraps them in
 `withinPage(limits, run)`, with a synchronous `run`; without it only `maxSteps` applies to each.
+
+**Input metadata (#673).** Defaults, ranges and lists of allowed values must be constants. All of them in a document
+share one budget of `maxSteps`, apart from the pass over the definitions. A plain number, a plain string or a list of
+them takes no steps. For anything else the definitions above the input are prepared, each once for the document, not
+once per input. When the budget is used up, every later input that needs it reports `the calculation took too many
+steps (limit 1000000)` at that default, bound or list, and nothing more is prepared.
 
 **Fixed in ActiveMD:** constants in `@vchernoy/remark-active`; hosts cannot change them.
 

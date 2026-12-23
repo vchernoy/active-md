@@ -2,7 +2,7 @@ import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, readsNoArray } from
 import { Budget, evaluateDisplay, isStackOverflow } from './evaluate.js';
 import { arrayInputDeclarations, LengthAnalysis, type World } from './lengths.js';
 import { textCost } from './text.js';
-import { DEFAULT_LIMITS, MAX_STRING_BYTES, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_STRING_BYTES, type Definition, type Expr, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 /** A missing number (#547) among proven values: a constant like any other. */
 const NONE: unique symbol = Symbol('none');
@@ -659,7 +659,6 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
   return { expr, deps: references(simplified), ...(simplified.kind === 'num' ? { constant: simplified.value } : {}) };
 }
 
-/** Bounded, conservative preparation; exhaustion leaves valid source expressions intact. */
 /** A chain of field reads `call.a.b` on a call to a user function, as the fields of a record-valued definition are (#351). */
 function fieldsOfCall(e: Expr): { call: Extract<Expr, { kind: 'call' }>; path: Extract<Expr, { kind: 'field' }>[] } | undefined {
   const path: Extract<Expr, { kind: 'field' }>[] = [];
@@ -668,6 +667,48 @@ function fieldsOfCall(e: Expr): { call: Extract<Expr, { kind: 'call' }>; path: E
   return x.kind === 'call' && x.target && path.length ? { call: x, path } : undefined;
 }
 
+/** Records what a definition proves for the definitions after it. Gives an expression simplified, or undefined when the budget ran out. */
+function learn(def: Definition, known: Map<string, Fact>, names: Program['names'], budget: Budget, prepared: Map<string, UserFunction>): Simplified | undefined {
+  if (def.kind === 'input') {
+    known.set(def.name, def.range ? { range: def.range } : {});
+    return undefined;
+  }
+  let next: Simplified;
+  try { next = simplify(def.expr, known, names, budget, prepared); }
+  catch (error) {
+    if (budget.remaining() >= 0 && !isStackOverflow(error)) throw error;
+    known.set(def.name, {});
+    return undefined;
+  }
+  const alias = next.expr.kind === 'ref' ? known.get(next.expr.name)?.range : undefined;
+  known.set(def.name, scalar(next.expr) ? { value: scalarOf(next.expr) } : alias ? { range: alias } : {});
+  return next;
+}
+
+/**
+ * The definitions read so far, prepared for the constants in input metadata (#673). `parse` calls the
+ * function this gives with the growing list of definitions; each definition is prepared once, when an input
+ * after it first needs it, and not again for every later input. That is safe because a definition reads only
+ * names defined above it, so nothing added later changes what it proves. Stops when the budget runs out.
+ */
+export function growingProgram(names: Program['names'], budget: Budget): (definitions: readonly Definition[]) => Program {
+  const definitions: Definition[] = [];
+  const program: Program = { definitions, inputs: [], names, broken: new Map(), diagnostics: [] };
+  const known = new Map<string, Fact>();
+  const prepared = new Map<string, UserFunction>();
+  facts.set(program, known);
+  preparedFunctions.set(program, prepared);
+  return source => {
+    while (definitions.length < source.length && budget.remaining() >= 0) {
+      const def = source[definitions.length]!;
+      const next = learn(def, known, names, budget, prepared);
+      definitions.push(next && def.kind === 'value' ? { ...def, expr: next.expr, deps: next.deps } : def);
+    }
+    return program;
+  };
+}
+
+/** Bounded, conservative preparation; exhaustion leaves valid source expressions intact. */
 export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Program {
   const known = new Map<string, Fact>();
   for (const [name, { constraint }] of arrayInputDeclarations(program)) {
@@ -715,19 +756,8 @@ export function simplifyProgram(program: Program, budget = new Budget(DEFAULT_LI
     return s;
   };
   const definitions = source.definitions.map(def => {
-    if (def.kind === 'input') {
-      known.set(def.name, def.range ? { range: def.range } : {});
-      return def;
-    }
-    let next: Simplified;
-    try { next = simplify(def.expr, known, program.names, budget, prepared); }
-    catch (error) {
-      if (budget.remaining() >= 0 && !isStackOverflow(error)) throw error;
-      known.set(def.name, {});
-      return def;
-    }
-    const alias = next.expr.kind === 'ref' ? known.get(next.expr.name)?.range : undefined;
-    known.set(def.name, scalar(next.expr) ? { value: scalarOf(next.expr) } : alias ? { range: alias } : {});
+    const next = learn(def, known, program.names, budget, prepared);
+    if (!next || def.kind === 'input') return def;
     const root = !scalar(next.expr) ? fieldsOfCall(def.expr) : undefined;
     const call = root && (readers.get(callKey(root.call)) ?? 0) > 1 ? sharedCall(root.call) : null;
     if (root && call) {

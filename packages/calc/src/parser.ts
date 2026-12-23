@@ -1,7 +1,7 @@
 import { sameInput, checkedValue, inputMembers } from './record-input.js';
 import { parseConstraint, startsConstraint, constraintType, checkConstraint, formatDomain, replaceLists, type InputConstraint, type ListConstraint, type WrittenConstraint } from './input-constraints.js';
 import { inputTemplate, type InputTemplate } from './input-template.js';
-import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
+import { growingProgram, MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { checkIndexes, checkLengths } from './lengths.js';
 import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr } from './evaluate.js';
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, readsNoArray, RESERVED, takes, wrongCount } from './builtins.js';
@@ -1898,6 +1898,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const broken = new Map<string, Diagnostic>();
   const definitions: Definition[] = [];
   const metadataBudget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
+  const metadataProgram = growingProgram(names, metadataBudget);
   const locals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
   const records = new Map<string, Shape>();
@@ -2043,13 +2044,21 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
         for (const list of lists) problems.push(...missing.require(bindCalls(list, functions), 'a domain lists numbers'));
       }
       for (const w of warnings) diagnostics.push({ ...w, name: r.name });
-      let prepared: Program | undefined;
+      const tooManySteps = `the calculation took too many steps (limit ${limits.maxSteps})`;
+      // The definitions above, prepared; undefined once the budget for all input metadata is used up, which is then the problem (#673).
+      const prepare = (span: Span): Program | undefined => {
+        const program = metadataProgram(definitions);
+        if (metadataBudget.remaining() >= 0) return program;
+        problems.push({ severity: 'error', span, message: tooManySteps });
+        return undefined;
+      };
       const roles = [...(r.template ? r.template.leaves.map(([path]) => `default for ${path}`) : members ? members.map(() => 'default member') : ['default']), 'range start', 'range end'];
       const resolve = (expr: Expr, index: number): number | undefined => {
         // Preserve literal metadata even under a restrictive evaluation budget.
         if (expr.kind === 'num') return expr.value;
         if (expr.kind === 'neg' && expr.arg.kind === 'num') return -expr.arg.value;
-        prepared ??= simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, names, broken, diagnostics }, metadataBudget);
+        const prepared = prepare(expr.span);
+        if (!prepared) return undefined;
         const result = simplifyExpression(prepared, bindCalls(expr, functions), metadataBudget);
         if (result.constant !== undefined && metadataBudget.remaining() >= 0 && (result.expr.sourceDepth ?? 0) <= limits.maxDepth * 5) return result.constant;
         // A closed expression the simplifier didn't fold: a comparison of records of unknown cost
@@ -2064,10 +2073,11 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       };
       const resolveText = (expr: Expr): string | undefined => {
         if (expr.kind === 'str') return expr.value;
-        prepared ??= simplifyProgram({ definitions, inputs: [], functions, names, broken, diagnostics }, metadataBudget);
+        const prepared = prepare(expr.span);
+        if (!prepared) return undefined;
         const folded = simplifyExpression(prepared, bindCalls(expr, functions), metadataBudget);
         if (!folded.deps.size && folded.expr.kind === 'str' && (folded.expr.sourceDepth ?? 0) <= limits.maxDepth * 5 && metadataBudget.remaining() >= 0) return folded.expr.value;
-        problems.push({ severity: 'error', span: expr.span, message: 'a string default must be constant' });
+        problems.push({ severity: 'error', span: expr.span, message: metadataBudget.remaining() < 0 ? tooManySteps : 'a string default must be constant' });
       };
       const mixed = problems.length ? [] : expressions.map((e, i) => r.text || r.template?.text.has(i) ? resolveText(e) : resolve(e, i));
       const values = mixed.map(v => typeof v === 'number' ? v : undefined);
@@ -2077,12 +2087,48 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
        */
       const resolveDomain = (expr: Expr, leaf = false): readonly number[] | readonly string[] | readonly InputRecord[] | undefined => {
         const composite = leaf || r.text || r.template !== undefined;
+        /** Strings, or records without a missing number: the analysis has refused one (#547). */
+        const exact = (items: readonly string[] | readonly InputRecord[]): readonly string[] | readonly InputRecord[] | undefined => {
+          if (!items.length || items.length > MAX_DOMAIN_VALUES) {
+            problems.push({ severity: 'error', span: expr.span, message: `a domain needs 1..${MAX_DOMAIN_VALUES} values` });
+            return undefined;
+          }
+          const texts = new Set<unknown>();
+          for (let i = 0; i < items.length; i++) {
+            if (!leaf && r.template && !isArrayType(r.template.type)) {
+              const checked = checkedValue(r.name, r.template.type, items[i]);
+              if (typeof checked === 'string') {
+                problems.push({ severity: 'error', span: expr.span, message: `domain choice ${i + 1}: ${checked}` });
+                break;
+              }
+            }
+            const item = items[i]!;
+            if (typeof item === 'string' ? texts.has(item) : items.some((x, j) => j < i && sameInput(x, item))) {
+              problems.push({ severity: 'error', span: expr.kind === 'array' ? expr.items[i]?.span ?? expr.span : expr.span, message: `duplicate domain value at position ${i + 1}` });
+              break;
+            }
+            texts.add(item);
+          }
+          // Strings that differ only in Unicode normalization stay distinct values, but look the same (#603).
+          const spelled = new Map<string, number>();
+          for (let i = 0; typeof items[0] === 'string' && !problems.length && i < items.length; i++) {
+            const key = (items[i] as string).normalize('NFC'), first = spelled.get(key);
+            if (first === undefined) { spelled.set(key, i); continue; }
+            diagnostics.push({ severity: 'warning', name: r.name, span: expr.kind === 'array' ? expr.items[i]?.span ?? expr.span : expr.span,
+              message: `domain values ${first + 1} and ${i + 1} are the same text after Unicode normalization (NFC) but are stored differently, so a reader can't tell them apart; keep one spelling` });
+            break;
+          }
+          return items;
+        };
         let items: readonly number[] | undefined;
         // Literal values need no evaluation, even under a restrictive budget.
+        if (composite && expr.kind === 'array' && expr.items.length && expr.items.every(e => e.kind === 'str'))
+          return exact(Object.freeze(expr.items.map(e => (e as { value: string }).value)));
         if (expr.kind === 'array' && expr.items.every(e => e.kind === 'num' || (e.kind === 'neg' && e.arg.kind === 'num')))
           items = expr.items.map(e => (e.kind === 'num' ? e.value : -(e as { arg: { value: number } }).arg.value));
         else {
-          prepared ??= simplifyProgram({ definitions, inputs: definitions.filter((d): d is Extract<Definition, { kind: 'input'; default: number }> => d.kind === 'input' && !d.text && !d.record), functions, names, broken, diagnostics }, metadataBudget);
+          const prepared = prepare(expr.span);
+          if (!prepared) return undefined;
           const bound = bindCalls(expr, functions);
           const result = simplifyExpression(prepared, bound, metadataBudget);
           const arrayInput = [...result.deps].find(d => arrayInputs.some(i => i.name === d));
@@ -2105,41 +2151,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
             const value = d?.kind === 'value' && d.expr.kind === 'num' ? d.expr.value : info ? undefined : constant(name);
             return value === undefined ? undefined : { kind: 'value', value };
           }, metadataBudget, 'the domain');
-          if (composite && evaluated.kind === 'array' && (evaluated.element === 'string' || evaluated.element === 'record')) {
-            // Strings, or records without a missing number: the analysis has refused one (#547).
-            const items = evaluated.items as readonly string[] | readonly InputRecord[];
-            if (!items.length || items.length > MAX_DOMAIN_VALUES)
-              problems.push({ severity: 'error', span: expr.span, message: `a domain needs 1..${MAX_DOMAIN_VALUES} values` });
-            else {
-              const texts = new Set<unknown>();
-              for (let i = 0; i < items.length; i++) {
-                if (!leaf && r.template && !isArrayType(r.template.type)) {
-                  const checked = checkedValue(r.name, r.template.type, items[i]);
-                  if (typeof checked === 'string') {
-                    problems.push({ severity: 'error', span: expr.span, message: `domain choice ${i + 1}: ${checked}` });
-                    break;
-                  }
-                }
-                const item = items[i]!;
-                if (typeof item === 'string' ? texts.has(item) : items.some((x, j) => j < i && sameInput(x, item))) {
-                  problems.push({ severity: 'error', span: expr.kind === 'array' ? expr.items[i]?.span ?? expr.span : expr.span, message: `duplicate domain value at position ${i + 1}` });
-                  break;
-                }
-                texts.add(item);
-              }
-              // Strings that differ only in Unicode normalization stay distinct values, but look the same (#603).
-              const spelled = new Map<string, number>();
-              for (let i = 0; evaluated.element === 'string' && !problems.length && i < items.length; i++) {
-                const key = (items[i] as string).normalize('NFC'), first = spelled.get(key);
-                if (first === undefined) { spelled.set(key, i); continue; }
-                diagnostics.push({ severity: 'warning', name: r.name, span: expr.kind === 'array' ? expr.items[i]?.span ?? expr.span : expr.span,
-                  message: `domain values ${first + 1} and ${i + 1} are the same text after Unicode normalization (NFC) but are stored differently, so a reader can't tell them apart; keep one spelling` });
-                break;
-              }
-              return items;
-            }
-            return undefined;
-          }
+          if (composite && evaluated.kind === 'array' && (evaluated.element === 'string' || evaluated.element === 'record'))
+            return exact(evaluated.items as readonly string[] | readonly InputRecord[]);
           if (evaluated.kind === 'error' || evaluated.element !== undefined || metadataBudget.remaining() < 0) {
             problems.push({ severity: 'error', span: evaluated.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
               message: evaluated.kind === 'error' ? evaluated.message : 'a domain needs constant numbers proven within calc limits' });

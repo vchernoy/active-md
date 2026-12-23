@@ -66,7 +66,7 @@ For hosts:
 const c = s.compile('m', 'value', undefined, { missing: true });
 c.missing;               // true when it can be missing, whatever its value is now
 const r = c.evaluate();  // { kind: 'none' }, a value or an error
-s.compileRows({ rows: 'rows', cells: ['row.v'], displayColumns: 1, missing: true });
+s.compileRows({ rows: 'rows', cells: ['row.v'], displayColumns: 1, missing: true });  // missing: n allows it only in the first n cells
 ```
 
 - An action (`checkApply`, `apply`) never writes a missing number to an input. There is no option for it.

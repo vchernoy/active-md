@@ -79,9 +79,11 @@ export type Session = {
    * shown row. Inside `next`, `until` and `cells`, `row` is the current row; it shadows a document
    * name `row`, and block locals shadow it. `from` can't read it. With `rows` (#517) instead of
    * `next`, the rows are the elements of that array, after `from` when it is given; `rows` can't
-   * read `row` either. A cell that can be missing (#547) is that cell's problem, unless `missing` is set.
+   * read `row` either. A cell that can be missing (#547) is that cell's problem, unless `missing` allows it:
+   * `true` for every cell, or the number of first cells that may be missing.
    */
-  compileRows(spec: RowsSpec & { displayColumns?: number; missing: true }): CompiledRows<ScalarResult>;
+  compileRows(spec: RowsSpec & { displayColumns?: undefined; missing: true | number }): CompiledRows<Result | NoneResult>;
+  compileRows(spec: RowsSpec & { displayColumns?: number; missing: true | number }): CompiledRows<ScalarResult>;
   compileRows(spec: RowsSpec & { displayColumns: number }): CompiledRows<DisplayResult>;
   compileRows(spec: RowsSpec): CompiledRows;
 };
@@ -568,7 +570,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     compile: ((text: string, id?: string, constants?: ReadonlyMap<string, number>, options?: AllowMissing) => compile(text, id, constants, false, options?.missing === true)) as Session['compile'],
     compileDisplay: ((text: string, id?: string, constants?: ReadonlyMap<string, number>, options?: AllowMissing) => compile(text, id, constants, true, options?.missing === true)) as Session['compileDisplay'],
-    compileRows,
+    compileRows: compileRows as Session['compileRows'],
   };
 
   function compile(text: string, id: string | undefined, constants: ReadonlyMap<string, number> | undefined, display: boolean, missing: boolean): CompiledMissingExpression<DisplayResult> {
@@ -603,10 +605,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     };
   }
 
-  function compileRows(spec: RowsSpec & { displayColumns?: number; missing: true }): CompiledRows<ScalarResult>;
-  function compileRows(spec: RowsSpec & { displayColumns: number }): CompiledRows<DisplayResult>;
-  function compileRows(spec: RowsSpec): CompiledRows;
-  function compileRows(spec: RowsSpec & { displayColumns?: number; missing?: true }): CompiledRows<ScalarResult> {
+  function compileRows(spec: RowsSpec & { displayColumns?: number; missing?: true | number }): CompiledRows<ScalarResult> {
+    const mayMiss = spec.missing === true ? spec.cells.length : spec.missing ?? 0;
     const problems: { part: RowsPart; diagnostic: Diagnostic }[] = [];
     const deps = new Set<string>();
     const take = (part: RowsPart, c: { deps: ReadonlySet<string>; diagnostics: readonly Diagnostic[] }) => {
@@ -656,7 +656,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       const scoped = { name: ROW, value: row };
       if (until?.expr) note('until', analysis.expression(until.expr, { scope: scoped, need: 'a condition needs a number' }).diagnostics);
       cells.forEach((c, i) => {
-        const found = c.expr && analysis.expression(c.expr, { scope: scoped, ...(spec.missing ? {} : { need: 'a value is needed here' }) }).diagnostics;
+        const found = c.expr && analysis.expression(c.expr, { scope: scoped, ...(i < mayMiss ? {} : { need: 'a value is needed here' }) }).diagnostics;
         if (!found?.length) return;
         note(i, found);
         cells[i] = { ...c, diagnostics: found };
@@ -681,7 +681,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
           const d = chain?.diagnostic;
           return { count: 0, shown: [], cells: [], end: { kind: 'error', part: (chain?.part ?? (next || !list ? (from ? 'next' : 'from') : 'rows')) as 'from' | 'next' | 'rows' | 'until', row: 0, message: d?.message ?? (!from && !list ? 'a generator needs from and next, or rows' : 'invalid expression'), ...(d ? { span: d.span } : {}) } };
         }
-        return evaluateRows({ name: ROW, displayColumns, ...(spec.missing ? { missing: true } : {}), ...(from?.expr ? { from: from.expr } : {}), ...step, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
+        return evaluateRows({ name: ROW, displayColumns, ...(mayMiss ? { missing: mayMiss } : {}), ...(from?.expr ? { from: from.expr } : {}), ...step, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
           read, max, every, new Budget(limits.maxSteps, limits.maxDepth * 5));
       },
     };

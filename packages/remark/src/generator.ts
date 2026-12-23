@@ -1,5 +1,5 @@
-import { axisFormat, MAX_STRING_RESULT_BYTES, utf8Bytes, formatNumber, parseFormat, type DisplayResult, type Format, type Result, type RowsEnd, type RowsResult } from '@vchernoy/calc';
-import { NOTHING_SHOWN, barState, barTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, type BarStack, type StackLabels, type BarLabels } from './chart.js';
+import { axisFormat, MAX_STRING_RESULT_BYTES, utf8Bytes, formatNumber, parseFormat, type DisplayResult, type Format, type Result, type RowsEnd, type RowsResult, type ScalarResult } from '@vchernoy/calc';
+import { MISSING_TEXT, NOTHING_SHOWN, barState, barTextHidden, barTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, type BarStack, type NumberResult, type StackLabels, type BarLabels } from './chart.js';
 
 /**
  * Generated rows (#365): `from` / `next` (or `rows`, #517) / `until` / `limit` / `every` on
@@ -69,7 +69,9 @@ export class StringOutput {
   }
 
   /** `copies`: how many times the page repeats the text, when other text is built from it (a stacked chart's segment names). */
-  accept(result: DisplayResult, view?: object, copies = 1): DisplayResult {
+  accept(result: DisplayResult, view?: object, copies?: number): DisplayResult;
+  accept(result: ScalarResult, view?: object, copies?: number): ScalarResult;
+  accept(result: ScalarResult, view?: object, copies = 1): ScalarResult {
     if (result.kind !== 'string') return result;
     // HTML parsing normalises line endings and cannot represent a literal NUL.
     const value = result.value.replace(/\r\n?/g, '\n').replace(/\0/g, '\ufffd');
@@ -146,18 +148,18 @@ export function toneCells(tones: readonly (CellTone | undefined)[]): string[] {
 export type GeneratedTable = { rows: Piece[]; status: string; errors: { column: number; row: number; message: string; tone?: 'good' | 'bad' }[] };
 
 /**
- * Build each `<tr>` with a row header first. An error cell shows `⚠ message`, without its column's units;
- * a string cell has none either. With tones (one entry per column), the results of `toneCells` follow the columns';
- * bad wins over good, and an error in either condition gives no tone, as on `:value`. With order, the final cell of
+ * Build each `<tr>` with a row header first. An error cell shows `⚠ message` and a missing number (#547) —, without
+ * the column's units; a string cell has none either. With tones (one entry per column), the results of `toneCells` follow the columns';
+ * bad wins over good, and an error in either condition, or a missing number, gives no tone, as on `:value`. With order, the final cell of
  * each result is a hidden numeric key.
  */
-export function generatedTable(result: RowsResult<DisplayResult>, formats: readonly Format[], locale: string | undefined, limit: number, hasUntil: boolean, order?: 'asc' | 'desc', output = new StringOutput(), view?: object, units?: readonly (CellUnits | undefined)[], tones?: readonly (CellTone | undefined)[]): GeneratedTable {
+export function generatedTable(result: RowsResult<ScalarResult>, formats: readonly Format[], locale: string | undefined, limit: number, hasUntil: boolean, order?: 'asc' | 'desc', output = new StringOutput(), view?: object, units?: readonly (CellUnits | undefined)[], tones?: readonly (CellTone | undefined)[]): GeneratedTable {
   const errors: GeneratedTable['errors'] = [];
   const note = (error: GeneratedTable['errors'][number]) => { if (!errors.some(e => e.column === error.column && e.tone === error.tone)) errors.push(error); };
   let next = tones?.length ?? 0;
   const toneAt = tones?.map(tone => TONES.flatMap(key => (tone?.[key] !== undefined ? [{ key, at: next++ }] : [])));
   /** A cell's tone from its column's conditions, both checked. */
-  const toneOf = (cells: readonly DisplayResult[], column: number, row: number): 'good' | 'bad' | undefined => {
+  const toneOf = (cells: readonly ScalarResult[], column: number, row: number): 'good' | 'bad' | undefined => {
     const checked = (toneAt?.[column] ?? []).map(({ key, at }) => ({ key, r: cells[at]! }));
     for (const { key, r } of checked) if (r.kind === 'error') note({ column, row, message: r.message, tone: key });
     if (checked.some(({ r }) => r.kind !== 'value')) return undefined;
@@ -168,8 +170,9 @@ export function generatedTable(result: RowsResult<DisplayResult>, formats: reado
     children: (tones ? cells.slice(0, tones.length) : order ? cells.slice(0, -1) : cells).map((raw, c): Piece => {
       const cell = output.accept(raw, view);
       if (cell.kind === 'error') note({ column: c, row: result.shown[r]!, message: cell.message });
-      const tone = toneOf(cells, c, result.shown[r]!);
-      const text = cell.kind === 'string' ? cell.value : cell.kind === 'value' ? cellText(cell.value, formats[c] ?? { kind: 'auto' }, locale, units?.[c]) : `⚠ ${cell.message}`;
+      const checked = toneOf(cells, c, result.shown[r]!);
+      const tone = cell.kind === 'none' ? undefined : checked;
+      const text = cell.kind === 'string' ? cell.value : cell.kind === 'value' ? cellText(cell.value, formats[c] ?? { kind: 'auto' }, locale, units?.[c]) : cell.kind === 'none' ? MISSING_TEXT : `⚠ ${cell.message}`;
       return { tag: c === 0 ? 'th' : 'td', props: { ...(cell.kind === 'string' ? { dir: 'auto' } : {}), ...(c === 0 ? { scope: 'row' } : {}), ...(cell.kind === 'error' ? { className: ['active-error', ...(cell.message === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : [])] } : tone ? { className: [`active-tone-${tone}`] } : {}) }, children: [text] };
     }),
   }));
@@ -213,10 +216,11 @@ export function parseLabelTemplate(raw: string | undefined): LabelPart[] | undef
 export type RowLabel = { text: string; content: (Piece | string)[]; error?: string };
 
 /**
- * A row's label: the text with each placeholder's formatted number or string, or the first placeholder's error.
+ * A row's label: the text with each placeholder's formatted number or string, — for a missing number (#547), or the
+ * first placeholder's error.
  * A string (#605) is plain text in a `dir=auto` span of its own, as in `:value`, and counts toward `output`.
  */
-export function labelText(parts: readonly LabelPart[], results: readonly DisplayResult[], locale: string | undefined, output = new StringOutput(), view?: object): RowLabel {
+export function labelText(parts: readonly LabelPart[], results: readonly ScalarResult[], locale: string | undefined, output = new StringOutput(), view?: object): RowLabel {
   const content: RowLabel['content'] = [];
   const fail = (error: string): RowLabel => ({ text: `⚠ ${error}`, content: [`⚠ ${error}`], error });
   const add = (value: string) => {
@@ -237,7 +241,7 @@ export function labelText(parts: readonly LabelPart[], results: readonly Display
       continue;
     }
     const parsed = parseFormat(part.format);
-    const number = formatNumber(r.value, typeof parsed === 'string' ? { kind: 'auto' } : parsed, locale);
+    const number = r.kind === 'none' ? MISSING_TEXT : formatNumber(r.value, typeof parsed === 'string' ? { kind: 'auto' } : parsed, locale);
     text += number;
     add(number);
   }
@@ -261,6 +265,11 @@ export type BarsTemplate = {
 /** How many of `barsCells` are label placeholders: the first ones, the only cells that may be strings (`displayColumns`). */
 export function barsLabelCells(t: BarsTemplate): number {
   return t.label.filter(p => typeof p !== 'string').length;
+}
+
+/** How many of `barsCells` may be a missing number (#547): the first ones, up to the show conditions, which decide. */
+export function barsMissingCells(t: BarsTemplate): number {
+  return barsLabelCells(t) + (t.segments?.length ?? 1);
 }
 
 /** The expressions evaluated for each shown row, in a fixed order: label placeholders, then values, then show conditions. */
@@ -295,7 +304,7 @@ export type GeneratedBars = {
  * `result.cells` in `barsCells` order. Hidden bars and segments, errors and texts follow the
  * written charts' rules (#160, #364).
  */
-export function generatedBars(t: BarsTemplate, result: RowsResult<DisplayResult>, o: BarsOptions, output = new StringOutput(), view?: object): GeneratedBars {
+export function generatedBars(t: BarsTemplate, result: RowsResult<ScalarResult>, o: BarsOptions, output = new StringOutput(), view?: object): GeneratedBars {
   const segs = t.segments;
   const nValues = segs ? segs.length : 1;
   const segShowAt: (number | undefined)[] = [];
@@ -306,10 +315,11 @@ export function generatedBars(t: BarsTemplate, result: RowsResult<DisplayResult>
   const status = rowsStatus(result.end, o.limit, o.hasUntil);
   const rows = result.cells.map(all => {
     const label = labelText(t.label, all.slice(0, labelCells), o.locale, output, view);
-    // Only the label cells were compiled for display, so the others are numbers or errors.
-    const cells = all.slice(labelCells) as Result[];
-    const barShow = barShowAt !== undefined ? cells[barShowAt] : undefined;
-    const segShows = segShowAt.map(i => (i !== undefined ? cells[i] : undefined));
+    // Only the label cells were compiled for display, so the others are numbers or errors, and only a value may be missing.
+    const cells = all.slice(labelCells) as NumberResult[];
+    const showAt = (i: number | undefined) => (i !== undefined ? cells[i] as Result : undefined);
+    const barShow = showAt(barShowAt);
+    const segShows = segShowAt.map(showAt);
     return { cells, label, barShow, segShows };
   });
   const labelClass = (label: RowLabel) => ['active-chart-label', ...(label.error !== undefined ? ['active-error'] : []), ...(label.error === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : [])];
@@ -333,7 +343,7 @@ export function generatedBars(t: BarsTemplate, result: RowsResult<DisplayResult>
         tag: 'li', props: { className: ['active-chart-item'], dataActiveBarColor: String(color), ...(visible[i] ? {} : { hidden: true }) }, children: [
           { tag: 'span', props: { className: labelClass(row.label) }, children: row.label.content },
           { tag: 'span', props: { className: ['active-bar-track'] } },
-          span(['active-chart-share', ...(failed || showProblem ? ['active-error'] : o.labels === 'none' ? ['active-visually-hidden'] : [])], showProblem ? `⚠ ${showProblem}` : texts[i]!),
+          span(['active-chart-share', ...(failed || showProblem ? ['active-error'] : barTextHidden(o.labels, false, texts[i]!) ? ['active-visually-hidden'] : [])], showProblem ? `⚠ ${showProblem}` : texts[i]!),
         ],
       };
     });
@@ -365,7 +375,7 @@ export function generatedBars(t: BarsTemplate, result: RowsResult<DisplayResult>
           dataActiveColor: String(colors[s]), ...(shown(row.segShows[s]) ? {} : { hidden: true }),
         })) },
         span(['active-visually-hidden'], '; total ', state.kind === 'ok' && rowShown[b] && !showProblem && !texts.totals[b] ? { hidden: true } : {}),
-        span(['active-chart-share', ...(failed || showProblem ? ['active-error'] : o.labels === 'total' ? [] : ['active-visually-hidden'])], showProblem ? `⚠ ${showProblem}` : texts.totals[b]!),
+        span(['active-chart-share', ...(failed || showProblem ? ['active-error'] : barTextHidden(o.labels, true, texts.totals[b]!) ? ['active-visually-hidden'] : [])], showProblem ? `⚠ ${showProblem}` : texts.totals[b]!),
       ],
     };
   });
@@ -680,8 +690,9 @@ export type GeneratedLine = {
 /**
  * Builds a line chart from the generator's result (cells in `lineCells` order) and each series' show= result.
  * An error in a value breaks that line at the row, shows `⚠ message` in the table and is reported; nothing throws.
+ * A missing number (#547) breaks the line too, with — in the table and no report.
  */
-export function generatedLine(t: LineTemplate, result: RowsResult, shows: readonly (Result | undefined)[], o: LineOptions): GeneratedLine {
+export function generatedLine(t: LineTemplate, result: RowsResult<NumberResult>, shows: readonly (Result | undefined)[], o: LineOptions): GeneratedLine {
   const first = t.x !== undefined ? 1 : 0;
   const shown = t.series.map((_, s) => shownBy(shows[s]));
   const problems: GeneratedLine['problems'] = [];
@@ -693,11 +704,12 @@ export function generatedLine(t: LineTemplate, result: RowsResult, shows: readon
       if (!problems.some(p => p.kind === 'x')) problems.push({ kind: 'x', series: -1, row: result.shown[i]!, message: r.message });
       return { text: `⚠ ${r.message}`, error: r.message };
     }
-    return { text: formatNumber(r.value, o.xformat, o.locale) };
+    return { text: r.kind === 'none' ? MISSING_TEXT : formatNumber(r.value, o.xformat, o.locale) };
   });
   const values = t.series.map((series, s) => result.cells.map((cells, i) => {
     if (!shown[s]) return undefined;
     const r = cells[first + s]!;
+    if (r.kind === 'none') return undefined;
     const message = r.kind === 'error' ? r.message : Number.isFinite(r.value) ? undefined : 'a line value must be a finite number';
     if (message !== undefined) {
       if (!problems.some(p => p.kind === 'value' && p.series === s)) problems.push({ kind: 'value', series: s, row: result.shown[i]!, message });
@@ -717,8 +729,8 @@ export function generatedLine(t: LineTemplate, result: RowsResult, shows: readon
       { tag: 'th', props: { scope: 'row', ...(xTexts[i]!.error !== undefined ? { className: ['active-error'] } : {}) }, children: [xTexts[i]!.text] },
       ...t.series.map((_, s): Piece => {
         const r = cells[first + s]!;
-        const bad = shown[s] && values[s]![i] === undefined;
-        const text = !shown[s] ? '' : bad ? `⚠ ${r.kind === 'error' ? r.message : 'a line value must be a finite number'}` : formatNumber((r as { value: number }).value, o.format, o.locale);
+        const bad = shown[s] && r.kind !== 'none' && values[s]![i] === undefined;
+        const text = !shown[s] ? '' : r.kind === 'none' ? MISSING_TEXT : bad ? `⚠ ${r.kind === 'error' ? r.message : 'a line value must be a finite number'}` : formatNumber((r as { value: number }).value, o.format, o.locale);
         return { tag: 'td', props: { ...(bad ? { className: ['active-error'] } : {}), ...(shown[s] ? {} : { hidden: true }) }, children: [text] };
       }),
     ],

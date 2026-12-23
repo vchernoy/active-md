@@ -926,8 +926,8 @@ export function evaluateDefinition(program: Program, name: string, results: Read
 
 /* Generated rows (#365): from / next / until, evaluated as one chain within one budget. */
 
-/** A row generator's prepared expressions. `missing`: a cell's number may be missing (#547), otherwise that is the cell's error. `cells` are scalar expressions read for each shown row, or the error of one that didn't compile. */
-export type RowsProgram = { name: string; displayColumns?: number; missing?: true; from?: Expr; until?: Expr; cells: readonly (Expr | Extract<Result, { kind: 'error' }>)[] }
+/** A row generator's prepared expressions. `missing`: how many of the first cells may give a missing number (#547); in any other cell it is an error. `cells` are scalar expressions read for each shown row, or the error of one that didn't compile. */
+export type RowsProgram = { name: string; displayColumns?: number; missing?: number; from?: Expr; until?: Expr; cells: readonly (Expr | Extract<Result, { kind: 'error' }>)[] }
   & ({ next: Expr; rows?: undefined } | { rows: Expr; next?: undefined });
 
 /**
@@ -1082,7 +1082,7 @@ export function evaluateRows(p: RowsProgram, lookup: Lookup, max: number, every 
           bytes += accountText(value, cell, budget, bytes);
           return { kind: 'string', value };
         }
-        if (value === NONE && p.missing) return { kind: 'none' };
+        if (value === NONE && i < (p.missing ?? 0)) return { kind: 'none' };
         return { kind: 'value', value: num(value, cell) };
       }
       catch (e) { return calcError(e, budget, depth).result; }

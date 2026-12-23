@@ -630,7 +630,7 @@ yearly = for y in range(1, 5) do 12 * monthly * (1 + raise / 100) ^ (y - 1)
 - **Make:** `[a, b, c]`, with newlines inside `[ ]` read as spaces. `[]` (0.24.0) is the empty array, useful as a branch: `if n > 0 then range(1, n) else []`. `range(a, b)` is the whole numbers from `a` to `b`, inclusive, and empty when `b < a`. Its ends can depend on inputs, so a length can too. An array has at most 10,000 elements.
 - **Transform:** `for x in xs do E` computes `E` for each element. `do` can be left out before a body that starts with `{`, `if` or `for` (0.25.0), since none of them can continue the expression before it: `for x in xs { y = x * 2; y + 1 }`. A body that ends in an `if` without `else` leaves the element out (0.25.0): `for x in xs if x > 10 then x` keeps the elements above 10, and `for x in xs { t = x * 1.2; if t > 15 then t }` filters on a value the body computes. That is the only place an `if` may lack `else`: at the body's result, a block's result or the end of an `else if` chain. `x` is visible only in the body, which extends to the end of the expression, like `else`; `if`, `then`, `do` and `{` may start the next line. The 0.23.0 filter `for x in xs if C do E` still works, with a warning that suggests `then`.
 - **Accumulate** (0.27.0, #451): `fold s = init for x in xs do E` starts the state `s` at `init`, sets it to `E` for each element in turn, and gives the final state; `scan` gives the array of the states after each element, as long as `xs`. `balance = fold b = 1000 for r in returns do b * (1 + r / 100)` compounds a list of yearly returns; `path = scan b = 1000 for r in returns do b * (1 + r / 100)` is the balance after each year, and `total = scan t = 0 for x in xs do t + x` a running total. Over an empty array, `fold` gives `init` and `scan` gives `[]`. The state is a number, or a record with the same fields at every step (0.29.0, #482): `years = scan y = start for age in range(19, 57) do nextYear(y)` is one record per year. An `if` in `E` needs its `else`. `s` and `x` are visible only in `E`, which extends to the end of the expression; `init` and `xs` see the names outside. `for`, `in` and `do` may start the next line. `fold` and `scan` start a loop only before `name =`, so they stay usable as names. Details in [docs/CALC-LOOPS.md](docs/CALC-LOOPS.md).
-- **Read:** `sum` and `len` of an empty array are 0; `mean`, `min` and `max` of one are errors, and give a warning when the array can be empty (#547, unreleased). `min` and `max` still take several numbers, too. `xs[i]` (0.26.0) is an element, counted from 0: `prices[0]` is the first and `prices[len(prices) - 1]` the last. The index is any expression, so it can follow an input; one that is not a whole number from 0 to `len(xs) - 1` is a positioned error value. Like `.field`, `[` reads an element only on the same line.
+- **Read:** `sum` and `len` of an empty array are 0; `mean`, `min` and `max` of one are errors, with a warning when the array can be empty (#547, unreleased), so say what an average of nothing is: a [missing number](#missing-numbers-unreleased). `min` and `max` still take several numbers, too. `xs[i]` (0.26.0) is an element, counted from 0: `prices[0]` is the first and `prices[len(prices) - 1]` the last. The index is any expression, so it can follow an input; one that is not a whole number from 0 to `len(xs) - 1` is a positioned error value. Like `.field`, `[` reads an element only on the same line.
 - **Functions** (0.26.0): parameters, results and bodies can be arrays, with types inferred as for records. `fn big(xs, limit) for x in xs if x > limit then x`, then `total = sum(big(prices, 10))` or `top = big(prices, 10)` (a document array). An array where a number is needed, or a number where an array is needed, is an error at the call.
 - **Where:** arrays can be document names, block locals, `if` results (every branch an array), function parameters and results, and arguments of the functions above. Wherever a number is needed (arithmetic, `:value`, `{{…}}`, `when`, attributes), a whole array is a positioned error that suggests `sum(…)` or `len(…)`.
 - **Names:** `sum`, `len`, `mean` and `range` are still usable as names for values, and a function you define with one of these names replaces the built-in. `for` and `do` are reserved words.
@@ -638,6 +638,23 @@ yearly = for y in range(1, 5) do 12 * monthly * (1 + raise / 100) ^ (y - 1)
 **Hosts** (0.26.0): `session.get('xs')` returns `{ kind: 'array', items: [...] }`, evaluated when asked for, or an error result.
 
 Not yet: showing a whole array. See [docs/CALC-ARRAYS.md](docs/CALC-ARRAYS.md).
+
+### Missing numbers (unreleased)
+
+`none` is a number that isn't there, such as the average of no data (#547):
+
+````markdown
+```calc
+input least = 8 in 0..15
+runs = [5, 9, 6, 10, 12]
+long = for km in runs if km >= least then km
+average = if len(long) == 0 then none else mean(long)
+```
+
+A long run is at least :slider[Shortest long run in km]{input=least} km. They average :value[average]{format=fixed:1 suffix=" km"}.
+````
+
+The page shows `—` for a missing number, without its format, units or color. A line chart leaves a gap, and a bar or a slice isn't drawn. Arithmetic with a missing number is missing too. `average ?? 0` gives a fallback, and `isNone(average)` is 1 or 0, as in `:::when[isNone(average)]`. A condition, a comparison, `sum` or an action that could read a missing number is an error when the page renders, so test it first. Errors such as a division by zero stay errors. See [How fast are my long runs?](examples/long-runs.md) and [the rules](docs/DESIGN.md#missing-numbers-547-unreleased).
 
 ### Arrays of records (0.28.0)
 

@@ -12,7 +12,7 @@ Deliver a standalone Markdown file unless the user requests a different host for
 1. Identify the question a reader wants to answer. State units, assumptions, and what the model leaves out. Choose a small case with a known answer.
 2. Put editable quantities in a fenced `calc` block as `input` declarations with realistic defaults and ranges. Define names once, before use. Keep formulas in Calc. Do not add scripts, JSX, or raw HTML.
 3. Bind controls to input names. Inline bracket labels provide accessible names, so include visible units and context in the sentence. A slider shows its own number; add `output=none` only if you show the value elsewhere with `:value`. Explain the result in words.
-4. Guard domain errors such as division by zero with `if … then … else …`. Both branches need compatible types. When a result is undefined, explain why and avoid presenting zero as an observed value.
+4. Guard domain errors such as division by zero with `if … then … else …`. Both branches need compatible types. When a result is undefined, explain why and avoid presenting zero as an observed value. After 0.37.0, return `none` for it, as in `if len(xs) == 0 then none else mean(xs)`: the page shows a dash, a line chart leaves a gap, and `:::when[isNone(x)]` can hold the explanation. Test it with `isNone(x)`, or give a fallback with `x ?? 0`, before a condition, a comparison or an action reads it. On 0.37.0 and older `none` is an error.
 5. Check the document and report what you verified. Keep private data local. Share or upload only when requested.
 
 ## Choosing checkboxes

@@ -118,3 +118,19 @@ it('keeps odd text intact: backslashes in cells, a value equal to its name, gene
 it('has nothing to copy for a document without inputs or live values', () => {
   expect(copied('# Notes\n\nJust text.')).toBeUndefined();
 });
+
+it('copies a missing number as the dash the page shows (#547)', () => {
+  const body = 'Mean :value[avg]{suffix=" km"}, $m = {{avg | fixed:1}}, k = {{avg}}$\n\n:::when[isNone(avg)]\nNone\n:::\n\n'
+    + ':::pie[P]{labels=none}\n::slice[A]{value=avg}\n::slice[B]{value=2}\n:::\n\n:::bars[B]\n::bar[A {{avg}}]{value=avg}\n:::\n\n:::line[L]{rows=rows limit=3}\n::series[S]{value=row}\n:::';
+  const doc = calc('input n = 0 in 0..3\navg = if n == 0 then none else mean(range(1, n))\nrows = for i in range(1, 3) do if i <= n then i else none', body);
+  const none = copied(doc)!;
+  expect(none).toContain('\nValues\navg = —\n\nConditions\nisNone(avg): yes\n');
+  expect(none).toContain('Chart: P\nA: —\nB: 2\n');
+  expect(none).toContain('Chart: B\nA —: —\n');
+  expect(none).toContain('| 0 | — |\n| 1 | — |\n| 2 | — |\nNothing to show: no series has a value.');
+  expect(none).not.toMatch(/⚠|NaN|undefined/);
+  page!.destroy();
+  const three = copied(doc, { n: 3 })!;
+  expect(three).toContain('\nValues\navg = 2 km\navg = 2.0\navg = 2\n\nConditions\nisNone(avg): no\n');
+  expect(three).toContain('Chart: P\nA: 2\nB: 2\n');
+});

@@ -81,7 +81,7 @@ export type Session = {
    * `next`, the rows are the elements of that array, after `from` when it is given; `rows` can't
    * read `row` either. A cell that can be missing (#547) is that cell's problem, unless `missing` is set.
    */
-  compileRows(spec: RowsSpec & { displayColumns: number; missing: true }): CompiledRows<ScalarResult>;
+  compileRows(spec: RowsSpec & { displayColumns?: number; missing: true }): CompiledRows<ScalarResult>;
   compileRows(spec: RowsSpec & { displayColumns: number }): CompiledRows<DisplayResult>;
   compileRows(spec: RowsSpec): CompiledRows;
 };
@@ -603,7 +603,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     };
   }
 
-  function compileRows(spec: RowsSpec & { displayColumns: number; missing: true }): CompiledRows<ScalarResult>;
+  function compileRows(spec: RowsSpec & { displayColumns?: number; missing: true }): CompiledRows<ScalarResult>;
   function compileRows(spec: RowsSpec & { displayColumns: number }): CompiledRows<DisplayResult>;
   function compileRows(spec: RowsSpec): CompiledRows;
   function compileRows(spec: RowsSpec & { displayColumns?: number; missing?: true }): CompiledRows<ScalarResult> {
@@ -646,7 +646,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     // Where a row can hold a missing number (#547). Rows can; the stop condition and, unless the host shows
     // missing numbers, each cell can't.
     const analysis = missingIn(program, spec.from, spec.next, spec.rows, spec.until, ...spec.cells);
-    if (analysis && !problems.length) {
+    // A bad cell is local to that cell; it must not suppress checks of the chain or other cells.
+    if (analysis && !problems.some(p => typeof p.part === 'string')) {
       const note = (part: RowsPart, found: readonly Diagnostic[]) => { if (found[0]) problems.push({ part, diagnostic: found[0] }); };
       let row = PRESENT;
       if (from?.expr) { const r = analysis.expression(from.expr); row = r.value; note('from', r.diagnostics); }

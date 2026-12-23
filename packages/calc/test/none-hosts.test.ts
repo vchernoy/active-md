@@ -134,6 +134,17 @@ describe('generated rows', () => {
     expect(problems({ rows: 'xs', cells: ['row ?? 0'] })).toEqual([]);
   });
 
+  it('still checks the other cells and stop condition when one cell is invalid', () => {
+    const s = open();
+    const spec = { from: '1', next: 'row + 1', cells: ['if 1 then 5 else none', 'unknownName'] };
+    const rows = s.compileRows(spec);
+    expect(rows.problems.map(p => p.part)).toEqual([0, 1]);
+    expect(rows.evaluate(1).cells[0]?.map(c => c.kind)).toEqual(['error', 'error']);
+    const chain = s.compileRows({ ...spec, until: 'x > 2' });
+    expect(chain.problems.map(p => p.part)).toContain('until');
+    expect(chain.evaluate(1).end).toMatchObject({ kind: 'error', part: 'until' });
+  });
+
   it('follow a chain until a row can be missing', () => {
     // b is missing from the second row on, a from the third.
     const chain = { from: '{ a: 1, b: 1 }', next: '{ a: row.b, b: none }' };
@@ -149,6 +160,9 @@ describe('generated rows', () => {
     expect(rows.evaluate(5).cells).toEqual([[{ kind: 'value', value: 1 }], [{ kind: 'none' }], [{ kind: 'value', value: 3 }]]);
     const numbers = s.compileRows({ from: '1', next: 'none', cells: ['row'], displayColumns: 0, missing: true });
     expect(numbers.evaluate(2).cells).toEqual([[{ kind: 'value', value: 1 }], [{ kind: 'none' }]]);
+    const numericOnly = s.compileRows({ from: '1', next: 'none', cells: ['row'], missing: true });
+    expect(numericOnly.problems).toEqual([]);
+    expect(numericOnly.evaluate(2).cells).toEqual(numbers.evaluate(2).cells);
   });
 });
 

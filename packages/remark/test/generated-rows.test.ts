@@ -38,8 +38,8 @@ describe('shared pieces', () => {
   it('checks a label template from the page strictly, and fills it in', () => {
     expect(parseLabelTemplate('["Year ",{"expression":"row.year","format":"int"}]')).toEqual(['Year ', { expression: 'row.year', format: 'int' }]);
     for (const bad of [undefined, '', 'nope', '{}', '[1]', '[{"expression":1}]', '[{"expression":"a","x":1}]', '[{"expression":"a","format":2}]', '[null]', JSON.stringify(Array(65).fill('a'))]) expect(parseLabelTemplate(bad)).toBeUndefined();
-    expect(labelText(['Y', { expression: 'a', format: 'fixed:1' }], [{ kind: 'value', value: 2 }], 'en-US')).toEqual({ text: 'Y2.0' });
-    expect(labelText(['Y', { expression: 'a' }], [{ kind: 'error', message: 'bad' }], 'en-US')).toEqual({ text: '⚠ bad', error: 'bad' });
+    expect(labelText(['Y', { expression: 'a', format: 'fixed:1' }], [{ kind: 'value', value: 2 }], 'en-US')).toEqual({ text: 'Y2.0', content: ['Y2.0'] });
+    expect(labelText(['Y', { expression: 'a' }], [{ kind: 'error', message: 'bad' }], 'en-US')).toEqual({ text: '⚠ bad', content: ['⚠ bad'], error: 'bad' });
   });
 
   it('builds table rows with a row header, formats and error cells', () => {
@@ -123,8 +123,8 @@ describe(':::table', () => {
 
   it.each([
     ['::col[Year]{value=row.yr}', 8, 'table "Year by year", column "Year": "row" has no field "yr"; did you mean "year"? It has year, paid, balance'],
-    ['::col[Year]{value=row.year color=1}', 8, 'each column needs value= with a calc expression over row, and optionally format=, prefix= and suffix='],
-    ['::col[Year]', 8, 'each column needs value= with a calc expression over row, and optionally format=, prefix= and suffix='],
+    ['::col[Year]{value=row.year color=1}', 8, 'each column needs value= with a calc expression over row, and optionally format=, prefix=, suffix=, good= and bad='],
+    ['::col[Year]', 8, 'each column needs value= with a calc expression over row, and optionally format=, prefix=, suffix=, good= and bad='],
     ['::col[]{value=row.year}', 8, 'each column needs a nonempty bracket header, e.g. ::col[Year]{value=row.year}'],
     ['::col[Year]{value=row.year format=bad}', 8, 'column "Year": unknown format "bad" (use auto, int, fixed:N, plain or plain:N without digit grouping, compact or compact:N (1.2K) with N significant digits, percent:N for a fraction or pct:N for a number already in percent, with N from 0 to 15, or 1 to 15 for compact)'],
     ['::bar[Year]{value=row.year}', 8, 'table children must be ::col[Header]{value=expression}'],

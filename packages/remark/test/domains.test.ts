@@ -172,6 +172,6 @@ describe('lists inside a constraint (#578)', () => {
       .toEqual([{ severity: 'error', line: 4, column: 15, message: '"p.t" is outside its string domain' }]);
     const button = (t: string) => renderActive(calc('input rows = [] in array[..3] of {t: ["VTI", "BND"], n: 0..}') + `::button[Add]{apply='{rows: [{t: "${t}", n: 1}]}'}\n`);
     expect(button('BND').messages).toEqual([]);
-    expect(button('VTX').messages).toMatchObject([{ severity: 'error', line: 5, message: 'apply: rows: "rows[0].t" is outside its string domain' }]);
+    expect(button('VTX').messages).toMatchObject([{ severity: 'error', line: 5, message: 'apply: "rows[0].t" is outside its string domain' }]);
   });
 });

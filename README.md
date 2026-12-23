@@ -14,6 +14,22 @@ Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8,
 
 **[Queue recovery demo](https://activemd.app/?example=queue-recovery)** · **[View source](examples/queue-recovery.md)** — change worker capacity and watch the recovery equation and explanation update.
 
+## How it works
+
+```mermaid
+flowchart TD
+  doc["Markdown document<br/>with formulas and controls"]
+  doc --> render["<b>remark-active</b><br/>renders it, on a server<br/>or in the browser"]
+  render --> html["Sanitized HTML with<br/>the starting results"]
+  html --> run["<b>active-runtime</b><br/>mounts it in the browser"]
+  run --> live["Live page: change an input,<br/>the results update"]
+  calc["<b>calc</b><br/>checks and calculates<br/>the formulas"]
+  calc -.-> render
+  calc -.-> run
+```
+
+`@vchernoy/remark-active` turns the Markdown document into sanitized HTML that already shows the starting results. `@vchernoy/active-runtime` then makes that HTML live in the browser: when a reader changes an input, the results that depend on it update. Both use `@vchernoy/calc`, which checks and calculates the formulas. See [Packages](#packages) for how to install and call them.
+
 ## Reusable calculators (0.37.0)
 
 Define a local Calc module, export selected values and functions, and compare scenarios with different inputs. A binding such as `module loan = mortgage with {principal: amount}` follows the reader's changes. A call such as `loan({years: 15})` overrides one value for that calculation.

@@ -19,7 +19,7 @@ import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { numericBinding } from './numeric-binding.js';
-import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, cellText, cellUnits, unitFits, unitText, type BarsTemplate, type CellUnits, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
+import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, barsLabelCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, cellText, cellUnits, toneCells, unitFits, unitText, type BarsTemplate, type CellTone, type CellUnits, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
 
 /** A generated control's attributes, checked (#365, #517). */
 type Generator = RowsSource & { until?: string; limit: number; every: number };
@@ -226,15 +226,15 @@ export function remarkActive(options: ActiveOptions = {}) {
         || scans.reduce((count, scan) => count + scan.matches.length, values.length) > 256) return true;
       const bindings = scans.flatMap(scan => scan.matches.map(match => numericBinding(match.source.trim())));
       if (bindings.some(binding => binding.problem)) return true;
-      const compiled = bindings.map(binding => session.compile(binding.expression, 'quiz-display'));
+      const compiled = bindings.map(binding => session.compileDisplay(binding.expression, 'quiz-display'));
       // A bad placeholder makes the whole label literal, including earlier inline values.
-      if (compiled.some(binding => binding.diagnostics.length)) return true;
+      if (compiled.some((binding, i) => binding.diagnostics.length || (binding.string && bindings[i]!.format))) return true;
       for (const binding of compiled) checkQuizDisplay(where, binding.deps);
       for (const value of values) {
         const attrs = value.attributes ?? {};
         if (Object.keys(attrs).some(key => key !== 'format') || typeof parseFormat(attrs.format ?? undefined) === 'string') continue;
-        const binding = session.compile(labelSource(value, file).trim(), 'quiz-display');
-        if (!binding.diagnostics.length) checkQuizDisplay(value, binding.deps);
+        const binding = session.compileDisplay(labelSource(value, file).trim(), 'quiz-display');
+        if (!binding.diagnostics.length && !(binding.string && attrs.format !== undefined)) checkQuizDisplay(value, binding.deps);
       }
       return true;
     };
@@ -285,13 +285,14 @@ export function remarkActive(options: ActiveOptions = {}) {
                 const names = node.name === 'table' ? ['col'] : node.name === 'line' ? ['series'] : ['bar', 'segment'];
                 if (!names.includes(child.name)) continue;
                 checkCell(child.attributes?.value, child);
+                if (node.name === 'table') for (const key of ['good', 'bad']) checkCell(child.attributes?.[key], child);
                 if (node.name === 'bars') checkCell(child.attributes?.show, child);
                 if (node.name === 'bars' && child.name === 'bar') {
                   const scan = scanPlaceholders(labelSource(child, file).trim(), { escapes: true });
                   if (scan.unclosed !== undefined || scan.malformed !== undefined || scan.matches.length > MAX_FLOW_PLACEHOLDERS) continue;
                   const bindings = scan.matches.map(match => numericBinding(match.source.trim()));
                   if (bindings.some(binding => binding.problem)) continue;
-                  const label = session.compileRows(spec(bindings.map(binding => binding.expression)));
+                  const label = session.compileRows({ ...spec(bindings.map(binding => binding.expression)), displayColumns: bindings.length });
                   if (!label.problems.length) checkQuizDisplay(child, label.deps);
                 }
               }
@@ -1291,7 +1292,8 @@ export function remarkActive(options: ActiveOptions = {}) {
           // same label, so it isn't evaluated, charged to the label budget or reported again (#392).
           const source = labelSource(seg, file).trim();
           const same = b > 0 && s < sources.length && sources[s] === source;
-          const segment = same ? undefined : chartLabel(seg, shown);
+          // Each bar's text names its segments, so a string in the name is repeated once per bar.
+          const segment = same ? undefined : chartLabel(seg, shown, b === 0 ? 1 + groups.length : 1);
           const segLabel = segment ? segment.name : segNames[s]!;
           if (segment && !segment.content.length) return failAt(seg, 'each segment needs a nonempty bracket label');
           if (b === 0) {
@@ -1451,10 +1453,10 @@ export function remarkActive(options: ActiveOptions = {}) {
 
     /**
      * :::table[Title]{from next until? limit every? format? caption=hidden?} with
-     * ::col[Header]{value=expr format=fmt? prefix=text? suffix=text?} children (#365): a real table, one row per
+     * ::col[Header]{value=expr format=fmt? prefix=text? suffix=text? good=expr? bad=expr?} children (#365): a real table, one row per
      * generated row (every Nth with every=, always the last). The row count is live; the columns and the limit are
      * constant. Each cell reads `row`. prefix and suffix are literal texts around a numeric cell, and caption=hidden
-     * keeps the title for assistive technology only (#607).
+     * keeps the title for assistive technology only (#607). good and bad are conditions over row, as on :value (#605).
      */
     function table(node: ContainerDirective): void {
       const attrs = node.attributes ?? {};
@@ -1478,11 +1480,11 @@ export function remarkActive(options: ActiveOptions = {}) {
       const title = titleOf(node);
       if (!title) return fail('table needs a nonempty bracket title, e.g. :::table[Year by year]');
       const cols = node.children.slice(1);
-      const columns: { header: string; expression: string; format: Format; spec?: string; units?: CellUnits; node: LeafDirective }[] = [];
+      const columns: { header: string; expression: string; format: Format; spec?: string; units?: CellUnits; tone?: CellTone; node: LeafDirective }[] = [];
       for (const col of cols) {
         if (col.type !== 'leafDirective' || col.name !== 'col') return fail('table children must be ::col[Header]{value=expression}', col);
         const a = col.attributes ?? {};
-        if (Object.keys(a).some(key => !['value', 'format', 'prefix', 'suffix'].includes(key)) || !a.value?.trim()) return fail('each column needs value= with a calc expression over row, and optionally format=, prefix= and suffix=', col);
+        if (Object.keys(a).some(key => !['value', 'format', 'prefix', 'suffix', 'good', 'bad'].includes(key)) || !a.value?.trim()) return fail('each column needs value= with a calc expression over row, and optionally format=, prefix=, suffix=, good= and bad=', col);
         const header = controlLabel(col).trim();
         if (!header) return fail('each column needs a nonempty bracket header, e.g. ::col[Year]{value=row.year}', col);
         const format = a.format === undefined ? tableFormat : formatAttribute(a.format);
@@ -1493,16 +1495,27 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (text !== undefined && !unitFits(text)) return fail(`column "${header}": ${name} can have at most ${MAX_UNIT_LENGTH} characters`, col);
         }
         const units = cellUnits(a.prefix, a.suffix);
-        columns.push({ header, expression: a.value.trim(), format, ...(a.format !== undefined ? { spec: a.format ?? '' } : {}), ...(units ? { units } : {}), node: col });
+        const tone: CellTone = {};
+        for (const key of ['good', 'bad'] as const) {
+          if (a[key] === undefined) continue;
+          const condition = a[key]?.trim();
+          if (!condition) return fail(`column "${header}": ${key} needs a calc expression over row`, col);
+          tone[key] = condition;
+        }
+        columns.push({ header, expression: a.value.trim(), format, ...(a.format !== undefined ? { spec: a.format ?? '' } : {}), ...(units ? { units } : {}), ...(tone.good !== undefined || tone.bad !== undefined ? { tone } : {}), node: col });
       }
       if (!columns.length || columns.length > MAX_COLUMNS) return fail(`table needs 1 to ${MAX_COLUMNS} columns`);
-      // A hidden final cell gives the key the same row binding, dependencies and budget as each column.
-      const cells = columns.map(c => c.expression);
+      // Hidden cells give the tone conditions, and last the key, the same row binding, dependencies and budget as each column.
+      const tones = columns.map(c => c.tone);
+      const cells = [...columns.map(c => c.expression), ...toneCells(tones)];
+      /** The tone condition a cell index is, in toneCells order; undefined for a column's value and the key. */
+      const toneParts = columns.flatMap((c, column) => (['bad', 'good'] as const).flatMap(key => (c.tone?.[key] !== undefined ? [{ c, column, key }] : [])));
+      const toneOf = (part: unknown) => (typeof part === 'number' ? toneParts[part - columns.length] : undefined);
       if (sortBy) cells.push(sortBy);
       const rows = session.compileRows({ ...rowsSpec(gen, cells), displayColumns: columns.length });
       const chain = chainProblem(rows);
       if (chain) return fail(`table "${title}": ${chain}`);
-      const cellProblem = rows.problems.find(p => typeof p.part === 'number');
+      const cellProblem = rows.problems.find(p => typeof p.part === 'number' && !toneOf(p.part));
       if (cellProblem) {
         const c = columns[cellProblem.part as number];
         return fail(`table "${title}", ${c ? `column "${c.header}"` : 'sortBy'}: ${cellProblem.diagnostic.message}`, c?.node ?? node);
@@ -1522,13 +1535,22 @@ export function remarkActive(options: ActiveOptions = {}) {
       tableCells += cost;
       warnRowShadow(node, 'table');
       const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
-      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined, sortBy ? order : undefined, textOutput, undefined, columns.map(c => c.units)) : undefined;
+      const built = result ? generatedTable(result, columns.map(c => c.format), options.locale, gen.limit, gen.until !== undefined, sortBy ? order : undefined, textOutput, undefined, columns.map(c => c.units), tones) : undefined;
       if (result) {
         reportRows(node, `table "${title}"`, result, gen.limit, gen.until !== undefined);
         reportRowsLength(node, `table "${title}"`, rows, gen);
+        // A condition that doesn't compile leaves the column without a tone, as on :value; it is reported once, not at a row.
+        const broken = new Set<string>();
+        for (const p of rows.problems) {
+          const tone = toneOf(p.part);
+          if (!tone) continue;
+          broken.add(`${tone.column} ${tone.key}`);
+          report({ message: `table "${title}", column "${tone.c.header}" ${tone.key}: ${p.diagnostic.message}`, severity: 'error' }, at(tone.c.node));
+        }
         for (const e of built!.errors) {
+          if (e.tone && broken.has(`${e.column} ${e.tone}`)) continue;
           const c = columns[e.column];
-          report({ message: `table "${title}", ${c ? `column "${c.header}"` : 'sortBy'} (row ${e.row + 1}): ${e.message}`, severity: 'error' }, at(c?.node ?? node));
+          report({ message: `table "${title}", ${c ? `column "${c.header}"${e.tone ? ` ${e.tone}` : ''}` : 'sortBy'} (row ${e.row + 1}): ${e.message}`, severity: 'error' }, at(c?.node ?? node));
         }
       }
       node.children = [];
@@ -1541,7 +1563,7 @@ export function remarkActive(options: ActiveOptions = {}) {
             { type: 'element', tagName: 'table', properties: {}, children: [
               { type: 'element', tagName: 'caption', properties: { className: ['active-chart-title', ...(attrs.caption === 'hidden' ? ['active-visually-hidden'] : [])] }, children: [{ type: 'text', value: title }] },
               { type: 'element', tagName: 'thead', properties: {}, children: [{ type: 'element', tagName: 'tr', properties: {}, children: columns.map((c): ElementContent => ({
-                type: 'element', tagName: 'th', properties: { scope: 'col', dataActiveCell: c.expression, ...(c.spec !== undefined ? { dataActiveFormat: c.spec } : {}), ...(c.units?.prefix !== undefined ? { dataActiveCellPrefix: c.units.prefix } : {}), ...(c.units?.suffix !== undefined ? { dataActiveCellSuffix: c.units.suffix } : {}) }, children: [{ type: 'text', value: c.header }],
+                type: 'element', tagName: 'th', properties: { scope: 'col', dataActiveCell: c.expression, ...(c.spec !== undefined ? { dataActiveFormat: c.spec } : {}), ...(c.units?.prefix !== undefined ? { dataActiveCellPrefix: c.units.prefix } : {}), ...(c.units?.suffix !== undefined ? { dataActiveCellSuffix: c.units.suffix } : {}), ...(c.tone?.good !== undefined ? { dataActiveCellGood: c.tone.good } : {}), ...(c.tone?.bad !== undefined ? { dataActiveCellBad: c.tone.bad } : {}) }, children: [{ type: 'text', value: c.header }],
               })) }] },
               { type: 'element', tagName: 'tbody', properties: {}, children: (built?.rows ?? []).map(toHast) },
             ] },
@@ -1641,7 +1663,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         for (const [s, seg] of segments.entries()) {
           const a = seg.attributes ?? {};
           if (!a.value?.trim() || Object.keys(a).some(key => !['value', 'color', 'show'].includes(key))) return fail('each segment needs value= with a calc expression over row, and optionally color= and show=', seg);
-          const name = controlLabel(seg).trim();
+          // Every row's text names its segments, so a string in the name is repeated once per row.
+          const name = controlLabel(seg, undefined, 1 + rowCapacity(gen.limit, gen.every)).trim();
           if (!name) return fail('each segment needs a nonempty bracket label', seg);
           if (list.some(x => x.label === name)) return fail(`segment "${name}" appears twice; the segments of a bar need different labels`, seg);
           const explicit = a.color === undefined || a.color === null ? undefined : parseSliceColor(a.color, 'segment');
@@ -1651,19 +1674,24 @@ export function remarkActive(options: ActiveOptions = {}) {
         }
         Object.assign(t, { segments: list });
       }
-      const cells = barsCells(t);
-      const rows = session.compileRows(rowsSpec(gen, cells));
+      // Only the label placeholders, the first cells, may be strings (#605).
+      const labelCells = barsLabelCells(t);
+      const rows = session.compileRows({ ...rowsSpec(gen, barsCells(t)), displayColumns: labelCells });
       const chain = chainProblem(rows);
       if (chain) return fail(`bars "${title}": ${chain}`);
-      const cellProblem = rows.problems.find(p => typeof p.part === 'number');
+      const cellProblems = rows.problems.filter(p => typeof p.part === 'number');
+      // A value's or a show condition's problem is named before the label's.
+      const cellProblem = cellProblems.find(p => (p.part as number) >= labelCells) ?? cellProblems[0];
       if (cellProblem) {
-        // Which line the expression is on, in barsCells order: values, show conditions, label placeholders.
-        const i = cellProblem.part as number, nValues = t.segments ? t.segments.length : 1;
+        // Which line the expression is on, in barsCells order: label placeholders (below 0 here), values, show conditions.
+        const i = (cellProblem.part as number) - labelCells, nValues = t.segments ? t.segments.length : 1;
         const shows: LeafDirective[] = [...(t.show !== undefined ? [template] : []), ...segments.filter(seg => seg.attributes?.show !== undefined)];
-        const where = i < nValues ? (t.segments ? segments[i]! : template) : i < nValues + shows.length ? shows[i - nValues]! : template;
-        const what = i < nValues ? (t.segments ? `segment "${t.segments[i]!.label}"` : 'value') : i < nValues + shows.length ? 'show' : 'label';
+        const where = i < 0 ? template : i < nValues ? (t.segments ? segments[i]! : template) : shows[i - nValues]!;
+        const what = i < 0 ? 'label' : i < nValues ? (t.segments ? `segment "${t.segments[i]!.label}"` : 'value') : 'show';
         return fail(`bars "${title}", ${what}: ${cellProblem.diagnostic.message}`, where);
       }
+      const placeholders = label.filter(p => typeof p !== 'string');
+      if ([...rows.stringColumns ?? []].some(i => placeholders[i]!.format !== undefined)) return fail(`bars "${title}", label: format requires a number`, template);
       const cost = rowCapacity(gen.limit, gen.every) * (t.segments?.length ?? 1);
       if (barItems + cost > MAX_BAR_ITEMS) {
         const message = `document exceeds ${MAX_BAR_ITEMS} bars and segments in total (this generated chart can show ${cost})`;
@@ -1673,7 +1701,7 @@ export function remarkActive(options: ActiveOptions = {}) {
       barItems += cost;
       warnRowShadow(node, 'chart');
       const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
-      const built = result ? generatedBars(t, result, { stack, labels, format, locale: options.locale, max, limit: gen.limit, hasUntil: gen.until !== undefined }) : undefined;
+      const built = result ? generatedBars(t, result, { stack, labels, format, locale: options.locale, max, limit: gen.limit, hasUntil: gen.until !== undefined }, textOutput) : undefined;
       if (result) {
         reportRows(node, `bars "${title}"`, result, gen.limit, gen.until !== undefined);
         reportRowsLength(node, `bars "${title}"`, rows, gen);
@@ -1830,10 +1858,10 @@ export function remarkActive(options: ActiveOptions = {}) {
           el('details', { className: ['active-line-toggle'] }, [el('summary', {}, [text('Show data')])]),
           el('div', { className: ['active-line-data'] }, [
             el('table', {}, [
-              el('caption', {}, cloneContent(heading.content)),
+              el('caption', {}, repeatLabel(heading.content, node)),
               el('thead', {}, [el('tr', {}, [
                 el('th', { scope: 'col', ...(t.x !== undefined ? { dataActiveCell: t.x } : {}), ...(attrs.xformat !== undefined ? { dataActiveFormat: attrs.xformat ?? '' } : {}) }, [text(xHeader)]),
-                ...series.map((s, i) => el('th', { scope: 'col', dataActiveCell: s.value, ...(isShown(i) ? {} : { hidden: true }) }, cloneContent(s.content))),
+                ...series.map((s, i) => el('th', { scope: 'col', dataActiveCell: s.value, ...(isShown(i) ? {} : { hidden: true }) }, repeatLabel(s.content, s.node))),
               ])]),
               el('tbody', {}, (built?.rows ?? []).map(toHast)),
             ]),
@@ -2291,7 +2319,8 @@ export function remarkActive(options: ActiveOptions = {}) {
       };
     }
 
-    function controlLabel(node: ControlDirective | Paragraph, optionValue?: ChoiceValue): string {
+    /** A constant label as plain text. `copies`: how many times the page repeats it, for the budget of Calc text. */
+    function controlLabel(node: ControlDirective | Paragraph, optionValue?: ChoiceValue, copies = 1): string {
       const directive = nestedLabelControl(node);
       if (directive) {
         report({
@@ -2327,12 +2356,20 @@ export function remarkActive(options: ActiveOptions = {}) {
           rendered += result.value;
           continue;
         }
-        const compiled = session.compile(expression, 'control-label', literals);
+        const compiled = session.compileDisplay(expression, 'control-label', literals);
         if (typeof optionValue === 'string' && compiled.sourceDeps.has('value'))
           return fail('use {{value}} alone to show a string option');
         const diagnostic = compiled.diagnostics[0];
         if (diagnostic) return fail(diagnostic.message + blockSpaceHint(source, piece));
-        if ([...compiled.sourceDeps].some(name => inputDependent.has(name))) return fail('interpolation depends on a Calc input. Control labels use constants. Use :value beside the control to show a live result');
+        if (readsInput(compiled)) return fail('interpolation depends on a Calc input. Control labels use constants. Use :value beside the control to show a live result');
+        if (compiled.string) {
+          // A string that reads no input is a constant (#605): plain text, never Markdown, Calc or HTML.
+          if (format) return fail('format requires a number');
+          const result = textOutput.accept(compiled.evaluate(), undefined, copies);
+          if (result.kind !== 'string') return fail(result.kind === 'error' ? result.message : 'interpolation needs a constant');
+          rendered += result.value;
+          continue;
+        }
         if (compiled.constant === undefined || !Number.isFinite(compiled.constant)) {
           const result = compiled.evaluate();
           return fail(result.kind === 'error' ? result.message : 'interpolation needs a proven finite numeric constant');
@@ -2343,15 +2380,26 @@ export function remarkActive(options: ActiveOptions = {}) {
     }
 
     /**
+     * Whether an expression reads an input: directly, through a definition, through a computed array (only `deps`
+     * sees those) or as an array inside a record input. A computed array counts as a whole, so an element that
+     * happens to be constant in an array that reads an input is refused too.
+     */
+    function readsInput(compiled: { deps: ReadonlySet<string>; sourceDeps: ReadonlySet<string> }): boolean {
+      const deps = [...compiled.sourceDeps, ...compiled.deps];
+      return deps.some(name => inputDependent.has(name)) || structuredInputsRead(program, deps).length > 0;
+    }
+
+    /**
      * A chart title or item label (#240). Without live values it is exactly controlLabel's text. With a
      * :value[expr]{format=…} or a non-constant {{expr | format}} the label is taken as written (as labels with
      * {{…}} are), constant placeholders are filled in, and each live value is the span a flow label uses for
      * its placeholders, so the runtime's value views update it. `text` is the current text (for text
      * alternatives), `name` is the label in messages (a live label's source, #392), `key` identifies the label for
      * duplicate and same-segments checks, and `content` is the label's markup: text nodes and live spans, never HTML
-     * from the label.
+     * from the label. A string (#605), constant or not, is always such a span, with dir=auto as in :value. `copies`:
+     * how many times the page repeats the label's text, for the budget of Calc text.
      */
-    function chartLabel(node: LeafDirective | Paragraph, shown: boolean): ChartLabel {
+    function chartLabel(node: LeafDirective | Paragraph, shown: boolean, copies = 1): ChartLabel {
       const values: TextDirective[] = [];
       labelValues(node, values);
       const source = labelSource(node, file);
@@ -2377,14 +2425,22 @@ export function remarkActive(options: ActiveOptions = {}) {
       if (source.length > limit) return fail('label exceeds the source limit');
       const base = node.children[0]?.position?.start.offset ?? 0;
       const parts: (string | ElementContent)[] = [];
-      const live = (expression: string, spec: string | undefined, format: Format, compiled: ReturnType<typeof session.compile>, where: { position?: Root['position'] }): ElementContent => {
-        const result: Result = shown ? compiled.evaluate() : { kind: 'value', value: 0 };
+      // Whether the text can change. If not, it is what identifies the label, as for a label written out.
+      let varies = false;
+      /** The text of a constant string in a hidden chart, whose span is empty. */
+      const hiddenText = new Map<ElementContent, string>();
+      const live = (expression: string, spec: string | undefined, format: Format, compiled: ReturnType<typeof session.compileDisplay>, where: { position?: Root['position'] }): ElementContent => {
+        const result: DisplayResult = shown ? textOutput.accept(compiled.evaluate(), undefined, copies) : { kind: 'value', value: 0 };
         if (result.kind === 'error' && shown) report({ message: `chart label: ${expression}: ${result.message}`, severity: 'error' }, at(where));
-        return {
+        const fixed = compiled.string && !readsInput(compiled) ? compiled.evaluate() : undefined;
+        varies ||= fixed?.kind !== 'string' || (shown && result.kind !== 'string');
+        const element: ElementContent = {
           type: 'element', tagName: 'span',
-          properties: { className: ['active-value', ...(result.kind === 'error' ? ['active-error'] : [])], dataActiveValue: expression, ...(spec ? { dataActiveFormat: spec } : {}) },
+          properties: { className: ['active-value', ...(result.kind === 'error' ? ['active-error'] : []), ...(result.kind === 'error' && result.message === STRING_OUTPUT_LIMIT ? ['active-text-limit'] : [])], ...(result.kind === 'string' ? { dir: 'auto' } : {}), dataActiveValue: expression, ...(spec ? { dataActiveFormat: spec } : {}) },
           children: [{ type: 'text', value: shown ? show(result, format) : '' }],
         };
+        if (!shown && fixed?.kind === 'string') hiddenText.set(element, fixed.value);
+        return element;
       };
       /** Text as written, with its {{…}} placeholders: constants filled in, the rest live. A string is a problem. */
       const scanText = (text: string): string | undefined => {
@@ -2398,9 +2454,14 @@ export function remarkActive(options: ActiveOptions = {}) {
           if (!placeholder) return 'malformed interpolation';
           const { expression, format, problem } = numericBinding(placeholder);
           if (problem) return problem;
-          const compiled = session.compile(expression, 'value');
+          const compiled = session.compileDisplay(expression, 'value');
           const diagnostic = compiled.diagnostics[0];
           if (diagnostic) return diagnostic.message + blockSpaceHint(text, piece);
+          if (compiled.string) {
+            if (format) return 'format requires a number';
+            parts.push(live(expression, undefined, { kind: 'auto' }, compiled, node));
+            continue;
+          }
           if (compiled.constant !== undefined && Number.isFinite(compiled.constant)) { parts.push(formatNumber(compiled.constant, format ?? { kind: 'auto' }, options.locale)); continue; }
           if (!compiled.deps.size) {
             const result = compiled.evaluate();
@@ -2422,12 +2483,14 @@ export function remarkActive(options: ActiveOptions = {}) {
         const expression = labelSource(v, file).trim();
         const attrs = v.attributes ?? {};
         const format = parseFormat(attrs.format ?? undefined);
-        const compiled = session.compile(expression, 'value');
+        const compiled = session.compileDisplay(expression, 'value');
         const problem2 = Object.keys(attrs).some(key => key !== 'format') ? 'a :value in a chart label accepts only format'
+          : compiled.string && attrs.format !== undefined ? 'format requires a number'
           : typeof format === 'string' ? format : compiled.diagnostics[0]?.message;
         if (problem2) {
           // Reported whether or not the chart is shown, like an invalid {{…}}: it doesn't depend on values (#392).
           report({ message: `chart label: ${problem2}`, severity: 'error' }, at(v));
+          varies = true;
           parts.push({ type: 'element', tagName: 'span', properties: { className: ['active-error'] }, children: [{ type: 'text', value: `⚠ ${problem2}` }] });
           continue;
         }
@@ -2447,11 +2510,30 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (prev?.type === 'text') prev.value += part;
         else content.push({ type: 'text', value: part });
       }
-      const text = content.map(c => (c.type === 'text' ? c.value : c.type === 'element' ? c.children.map(t => (t.type === 'text' ? t.value : '')).join('') : '')).join('');
-      return { text, name: source.trim(), key, content };
+      const textOf = (c: ElementContent): string => (c.type === 'text' ? c.value : c.type === 'element' ? c.children.map(t => (t.type === 'text' ? t.value : '')).join('') : '');
+      const text = content.map(textOf).join('');
+      const fixedText = content.map(c => hiddenText.get(c) ?? textOf(c)).join('');
+      // A constant that is empty text leaves no label, so it gets the message of a missing one.
+      return { text, name: source.trim(), key: varies ? key : fixedText, content: varies || fixedText.trim() ? content : [] };
     }
 
-    /** Whether a label's source has a {{…}} placeholder that is valid and not a constant: a live value. */
+    /** A label's markup shown a second time (a line chart's data table): its strings are repeated text for the budget. */
+    function repeatLabel(content: readonly ElementContent[], where: { position?: Root['position'] }): ElementContent[] {
+      const copy = cloneContent(content);
+      for (const c of copy) {
+        const text = c.type === 'element' && c.properties.dir === 'auto' ? c.children[0] : undefined;
+        if (c.type !== 'element' || text?.type !== 'text') continue;
+        const result = textOutput.accept({ kind: 'string', value: text.value });
+        if (result.kind !== 'error') continue;
+        report({ message: `chart label: ${String(c.properties.dataActiveValue)}: ${result.message}`, severity: 'error' }, at(where));
+        delete c.properties.dir;
+        c.properties.className = ['active-value', 'active-error', 'active-text-limit'];
+        text.value = `⚠ ${result.message}`;
+      }
+      return copy;
+    }
+
+    /** Whether a label's source has a {{…}} placeholder that is valid and a string or not a constant: a live value. */
     function hasLivePlaceholder(source: string): boolean {
       const scan = scanPlaceholders(source, { escapes: true });
       if (scan.unclosed !== undefined || scan.malformed !== undefined) return false;
@@ -2459,8 +2541,8 @@ export function remarkActive(options: ActiveOptions = {}) {
         if (typeof piece === 'string') return false;
         const { expression, problem } = numericBinding(piece.source.trim());
         if (problem || !expression) return false;
-        const compiled = session.compile(expression, 'value');
-        return !compiled.diagnostics.length && compiled.constant === undefined && compiled.deps.size > 0;
+        const compiled = session.compileDisplay(expression, 'value');
+        return !compiled.diagnostics.length && (!!compiled.string || (compiled.constant === undefined && compiled.deps.size > 0));
       });
     }
 

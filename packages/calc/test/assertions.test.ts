@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LIMITS, createSession, parse } from '../src/index.js';
+import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, createSession, parse } from '../src/index.js';
 
 /** Constant assertions (#553): `assert expr`, checked during analysis and never evaluated for readers. */
 
@@ -163,4 +163,88 @@ it('quotes both sides of a failed string comparison and bounds the preview by Un
   ]);
   expect(messages('assert "" != ""')[0]?.message).toContain('the left side is "", the right side is ""');
   expect(messages('input label = "A"\nassert label == "Z"')[0]?.message).toContain('depends on input "label"');
+});
+
+describe('assert expr, "message" (#595)', () => {
+  const only = (text: string) => { const found = messages(text); expect(found).toHaveLength(1); return found[0]!; };
+
+  it('says nothing when it passes, and spans the message', () => {
+    const text = 'xs = [1, 2]\nassert len(xs) == 2, "one x per month"  \ny = 1\nassert (y == 1),\n\n  "y is 1" // why\nz = 2';
+    const p = program(text);
+    expect(p.diagnostics).toEqual([]);
+    expect(p.assertions!.map(s => text.slice(s.start, s.end))).toEqual(['assert len(xs) == 2, "one x per month"', 'assert (y == 1),\n\n  "y is 1"']);
+    expect([...p.names.keys()]).toEqual(['xs', 'y', 'z']);
+  });
+
+  it('puts the message first and keeps the detail and the position of the failure', () => {
+    expect(only('cpi = [1, 2]\nassert len(cpi) == 3, "one CPI value per year"')).toEqual(
+      { severity: 'error', message: 'assertion failed: one CPI value per year (the left side is 2, the right side is 3)', line: 2, column: 8 });
+    expect(only('assert "a" == "b", "same label"').message).toBe('assertion failed: same label (the left side is "a", the right side is "b")');
+    expect(only('a = 1\nassert a > 1 and a < 5, "a is between 1 and 5"').message).toBe('assertion failed: a is between 1 and 5');
+    expect(only('assert 1 / 0 == 1, "a ratio"')).toEqual({ severity: 'error', message: 'assertion failed: a ratio (division by zero)', line: 1, column: 8 });
+    expect(only('xs = [1, 2, 3]\nassert xs[5] == 1, "the sixth"')).toEqual(
+      { severity: 'error', message: 'assertion failed: the sixth (xs[5] is always outside xs: the index is 5, and xs has 3 elements (indexes 0 to 2))', line: 2, column: 11 });
+  });
+
+  it('leaves the other diagnostics of an assertion as they are', () => {
+    expect(only('input x = 1 in 0..10\nassert x > 0, "x is positive"').message).toBe('assert needs a constant expression; this one depends on input "x"');
+    expect(only('assert nope == 1, "m"')).toEqual({ severity: 'error', message: 'unknown name "nope"', line: 1, column: 8 });
+    const costly = 'assert sum(for i in range(1, 300) do sum(for j in range(1, 300) do j)) > 0, "m"';
+    expect(messages(costly, 100_000)).toEqual([{ severity: 'warning', message: 'the assertion could not be checked within calc limits (100000 steps)', line: 1, column: 1 }]);
+  });
+
+  it('takes one string literal only, with a positioned error for anything else', () => {
+    const literal = 'an assertion\'s message must be a string literal, such as assert len(xs) == 3, "one x per month"';
+    const start = 'm = "text"\n';
+    for (const [text, message, column] of [
+      ['assert 1 == 1, m', literal, 16],
+      ['assert 1 == 1, 5', literal, 16],
+      ['assert 1 == 1, ("text")', literal, 16],
+      ['assert 1 == 1, if 1 then "a" else "b"', literal, 16],
+      ['assert 1 == 1,', 'expected the assertion\'s message after ",", in double quotes', 14],
+      ['assert 1 == 1, ; y = 1', 'expected the assertion\'s message after ",", in double quotes', 14],
+      ['assert 1 == 1, ""', "an assertion's message can't be empty", 16],
+      ['assert 1 == 1, " \\n\\t"', "an assertion's message can't be empty", 16],
+      ['assert 1 == 1, "a" + "b"', 'unexpected "+" after the assertion\'s message', 20],
+      ['assert 1 == 1, "a", "b"', 'unexpected "," after the assertion\'s message', 19],
+      ['assert 1 == 1, "a" "b"', "unexpected string after the assertion's message", 20],
+      ['assert 1 == 1, "a', 'unterminated string literal', 16],
+      ["assert 1 == 1, 'a'", expect.stringContaining('unexpected character'), 16],
+      ['assert 1 == 1 "a"', 'unexpected string after the assertion', 15],
+    ] as const) expect(only(start + text), text).toEqual({ severity: 'error', message, line: 2, column });
+  });
+
+  it("doesn't take in the next statement when the message is missing", () => {
+    const p = program('assert 1 == 1,\ny = 2');
+    expect(p.diagnostics).toHaveLength(1);
+    expect(createSession(p).get('y')).toEqual({ kind: 'value', value: 2 });
+  });
+
+  it('counts characters, not UTF-16 units, up to the limit', () => {
+    const at = '🍐'.repeat(MAX_ASSERT_MESSAGE);
+    expect(messages(`assert 1, "${at}"`)).toEqual([]);
+    expect(only(`assert 0, "${at}"`).message).toBe(`assertion failed: ${at}`);
+    expect(only(`assert 1, "${at}x"`)).toEqual({ severity: 'error', message: `an assertion's message can have at most ${MAX_ASSERT_MESSAGE} characters; this one has ${MAX_ASSERT_MESSAGE + 1}`, line: 1, column: 11 });
+  });
+
+  it('is plain text on one line, with control characters written as escapes', () => {
+    expect(only(String.raw`assert 0, "a \"b\" <b>{{x}}</b>\n\u0000\u202ec"`).message).toBe(String.raw`assertion failed: a "b" <b>{{x}}</b>\n\u0000\u202ec`);
+  });
+
+  it('keeps commas inside calls, arrays and records, and assert as a name', () => {
+    expect(messages([
+      'fn f(a, b) a + b',
+      'assert f(1, 2) == 3',
+      'assert f(1, 2) == 3, "f adds"',
+      'assert sum([1, 2, 3]) == 6, "a sum"',
+      'assert {a: 1, b: 2}.b == 2, "a field"',
+      'assert {a: 1, b: 2} == {a: 1, b: 2}',
+      'assert 2 in [1, 2], "a member"',
+      'assert = 5',
+      'assert assert == 5, "a name"',
+      'xs = [assert, 1]',
+      'y = max(assert, 1)',
+    ].join('\n'))).toEqual([]);
+    expect(only('fn f(a, b) a + b\nassert f(1, 2) == 4, "f, adds"').message).toBe('assertion failed: f, adds (the left side is 3, the right side is 4)');
+  });
 });

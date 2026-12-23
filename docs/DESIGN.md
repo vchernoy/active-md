@@ -370,7 +370,7 @@ input toppings = [] in [5, 10, 20]   // an array input: every member is one of t
 
 #### Constant assertions (#553)
 
-`assert expr` states a fact about constants, checked during analysis:
+`assert expr`, or `assert expr, "message"`, states a fact about constants, checked during analysis:
 
 ```calc
 cpi = range(1913, 2026)
@@ -381,7 +381,14 @@ assert sum(for i in range(1, len(brackets) - 1) do brackets[i].lo != brackets[i 
 
 - **Syntax.** `assert` is a keyword only at the start of a top-level statement and not before `=`, as `fold` and
   `scan` are only before `name =`; elsewhere it is an ordinary name (`assert = 5`, `fn f(assert) …`). It reads only
-  names defined above it. Assertions have no custom message form.
+  names defined above it.
+- **Message (#595).** `assert expr, "message"` gives a failure its own text. The message is one string literal after
+  the comma, on the same line or the next: nonempty, at most 300 characters (`MAX_ASSERT_MESSAGE`), never a name or an
+  expression; anything else is a positioned error. A comma inside a call, an array or a record belongs to the
+  expression. A failure says "assertion failed: one CPI value per year (the left side is 113, the right side is 114)":
+  the message, then the usual detail (both sides, or the error value) in parentheses, at the usual position. The other
+  diagnostics of an assertion don't change. The message is plain text: control characters and bidirectional controls
+  are written as escapes, and a host that shows diagnostics escapes them like any other text.
 - **Semantics.** The expression must fold to a constant. Nonzero passes and says nothing. Zero is a positioned error
   at the expression ("assertion failed", with "(the left side is 113, the right side is 114)" for a comparison of
   two constants); an error value is "assertion failed: division by zero", and an index outside its array uses the
@@ -392,7 +399,7 @@ assert sum(for i in range(1, len(brackets) - 1) do brackets[i].lo != brackets[i 
 - **Budget.** Each assertion has its own step budget (`maxSteps`), apart from the document's. When it runs out the
   assertion is a warning, "the assertion could not be checked within calc limits", and the document still renders.
 - **Never evaluated for readers.** An assertion defines no name and isn't a definition, so sessions never evaluate it.
-  `Program.assertions` lists the statements' spans; ActiveMD blanks them in the source it ships to the runtime
+  `Program.assertions` lists the statements' spans, messages included; ActiveMD blanks them in the source it ships to the runtime
   (`data-active-calc`), keeping lines and columns. Assertions are not assumptions: they never narrow a range,
   a length or a type for later code.
 - **Later.** Assertions over inputs (an error only when one fails for every input) and fixtures with private
@@ -845,7 +852,7 @@ Status: proposal. The original v1–v3 lists, without the entries that the table
 | Text editors (`:edit` on a string input) per document | 64 | `plugin.ts` |
 | Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |
 | `prefix` / `suffix` of one `::col` | 16 characters each | `generator.ts` (`MAX_UNIT_LENGTH`) |
-| Calc text kept in the rendered document (string results in views, cells and labels) | 256 KiB | `generator.ts` (`StringOutput`) |
+| Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `generator.ts` (`StringOutput`) |
 
 Grid cells count toward the document budget in source order, including grids inside
 `when` branches. Even a constant-false branch consumes cells before it is removed,
@@ -867,6 +874,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | Fields in one record literal / leaf fields in one record, nested ones included | 64 / 2,000 | `records.ts` (`MAX_FIELDS`, `MAX_LEAVES`) |
 | Members of one array input / of all array inputs together (slots in records included) | 256 / 2,000 | `types.ts` (`MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`) |
 | Values in a finite domain | 256 | `types.ts` (`MAX_DOMAIN_VALUES`) |
+| Message of one `assert` | 1–300 characters | `types.ts` (`MAX_ASSERT_MESSAGE`) |
 | One string literal or string input leaf | 4,096 UTF-8 bytes | `types.ts` (`MAX_STRING_BYTES`) |
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
@@ -972,7 +980,7 @@ Also exported from `packages/calc/src/index.ts`: `formatDomain` (writes a domain
 `lengthOf` and `possibleLength` (the length analysis), `checkConstraint`, `inputMembers` and `validText`
 (structured input checks), `prepareModules` (host-supplied modules, [CALC-REGISTRY.md](CALC-REGISTRY.md)),
 `utf8Bytes`, and the constants `MAX_DOMAIN_VALUES`, `MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`,
-`MAX_HOST_ITEMS`, `MAX_STRING_BYTES` and `MAX_STRING_RESULT_BYTES` (§4.10). The source of `index.ts` and its
+`MAX_HOST_ITEMS`, `MAX_ASSERT_MESSAGE`, `MAX_STRING_BYTES` and `MAX_STRING_RESULT_BYTES` (§4.10). The source of `index.ts` and its
 doc comments are the authoritative list of signatures.
 
 `set` and `reset` recompute only what the change reaches (#371). The session lists, once, the later definitions that read each definition, and visits them in document order from the changed input. A definition is recomputed when its input or a definition it reads changed in this pass. So a `set` costs the definitions it reaches, not the length of the program, and listeners get exactly the names whose results changed. Computed arrays have no definition, so after the pass the session checks them against the names they read (`Program.arrayDeps`, #413). An array a host has read with `get` is evaluated again when one of those names changed, and listed only if its result differs: items compared deeply, an error by its message and position, so a change to or from an error counts. `get` then returns that kept, frozen result (an unchanged one stays the same object) without evaluating it again. These evaluations share one step budget per `set`, `apply` or `reset` (§4.10); once it runs out, the remaining affected arrays are dropped from the kept results and listed without being evaluated, and the next `get` evaluates them with its own budget. An array nobody has read is listed whenever a name it reads changed, without being evaluated. Array inputs are listed whenever they are set to a different value.
@@ -1072,7 +1080,7 @@ forward/back target handling. Released in 0.6.2.
 | `::grid[Label]{total=n filled=expr}` | N of M as a grid of cells (#169) | `total` (1–400), `columns` (1–20), `color` |
 | `::triangle` / `::rect` / `::circle` `[Title]{…}` | A shape drawn to scale from live sizes (#171) | triangle `a`, `b`, `angle`; rect `width`, `height`; circle `r`; `labels`; `format` |
 | `:value[expr]` | A read-only view | `format` (`auto` \| `int` \| `fixed:N` \| `percent:N` \| `pct:N` \| `plain[:N]` \| `compact[:N]`); `prefix`/`suffix` units on a number, as on `::col` (#635); `good`/`bad` conditions for tone (#170). Other attributes give a warning |
-| `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365), or are the elements of a computed array (`rows=`, #517) | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`, `sortBy`, `order` (`asc` \| `desc`), `caption=hidden` (#607); per column `format`, `prefix`, `suffix` (#607) |
+| `:::table[Title]{from=… next=… until=… limit=…}` with `::col[Header]{value=expr}` | A table whose rows are generated from a first row and a step (#365), or are the elements of a computed array (`rows=`, #517) | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`, `sortBy`, `order` (`asc` \| `desc`), `caption=hidden` (#607); per column `format`, `prefix`, `suffix` (#607), `good`, `bad` (#605) |
 | `:::line[Title]{from=… next=… until=… limit=…}` with `::series[Label]{value=expr}` | A line chart over generated rows (#365), or over the elements of a computed array (`rows=`): one line per series on one value axis, with a data table for screen readers that "Show data" shows on screen | `from`, `next` or `rows`, `until`, `limit`, `every`, `format`, `min`, `max` (constants), `x`, `xformat`, `xlabel`; per series `color`, `show` |
 | `:answer[expr]` | A quiz answer box (§8) | `tolerance`, `relative`; `points` (an alias of the question's) |
 
@@ -1468,8 +1476,12 @@ first row and a step function instead, with no list value in calc (§4.8) and no
   `data-active-row-show`) and, for stacked charts, on the legend items (`data-active-segment`). The bar label is a
   template with live `{{expr | fmt}}` placeholders rather than a `label=` attribute, which would be easy to confuse
   with `labels=`, and the stacked syntax is unchanged: one `::bar` line followed by its `::segment` lines.
-- **Budgets:** a table counts `min(limit, ceil(limit / every) + 1)` rows times its columns toward 4,000 generated
-  table cells per document; a generated chart counts the same rows times its segments (1 for plain) toward the 2,000
+- **Strings in the `::bar` label** (#605): a placeholder may give a string, such as `::bar[{{row.name}}]`. It is a
+  `<span dir="auto">` of plain text and counts toward the 256 KiB of Calc text once per row; a format on it is an error
+  at the `::bar` line. Values and `show=` stay numeric. Only the first cells of a row can be strings (`displayColumns`),
+  so the label's placeholders are evaluated before the row's values.
+- **Budgets:** a table counts `min(limit, ceil(limit / every) + 1)` rows times its columns (and its `good`/`bad`
+  conditions and sort key, each a hidden cell per row) toward 4,000 generated table cells per document; a generated chart counts the same rows times its segments (1 for plain) toward the 2,000
   bars and segments of all bar charts. Both are constants, counted in source order including hidden `when` branches.
 - **Sanitizing:** `<caption>` and the `data-active-row-*`/`data-active-cell` attributes are allowed; rows contain only
   fixed tags, fixed classes, numbers and text.
@@ -1479,6 +1491,23 @@ first row and a step function instead, with no list value in calc (§4.8) and no
   show."). Pies have no generated form. The length analysis (CALC-NESTED "Lengths") warns at
   render when `rows` is always empty, and, without `until`, when it can have more rows than `limit` shows.
 - **Later:** a `repeat(n, init, f)` built-in for a final value in prose.
+
+#### Tone on a column (#605)
+
+`good=` and `bad=` on `::col` are conditions over `row`, evaluated for every shown row, with the meaning they have on
+`:value` (#170): the cell gets `active-tone-good` or `active-tone-bad`, `bad` wins, both are always checked, and an error
+in either gives that cell no tone. A cell that shows `⚠ message` has no tone. They work on numeric and string columns
+and on the row header column.
+
+- **Errors.** A condition that fails is reported once per column and condition, at the `::col` line, with the first row:
+  `table "T", column "Net" good (row 3): division by zero`. One that doesn't compile is reported once, and the table
+  still shows, without a tone in that column, as a `:value` does. An empty `good=` is an error in place of the table,
+  like an empty `value=`.
+- **Evaluation.** The conditions are hidden cells after the columns and before the sort key, so they share the rows'
+  dependencies, step budget and cell budget.
+- **Live updates.** They travel as `data-active-cell-good` and `data-active-cell-bad` on the column's
+  `<th scope="col">` (allowed by the sanitize schema), and `generatedTable` builds the class for the server and the
+  runtime alike. The renderer and runtime must be the same version, as for units.
 
 #### Column units and a hidden caption (#607)
 
@@ -1707,7 +1736,8 @@ and every visual has a text alternative that carries the same data.
 - **Tone** (`:value[expr]{good=cond bad=cond}`): adds `active-tone-good` / `active-tone-bad`; `bad` wins. CSS colors
   the value and appends ▲ / ▼ with the alternative text "(good)" / "(bad)", so the meaning isn't color-only. Both
   conditions are always checked; an error in either is reported and gives no tone. Hosts
-  can override `--active-tone-good` / `--active-tone-bad`.
+  can override `--active-tone-good` / `--active-tone-bad`. A generated table's `::col` takes the same two conditions
+  over `row` (#605).
 - **Shapes** (`::triangle{a b angle}`, `::rect{width height}`, `::circle{r}`): drawn to scale (uniformly into a
   100 × 70 box, after dividing the sizes by the largest, so 1e-300 and 1e300 draw like 1). The triangle's `angle` (degrees, default 90, a live expression) lies between sides `a` and `b`;
   the third side follows from the law of cosines, and a right angle gets its mark. `labels` names the sides
@@ -2494,6 +2524,18 @@ constant. Any direct or transitive reference to an input is rejected even if
 simplification could remove it. Labels use the ordinary localized numeric
 format and are computed before mounting.
 
+A computed array counts as a whole: if any element reads an input, a label can't
+use the others either; name the text on its own instead.
+
+A string that reads no input is a constant too (#605): `{{name}}` prints its
+text, normalized as in `:value`, and never as Markdown or HTML. A format on it
+is an error (`format requires a number`). This covers every constant label:
+controls, groups, options, column headers and the titles of tables,
+flowcharts, number lines and the other visuals. The text counts toward the
+256 KiB of Calc text at render, and a generated chart's segment name counts
+once for the legend and once per row that can show it. The runtime never
+rewrites these labels, so it doesn't count them.
+
 In an option label, `value` is that option's declared, validated number. It
 shadows an authored name only inside expressions in that option's label.
 Group and numeric control labels use ordinary Calc names.
@@ -2548,6 +2590,14 @@ may show live values: `:value[expr]{format=…}` and `{{expr | format}}` with a 
   without live values goes through `controlLabel` as before, so its HTML is byte-identical; constant `{{…}}` is still
   filled in at render. A label with live values is taken as written (as labels with `{{…}}` already are), with
   backslash escapes read as in any label (#605).
+- **Strings** (#605). `{{expr}}` and `:value[expr]` in these labels may give a string, with the rules of `:value`:
+  plain text in a `dir="auto"` element (isolated, so an RTL name doesn't reorder its label), CR and CRLF as LF, NUL as
+  U+FFFD, and `format requires a number` for any format, reported like a value that doesn't compile. A string is always
+  a live span, even when it is constant, so its text has the same markup and the same place in the runtime's budget
+  as in `:value`. It counts toward the 256 KiB of Calc text once for each place the page repeats it: a stacked
+  segment's name in the legend and once per bar, a line chart's title and series labels in the figure and again in the
+  data table (an `aria-label` copy isn't counted). Past the limit the span shows the limit's message. When other text
+  is released the runtime retries it, and then rebuilds the texts that name it.
 - **Text alternatives.** A bar's or slice's list text and a line chart's caption, legend and column headers contain
   the same spans, so they update with the label. Three places hold label text that isn't markup, and the runtime
   rebuilds them after the value views run (views update in document-scan order, value views first): the

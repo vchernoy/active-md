@@ -124,6 +124,22 @@ describe('assertions in ActiveMD', () => {
     const result = renderActive(calc('input x = 1 in 0..10\nassert x > 1'));
     expect(result.messages).toEqual([{ severity: 'error', line: 3, column: 8, message: 'assert needs a constant expression; this one depends on input "x"' }]);
   });
+
+  it("keeps an assertion's message out of the page, passing or failing (#595)", () => {
+    const calcText = 'xs = [1, 2]\nassert len(xs) == 2, "secret one"; n = len(xs)\nassert len(xs) == 3,\n  "secret <img src=x onerror=alert(1)> {{n}} 🍐"\nm = n + 1';
+    const result = renderActive(calc(calcText) + ':value[m]\n');
+    // A message is text: whoever shows it escapes it, and the page itself never holds it.
+    expect(result.messages).toEqual([{ severity: 'error', line: 4, column: 8,
+      message: 'assertion failed: secret <img src=x onerror=alert(1)> {{n}} 🍐 (the left side is 2, the right side is 3)' }]);
+    expect(result.html).not.toContain('secret');
+    const page = new JSDOM(result.html).window.document;
+    expect(page.querySelector('img')).toBeNull();
+    expect(page.querySelector('output')!.textContent).toBe('3');
+    const [shipped] = JSON.parse(page.querySelector('.active-doc')!.getAttribute('data-active-calc')!) as string[];
+    expect(shipped).toHaveLength(calcText.length);
+    expect(shipped!.split('\n').map(line => line.trim())).toEqual(['xs = [1, 2]', '; n = len(xs)', '', '', 'm = n + 1']);
+    expect(parse([{ id: 'calc', text: shipped! }]).diagnostics).toEqual([]);
+  });
 });
 
 describe('constant apply fields outside a range (#563)', () => {

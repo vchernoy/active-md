@@ -832,11 +832,13 @@ it.each(['len(extras) > 0', 'total > 60'])('checks a :::when condition %s inside
   }
 });
 
-it('names string inputs in a :::when inside a quiz question, and allows conditions a quiz can read', () => {
+it('names string and record inputs in a :::when inside a quiz question, and allows conditions a quiz can read', () => {
   const question = (condition: string) => '::::question{type=number}\nHow many?\n\n:::when[' + condition + ']\nA hint\n:::\n\n:answer[1]\n::::\n\n::quiz-submit[Check]\n';
   const inputs = '```calc\ninput n = 2 in 0..5\ninput city = "Oslo"\n```\n\n';
   expect(renderActive(inputs + question('city == "Oslo"'), { quizManifest: true }).messages)
     .toEqual([expect.objectContaining({ line: 9, message: 'quiz question: quizzes can\'t read the string input "city" yet' })]);
+  expect(renderActive('```calc\ninput p = {a: 1} in {a: 0..5}\n```\n\n' + question('p.a > 0'), { quizManifest: true }).messages)
+    .toEqual([expect.objectContaining({ message: 'quiz question: quizzes can\'t read the record input "p" yet' })]);
   const allowed = renderActive(inputs + question('n > 1'), { quizManifest: true });
   expect(allowed.messages).toEqual([]);
   expect(allowed.quiz?.groups).toHaveLength(1);

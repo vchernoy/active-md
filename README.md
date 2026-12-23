@@ -18,12 +18,12 @@ Move concurrency from 1 to 4: the estimate falls from 33.3 to 8.3 minutes. At 8,
 
 ```mermaid
 flowchart TD
-  doc["Markdown document<br/>with formulas and controls"]
-  doc --> render["<b>remark-active</b><br/>renders it, on a server<br/>or in the browser"]
-  render --> html["Sanitized HTML with<br/>the starting results"]
+  doc["Markdown document"]
+  doc --> render["<b>remark-active</b><br/>renders it on a server<br/>or in the browser"]
+  render --> html["Sanitized HTML with<br/>starting results"]
   html --> run["<b>active-runtime</b><br/>mounts it in the browser"]
-  run --> live["Live page: change an input,<br/>the results update"]
-  calc["<b>calc</b><br/>checks and calculates<br/>the formulas"]
+  run --> live["Live page: change an<br/>input, results update"]
+  calc["<b>calc</b><br/>checks and<br/>calculates"]
   calc -.-> render
   calc -.-> run
 ```

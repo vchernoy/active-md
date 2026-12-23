@@ -48,6 +48,9 @@ const VIEWS: Record<string, string> = {
     `:::bars[B]{labels=${labels} stack=${labels === 'value' ? 'percent' : 'sum'}}\n::bar[A]\n::segment[P]{value=avg}\n::segment[Q]{value=y}\n::bar[M]\n::segment[P]{value=1}\n::segment[Q]{value=never}\n:::`])),
   'generated bars': ':::bars[B]{rows=rows limit=3}\n::bar[{{row.i}}: {{row.v}}]{value=row.v}\n:::',
   'generated bars with labels=none': ':::bars[B]{rows=rows limit=3 labels=none}\n::bar[{{row.i}}]{value=row.v}\n:::',
+  'generated bars with show=': ':::bars[B]{rows=rows limit=3}\n::bar[{{row.i}}]{value=row.v show="row.i > 1"}\n:::',
+  'stacked bars with a segment hidden': ':::bars[B]\n::bar[A]\n::segment[P]{value=avg show="n != 1"}\n::segment[Q]{value=y}\n:::',
+  'a stacked bar of missing segments, as shares': ':::bars[B]{stack=percent labels=value}\n::bar[A]\n::segment[P]{value=avg}\n::segment[Q]{value=never}\n::bar[M]\n::segment[P]{value=never}\n::segment[Q]{value=never}\n:::',
   'generated stacked bars': ':::bars[B]{rows=rows limit=3}\n::bar[{{row.i}}]\n::segment[P]{value=row.v}\n::segment[Q]{value=row.i}\n:::',
 };
 
@@ -152,4 +155,14 @@ it('shows — in a quiz question, from the numbers the attempt started with', ()
   // A started attempt keeps its numbers.
   session.set('n', 0);
   expect(text('output')).toEqual(['2', '—']);
+});
+
+it('shows the dash in a label of a part that was hidden at first', async () => {
+  const { host, mounted, session } = setup(calc(1) + '::::when[n != 1]\n:::bars[Mean {{never}}]\n::bar[A {{never}}]{value=y}\n:::\n::::');
+  expect(host.querySelector('[data-active-when]')!.hasAttribute('hidden')).toBe(true);
+  expect(session.set('n', 2)).toBeUndefined();
+  await mounted.settled();
+  expect(host.querySelector('[data-active-when]')!.hasAttribute('hidden')).toBe(false);
+  expect(host.querySelector('.active-chart-title')!.textContent).toBe('Mean —');
+  expect(host.querySelector('.active-chart-label')!.textContent).toBe('A —');
 });

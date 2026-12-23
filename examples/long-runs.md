@@ -18,7 +18,7 @@ weeks = for w in range(1, 4) do { week: w, pace: average(for r in long if r.week
 
 A long run is at least :slider[Shortest long run in km]{input=least step=1} km.
 
-Average pace: **:value[pace]{format=fixed:2 suffix=" min/km"}** over :value[len(long)] runs.
+Average pace: **:value[pace]{format=fixed:2 suffix=" min/km"}** (runs counted: :value[len(long)]).
 
 :::when[isNone(pace)]
 No run is that long, so there is no average. The dash means no data, not 0.

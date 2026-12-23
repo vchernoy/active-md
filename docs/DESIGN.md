@@ -544,7 +544,8 @@ that many of the first cells may be missing. `Program.optional` lists the names 
 be, or can hold, a missing number.
 
 **On the page.** Every place that shows a number shows a missing one as an em dash, `—` (`MISSING_TEXT`). The dash is the
-accessible text too. It ignores `format`, `prefix` and `suffix`, has no `good` or `bad` tone, and gives no
+text for assistive technology too; some screen readers skip a lone dash, so authors should also say in words what is missing.
+It ignores `format`, `prefix` and `suffix`, has no `good` or `bad` tone, and gives no
 diagnostic. The render and the runtime use the same code for it, so a value goes from a dash to a number and back as inputs
 change.
 

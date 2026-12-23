@@ -150,7 +150,7 @@ $$ … {{expr | fmt?}} … $$
 
 - `good`/`bad` are conditions (nonzero is true) that color the value and add a marker (▲ / ▼, read as "good" / "bad"). When both hold, `bad` wins. Both are always checked: an error in either is reported and gives no tone.
 
-- A missing number (#547, unreleased) shows as `—`, without format, units or tone, in `:value`, math, live labels and generated tables. No error is reported. It is also the text for screen readers.
+- A missing number (#547, unreleased) shows as `—`, without format, units or tone, in `:value`, math, live labels and generated tables. No error is reported. Some screen readers skip a lone dash, so say in words what is missing, with a `:::when[isNone(x)]` or in the text around it.
 
 ## Numeric controls
 

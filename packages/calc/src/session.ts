@@ -215,33 +215,43 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     }
   });
   // Computed arrays (#413) have no definition, so the definition pass above can't see them change.
-  // After each pass, an array is affected when a name it reads was set or changed; a record field
-  // counts as a change of its record and the other way round. An affected array a host has read
-  // is evaluated again and reported only if its result differs; one nobody has read is reported
-  // without being evaluated, since there is nothing to compare it with. The evaluations of one pass
-  // share one step budget (DESIGN §4.10): once it runs out, the remaining affected arrays are
-  // dropped from the cache and reported like unread ones, and the next get evaluates them afresh.
+  // After each pass, an array is affected when a name it reads was set or changed. `arrayDeps` names
+  // record fields one by one, a whole record as all of its fields, so `r.j` changing doesn't touch an
+  // array that reads only `r.k`. An affected array a host has read is evaluated again and reported only
+  // if its result differs; one nobody has read is reported without being evaluated, since there is
+  // nothing to compare it with. The evaluations of one pass share one step budget (DESIGN §4.10):
+  // once it runs out, the remaining affected arrays are dropped from the cache and reported like
+  // unread ones, and the next get evaluates them afresh.
   const arrayCache = new Map<string, NameResult>();
   const computedArrays = [...program.arrays?.keys() ?? []].filter(name => !arrays.has(name));
+  // The computed arrays that read each name, by position, listed once: like the definitions above,
+  // a change costs the arrays it reaches, not every array in the document.
+  const computedReaders = new Map<string, number[]>();
+  // Without known deps (a program built elsewhere), any change may affect the array.
+  const readAnything: number[] = [];
+  computedArrays.forEach((name, i) => {
+    const deps = program.arrayDeps?.get(name);
+    if (!deps) readAnything.push(i);
+    else for (const dep of deps) {
+      const list = computedReaders.get(dep);
+      if (list) list.push(i); else computedReaders.set(dep, [i]);
+    }
+  });
   const refreshArrays = (dirty: ReadonlySet<string>, changed: Set<string>): void => {
     if (!computedArrays.length) return;
-    const touched = new Set<string>();
-    const touch = (name: string) => {
-      touched.add(name);
-      for (let i = name.indexOf('.'); i > 0; i = name.indexOf('.', i + 1)) touched.add(name.slice(0, i));
+    const affected = new Set(readAnything);
+    const reach = (name: string): void => {
+      for (const i of computedReaders.get(name) ?? []) affected.add(i);
     };
-    for (const name of dirty) touch(name);
-    for (const name of changed) touch(name);
-    const reads = (dep: string): boolean => {
-      if (touched.has(dep)) return true;
-      for (let i = dep.indexOf('.'); i > 0; i = dep.indexOf('.', i + 1)) if (touched.has(dep.slice(0, i))) return true;
-      return false;
-    };
+    for (const names of [dirty, changed]) for (const name of names) {
+      reach(name);
+      // A dep that names a whole record covers each of its fields, at any depth.
+      for (let i = name.indexOf('.'); i > 0; i = name.indexOf('.', i + 1)) reach(name.slice(0, i));
+    }
+    // In document order, so what is reported, and what the shared budget covers, is deterministic.
     let budget: Budget | undefined;
-    for (const name of computedArrays) {
-      const deps = program.arrayDeps?.get(name);
-      // Without known deps (a program built elsewhere), any change may affect the array.
-      if (deps ? ![...deps].some(reads) : false) continue;
+    for (const i of [...affected].sort((a, b) => a - b)) {
+      const name = computedArrays[i]!;
       const before = arrayCache.get(name);
       if (!before) { changed.add(name); continue; }
       budget ??= new Budget(limits.maxSteps, limits.maxDepth * 5);

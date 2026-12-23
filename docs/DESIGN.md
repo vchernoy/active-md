@@ -4,7 +4,9 @@ Status: **design intent, partly implemented** (0.37.0 release documentation). §
 
 Later additions include checkbox groups on array inputs (0.26.0), generated charts from arrays (0.32.0) and independent numeric checkboxes (0.33.0). Version 0.34.0 adds [calculator groups](CONTROLS.md#labelled-calculator-groups-571), [native list boxes](CONTROLS.md#list-boxes-566), numeric control help and disablement, and [atomic actions](#atomic-input-actions-563). Version 0.35.0 adds [finite input domains](#finite-input-domains-566), [constant assertions](#constant-assertions-553) and the length analysis with index checks ([CALC-NESTED.md](CALC-NESTED.md) "Lengths"). Version 0.36.0 adds [string results](#string-results-593-0360), [string, record and structured inputs](#string-and-record-inputs-596-0360) ([structured input constraints](#structured-input-constraints-578-0360)), [string controls](#string-controls-598-0360), `require` and `message` guards on actions, `sortBy` on generated tables and [generated options](#generated-options-600-0360) (`options=`). Version 0.37.0 adds [local Calc modules](#local-calc-modules-611-0370) with calculator calls, `prepareModules` for host-supplied modules ([CALC-REGISTRY.md](CALC-REGISTRY.md)), and `prefix`/`suffix` on `::col` with `caption=hidden` on `:::table` ([column units](#column-units-and-a-hidden-caption-607)).
 
-Still **proposals**, marked "Status: proposal" where they appear: typed input declarations (`bool`, `int`), inputs without a default and missing values (§4.2, §4.3), function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), `:::table{for=…}` with a Markdown template row (§6; generated tables with `from`/`next`/`rows` and `::col` are implemented), the built-ins in §4.9 that are not in its table of implemented ones, host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10) and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
+Still **proposals**, marked "Status: proposal" where they appear: typed input declarations (`bool`, `int`), inputs without a default (§4.2), function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), `:::table{for=…}` with a Markdown template row (§6; generated tables with `from`/`next`/`rows` and `::col` are implemented), the built-ins in §4.9 that are not in its table of implemented ones, host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10) and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
+
+Implemented and not released yet: [missing numbers](#missing-numbers-547-unreleased) in Calc (`none`, `??` and `isNone`; pages don't display one yet).
 
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
@@ -50,7 +52,7 @@ Small, safe and usable as soon as possible in both course-platform and TypeBridg
 
 Calc remains numeric: comparisons `== != < <= > >=` and logic return 1/0, with zero false and every nonzero finite number true. Arithmetic binds first, then comparisons, `not`, `and`, `or`. Comparisons cannot be chained without explicit grouping. Equality is exact; write `abs(a-b) < 1e-9` for tolerance. `and`/`or` short-circuit. Reserved `if(c1, a, c2, b, …, otherwise)` takes an odd argument count of at least three, tests conditions in order and evaluates only the selected value. The keyword form `if c then a else b` (#222) means the same as `if(c, a, b)`. The condition and branches are any expression: a block, a record or another `if`. The else-branch extends to the end of the expression, so `1 + if c then 2 else 3 * 4` has the else-branch `3 * 4`; write `(if … else …).field` to read a field of the result. An `else if` chain is one multi-branch `if`. `then` and `else` are reserved words. `if` followed by parentheses with a comma at their top level is the call form; without one, the parentheses are the start of the condition. With #361, `then` and `else` can start the following lines. Every branch is still parsed and name-checked. `even(x)` and `odd(x)` test the nearest integer, with halves rounded toward positive infinity (JavaScript `Math.round`). For example, `odd(2.5)` is 1 because 2.5 rounds to 3, and `even(-2.5)` is 1 because −2.5 rounds to −2. `%` retains JavaScript semantics (`-3 % 2` is -1). New expression nodes use the existing depth and step budgets; skipped branches consume no evaluation steps.
 
-`:::when[expr]` conditionally shows sanitized content; only proven-false blocks are omitted. See §6 for nesting, control analysis and diagnostics. Missing inputs remain future work: when they exist, a missing condition will mean false, without an error.
+`:::when[expr]` conditionally shows sanitized content; only proven-false blocks are omitted. See §6 for nesting, control analysis and diagnostics. A condition that can be a [missing number](#missing-numbers-547-unreleased) is an error: write `isNone(x)` or `x ?? 0` (#547).
 
 ## 1. Purpose
 
@@ -103,7 +105,7 @@ It's built for authors writing prose, not for programmers writing code.
 | Concept | Defined in | Notes |
 |---|---|---|
 | **Model** | `calc` blocks, read in document order | The program: inputs, definitions, functions |
-| **Input** | `input x = 100 in 0..1000` | The reader can change its value. The default is required and fixes the type: a number, a string, a record or an array (§4.2). A range `in a..b`, a finite domain `in [...]` or a structural constraint is optional. Typed declarations (`input x: int`) and inputs that may be missing are proposals (§4.2, §4.3). |
+| **Input** | `input x = 100 in 0..1000` | The reader can change its value. The default is required and fixes the type: a number, a string, a record or an array (§4.2). A range `in a..b`, a finite domain `in [...]` or a structural constraint is optional. An input always has a value. Typed declarations (`input x: int`) and inputs without a default are proposals (§4.2). |
 | **Definition** | `y = 10 * x` | An immutable value, recomputed when what it depends on changes |
 | **Function** | `fn f(a, b) a * b + rate` or `fn f(a, b) { t = a * b; t + rate }` | Pure; the body is any Calc expression, a block or a record (#356). Can use names defined above it and call only functions defined above it. Since 0.20.0 ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)). |
 | **Record** | `student = { age: 25, income: 100000 }`, `student.age` | Immutable named fields; read through a field wherever a number is needed. Phase 1 (0.21.0, #298): literals, access, records in definitions, block locals and `if` branches. Phase 2 (0.22.0, #316): records as function arguments and results, with types inferred from function bodies. Phase 3 (0.22.0, #323): `base with { f: … }` replaces fields and `base with new { g: … }` adds them. Phase 4 (0.22.0, #327): structural `==` and `!=`; hashing waits for sets and dictionaries. Phase 5 (0.22.0, #333): `session.get` returns `{ kind: 'record', fields }` for a record-valued name ([CALC-RECORDS.md](CALC-RECORDS.md)). Destructuring (#357): `{ x, y: name } = p` defines one name per field, at the top level and in blocks. |
@@ -117,7 +119,7 @@ It's built for authors writing prose, not for programmers writing code.
 2. **Define before use.** Inside the model, an expression may use only names defined **above** it, in the same or an earlier calc block. Cycles are therefore impossible. The exception is a function referring to itself (v3, §4.7).
 3. **Bindings may refer to anything.** The text is rendered after the whole model is evaluated, so "**Total:** :value[total]" may come before `total` is defined.
 4. **An input may have several controls,** for example a number box and a slider. They all edit the same value and stay in sync, so they must use the same range (their steps may differ). Read-only views of an input are allowed anywhere.
-5. **An input without a control** keeps its default. (A missing state is a proposal, §4.3.)
+5. **An input without a control** keeps its default.
 6. **Conditional content does not scope definitions.** Calc blocks inside `when` are errors: the global program always exists. Hidden controls keep their last value; explicitly gate their contribution with `if(useExtra, extra, 0)`.
 7. **Control reachability is checked statically.** Through all transitive definitions and enclosing conditions, an input that can hide every one of its controls is an error. A control outside the gating block makes it valid. Cross-block cycles are warnings; the check does not prove conditions satisfiable.
 8. **Prefer values to zero-parameter functions.** `fn y() { … }` is allowed, but `y = …` means the same thing: values are already live.
@@ -135,7 +137,7 @@ A record derive whose operand has an earlier author error propagates that depend
 - **Names:**
   - letters (Latin and Cyrillic), digits and `_`, not starting with a digit;
   - case-sensitive;
-  - keywords are reserved: `input`, `in`, `if`, `then`, `else`, `and`, `or`, `not`, `fn`, `with`, `new`, `for` and `do` (the loop `for x in A do E`, 0.23.0), and, for future features, `cond`, `true`, `false`, `nil`, `none`, `missing`, `end`, `def` and `const` (`RESERVED` in `packages/calc/src/builtins.ts`; `fn` since 0.20.0, `then` and `else` since #222, the future words since #367). A reserved word can't name a value, an input, a function, a parameter, a local, a destructured name or a record field; a name that only contains one, such as `done` or `format`, is fine;
+  - keywords are reserved: `input`, `in`, `if`, `then`, `else`, `and`, `or`, `not`, `fn`, `with`, `new`, `for` and `do` (the loop `for x in A do E`, 0.23.0), `none` (a missing number, §4.3), and, for future features, `cond`, `true`, `false`, `nil`, `missing`, `end`, `def` and `const` (`RESERVED` in `packages/calc/src/builtins.ts`; `fn` since 0.20.0, `then` and `else` since #222, the future words since #367). A reserved word can't name a value, an input, a function, a parameter, a local, a destructured name or a record field; a name that only contains one, such as `done` or `format`, is fine;
   - some words are keywords only in one position and ordinary names elsewhere: `fold` and `scan` before `name =`, `assert` at the start of a top-level statement, and `module`, `import` and `export` in module syntax.
 - **Numbers in source:**
   - a `.` decimal point: `1500.5`;
@@ -439,7 +441,7 @@ every input needs a default. Choices from a list are finite domains (`input city
 ```calc
 input people: int = 2 in 1..10      // type, default, range
 input rate: number = 5.5 in 0..100  // percent
-input weight: number                // no default: missing until the reader enters it
+input weight: number                // no default: none until the reader enters it
 input city: text = "Казань" in ["Казань", "Москва", "Сочи"]   // a choice
 input agree: bool = false
 
@@ -462,15 +464,86 @@ cost(n) = n * 1500                  // a function
 
 The implemented types are numbers, strings (0.36.0, [CALC-STRINGS.md](CALC-STRINGS.md)), records (0.21.0–0.22.0, [CALC-RECORDS.md](CALC-RECORDS.md)) and arrays (0.23.0, §4.8). Records can hold numbers, strings, arrays and other records, and arrays can hold any one of these element types ([CALC-NESTED.md](CALC-NESTED.md)). Conditions are numbers (0 is false). `:value` and `{{…}}` show a number or a string; a record shows through its fields, and an array through a generated table or chart. A separate `bool` type is a proposal.
 
-Status: the **value** and **error** states are implemented. The **missing** state, with `default(x, d)` and `isMissing(x)`, is a proposal. Every name evaluates to exactly one state:
+Every name evaluates to exactly one state:
 
 | State | When | Spreads | Display |
 |---|---|---|---|
 | **value** | It computed normally | — | Formatted value |
-| **missing** | An input with no value, or anything depending on one | Yes, unless handled with `default(x, d)` or `isMissing(x)` | A placeholder: `—`, or the binding's `placeholder` text |
+| **missing** (unreleased, #547) | `none`, or a number computed from one | Yes, unless handled with `x ?? d` or `isNone(x)` | Not yet: a view of a number that can be missing is an error |
 | **error** | Division by zero, a bad argument, a type mismatch, a limit exceeded, a value out of range | Yes, as "depends on an error in `name`" | An inline message, with the source position in the author's view |
 
-Missing is not an error: a form that hasn't been filled in yet is a normal state.
+Missing is not an error: a mean of no data is a normal state. An input without a value, for a form that hasn't been filled in yet, is a proposal (§4.2).
+
+#### Missing numbers (#547, unreleased)
+
+```calc
+fn avg(xs) if len(xs) == 0 then none else mean(xs)
+input n = 0 in 0..5
+m = avg(range(1, n))              // none while n is 0
+diff = m - 10                     // none too
+shown = diff ?? 0                 // the author's own fallback
+known = not isNone(diff)          // 1 or 0
+```
+
+An empty sample and a mean of zero are different facts. `none` keeps them apart without an invented 0.
+
+**Values.** `none` is a number that is missing. Only a number can be missing: `none` as a branch beside a string, a record or
+an array is an error at that branch ("none stands for a missing number, so it can't take the place of a string").
+Records can hold a missing number in a field, arrays in an element, and a `for` body or a `fold`/`scan` state can be one.
+
+- `a ?? b` is `a`, or `b` when `a` is missing. `b` is evaluated only then. `a ?? b ?? c` reads from the left.
+- `??` next to another operator needs parentheses: `a ?? 0 + 10` and `x > y ?? 0` are errors at the second operator
+  (""??" next to "+" needs parentheses: write (a ?? b) + c or a ?? (b + c)"). Other languages read the first as
+  `a ?? (0 + 10)` and most authors as `(a ?? 0) + 10`. A minus sign on one operand is fine: `-a ?? -1`.
+- `isNone(x)` is 1 when `x` is missing, otherwise 0. Like `sum` and `len`, it is a function name only in a call, and
+  a document's own value or function named `isNone` keeps working.
+- Arithmetic, a minus sign and the numeric built-ins (`round`, `sqrt`, `min(a, b)`, `rand` …) give a missing number when an
+  operand or argument is missing. That includes `x * 0` and `round(x, 99)`.
+
+**Errors stay errors.** `mean([])`, a division by zero and an index outside its array never become `none`. Every operand
+is evaluated, so `none + 1 / 0` is the division's error, and `(1 / 0) ?? 3` and `isNone(1 / 0)` are errors too. A
+division by zero is an error even when what it divides is missing.
+
+**Decisions refuse a missing number.** Each of these is an error at the expression, found when the page renders,
+if the number there *can* be missing:
+
+- a condition of `if` or of a `for` filter, and the operands of `and`, `or` and `not`;
+- both sides of every comparison and of `in`, including records and arrays that can hold a missing number. A
+  comparison with `none` itself points to `isNone`;
+- an index, and the ends of `range`;
+- the elements of `sum`, `mean`, `min` or `max` of an array. The message suggests the filter
+  `for x in xs if not isNone(x) then x`. `len` counts missing elements;
+- an `assert`, an input's default, range and domain, and the default, binding or argument of a module's input;
+- a field that an action writes. At run time a missing value also refuses the whole action.
+
+The message says what can be missing, why, and what to write: `"total" can be missing because "x" can be missing,
+and ">" can't compare a missing number; use total ?? 0, or test isNone(total) first`.
+
+**What "can be missing" means.** A pass over the source, before simplification (`packages/calc/src/missing.ts`), follows
+every value: a number is present or can be missing, a record says it for each field and an array for its elements.
+It never decides a condition, even a constant one, so `x = if 1 then 5 else none` can be missing. This makes the
+answer the same whatever the simplifier folds.
+
+- *Tests narrow.* In `if isNone(x) then A else B`, `x` is present in `B`; with `not isNone(x)`, in `A`. The same goes
+  for the right side of `and` and `or`, later branches of the same `if`, and `for` filters. `x` can be a
+  name, a parameter, a loop element, or a field read from one (`r.a.b`). An element read by index, and the result of a test
+  kept in another name, don't narrow: name the value first, then test that name.
+- *Functions* are analysed once with every argument present, which reports the problems of the body itself, and again for
+  each other combination of arguments they are called with. A problem that an argument causes is reported at the
+  call: `in big(…): "v" can be missing, and ">" can't compare a missing number; …`.
+- *Loops* are followed until the state can't become missing in one more place.
+- *Limits:* 500,000 steps for the document and 100,000 for one expression on the page. Past the limit there is one error,
+  and every number the pass has not reached counts as one that can be missing. A document that never
+  mentions `none` skips the pass.
+
+**Hosts.** `session.get` and `evaluate` give `{ kind: 'none' }`. In an array or record result a missing number is `null`
+(`ResultArray`, `ResultRecord`). `InputValue`, snapshots and defaults never hold `null`, and `session.set` refuses it.
+`compile`, `compileDisplay` and `compileRows` report an expression that can be missing as an error, unless the host
+passes `{ missing: true }` and then handles `{ kind: 'none' }`. `Program.optional` lists the names that can
+be, or can hold, a missing number. No view in ActiveMD passes the option yet, so `:value[x]` shows
+the error until `x ?? 0` or `isNone(x)` handles it.
+
+**Left out for now:** missing strings and records, optional record fields, and an input without a value.
 
 ### 4.4 Operators, from lowest to highest precedence
 
@@ -486,6 +559,7 @@ Missing is not an error: a form that hasn't been filled in yet is a normal state
 | 8 | unary `-` and `+` |
 | 9 | `^` (right-associative) |
 | 10 | call `f(x)`, index `a[i]`, field access `r.f` (a `.` directly after a name, `)`, `]` or `}`) |
+| no level | `a ?? b` (§4.3, unreleased): next to an operator of levels 1 to 9 it needs parentheses, except for a sign on an operand |
 
 - `×` and `÷` are accepted as `*` and `/`.
 - `b with { a: 2 } == c` compares the derived record: `with` binds tighter than comparisons and looser than `+`.
@@ -782,10 +856,11 @@ table says otherwise.
 | `even`, `odd` | 1 | test the nearest integer (§0.2) |
 | `if(c1, a, c2, b, …, otherwise)` | odd, at least 3 | lazy; also `if c then a else b` (§0.2) |
 | `rand(seed[, draw])`, `randInt(seed, min, max[, draw])` | 1–2, 3–4 | seeded and deterministic (§4.11) |
+| `isNone(x)` | 1 | 1 when `x` is a missing number, otherwise 0 (§4.3, unreleased) |
 | `sum(xs)`, `len(xs)`, `mean(xs)` | 1 array | 0.23.0; `len` takes only an array, not a string |
 | `range(a, b)` | 2 | whole numbers from `a` to `b`, inclusive (0.23.0) |
 
-`pi` and `e` are constants (below). `sum`, `len`, `mean` and `range` are function names only in a call, so a document
+`pi` and `e` are constants (below). `sum`, `len`, `mean`, `range` and `isNone` are function names only in a call, so a document
 may still define `sum = …`. Loops are syntax, not functions: `for`, `for … if`, `fold … for` and `scan … for`
 ([CALC-LOOPS.md](CALC-LOOPS.md)). Several built-ins from the proposals below shipped under other names: `avg` is
 `mean`, `random`/`randomInt` are `rand`/`randInt`, and `at(list, i)` is `xs[i]`.
@@ -799,7 +874,6 @@ Status: proposal. The original v1–v3 lists, without the entries that the table
 - **v1:**
   - `pow` (write `^`);
   - `cond`;
-  - `default(x, d)`, `isMissing(x)` (with the missing state, §4.3);
   - `clamp(x, lo, hi)`.
 - **v2:**
   - `range(a, b, step)` with a step, `product`;
@@ -879,6 +953,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
 | Nesting of records in an inferred type | 64 levels | `infer.ts` (`MAX_TYPE_DEPTH`) |
+| Steps to find where a number can be missing, for the document / one page expression | 500,000 / 100,000 | `missing.ts` |
 | Inputs / exported values of one module | 64 / 64 | `parser.ts` (the `MAX_FIELDS` record limit) |
 
 **Proposed** with features that don't exist yet: a recursion depth (§4.7). Generated rows (#365) have their own limits, listed above.
@@ -892,7 +967,8 @@ order and prepares compiled document expressions (conditions, value bindings and
 placeholders) using the same pass. Immutable successful constants propagate transitively;
 input defaults never become constants. Closed successful arithmetic, comparisons, logic
 and deterministic built-ins fold using the existing evaluator. Constant subexpressions
-also fold inside live expressions; no reassociation or identities such as `x * 0` are used.
+also fold inside live expressions; no reassociation or identities such as `x * 0` are used,
+so no fold can lose or invent a missing number (§4.3). `a ?? b` folds to `a` only when `a` is a proven number.
 
 A declared input range is enforced by both session setters and whole-program overrides.
 Preparation can prove direct comparisons of that range (or an immutable alias) with a
@@ -948,16 +1024,17 @@ parse(blocks: readonly { id: string; text: string; line?: number }[], limits?: L
 //          records?: Map<name, Shape> (record-valued names, #298), untyped?: Set<name> (values whose
 //          type depends on an error, so their readers report that error, not a type error; #331),
 //          textInputs?, arrayInputs?, recordInputs? (string, array and record inputs; #596, #86, #580),
-//          assertions?: Span[] (#553)
+//          assertions?: Span[] (#553), optional?: Set<name> (names that can be or hold a missing number, #547)
 // Expr includes { kind: 'block', defs: LocalDefinition[], result } (0.19.0);
 // LocalDefinition = { name, nameSpan, expr, span } is exported. 'function' and functions since 0.20.0.
-evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string, DisplayResult>   // pure
+evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string, ScalarResult>   // pure
 // Result: { kind: 'value', value: number } | { kind: 'error', message, span? }
 // DisplayResult: Result | { kind: 'string', value: string } (0.36.0)
-evaluateDisplay(expr, lookup, budget?): DisplayResult   // like evaluateExpr below, but may give a string
+// ScalarResult: DisplayResult | { kind: 'none' }, a missing number (#547, unreleased)
+evaluateDisplay(expr, lookup, budget?): ScalarResult   // like evaluateExpr below, but may give a string
 
 createSession(program: Program, limits?: Limits): Session
-session.get(name): NameResult | undefined   // Result, StringResult, RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)
+session.get(name): NameResult | undefined   // Result, StringResult, NoneResult (#547), RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)
 session.inputValues(): ReadonlyMap<string, number>      // numeric inputs only; never array inputs (#86)
 session.allInputValues(): ReadonlyMap<string, InputValue>   // InputValue = string | number | InputArray | InputRecord (#86, #580, #596)
 session.set(name, value: InputValue): string | undefined   // an error message (nothing changes) or undefined
@@ -967,8 +1044,9 @@ session.apply(expression, edit?, validate?, guard?): string | undefined   // run
 session.lengthOf(name): LengthRange | undefined         // the length analysis's bounds for an array name
 session.subscribe(listener: (changed: ReadonlySet<string>) => void): () => void   // returns unsubscribe
 session.compile(text, id?, constants?): CompiledExpression   // { deps, sourceDeps, constant?, diagnostics, evaluate(): Result }
+session.compile(text, id, constants, { missing: true }): CompiledMissingExpression   // evaluate() may give { kind: 'none' } (#547); also for compileDisplay
 session.compileDisplay(text, id?, constants?): CompiledDisplayExpression   // like compile, but may give a string (0.36.0)
-session.compileRows(spec): CompiledRows                 // generated rows for tables and charts (#365, #517)
+session.compileRows(spec): CompiledRows                 // generated rows for tables and charts (#365, #517); missing: true in the spec allows missing cells (#547)
 structuredInputsRead(program, names): string[]          // array and record inputs read through definitions
 arrayInputsRead(program, names): string[]               // array inputs that names read, through definitions (#86)
 canonicalArrayInputs(program, values, accept?): Map<string, readonly number[]>   // a snapshot's array values, checked as a whole (#86)
@@ -987,8 +1065,8 @@ doc comments are the authoritative list of signatures.
 
 ```ts
 
-parseExpression(program, text, id?, limits?, constants?)  // { expr?, deps, sourceDeps, diagnostics }
-evaluateExpr(expr, lookup, budget?): Result   // lookup: (name) => NameResult | undefined; session.get fits
+parseExpression(program, text, id?, limits?, constants?, display?, missing?)  // { expr?, deps, sourceDeps, diagnostics, missing? }
+evaluateExpr(expr, lookup, budget?): Result | NoneResult   // lookup: (name) => NameResult | undefined; session.get fits
 checkInputValue(program, name, value): string | undefined
 parseFormat(spec?: string): Format | string             // 'auto' | 'int' | 'fixed:N' | 'percent:N' | 'pct:N' | 'plain[:N]' | 'compact[:N]'; a string is an error
 formatNumber(value: number, format?: Format, locale?: string): string
@@ -1773,7 +1851,7 @@ The reciprocal is :value[1/x].
 - Controls are views of global inputs. Hiding a control never resets its value. A hidden extra amount still affects an ungated global formula; use `total = base + if(useExtra, extra, 0)` to opt out.
 - A self-hiding input (directly, through definitions, or through enclosing conditions) produces a positioned error if all its valid controls lie inside the gating block. Add an outside control. Cross-block control cycles produce warnings, not errors; no satisfiability solver is involved.
 - Static control analysis caches definition/expression closures and uses the host `maxSteps` budget. Exhaustion is a positioned error. With no controls or gated controls, dependency expansion is skipped.
-- There is no `:::else`: use an independent `:::when[not (condition)]`. Independent blocks can overlap. `choose`/`otherwise` and quiz feedback slots are deferred. Future missing conditions will count as false without an error; missing inputs are not implemented yet.
+- There is no `:::else`: use an independent `:::when[not (condition)]`. Independent blocks can overlap. `choose`/`otherwise` and quiz feedback slots are deferred. A condition that can be a missing number is an error (§4.3).
 
 ### Inside math
 

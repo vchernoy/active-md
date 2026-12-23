@@ -26,13 +26,52 @@ Language: `input name = number [in min..max | in [v1, v2, …]]`, `assert expres
 
 Blocks (0.19.0): `{ defs; result }` is an expression with immutable local definitions, separated by newlines or `;`, and exactly one result: `tax = { taxable = max(0, income - 14600); taxable * 0.1 }`. Locals are visible from their definition to the end of the block and never outside it; only the locals the result needs are evaluated. See [docs/CALC-BLOCKS.md](../../docs/CALC-BLOCKS.md).
 
-Statements (0.23.0): a statement continues across a newline as long as the next token can continue it (a line ending with an operator, a next line starting with one, `then`, `else`, `with`). A mistaken continuation is an error that suggests `;`. Reserved words: `input in if then else and or not fn with new cond true false nil none missing end def for do const`.
+Statements (0.23.0): a statement continues across a newline as long as the next token can continue it (a line ending with an operator, a next line starting with one, `then`, `else`, `with`). A mistaken continuation is an error that suggests `;`. Reserved words: `input in if then else and or not fn with new cond true false nil none missing end def for do const`; `none` is a value (below).
 
 Functions (0.20.0): `fn name(params) { … }` at the top level of a calc block defines a function whose body is a block (since 0.23.0, any expression: `fn double(x) x * 2`): `fn grow(amount, years) { amount * (1 + rate / 100) ^ years }`, then `total = grow(1000, 10)`. A body sees its parameters and the document names defined above the `fn`, never the caller's locals; a function can call only functions defined above it, so there is no recursion. Arguments are evaluated only when the body uses them. `fn` is a reserved word. `Program.functions` holds the valid functions, and `names` lists them with kind `'function'`. See [docs/CALC-FUNCTIONS.md](../../docs/CALC-FUNCTIONS.md).
 
 Records (0.22.0): `student = { age: 25, income: 100000 }` defines a record and `student.age` reads a field; records nest, and can be block locals, `if` results, function arguments and function results, with types inferred from each function's body: `fn year(a) { a with { balance: a.balance * 1.05 } }`. `base with { f: … }` replaces fields, `base with new { g: … }` adds them, and `==`/`!=` compare records field by field. Each numeric field is its own name (`s.get('student.age')`), and `s.get('student')` returns `{ kind: 'record', fields: ['age', 'income'] }`, a `RecordResult`. `with` and `new` are reserved words. Destructuring (0.23.0): `{ age, income: inc } = student` defines one name per field, at the top level, in blocks and in function bodies. See [docs/CALC-RECORDS.md](../../docs/CALC-RECORDS.md).
 
 Arrays (0.23.0): `prices = [12, 30, 7.5]` and `months = range(1, 12)` are arrays of numbers; `[]` (0.24.0) is the empty array, for example as an `if` branch. `for m in months do E` maps and `for p in prices if p > 10 then p * 2` also filters: a body that ends in an `if` without `else` leaves the element out, and `do` can be left out before a body starting with `{`, `if` or `for` (both 0.25.0; the 0.23.0 `if … do` filter still works, with a warning); `sum`, `len`, `mean`, and `min`/`max` with one array argument turn an array into a number. `xs[i]` reads an element, from 0, and functions take, build and return arrays (both 0.26.0). An array has at most 10,000 elements, and each element costs evaluation steps. Arrays can be document names, block locals, `if` results and function parameters and results. Since 0.31.0, records can hold arrays, and arrays can contain other arrays with different lengths, such as `[[1, 2], [3]]`. See [nested data](../../docs/CALC-NESTED.md). Arrays of records (0.28.0, #507): `rows = [{ age: 18, bal: 100 }, { age: 19, bal: 110 }]` or `for s in starts do { start: s, drip: … }` hold records of one shape; `rows[i].bal` reads a field, `for r in rows do r.bal` a column, `len(rows)` the length, and `==`, `!=` and `in` compare arrays by length, then element by element. `session.get` returns `{ kind: 'array', element: 'record', items }` for one, with every record a frozen plain object (at most 100,000 nodes, `MAX_HOST_ITEMS`). Where a number is needed, an array is a positioned error. `names` lists an array name with kind `'array'`, `Program.arrays` holds its expression, and `session.get` returns `ArrayResult`, `{ kind: 'array', items }` (0.26.0; it used to return `undefined`), so `NameResult` is `Result | RecordResult | ArrayResult`. See [docs/CALC-ARRAYS.md](../../docs/CALC-ARRAYS.md).
+
+## Missing numbers (unreleased)
+
+```calc
+fn avg(xs) if len(xs) == 0 then none else mean(xs)
+input n = 0 in 0..5
+m = avg(range(1, n))
+doubled = m * 2
+shown = doubled ?? 0
+known = not isNone(m)
+```
+
+`none` (#547) is a number that is missing. Arithmetic and numeric built-ins pass it along, `a ?? b` gives a fallback and
+`isNone(x)` is 1 or 0. `??` next to another operator needs parentheses. Errors such as `mean([])` or a division
+by zero stay errors.
+
+`parse` reports each decision that could read a missing number: a condition, a comparison, `in`, an index, a `range` end, a
+reduction such as `sum(xs)`, an input's default, range or domain, and an assertion. A test narrows: in
+`if isNone(x) then 0 else x > 3`, `x` is present after `else`. `program.optional` lists the names that can be, or can hold, a
+missing number.
+
+For hosts:
+
+- `session.get(name)` and `evaluate(program)` can give `{ kind: 'none' }` (`NoneResult`). Handle it before reading `value`.
+- An array or record result holds `null` for a missing number (`ResultArray`, `ResultRecord`). `InputValue`,
+  `allInputValues()` and defaults never do, and `session.set` rejects it.
+- `compile`, `compileDisplay` and `compileRows` report an expression that can be missing as an error, so a view that expects a
+  number never gets `none`. To show one, opt in and handle it:
+
+```ts
+const c = s.compile('m', 'value', undefined, { missing: true });
+c.missing;               // true when it can be missing, whatever its value is now
+const r = c.evaluate();  // { kind: 'none' }, a value or an error
+s.compileRows({ rows: 'rows', cells: ['row.v'], displayColumns: 1, missing: true });
+```
+
+- An action (`checkApply`, `apply`) never writes a missing number to an input. There is no option for it.
+
+See [missing numbers](../../docs/DESIGN.md#missing-numbers-547-unreleased) in the design.
 
 ## Local modules (0.37.0)
 

@@ -221,7 +221,15 @@ describe('one expression after another', () => {
     for (let i = 0; i < 3000; i++) if (s.checkApply(sum) !== first) throw new Error(`changed at call ${i}`);
 
     const level = (i: number) => `fn f${i}(a, b, c, d, e, f) if 1 then a else f${i - 1}(b, c, d, e, f, a) + f${i - 1}(1, b, c, d, e, f) + f${i - 1}(a, 1, c, d, e, f) + f${i - 1}(f, e, d, c, b, a)`;
-    const wide = ['x = none', 'input p = 1', 'fn f0(a, b, c, d, e, f) (a ?? 0) + b + c + d + e + f', ...Array.from({ length: 30 }, (_, i) => level(i + 1)), 'y = f30(x, x, x, x, x, x)'].join('\n');
+    // The document has a larger budget than one host expression, and memoization can
+    // finish a single family below that budget. Independent families cannot share call
+    // cache entries, so together they still exhaust the document-wide allowance.
+    const levels = ['fn f0(a, b, c, d, e, f) (a ?? 0) + b + c + d + e + f', ...Array.from({ length: 30 }, (_, i) => level(i + 1))];
+    const families = Array.from({ length: 8 }, (_, i) => [
+      ...levels.map(line => line.replace(/\bf(?=\d)/g, `f${i}_`)),
+      `${i === 7 ? 'y' : `y${i}`} = f${i}_30(x, x, x, x, x, x)`,
+    ]).flat();
+    const wide = ['x = none', 'input p = 1', ...families].join('\n');
     const program = parse([{ id: 'b', text: wide }]);
     expect(program.diagnostics.map(d => d.message)).toEqual([expect.stringContaining("calc can't tell where a number can be missing")]);
     const lost = createSession(program);

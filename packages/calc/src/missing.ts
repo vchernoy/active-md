@@ -65,7 +65,7 @@ class Cache<K, V> {
 export const mentionsNone = (text: string): boolean => /\bnone\b/.test(text);
 
 /** A name as its author wrote it: private module names (#611) lose their prefix. Undefined for a name the author never wrote. */
-function authored(name: string): string | undefined {
+export function authored(name: string): string | undefined {
   if (name.startsWith(UNREAD) || name === '@overrides') return undefined;
   return name.replace(/^.*::/, '').replace(/^@(\d+:)?/, '').replace(/^\$/, '');
 }

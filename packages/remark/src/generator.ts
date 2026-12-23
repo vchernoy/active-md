@@ -379,7 +379,7 @@ export function generatedBars(t: BarsTemplate, result: RowsResult<ScalarResult>,
       ],
     };
   });
-  const tracks = rows.map((row, b) => (layout && shown(row.barShow) ? layout.bars[b]!.map(part => ({ ...part, color: colors[part.segment]! })) : undefined));
+  const tracks = rows.map((_, b) => (layout && rowShown[b] ? layout.bars[b]!.map(part => ({ ...part, color: colors[part.segment]! })) : undefined));
   const empty = !rowShown.some(Boolean);
   return {
     items, ...(state.kind === 'ok' ? { values: state.values.map(r => r.join(',')).join(';') } : {}), tracks, ...(layout?.zero !== undefined ? { zero: layout.zero } : {}),

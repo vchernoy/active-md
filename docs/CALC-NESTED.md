@@ -205,7 +205,8 @@ folded `len` against an unfolded count on random programs and inputs.
 - an index outside every possible length is an **error**: `xs[1] is always outside xs: the index is
   1, and xs has 1 element (indexes 0 to 0)`; an index that is never whole: `xs[0.5] never reads an
   element: an index must be a whole number`; inside a function, at the call that causes it: `in
-  at(…): a[i] is always outside a: the index is 5, and a has 2 elements (indexes 0 to 1)`;
+  at(…): a[i] is always outside a: the index is 5, and a has 2 elements (indexes 0 to 1)`. Under a condition, or in a loop that may have no elements, it may
+  never run, so there it is a warning (#663, unreleased);
 - an index that is outside for some inputs is a **warning** (a render warning in documents): `xs[1]
   can be outside xs: the index is 1, and xs has 1 to 2 elements`. It is given only when both ends
   of the index and of the length are reached for some inputs, the index and the length don't depend
@@ -403,7 +404,7 @@ The messages that say "in this version" are replaced by these rules. New positio
 - indexing or reading a field of the wrong kind: `rows.bal` ("rows is an array of records; read
   one element, rows[i].bal, or a column, for r in rows do r.bal") and `r[0]` on a record;
 - `==` or `in` across different types: at the operator, as for records;
-- lengths (see "Lengths"): an index outside every possible length is an error; outside some of
+- lengths (see "Lengths"): an index outside every possible length is an error (a warning where it may never run); outside some of
   them, a warning that names when it fails;
 - warnings: a comparison whose result is known from lengths alone (`==`, `!=`, `in`, `not in`).
 

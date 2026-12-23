@@ -1,6 +1,7 @@
 import type { InputConstraint } from './input-constraints.js';
 import { constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { isStackOverflow } from './evaluate.js';
+import { authored as authoredName } from './missing.js';
 import { MAX_ARRAY_INPUT_LENGTH, type Diagnostic, type Expr, type Shape, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 /**
@@ -62,6 +63,8 @@ type Cx = {
 const EMPTY: Deps = new Set();
 /** In `guards`: the expression runs only sometimes (under a condition, or once for each element), whatever decides it. */
 const SOMETIMES = '?';
+/** In `guards`: the expression may never run at all, for any input. A problem in it is a warning, never an error (#663). */
+const MAYBE_NEVER = '?!';
 /**
  * In `deps`: from an element read by an index. Its interval covers every element, and which one it is isn't
  * followed, so `[0, 12][k]` may never be 0 here. Two such values are not related by it (`disjoint`).
@@ -105,7 +108,15 @@ type Scope = { settled: boolean; home(): Home | undefined };
 /** Arithmetic past this could overflow to a non-finite number, an evaluation error. */
 const SAFE_MAGNITUDE = 1e300;
 
-const union = (a: Deps, b: Deps): Deps => (!a.size ? b : !b.size ? a : new Set([...a, ...b]));
+/** Dependencies copied since the last visit was counted: a step that merges large sets costs more than one (#662). */
+let copied = 0;
+const COPIES_PER_VISIT = 64;
+const union = (a: Deps, b: Deps): Deps => {
+  if (!a.size || a === b) return b;
+  if (!b.size) return a;
+  copied += a.size + b.size;
+  return new Set([...a, ...b]);
+};
 const disjoint = (a: Deps, b: Deps): boolean => { for (const x of a) if (x !== PICKED && b.has(x)) return false; return true; };
 const num = (lo: number, hi: number, o: Partial<Num> = {}): Num => ({ k: 'num', lo, hi, int: false, exact: false, deps: EMPTY, safe: false, ...o });
 const point = (v: number): Num => num(v, v, { int: Number.isInteger(v), exact: true, safe: Number.isFinite(v) });
@@ -127,6 +138,8 @@ function constrainedInput(c: InputConstraint, deps: Deps): AV {
     len: { min, max, deps, exact: min === max, loose } };
 }
 
+/** The guards of a body that runs once for each element. */
+const eachOf = (len: Len | undefined): Deps => new Set(len && len.min > 0 ? [SOMETIMES] : [SOMETIMES, MAYBE_NEVER]);
 /** `v` as read by an index (`PICKED`). One whole number is what it is, whichever element it comes from. */
 const picked = (v: AV): AV => {
   if (v.k === 'num' && v.lo !== v.hi) return { ...v, deps: union(v.deps, new Set([PICKED])) };
@@ -202,17 +215,22 @@ function namesIn(e: Expr, out: Set<string> = new Set(), depth = 0): Set<string> 
   return out;
 }
 
+/** A name as its author wrote it, without the prefix a module adds inside (#664). */
+const authored = (name: string): string => authoredName(name) ?? '…';
+const PRECEDENCE: Record<string, number> = { '+': 1, '-': 1, '*': 2, '/': 2 };
 /** A short text for an expression in a message: names, numbers and simple arithmetic; otherwise "…". */
 function show(e: Expr, depth = 0): string {
   if (depth > 3) return '…';
+  /** An operand, in parentheses when it is an operation that binds less than `least`. */
+  const part = (x: Expr, least: number): string => (x.kind === 'bin' && (PRECEDENCE[x.op] ?? least) < least ? `(${show(x, depth + 1)})` : show(x, depth + 1));
   switch (e.kind) {
     case 'num': return `${e.value}`;
-    case 'ref': case 'arrayRef': return e.name.startsWith('#') ? '…' : e.name;
-    case 'neg': return `-${show(e.arg, depth + 1)}`;
+    case 'ref': case 'arrayRef': return e.name.startsWith('#') ? '…' : authored(e.name);
+    case 'neg': return `-${part(e.arg, 2)}`;
     case 'field': return `${show(e.of, depth + 1)}.${e.name}`;
     case 'index': return `${show(e.of, depth + 1)}[${show(e.index, depth + 1)}]`;
-    case 'bin': return ['+', '-', '*', '/'].includes(e.op) ? `${show(e.left, depth + 1)} ${e.op} ${show(e.right, depth + 1)}` : '…';
-    case 'call': return `${e.fn}(${e.args.length === 1 ? show(e.args[0]!, depth + 1) : '…'})`;
+    case 'bin': return PRECEDENCE[e.op] ? `${part(e.left, PRECEDENCE[e.op]!)} ${e.op} ${part(e.right, PRECEDENCE[e.op]! + 1)}` : '…';
+    case 'call': return `${authored(e.fn)}(${e.args.length === 1 ? show(e.args[0]!, depth + 1) : '…'})`;
     default: return '…';
   }
 }
@@ -297,6 +315,7 @@ export class LengthAnalysis {
   private settle<T>(run: () => T): T {
     if (this.entry.active) return run();
     this.entry.active = true;
+    copied = 0;
     try { return this.retry(this.entry, run); } finally { this.entry.active = false; }
   }
 
@@ -410,6 +429,7 @@ export class LengthAnalysis {
   }
 
   av(e: Expr, cx: Cx): AV | undefined {
+    if (copied >= COPIES_PER_VISIT) { this.visits += Math.floor(copied / COPIES_PER_VISIT); copied %= COPIES_PER_VISIT; }
     if (cx.depth > MAX_DEPTH || ++this.visits > this.budget || this.live >= MAX_LIVE) return undefined;
     this.live++;
     try { return this.analyse(e, cx); } finally { this.live--; }
@@ -506,7 +526,7 @@ export class LengthAnalysis {
           const state = init?.k === 'rec' ? { k: 'rec' as const, safe: true, fields: new Map([...init.fields.keys()].map(n => [n, known(undefined)] as [string, Lazy])) } : undefined;
           const env = new Map(cx.env).set(e.state, known(state)).set(e.name, known(made(over?.k === 'arr' ? over.elem : undefined)));
           env.delete('@' + e.state); env.delete('@' + e.name);
-          this.av(e.body, { ...deeper, env, guards: union(cx.guards, new Set([SOMETIMES])) });
+          this.av(e.body, { ...deeper, env, guards: union(cx.guards, eachOf(over?.k === 'arr' ? over.len : undefined)) });
         }
         if (e.mode === 'fold' || over?.k !== 'arr') return undefined;
         return { k: 'arr', ...(over.len ? { len: over.len } : {}), safe: false };
@@ -563,6 +583,8 @@ export class LengthAnalysis {
       const b = this.av(e.right, inner);
       const deps = union(a?.k === 'num' ? a.deps : EMPTY, b?.k === 'num' ? b.deps : EMPTY);
       const safe = a?.k === 'num' && a.safe && b?.k === 'num' && b.safe;
+      // Decided by the right side, whatever the left is: `a and 0` is 0, `a or 1` is 1.
+      if (b?.k === 'num' && (e.op === 'and' ? b.lo === 0 && b.hi === 0 : b.lo > 0 || b.hi < 0)) return { ...point(e.op === 'or' ? 1 : 0), safe, deps };
       if (isPoint(b) && isPoint(a)) return { ...point(Number(b.lo !== 0)), safe, deps };
       return num(0, 1, { int: true, deps, safe });
     }
@@ -707,7 +729,7 @@ export class LengthAnalysis {
       return { k: 'arr', len: { min: 0, max: 0, exact: src.len.exact, deps: src.len.deps }, safe: src.safe && !filtered };
     const env = new Map(cx.env).set(e.name, known(made(src?.elem)));
     env.delete('@' + e.name);
-    let inner: Cx | null = { ...cx, env, guards: union(cx.guards, new Set([SOMETIMES])) };
+    let inner: Cx | null = { ...cx, env, guards: union(cx.guards, eachOf(src?.len)) };
     let filter: AV | undefined;
     if (e.filter) {
       filter = this.av(e.filter, inner);
@@ -724,8 +746,8 @@ export class LengthAnalysis {
 
   /** What a condition reads, for guards: the inputs it depends on and the names in it. */
   private tokens(c: Expr, v: AV | undefined): Deps {
-    const out = namesIn(c).add(SOMETIMES);
-    if (v?.k === 'num') for (const d of v.deps) out.add(d);
+    const out = namesIn(c).add(SOMETIMES).add(MAYBE_NEVER);
+    if (v?.k === 'num') { copied += v.deps.size; for (const d of v.deps) out.add(d); }
     return out;
   }
 
@@ -799,6 +821,7 @@ export class LengthAnalysis {
         message = `${at} can be outside ${name}: the index is ${rangeText(i.lo, i.hi)}, and ${name} has ${lenText(len)}`;
       }
     }
+    if (severity === 'error' && cx.guards.has(MAYBE_NEVER)) severity = 'warning';
     if (message) this.report('index', severity, message, e.index.span, cx);
     return inside;
   }
@@ -810,12 +833,10 @@ export class LengthAnalysis {
    */
   private checkEmpty(e: Extract<Expr, { kind: 'call' }>, len: Len, cx: Cx): void {
     if (this.check !== 'all' || len.loose || len.deps.has(PICKED) || len.min > 0 || cx.guards.has(SOMETIMES)) return;
-    // Only a plain name is shown: inside a module the expression can hold internal names (`rev(@0:base)`), and `@0:base` alone is `base`.
-    const own = arrayName(e.args[0]!).replace(/^@\d+:/, ''), plain = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(own);
-    const name = plain ? own : 'the array', needs = `${e.fn} needs at least one element`;
+    const name = arrayName(e.args[0]!), needs = `${e.fn} needs at least one element`;
     if (len.max === 0) return this.report('empty', 'warning', `${name} is always empty; ${needs}`, e.span, cx);
     if (!len.exact) return;
-    const fix = !plain ? 'name it and test its len first' : `guard it: if len(${name}) == 0 then none else ${e.fn}(${name})`;
+    const fix = !/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) ? 'name it and test its len first' : `guard it: if len(${name}) == 0 then none else ${e.fn}(${name})`;
     this.report('empty', 'warning', `${name} can be empty; ${needs} (${fix})`, e.span, cx);
   }
 
@@ -824,7 +845,7 @@ export class LengthAnalysis {
     const place = `${check}:${at.block}:${at.start}:${at.end}`;
     if (cx.site) {
       if (this.plain.has(place)) return;
-      message = `in ${cx.site.fn}(…): ${message}`;
+      message = `in ${authored(cx.site.fn)}(…): ${message}`;
     } else this.plain.add(place);
     const span = cx.site?.span ?? at;
     const key = `${span.block}:${span.start}:${span.end}:${message}`;

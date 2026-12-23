@@ -12,17 +12,8 @@ export interface ApplyGuard {
   readonly message: string;
 }
 
-/** Steps for folding one apply field (#566); a field that reads any name is never a constant here. */
+/** Steps for folding one action's constant fields (#566, #563), shared by all of them; a field that reads a live name is never a constant here. */
 const APPLY_FOLD_STEPS = 10_000;
-
-/** A value of a constant apply field that its finite domain doesn't list, if there is one. */
-function constantOutside(expr: Expr, domain: readonly number[]): number | undefined {
-  const none = () => undefined;
-  const array = evaluateArray(expr, none, new Budget(APPLY_FOLD_STEPS));
-  if (array.kind === 'array') return array.element === undefined ? array.items.find(v => !domain.includes(v)) : undefined;
-  const value = evaluateExpr(expr, none, new Budget(APPLY_FOLD_STEPS));
-  return value.kind === 'value' && !domain.includes(value.value) ? value.value : undefined;
-}
 
 export type Session = {
   readonly program: Program;
@@ -348,6 +339,14 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     const broken = program.names.get(name)?.kind === 'array' ? program.broken.get(name) : undefined;
     return broken ? { kind: 'error', message: broken.message, ...(broken.span ? { span: broken.span } : {}) } : undefined;
   };
+  // Definitions that read no input, directly or through others: their results never change. Listed once, for the first action.
+  let fixed: ReadonlySet<string> | undefined;
+  const fixedNames = (): ReadonlySet<string> => {
+    if (fixed) return fixed;
+    const names = new Set<string>();
+    for (const d of defs) if (d.kind !== 'input' && [...d.deps].every(dep => names.has(dep))) names.add(d.name);
+    return fixed = names;
+  };
   const check = (text: string, source?: string, protectedNames?: ReadonlySet<string>, guard?: ApplyGuard) => {
     if (text.length > limits.maxSourceLength) return 'apply expression is too long';
     // Like a generated row, event lives only in this expression's frame. A called function
@@ -389,22 +388,24 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
         if (type !== 'string') return `"${name}" takes a string`;
       } else if (type !== 'number') return `"${name}" takes a number`;
     }
-    // A field that is a constant outside its input's finite domain (#566) can never apply.
-    if (parsed.expr.kind === 'record') {
-      for (const field of parsed.expr.fields) {
-        if (textInputs.has(field.name) || recordInputs.get(field.name)?.choices || arrayInputs.get(field.name)?.choices) {
-          // Evaluate this field alone, without a reader state. Dynamic values are checked on commit.
-          const patch = evaluateChanges({ ...parsed.expr, fields: [field] }, () => undefined, new Budget(APPLY_FOLD_STEPS));
-          if (typeof patch !== 'string') {
-            const issue = checkInputValue(program, field.name, patch.get(field.name)!);
-            if (issue) return issue;
-          }
-        }
-        const domain = program.inputs.find(d => d.name === field.name)?.domain ?? arrayInputs.get(field.name)?.domain;
-        if (!domain) continue;
-        const outside = constantOutside(field.expr, domain);
-        if (outside !== undefined) return `"${field.name}" takes one of ${formatDomain(domain)}, not ${outside}`;
-      }
+    // A field that is a constant its input refuses can never apply: outside a finite domain (#566), a range,
+    // a length or a string domain (#563). Each field is evaluated alone and reads only constant definitions, so
+    // one that reads a live name fails at once and waits for the commit. A field with an error of its own waits too.
+    const fold = new Budget(APPLY_FOLD_STEPS);
+    const constants = (name: string) => fixedNames().has(name) ? results.get(name) : undefined;
+    const written = parsed.expr.kind === 'record' ? new Map(parsed.expr.fields.map(f => [f.name, f.expr] as const)) : undefined;
+    for (const name of parsed.type.keys()) {
+      if (fold.remaining() <= 0) break;
+      const { span } = parsed.expr;
+      const expr: Expr = written?.get(name) ?? { kind: 'field', of: parsed.expr, name, nameSpan: span, span };
+      const patch = evaluateChanges({ kind: 'record', fields: [{ name, nameSpan: span, expr }], span }, constants, fold);
+      if (typeof patch === 'string') continue;
+      const value = patch.get(name)!;
+      const domain = program.inputs.find(d => d.name === name)?.domain ?? arrayInputs.get(name)?.domain;
+      const outside = domain && (Array.isArray(value) ? value : [value]).find(v => !domain.includes(v as number));
+      if (domain && outside !== undefined) return `"${name}" takes one of ${formatDomain(domain)}, not ${outside}`;
+      const issue = checkInputValue(program, name, value);
+      if (issue) return issue.startsWith(`"${name}"`) ? issue : `${name}: ${issue}`;
     }
     return { expr: parsed.expr, guard: condition && guard ? { condition, message: guard.message } : undefined };
   };

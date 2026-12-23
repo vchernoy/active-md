@@ -359,8 +359,8 @@ input toppings = [] in [5, 10, 20]   // an array input: every member is one of t
   accept only listed values ("choose one of [10, 15, 20]"; for an array input, "choose values from …"). A
   non-member is skipped like any other invalid value: the current value stays, and a restored snapshot
   (`initialInputs`, the Playground's saved state) keeps the default. `checkApply` rejects a constant field outside
-  the domain at render (`{h: 12}`: `"h" takes one of [10, 15, 20], not 12`); a live field is checked when the
-  action runs. A numeric domain keeps the values numbers, so the numeric snapshot format doesn't change.
+  the domain at render (`{h: 12}`: `"h" takes one of [10, 15, 20], not 12`), as it does one outside a range, a
+  length or a string domain (#563); a live field is checked when the action runs. A numeric domain keeps the values numbers, so the numeric snapshot format doesn't change.
 - **Controls** (ActiveMD). A `:::radio` or `:::select` option outside the domain is an error at the control; a
   domain value that no option offers is a warning ("radio offers no option for [15] in the calc domain of h;
   readers can't choose it here"). The same holds for a numeric `:checkbox` (which offers 0 and 1) and, member by

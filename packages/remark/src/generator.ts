@@ -397,7 +397,7 @@ export function scaleLabels(ticks: readonly number[], spec: Format, locale: stri
   let labels = texts(format);
   if (distinct(labels)) return labels;
   const [from, more]: [number, (n: number) => Format] =
-    format.kind === 'compact' ? [format.digits + 1, digits => ({ ...format, digits })]
+    format.kind === 'compact' ? [format.digits + 1, digits => axisFormat({ kind: 'compact', digits }, ticks)]
     : format.kind === 'fixed' || format.kind === 'percent' || format.kind === 'pct' ? [format.digits + 1, digits => ({ kind: format.kind, digits })]
     : format.kind === 'plain' ? [format.digits === undefined ? 7 : format.digits + 1, digits => ({ kind: 'plain', digits })]
     : format.kind === 'int' ? [1, digits => ({ kind: 'fixed', digits })]

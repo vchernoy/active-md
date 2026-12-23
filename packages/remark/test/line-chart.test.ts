@@ -363,6 +363,9 @@ describe(':::line', () => {
     expect(axis([1.2e15], 'compact', undefined, undefined, 'de-DE')).toEqual(['0', '5E14', '1E15', '1,5E15']);
     // Extra precision for close ends keeps the notation.
     expect(axis([], 'compact', 1e15, 1.001e15)).toEqual(['1E15', '1.001E15']);
+    // The notation follows the digits shown: more of them can bring a value under, or back over, the threshold.
+    expect(axis([], 'compact', 9.96e-7, 1e-6)).toEqual(['9.96E-7', '1E-6']);
+    expect(axis([], 'compact', 9.951e14, 9.952e14)).toEqual(['995.1T', '995.2T']);
     // An axis that fits the locale's words, and other formats, are unchanged.
     expect(axis([1.2e12])).toEqual(['0', '500B', '1T', '1.5T']);
     expect(axis([1.2e15], 'int')[1]).toBe('500,000,000,000,000');

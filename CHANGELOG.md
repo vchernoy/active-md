@@ -5,7 +5,7 @@ All three packages share one version.
 ## Unreleased
 
 - Clearer messages for common mistakes (#613):
-  - An unknown name or function suggests a close one: `unknown name "totl"; did you mean "total"?`. This covers formulas, `:value`, conditions, math, `apply` targets and the `input=` of an edit or slider. Names of one or two letters get a suggestion only for their other case.
+  - An unknown name or function suggests a close one: `unknown name "totl"; did you mean "total"?`. This covers formulas, `:value`, conditions, math, `apply` targets and the `input=` of an edit or slider. Names of one or two letters get a suggestion only for their other case, and names inside a module body get none.
   - A `min` or `max` outside the input's range is named: `max 20 is outside n's range 1..10; min and max can only narrow it`. `range=` on an edit or slider says where the range goes, and `in 0 to 5` says to write `0..5`.
 - Docs: a starter document with its first repaired error, and an example of replacing and cleaning up a mounted document in a host (#613).
 - An action (`apply=`) whose field is a constant its input can't take is now an error when the page renders, not only when the reader clicks (#563). With `input years = 30 in 1..60`, `::button[70 years]{apply="{years: 70}"}` and `apply="preset(70)"` give `apply: years: enter a number from 1 to 60`. This covers ranges and array constraints. Finite domains and string constraints already worked for a record written in place, and now also through a function or `with`. A field that reads an input is still checked when the action runs.

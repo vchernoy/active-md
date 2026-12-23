@@ -11,7 +11,7 @@ describe('the closest known name (#613)', () => {
     expect(suggestion(typed, names('x', 'rate', 'total', 'years'))).toBe(`; did you mean "${meant}"?`);
   });
 
-  it.each(['z', 'xy', 'ab', 'income', 'a'.repeat(41)])('%s suggests nothing', typed => {
+  it.each(['z', 'xy', 'ab', 'income', 'a'.repeat(33)])('%s suggests nothing', typed => {
     expect(suggestion(typed, names('x', 'rate', 'total', 'years'))).toBe('');
   });
 
@@ -19,12 +19,34 @@ describe('the closest known name (#613)', () => {
     expect(suggestion('ratez', names('rated2', 'rates', 'rate'))).toBe('; did you mean "rates"?');
   });
 
-  it('stops after 100 distinct names, and repeats what it said before', () => {
+  it('stops after 50 distinct names, and repeats what it said before', () => {
     const known = names('total');
     expect(suggestion('totl', known)).not.toBe('');
-    for (let i = 0; i < 99; i++) suggestion(`missing${i}`, known);
+    for (let i = 0; i < 49; i++) suggestion(`missing${i}`, known);
     expect(suggestion('totla', known)).toBe('');
     expect(suggestion('totl', known)).not.toBe('');
+  });
+});
+
+describe('safety', () => {
+  it('stays cheap for long, nearly equal names', () => {
+    const long = (i: number) => 'a'.repeat(27) + String(i).padStart(5, 'z');
+    const source = Array.from({ length: 1300 }, (_, i) => `${long(i)} = 1`).join('\n') + '\n' + Array.from({ length: 100 }, (_, i) => `y${i} = ${long(9000 + i)}`).join('\n');
+    const start = performance.now();
+    expect(errors(source)).toHaveLength(100);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it('never suggests a private name of a module binding', () => {
+    const program = parse([{ id: 'c', text: 'module mortgage {\n  input principal = 1\n  fn monthly(x) x + principal\n  total = principal * 2\n  export {total, monthly}\n}\ninput amount = 5\nmodule loan = mortgage with {principal: amount}' }]);
+    expect(program.diagnostics).toEqual([]);
+    for (const typed of ['loan_principal', 'loan_total', 'mortgage_monthly(2)', 'loan_monthly(2)']) expect(parseExpression(program, typed).diagnostics.map(d => d.message).join()).not.toMatch(/::/);
+  });
+
+  it('sees names defined after the first typo', () => {
+    const program = parse([{ id: 'c', text: 'a = totl\ntotal = 3' }]);
+    expect(program.diagnostics.map(d => d.message)).toEqual(['unknown name "totl"']);
+    expect(parseExpression(program, 'totl').diagnostics.map(d => d.message)).toEqual(['unknown name "totl"; did you mean "total"?']);
   });
 });
 

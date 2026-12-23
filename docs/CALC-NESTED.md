@@ -221,13 +221,15 @@ folded `len` against an unfolded count on random programs and inputs.
   where it is outside.
 
 **Empty arrays (#547, unreleased):** `mean`, `min` and `max` of one array need an element, so the same
-analysis checks them, at the call. An array that is always empty is an **error** ("xs is always empty;
-mean needs at least one element"). One that can be empty is a **warning**: with `xs = range(1, n)` and
-`n in 0..5`, "xs can be empty; mean needs at least one element (guard it: if len(xs) == 0 then none
-else mean(xs))". It is given only when the smallest length 0 is reached for some inputs, so a filtered
-`for` or an array input says nothing, and never under a condition that reads what the array reads, or
-one the analysis can't follow (`if total > 0` with `total = sum(xs)`). In a function, it is reported
-at the call. `mean(xs) ?? 0` is no guard: the mean of an empty array is an error, not a missing number.
+analysis checks them, at the call, and gives a **warning** when the array can be empty: with
+`xs = range(1, n)` and `n in 0..5`, "xs can be empty; mean needs at least one element (guard it: if
+len(xs) == 0 then none else mean(xs))". An array that is always empty is a warning too ("xs is always
+empty; …"), not an error, since the rest of the page works. It is given only when the length 0 is
+reached for some inputs, so a filtered `for`, an array input or an element of an array of arrays says
+nothing. Nothing is said under any condition, nor in the body of a `for`, `fold` or `scan`: those can be
+guards in ways the analysis doesn't follow (`if total > 0` with `total = sum(xs)`, or `x / max(xs)` for
+each `x in xs`). In a function, it is reported at the call. `mean(xs) ?? 0` is no guard: the mean of an
+empty array is an error, not a missing number.
 
 **Narrowing:** `len(xs)` compared with a constant (`>`, `>=`, `<`, `<=`, `==`, `!=`, either side),
 `not`, and `and`/`or` of such tests narrow the length in the branch they guard, in the right side

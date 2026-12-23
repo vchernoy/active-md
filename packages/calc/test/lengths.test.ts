@@ -189,12 +189,6 @@ describe('index checks', () => {
     expect(messages('input n = 3 in 1..10\nxs = range(1, n)\nw = xs[n - 1]\nk = sum(for i in range(0, len(xs) - 1) do xs[i])')).toEqual([]);
   });
 
-  it('tells the elements of two loops apart', () => {
-    expect(messages('g = [[1], [1, 2]]\nt = for i in range(0, 1) do sum(for j in range(0, 1) do g[i][j])'))
-      .toEqual([['warning', 'g[i][j] can be outside g[i]: the index is 0 to 1, and g[i] has 1 to 2 elements']]);
-    expect(messages('sizes = [1, 3]\nt = for s in sizes do { ys = range(1, s); ys[s - 1] }')).toEqual([]);
-  });
-
   it('narrows lengths by len(xs) tests, and is silent on indexes under other guards', () => {
     const doc = 'input n = 2 in 1..3\ninput i = 0 in 0..10\nxs = range(1, n)\n';
     expect(messages(`${doc}y = if len(xs) > 2 then xs[2] else 0`)).toEqual([]);
@@ -307,15 +301,47 @@ describe('mean, min and max of an array that can be empty (#547)', () => {
     expect(found('m = mean(range(1, n))')).toEqual(warned(UNNAMED));
     expect(found('m = mean(for x in xs do x * 2)')).toEqual(warned(UNNAMED));
     expect(found('m = { ys = xs; mean(ys) }')).toEqual(warned(canBe('ys')));
-    expect(found('m = for s in [0, 2] do mean(range(1, s))')).toEqual(warned(UNNAMED));
     // The fix it shows works.
     expect(found('m = if len(xs) == 0 then none else mean(xs)')).toEqual([]);
   });
 
-  it('is an error when the array is always empty', () => {
-    expect(found('m = mean(range(2, 1))')).toEqual([['error', 'the array is always empty; mean needs at least one element']]);
-    expect(found('ys = range(5, 4)\nm = if flag then max(ys) else 0')).toEqual([['error', 'ys is always empty; max needs at least one element']]);
-    expect(found('m = if len(xs) == 0 then mean(xs) else 0')).toEqual([['error', 'xs is always empty; mean needs at least one element']]);
+  it('is a warning too when the array is always empty, since the rest of the page works', () => {
+    expect(found('m = mean(range(2, 1))')).toEqual(warned('the array is always empty; mean needs at least one element'));
+    expect(found('ys = range(5, 4)\nm = max(ys)')).toEqual(warned('ys is always empty; max needs at least one element'));
+  });
+
+  it.each([
+    'data = range(2, 1)\nm = if flag == 1 and len(data) > 0 then mean(data) else 0',
+    'ys = range(2, 1)\nm = if len(xs) == 0 or len(ys) == 0 then 0 else mean(xs) - mean(ys)',
+    'fn both(a, b) { ok = len(a) > 0 and len(b) > 0; if ok then mean(a) - mean(b) else 0 }\nm = both(xs, range(2, 1))',
+    'm = if flag == 1 and n > 5 then mean(range(6, n)) else 0',
+    'fn f(a, j) if j >= 1 and j <= len(a) then mean(a) else 0\nm = f(range(2, 1), n)',
+    'm = for i in range(1, 12) if i > 12 then mean(range(13, i))',
+    'm = n ?? mean(range(2, 1))',
+  ])('says nothing for a program that never fails: %s', source => {
+    const p = program(DOC + source);
+    expect(p.diagnostics).toEqual([]);
+    const s = createSession(p);
+    for (const flag of [0, 1]) for (let n = 0; n <= 5; n++) {
+      s.set('flag', flag);
+      s.set('n', n);
+      expect(s.get('m')?.kind).not.toBe('error');
+    }
+  });
+
+  it.each([
+    'm = for x in xs do x / max(xs)',
+    'm = sum(for x in xs do (x - mean(xs)) ^ 2)',
+    'm = fold s = 0 for x in xs do s + x - mean(xs)',
+    'm = scan s = 0 for x in xs do s + x - mean(xs)',
+    'm = for i in range(0, len(xs) - 1) do xs[i] - mean(xs)',
+    'fn dev(a) for x in a do x - mean(a)\nm = dev(xs)',
+  ])('says nothing in the body of a loop, which does not run for an empty array: %s', source => {
+    expect(found(source)).toEqual([]);
+  });
+
+  it('says nothing for an element of an array of arrays, which is not followed', () => {
+    expect(found('groups = [[1], range(2, 1)]\na = mean(groups[0])\nfn f(q) mean(groups[q])\nb = f(0)')).toEqual([]);
   });
 
   it('says nothing when the array has an element for every input', () => {
@@ -350,8 +376,11 @@ describe('mean, min and max of an array that can be empty (#547)', () => {
     expect(found(source)).toEqual([]);
   });
 
-  it('is not guarded by an unrelated condition, or by ??, since the mean is an error and not missing', () => {
-    expect(found('m = if flag then mean(xs) else 0')).toEqual(warned(canBe('xs')));
+  it('says nothing under any condition, which can be a guard in a way that is not followed', () => {
+    expect(found('m = if flag then mean(xs) else 0')).toEqual([]);
+  });
+
+  it('is not guarded by ??, since the mean is an error and not missing', () => {
     expect(found('m = mean(xs) ?? 0')).toEqual(warned(canBe('xs')));
   });
 

@@ -1,5 +1,6 @@
 import { moduleArguments } from './module-arguments.js';
-import { arrayFunction, builtin, constant } from './builtins.js';
+import { arrayFunction, builtin, constant, takes } from './builtins.js';
+import { formatProblem, joinProblem, PLUS_STRING } from './text.js';
 import { describe, distance, endsInNone, fieldList, onlyNumbers, unknownDerive, isRows, isArrayType, isUnknown, markUnknown, type DocTypes, type Type } from './records.js';
 import type { ArrayCell, ArraysOf, ArrayType, Diagnostic, Expr, FieldType, LocalDefinition, Shape, SigType, Signature, Span } from './types.js';
 
@@ -481,7 +482,13 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
           memberships.push({ e: out, t: left.t, of: source.of });
           return { t: NUM, e: out };
         }
-        return { t: NUM, e: { ...e, left: number(left, e.left), right: number(right, e.right) } };
+        // + with text beside it (#551): say how text is built, once per string.
+        const side = (w: Walked, at: Expr): Expr => {
+          if (e.op !== '+' || store.prune(w.t).k !== 'str') return number(w, at);
+          fail(at.span, PLUS_STRING);
+          return w.e;
+        };
+        return { t: NUM, e: { ...e, left: side(left, e.left), right: side(right, e.right) } };
       }
       case 'if': {
         const walked = e.args.map(walk);
@@ -554,10 +561,20 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
       case 'call': {
         if (e.qualifier && lookup(e.qualifier) !== undefined) fail(e.span, `"${e.qualifier}" is a local name here, not a module`);
         // Functions over arrays (#376) unless a function of that name hides them, as at the top level.
-        if (arrayFunction(e.fn) && !sigs(e.fn) && lookup(e.fn) === undefined && e.args.length === arrayFunction(e.fn)!.args) {
+        if (arrayFunction(e.fn) && !sigs(e.fn) && lookup(e.fn) === undefined && takes(arrayFunction(e.fn)!, e.args.length)) {
           if (e.fn === 'range') return { t: ARR, e: { ...e, args: e.args.map(a => number(walk(a), a)) } };
           // isNone (#547) takes one number, missing or not.
           if (e.fn === 'isNone') return { t: NUM, e: { ...e, args: e.args.map(a => number(walk(a), a)) } };
+          if (e.fn === 'text') {
+            const problem = formatProblem(e);
+            if (problem) fail(problem.span, problem.message);
+            return { t: STR, e: { ...e, args: [number(walk(e.args[0]!), e.args[0]!), e.args[1]!] } };
+          }
+          if (e.fn === 'join') return { t: STR, e: { ...e, args: e.args.map(a => {
+            const w = walk(a);
+            if (unify(store, STR, w.t)) fail(a.span, joinProblem(show(store, w.t), store.prune(w.t).k === 'num', describe(a)));
+            return w.e;
+          }) } };
           // len takes any array; sum and mean take numbers (#507).
           return { t: NUM, e: { ...e, args: e.args.map(a => {
             const xs = array(walk(a), a, `${e.fn} needs an array, such as [1, 2, 3], range(1, 10) or for x in … do …`);

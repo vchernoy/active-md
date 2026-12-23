@@ -6,13 +6,13 @@ Later additions include checkbox groups on array inputs (0.26.0), generated char
 
 Still **proposals**, marked "Status: proposal" where they appear: typed input declarations (`bool`, `int`), inputs without a default (§4.2), function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), `:::table{for=…}` with a Markdown template row (§6; generated tables with `from`/`next`/`rows` and `::col` are implemented), the built-ins in §4.9 that are not in its table of implemented ones, host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10) and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
 
-Implemented and not released yet: [missing numbers](#missing-numbers-547-unreleased) in Calc (`none`, `??` and `isNone`), shown on the page as a dash.
+Implemented and not released yet: [missing numbers](#missing-numbers-547-unreleased) in Calc (`none`, `??` and `isNone`), shown on the page as a dash, and [text from numbers](#text-from-numbers-551-unreleased) (`text` and `join`).
 
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
 **Contents beyond the numbered sections.** Several unnumbered sections hold reference material for earlier sections:
 
-- Calc (§4): [Local Calc modules](#local-calc-modules-611-0370) (after §4.1), [String results](#string-results-593-0360), [String and record inputs](#string-and-record-inputs-596-0360).
+- Calc (§4): [Local Calc modules](#local-calc-modules-611-0370) (after §4.1), [String results](#string-results-593-0360), [Text from numbers](#text-from-numbers-551-unreleased), [String and record inputs](#string-and-record-inputs-596-0360).
 - Controls (§6): [Numeric select controls](#numeric-select-controls-87-060), [Numeric radio controls](#numeric-radio-controls-85-060), [Compile-time numeric control attributes](#compile-time-numeric-control-attributes-123), [Constant control labels](#constant-control-labels-128), [Live values in chart titles and labels](#live-values-in-chart-titles-and-labels-240), [Named prose colors](#named-prose-colors-9-050), [String controls](#string-controls-598-0360), [Generated options](#generated-options-600-0360).
 - Quizzes (§7, §8): [Runtime quiz expression compilation](#runtime-quiz-expression-compilation-48-prerequisite-060), [Runtime group self-checking](#runtime-group-self-checking-48-prerequisite-060).
 - Playground: [Playground reader state](#playground-reader-state-8), [Content Security Policy](#playground-content-security-policy-321), [Demo entry](#playground-demo-entry-181), [Featured examples](#featured-examples-540).
@@ -149,7 +149,7 @@ A record derive whose operand has an earlier author error propagates that depend
   - double quotes: `"Москва"`;
   - a literal is a JSON string: every JSON escape works (`\"`, `\\`, `\n`, `\t`, `\uXXXX` …), and any other escape or a raw control character is the error "invalid JSON escape or control character in string literal";
   - a literal stays on one line, holds at most 4,096 UTF-8 bytes (`MAX_STRING_BYTES`) and can't contain an unpaired surrogate;
-  - strings take only `==`, `!=` and `in`. `"x" + "y"` and `"a" < "b"` are errors ("a number is needed here; this is a string"), and so is `len("abc")`. See [CALC-STRINGS.md](CALC-STRINGS.md).
+  - strings take only `==`, `!=` and `in`. `"a" < "b"` is an error ("a number is needed here; this is a string"), and so is `len("abc")`. `"x" + "y"` is one too, and its message names `join` and `text` ([text from numbers](#text-from-numbers-551-unreleased)). See [CALC-STRINGS.md](CALC-STRINGS.md).
 - **Arrays:** `[1, 2, 3]` (0.23.0, §4.8).
 
 ### Local Calc modules (#611, 0.37.0)
@@ -512,6 +512,7 @@ if the number there *can* be missing:
 - both sides of every comparison and of `in`, including records and arrays that can hold a missing number. A
   comparison with `none` itself points to `isNone`;
 - an index, and the ends of `range`;
+- the number of `text`: text is never missing, so write `if isNone(x) then "no data" else text(x, "int")`;
 - the elements of `sum`, `mean`, `min` or `max` of an array. The message suggests the filter
   `for x in xs if not isNone(x) then x`. `len` counts missing elements;
 - an `assert`, an input's default, range and domain, and the default, binding or argument of a module's input;
@@ -909,11 +910,13 @@ table says otherwise.
 | `if(c1, a, c2, b, …, otherwise)` | odd, at least 3 | lazy; also `if c then a else b` (§0.2) |
 | `rand(seed[, draw])`, `randInt(seed, min, max[, draw])` | 1–2, 3–4 | seeded and deterministic (§4.11) |
 | `isNone(x)` | 1 | 1 when `x` is a missing number, otherwise 0 (§4.3, unreleased) |
+| `text(x, format)` | 2 | the number as text; the format is a string literal ([text from numbers](#text-from-numbers-551-unreleased), unreleased) |
+| `join(a, b, …)` | 2–8 strings | one string (unreleased) |
 | `sum(xs)`, `len(xs)`, `mean(xs)` | 1 array | 0.23.0; `len` takes only an array, not a string |
 | `range(a, b)` | 2 | whole numbers from `a` to `b`, inclusive (0.23.0) |
 
-`pi` and `e` are constants (below). `sum`, `len`, `mean`, `range` and `isNone` are function names only in a call, so a document
-may still define `sum = …`. Loops are syntax, not functions: `for`, `for … if`, `fold … for` and `scan … for`
+`pi` and `e` are constants (below). `sum`, `len`, `mean`, `range`, `isNone`, `text` and `join` are function names only in a call, so a
+document may still define `sum = …`. Loops are syntax, not functions: `for`, `for … if`, `fold … for` and `scan … for`
 ([CALC-LOOPS.md](CALC-LOOPS.md)). Several built-ins from the proposals below shipped under other names: `avg` is
 `mean`, `random`/`randomInt` are `rand`/`randInt`, and `at(list, i)` is `xs[i]`.
 
@@ -1016,7 +1019,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | Values in a finite domain, or in one list inside a constraint | 256 | `types.ts` (`MAX_DOMAIN_VALUES`) |
 | Values in all the lists inside one input's constraint, a named list counted at each use (#578) | 1,024 | `types.ts` (`MAX_CONSTRAINT_VALUES`) |
 | Message of one `assert` | 1–300 characters | `types.ts` (`MAX_ASSERT_MESSAGE`) |
-| One string literal or string input leaf | 4,096 UTF-8 bytes | `types.ts` (`MAX_STRING_BYTES`) |
+| One string literal, string input leaf or `join` result | 4,096 UTF-8 bytes | `types.ts` (`MAX_STRING_BYTES`) |
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
 | Nesting of records in an inferred type | 64 levels | `infer.ts` (`MAX_TYPE_DEPTH`) |
@@ -1083,7 +1086,8 @@ Status: implemented (0.1 onward). This replaces the original sketch (`parse` ret
 
 ```ts
 parse(blocks: readonly { id: string; text: string; line?: number }[], limits?: Limits,
-      bindings?: ReadonlyMap<string, ArrayNormalizer>): Program   // line: the block's first document line (#286);
+      bindings?: ReadonlyMap<string, ArrayNormalizer>, locale?: string): Program   // line: the block's first document line (#286);
+                                                // locale: what text() prints with, here and in later expressions (#551);
                                                 // bindings: per-input selection rules for array inputs (#86)
 // Program: definitions (document order), inputs, names: Map<name, { kind: 'input' | 'value' | 'function', span, index }>,
 //          functions?: Map<name, UserFunction> (valid user functions; index is -1 for them),
@@ -2841,6 +2845,29 @@ positions including action guards, chart coordinates and table sort keys
 reject text. Use `compileDisplay` at text sinks
 and `compile` in numeric ones. Generated table columns can opt into text
 through `displayColumns`. See [S1](CALC-STRINGS.md) for limits and examples.
+
+### Text from numbers (#551, unreleased)
+
+```calc
+input last = 2025 in 2022..2030
+rows = [{name: join("2022-", text(last, "plain")), v: 1}]
+```
+
+- `text(value, format)` gives a number as text. The format is a string literal, one of those `:value` takes. A missing or
+  unknown one is an error when the page renders: without it a year would read `2,025`. The number must be there: one
+  that can be missing (§4.3) is an error.
+- `join(a, b, …)` gives one string from 2 to 8 strings. A number is an error that suggests `text(x, "plain")`. `+` stays
+  for numbers only, since `fn f(a, b) a + b` would otherwise have no type until it is called.
+- The result is a string like any other. It can't go back into arithmetic, an axis or a format.
+- **Locale.** `text` prints as `:value` does, with the locale the host gives `renderActive` and `mount`. They pass it to
+  `parse`, which keeps it on the program (`program.locale`), so constants, domains, assertions and every expression compiled later
+  use the same one. Without a locale `text` uses en-US everywhere, while `:value` uses the environment's: a string can
+  be compared, so the same program must not depend on where it runs. For the same reason
+  `text(x, "fixed:1") == "0.5"` is false for a page in German. Compare the numbers instead.
+- **Limits.** `text` costs 50 steps and one per character, because formatting takes as long as 40 to 150 other steps. `join` costs
+  one per character of its result (UTF-16 units). A result over 4,096 UTF-8 bytes is an error, found before it is built.
+- **Names.** Both are function names only in a call, like `sum`: a document's own function, module or value called `text` or
+  `join` keeps working. Code is in `packages/calc/src/text.ts`.
 
 ## String and record inputs (#596, 0.36.0)
 

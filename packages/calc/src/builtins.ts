@@ -56,15 +56,25 @@ export function builtin(name: string): Builtin | undefined {
 /**
  * Functions over arrays (#376). They are apart from BUILTINS so their names stay usable for values
  * (`range = 5`, `sum = a + b`); only a call means the function. `range` makes an array, the others
- * take one. `isNone` (#547) is here for the same reason: it takes a number, and a document's own
- * value or function of that name keeps working.
+ * take one. `isNone` (#547), `text` and `join` (#551) are here for the same reason, though none takes an
+ * array: a document's own value or function of that name keeps working. `max`: the most arguments, when it isn't `args`.
  */
-export const ARRAY_FUNCTIONS: Readonly<Record<string, { args: number }>> = Object.freeze(Object.assign(Object.create(null) as Record<string, { args: number }>, {
-  sum: { args: 1 }, len: { args: 1 }, mean: { args: 1 }, range: { args: 2 }, isNone: { args: 1 },
+export type ArrayFunction = { args: number; max?: number };
+export const ARRAY_FUNCTIONS: Readonly<Record<string, ArrayFunction>> = Object.freeze(Object.assign(Object.create(null) as Record<string, ArrayFunction>, {
+  sum: { args: 1 }, len: { args: 1 }, mean: { args: 1 }, range: { args: 2 }, isNone: { args: 1 }, text: { args: 2 }, join: { args: 2, max: 8 },
 }));
-export function arrayFunction(name: string): { args: number } | undefined {
+export function arrayFunction(name: string): ArrayFunction | undefined {
   return Object.hasOwn(ARRAY_FUNCTIONS, name) ? ARRAY_FUNCTIONS[name] : undefined;
 }
+/** Whether an array function takes `count` arguments. */
+export const takes = (f: ArrayFunction, count: number): boolean => count >= f.args && count <= (f.max ?? f.args);
+/** The message for a call with a wrong number of arguments. */
+export function wrongCount(name: string, f: ArrayFunction, count: number): string {
+  if (name === 'text' && count === 1) return 'text needs a format after the number: text(x, "plain") for a year, or "int", "fixed:2", "percent:1", "auto"';
+  return `${name} takes ${f.args}${f.max ? ` to ${f.max}` : ''} argument${f.args === 1 ? '' : 's'}, got ${count}`;
+}
+/** Functions of that list that read no array: a module can have their names, and each has its own cost. */
+export const readsNoArray = (name: string): boolean => name === 'isNone' || name === 'text' || name === 'join';
 /** The most elements an array can have (DESIGN §4.8). */
 export const MAX_ARRAY_LENGTH = 10_000;
 

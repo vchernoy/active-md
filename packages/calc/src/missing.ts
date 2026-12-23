@@ -434,6 +434,9 @@ export class MissingAnalysis {
       return value;
     }
     if (e.fn === 'isNone' || e.fn === 'len') return PRESENT;
+    // Text is never missing (#551), so `text` needs its number; `join` takes strings, which are always there.
+    if (e.fn === 'join') return PRESENT;
+    if (e.fn === 'text') { this.need(e.args[0]!, args[0]!, env, 'text needs a number'); return PRESENT; }
     if (e.fn === 'range') { e.args.forEach((a, i) => this.need(a, args[i]!, env, 'range needs numbers')); return PRESENT; }
     if (e.args.length === 1 && (e.fn === 'sum' || e.fn === 'mean' || args[0]!.k === 'arr')) {
       const xs = args[0]!;

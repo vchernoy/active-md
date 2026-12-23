@@ -694,6 +694,9 @@ export class LengthAnalysis {
     }
     if (args.length === 1 && needsElement(e.fn) && args[0]?.k === 'arr' && args[0].len) this.checkEmpty(e, args[0].len, cx);
     if (e.fn === 'isNone') return num(0, 1, { int: true });
+    // Text of a number (#551) always fits a string; a join can be too long.
+    if (e.fn === 'text') return { k: 'str', safe: args[0]?.k === 'num' && args[0].safe };
+    if (e.fn === 'join') return { k: 'str', safe: false };
     if (!args.length || args.some(a => a?.k !== 'num')) return undefined;
     const xs = args as Num[];
     const deps = xs.reduce((d, x) => union(d, x.deps), EMPTY);

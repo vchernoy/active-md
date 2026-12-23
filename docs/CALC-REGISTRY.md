@@ -112,7 +112,7 @@ unused entries, private helper definitions, comments and data. Only supply
 authorized entries needed by this specific document. The Markdown author can
 access every exported name in them. Never forward client-provided options or
 concatenate data into Markdown, HTML or a script. Build the snapshot with
-`prepareModules` in trusted host code. Pass the original frozen blocks from preparation. Run preparation again after transferring input data across a JSON boundary.
+`prepareModules` in trusted host code. Pass the original frozen blocks from preparation. Run preparation again after transferring input data across a JSON boundary. Preparation has no locale: it checks a module's `text` constants as en-US, and the page prints them in its own.
 
 The renderer checks the combined program limits. When a nonempty snapshot
 is present and Calc analysis fails, the renderer returns errors without a

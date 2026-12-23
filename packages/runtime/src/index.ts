@@ -219,7 +219,7 @@ function mountPage(root: HTMLElement, options: MountOptions): { mounted: Mounted
   for (const el of doc.querySelectorAll<HTMLElement>('fieldset.active-input-checkbox[data-active-input], select[multiple][data-active-input]')) {
     bindings.set(el.dataset.activeInput!, normalizeSelection);
   }
-  const program = parse(blocks, options.limits, bindings);
+  const program = parse(blocks, options.limits, bindings, options.locale);
   const session = createSession(program, options.limits);
   const controls = new Map<string, Control[]>();
   const problems = new Map<Control, HTMLElement>();

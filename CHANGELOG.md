@@ -1,6 +1,6 @@
 # Changelog
 
-All three packages share one version.
+All packages share one version.
 
 ## Unreleased
 
@@ -24,6 +24,7 @@ All three packages share one version.
 - Calc: a list of allowed values also works inside a record or array constraint (#578), wherever it has a number or a string: `input rows = [] in array[..30] of {ticker: ["VTI", "BND"], shares: 0..}`, or `{ticker: tickers, …}` for a constant array defined above. Before, only a whole input could have a list. The rules are those of a finite domain. A value outside a list is rejected by its path (`"rows[2].ticker" is outside its string domain`), whether it comes from the default, an action, the host or saved state. The lists of one input hold at most 1,024 values together. A checkbox group or multiple select on `array[..3] of ["A", "B"]` checks its options against the list. For hosts, the constraint's leaf has `values`. A misspelt type in a constraint is now named in its error.
 - Calc: forgetting the quotes in a list of allowed values, `input t = "VTI" in [VTI, BND]`, now reports `unknown name "VTI"` at that name, and not only that the list has the wrong type (#671). A loop over an input or another name with an error no longer adds errors of its own, such as `"x" is a number, not a record`.
 - Fixed: a generated stacked bar whose segments are all hidden no longer gets an empty drawing in the browser (#665).
+- New package `packages/cli` with one command, `activemd check` (#537). It is what `npm run check` runs here, and is meant for authors outside the repository; it is not on npm yet. Output and exit codes for one file are the same as before. New: several files in one call (each line names its file, `--json` gives an array with one object per file, and the exit code is the highest one), `--strict` (warnings also exit with 1), `--help` and `--version`. A document over 1 MiB is refused, a slow writer on standard input no longer fails the check, and control characters in file names and messages are printed as `\u001b`.
 - Fixed: `if (x in [1, 2]) then 10 else 20` is read as `if … then … else`. Before, the comma inside the brackets made it the call form `if(c, a, b)`, and it was an error.
 - Clearer messages for common mistakes (#613):
   - An unknown name or function suggests a close one: `unknown name "totl"; did you mean "total"?`. This covers formulas, `:value`, conditions, math, `apply` targets and the `input=` of an edit or slider. Names of one or two letters get a suggestion only for their other case, and names inside a module body get none.

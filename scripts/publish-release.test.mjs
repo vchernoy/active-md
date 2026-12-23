@@ -41,6 +41,21 @@ describe('release source preflight', () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
+  it('only names a package that is still published by hand, after the others are out', async () => {
+    const events = [];
+    await publishRelease(sha, manifests, {
+      lookup: spec => { events.push(`view ${spec}`); },
+      publish: dir => events.push(`publish ${dir}`),
+      log: line => events.push(line),
+      byHand: [{ dir: 'packages/cli', name: '@example/cli', version: '1.0.0' }],
+    });
+    expect(events).toEqual([
+      ...manifests.map(m => `view ${m.name}@${m.version}`),
+      ...manifests.map(m => `publish ${m.dir}`),
+      expect.stringMatching(/^::warning::@example\/cli@1\.0\.0 was not published: .*docs\/RELEASING\.md/),
+    ]);
+  });
+
   it('requires an exact source SHA before accessing npm', async () => {
     const lookup = vi.fn();
     await expect(publishRelease('main', manifests, { lookup })).rejects.toThrow('full source commit SHA');

@@ -84,7 +84,7 @@ Each megabyte contains eight megabits. Doubling the speed halves the time.
 
 ## Check the result
 
-Use the host's installed ActiveMD version. From a project with `@vchernoy/remark-active` available (including a built active-md checkout), run this local check with the path to the document. It prints diagnostic locations without logging document text or reader values.
+Use the host's installed ActiveMD version. From a project with `@vchernoy/remark-active` available (including a built active-md checkout), run this local check with the path to the document. It prints diagnostic locations without logging document text or reader values. In a built active-md checkout, `npm run check -- example.md` also prints the messages.
 
 ```sh
 node --input-type=module - example.md <<'JS'

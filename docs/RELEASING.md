@@ -13,7 +13,7 @@ Now under `BY_HAND`: `packages/cli` (`@vchernoy/activemd`).
 1. **Release the other packages first**, with the normal workflow. The new package depends on exactly that version of
    them. The workflow has then already checked the new package's tarball too. In the pull request that sets the
    version, replace the "not on npm yet" note in `packages/cli/README.md` with how to run it with `npx`, because that
-   file goes to npm with the package. Do step 2 right after the release.
+   file goes to npm with the package. The CHANGELOG entry has the same note. Do step 2 right after the release.
 2. **Publish from the released tag**, in a clean checkout, with your own npm account. For version 0.38.0:
 
    ```sh
@@ -35,7 +35,7 @@ Now under `BY_HAND`: `packages/cli` (`@vchernoy/activemd`).
    organization or user `vchernoy`, repository `active-md`, workflow filename `publish.yml`, no environment. If the
    form lists allowed actions, allow `npm publish`.
 5. **Hand it over to the workflow**, in a pull request: move `packages/cli` from `BY_HAND` to the end of `PACKAGES` in
-   `scripts/publish-release.mjs`. In the same pull request remove the other "not on npm yet" notes (`README.md`,
+   `scripts/publish-release.mjs`. In the same pull request remove the other "not on npm yet" notes (`README.md`, also its "Releasing" section,
    `AGENTS.md`, `docs/DESIGN.md`), and update this page and the comment at the top of `.github/workflows/publish.yml`.
 
 A release between steps 2 and 5 doesn't publish the package. Repeat step 2 for that version, or leave the version out.

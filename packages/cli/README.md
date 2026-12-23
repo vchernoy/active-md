@@ -39,6 +39,9 @@ With several documents, every line starts with the file it is about: `loan.md: 8
 | 1 | A document has errors |
 | 2 | Wrong usage, or a document that cannot be read or is larger than 1 MiB |
 
+A document close to 1 MiB can need more than 2 GB of memory. If Node runs out, it stops with an exit code of its own and
+no result for any of the files.
+
 With several documents, all of them are checked and the exit code is the highest one.
 
 ## JSON

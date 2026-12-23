@@ -1,4 +1,4 @@
-import { createReadStream, readFileSync } from 'node:fs';
+import { createReadStream, fstatSync, readFileSync } from 'node:fs';
 import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
 
 /**
@@ -11,7 +11,7 @@ const USAGE = 'Usage: activemd check [--json] [--strict] <file.md|-> ...';
 const HELP = `${USAGE}
 
 Checks ActiveMD documents: renders each one with its default values and prints the errors and warnings.
-Works offline. Use - to read a document from standard input.
+Works offline. Use - to read a document from standard input, and ./-name.md for a file whose name starts with a dash.
 
 Options:
   --json     Print the result as JSON
@@ -31,6 +31,8 @@ class TooLarge extends Error {}
 
 /** The text of a file, or of standard input for `-`. Reads no more than the limit, whatever the file's size says. */
 export async function readInput(file: string): Promise<string> {
+  // process.stdin is empty, without an error, when standard input is a folder.
+  if (file === '-' && fstatSync(0).isDirectory()) throw new Error('Standard input is a folder');
   // Not readFileSync(0): it fails when the program that writes to the pipe is slower than this one.
   const stream: AsyncIterable<Buffer> = file === '-' ? process.stdin : createReadStream(file);
   const chunks = [];

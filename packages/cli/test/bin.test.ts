@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +30,14 @@ describe.skipIf(!built)('the installed command', () => {
       stderr: '',
     });
     expect(activemd([])).toEqual({ status: 2, stdout: expect.stringMatching(/^Usage: /), stderr: '' });
+  }, 30_000);
+
+  it('refuses a folder on stdin instead of checking nothing', () => {
+    const folder = openSync(dir, 'r');
+    try {
+      const { status, stdout } = spawnSync(process.execPath, [join(dir, 'activemd'), 'check', '-'], { stdio: [folder, 'pipe', 'pipe'], encoding: 'utf8' });
+      expect({ status, stdout }).toEqual({ status: 2, stdout: 'Cannot read Markdown input.\n' });
+    } finally { closeSync(folder); }
   }, 30_000);
 
   it('waits for a slow writer on stdin', async () => {

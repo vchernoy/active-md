@@ -58,6 +58,7 @@ class Cache<K, V> {
     this.layer = new Map();
     return () => { this.layer = outer; };
   }
+  clear(): void { this.kept.clear(); }
 }
 
 /** Whether source text can hold a `none`; a document and an expression without one have nothing to analyse. */
@@ -90,6 +91,9 @@ function firstPath(v: Missing): string {
   const [name, field] = v.fields.entries().next().value!;
   return `.${name}${firstPath(field)}`;
 }
+/** A message quotes this much of a name: problems are remembered per call, so their text must stay small. */
+const clip = (name: string): string => (name.length > 80 ? `${name.slice(0, 79)}…` : name);
+const NOWHERE: Span = { block: '', start: 0, end: 0, line: 1, column: 1 };
 const keyOf = (s: Span): string => `${s.block}:${s.start}:${s.end}`;
 const ARITHMETIC = new Set(['+', '-', '*', '/', '%', '^']);
 
@@ -105,8 +109,10 @@ export class MissingAnalysis {
   /** Per function and combination of arguments. */
   private readonly calls = new Cache<string, Called>();
   /** Short keys for functions and field names. Values keep unique ids, so one from an ended layer never matches another. */
-  private readonly numbers = new Map<UserFunction | string, number>();
+  private readonly numbers = new Cache<UserFunction | string, number>();
+  private nextNumber = 0;
   private nextId = 3;
+  private readonly caches = [this.interned, this.joins, this.owns, this.calls, this.numbers] as const;
   private left = DOCUMENT_STEPS;
   private gaveUp = false;
   private sink = new Map<string, Problem>();
@@ -138,6 +144,7 @@ export class MissingAnalysis {
     const r = this.attempt(run);
     if (r.done) return r.problems;
     this.gaveUp = true;
+    for (const cache of this.caches) cache.clear();
     return [{ severity: 'error', span: at, message: `calc can't tell where a number can be missing: the check needs more than ${DOCUMENT_STEPS} steps; use fewer nested loops, and fewer function arguments that can be missing` }];
   }
 
@@ -166,13 +173,18 @@ export class MissingAnalysis {
   /** Why field `name` of a record, written as `expr`, can't be written to an input; undefined when it is present. */
   field(record: Missing, name: string, expr: Expr | undefined, need: string): string | undefined {
     const v = this.fieldOf(record, name);
-    return v === PRESENT ? undefined : this.explain(expr, v, undefined, need);
+    if (v === PRESENT) return undefined;
+    // Looking for the cause takes steps of its own, as for any host expression; without them, say only what is refused.
+    let message = `the field "${clip(name)}" can be missing, and ${need}`;
+    this.bounded(NOWHERE, () => { message = this.explain(expr, v, undefined, need); });
+    return message;
   }
   private bounded(at: Span, run: () => void): Diagnostic[] {
     const saved = this.left;
     this.left = EXPRESSION_STEPS;
-    const ends = [this.interned.begin(), this.joins.begin(), this.owns.begin(), this.calls.begin()];
+    const ends: (() => void)[] = [];
     try {
+      for (const cache of this.caches) ends.push(cache.begin());
       const r = this.attempt(run);
       return r.done ? r.problems : [{ severity: 'error', span: at, message: `calc can't tell whether a number here can be missing: the check needs more than ${EXPRESSION_STEPS} steps` }];
     } finally { this.left = saved; for (const end of ends) end(); }
@@ -201,7 +213,7 @@ export class MissingAnalysis {
   }
   private numberOf(x: UserFunction | string): number {
     let n = this.numbers.get(x);
-    if (n === undefined) this.numbers.set(x, n = this.numbers.size);
+    if (n === undefined) this.numbers.set(x, n = this.nextNumber++);
     return n;
   }
   private arrayOf(of: Missing): Missing {
@@ -257,12 +269,12 @@ export class MissingAnalysis {
   }
   private explain(e: Expr | undefined, v: Missing, env: Env, need: string): string {
     if (e?.kind === 'none') return `none is a missing number, and ${need}`;
-    const base = e && nameOf(e), path = firstPath(v), name = base && base + path;
-    const what = name ? `"${name}"` : e?.kind === 'field' && !path ? `the field "${e.name}"` : path.startsWith('.') ? `the field "${path.slice(1)}"` : path ? 'an element' : 'this number';
+    const base = e && nameOf(e), path = clip(firstPath(v)), name = base && clip(base + path);
+    const what = name ? `"${name}"` : e?.kind === 'field' && !path ? `the field "${clip(e.name)}"` : path.startsWith('.') ? `the field "${path.slice(1)}"` : path ? 'an element' : 'this number';
     if (v === UNSURE) return `calc can't tell whether ${what} can be missing, and ${need}`;
     let from = e && !base ? this.source(e, env) : undefined;
     if (e?.kind === 'ref' && !this.local(e.name, env)) from = this.causes.get(e.name);
-    const cause = from === undefined ? undefined : authored(from);
+    const written = from === undefined ? undefined : authored(from), cause = written && clip(written);
     return `${what} can be missing${cause && cause !== name ? ` because "${cause}" can be missing` : ''}, and ${need}; `
       + (name && !name.includes('[') ? `use ${name} ?? 0, or test isNone(${name}) first` : 'give it a value with ??, or name it and test isNone(name) first');
   }
@@ -384,7 +396,7 @@ export class MissingAnalysis {
     if (ARITHMETIC.has(e.op)) return this.join(left, right);
     if (e.op !== 'in' && (e.left.kind === 'none' || e.right.kind === 'none')) {
       const other = e.left.kind === 'none' ? e.right : e.left;
-      const name = nameOf(other) ?? '…', test = `isNone(${name})`;
+      const name = clip(nameOf(other) ?? '…'), test = `isNone(${name})`;
       this.report(e.span, `none can't be compared; use ${e.op === '!=' ? `not ${test}` : test} to test whether ${name === '…' ? 'a number' : name} is missing`);
       return PRESENT;
     }
@@ -413,7 +425,7 @@ export class MissingAnalysis {
       let refused = false;
       for (let i = 0; i < Math.min(fn.moduleInputs ?? 0, args.length); i++) {
         // A module's input (#611) is an input: what a call gives it must be there.
-        this.need(e.args[i]!, args[i]!, env, `the input "${authored(fn.params[i]!)}" of ${callName(e)} needs a value`);
+        this.need(e.args[i]!, args[i]!, env, `the input "${clip(authored(fn.params[i]!) ?? '')}" of ${clip(callName(e))} needs a value`);
         refused ||= args[i] !== PRESENT;
       }
       const { value, problem } = this.body(fn, args);
@@ -427,7 +439,7 @@ export class MissingAnalysis {
       const xs = args[0]!;
       if (xs === PRESENT) return PRESENT;
       if (xs === UNSURE) { this.need(e.args[0]!, xs, env, `${e.fn} needs numbers`); return PRESENT; }
-      const name = nameOf(e.args[0]!), at = name ?? '…';
+      const written = nameOf(e.args[0]!), name = written && clip(written), at = name ?? '…';
       this.report(e.args[0]!.span, `an element of ${name ? `"${name}"` : 'this array'} can be missing, and ${e.fn} needs numbers; leave the missing ones out first, such as ${e.fn}(for x in ${at} if not isNone(x) then x)`);
       return PRESENT;
     }

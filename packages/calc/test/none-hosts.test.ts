@@ -199,6 +199,30 @@ describe('one expression after another', () => {
     expect(s.compile(wide).diagnostics).toEqual(first);
   });
 
+  it('explains a refused action however often it is asked, also when the document gave up', () => {
+    const sum = `{ p: ${Array.from({ length: 100 }, () => '1').join(' + ')} + x }`;
+    const s = session('x = none\ninput p = 1');
+    const first = s.checkApply(sum);
+    expect(first).toContain('this number can be missing because "x" can be missing');
+    for (let i = 0; i < 3000; i++) if (s.checkApply(sum) !== first) throw new Error(`changed at call ${i}`);
+
+    const level = (i: number) => `fn f${i}(a, b, c, d, e, f) if 1 then a else f${i - 1}(b, c, d, e, f, a) + f${i - 1}(1, b, c, d, e, f) + f${i - 1}(a, 1, c, d, e, f) + f${i - 1}(f, e, d, c, b, a)`;
+    const wide = ['x = none', 'input p = 1', 'fn f0(a, b, c, d, e, f) (a ?? 0) + b + c + d + e + f', ...Array.from({ length: 30 }, (_, i) => level(i + 1)), 'y = f30(x, x, x, x, x, x)'].join('\n');
+    const program = parse([{ id: 'b', text: wide }]);
+    expect(program.diagnostics.map(d => d.message)).toEqual([expect.stringContaining("calc can't tell where a number can be missing")]);
+    const lost = createSession(program);
+    expect(lost.checkApply('{ p: 1 + x }')).toContain('this number can be missing');
+    expect(lost.checkApply('{ p: 1 + y }')).toContain("calc can't tell whether");
+  });
+
+  it('quotes only the start of a very long name', () => {
+    const long = 'n'.repeat(3000);
+    const s = session(`${long} = none`);
+    const [d] = s.compile(`1 + ${long} > 2`).diagnostics;
+    expect(d!.message.length).toBeLessThan(600);
+    expect(d!.message).toContain(`"${'n'.repeat(79)}…" can be missing`);
+  });
+
   it('reuses what the document found, and mixes up no values of different expressions', () => {
     const s = session(`${deep(4)}\ny = f4(x, x, 1, 1)`);
     const alone = (e: string) => session(`${deep(4)}\ny = f4(x, x, 1, 1)`).compile(e).diagnostics;

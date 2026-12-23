@@ -42,6 +42,24 @@ type Env = { readonly names: Map<string, Missing>; readonly parent?: Env } | und
 type Problem = { span: Span; text: string; through: readonly string[] };
 type Called = { value: Missing; problem?: Problem };
 
+/**
+ * Results to reuse. What a document's own analysis finds is kept; what one host expression finds goes
+ * into a layer of its own, dropped with it. So the memory is bounded by the steps of the document and
+ * of one expression, and an expression's answer never depends on what was compiled before it.
+ */
+class Cache<K, V> {
+  private readonly kept = new Map<K, V>();
+  private layer: Map<K, V> | undefined;
+  get(key: K): V | undefined { return this.layer?.get(key) ?? this.kept.get(key); }
+  set(key: K, value: V): void { (this.layer ?? this.kept).set(key, value); }
+  /** Starts a layer; returns what ends it. */
+  begin(): () => void {
+    const outer = this.layer;
+    this.layer = new Map();
+    return () => { this.layer = outer; };
+  }
+}
+
 /** Whether source text can hold a `none`; a document and an expression without one have nothing to analyse. */
 export const mentionsNone = (text: string): boolean => /\bnone\b/.test(text);
 
@@ -80,9 +98,15 @@ export class MissingAnalysis {
   readonly names = new Map<string, Missing>();
   /** For a document name, the name its missing number comes from. */
   private readonly causes = new Map<string, string>();
-  private readonly interned = new Map<string, Missing>();
-  private readonly joins = new Map<string, Missing>();
-  private readonly functions = new Map<UserFunction, { own: ReadonlySet<string>; calls: Map<string, Called> }>();
+  private readonly interned = new Cache<string, Missing>();
+  private readonly joins = new Cache<string, Missing>();
+  /** Per function: where its body has problems whatever the arguments are. */
+  private readonly owns = new Cache<UserFunction, ReadonlySet<string>>();
+  /** Per function and combination of arguments. */
+  private readonly calls = new Cache<string, Called>();
+  /** Short keys for functions and field names. Values keep unique ids, so one from an ended layer never matches another. */
+  private readonly numbers = new Map<UserFunction | string, number>();
+  private nextId = 3;
   private left = DOCUMENT_STEPS;
   private gaveUp = false;
   private sink = new Map<string, Problem>();
@@ -147,10 +171,11 @@ export class MissingAnalysis {
   private bounded(at: Span, run: () => void): Diagnostic[] {
     const saved = this.left;
     this.left = EXPRESSION_STEPS;
+    const ends = [this.interned.begin(), this.joins.begin(), this.owns.begin(), this.calls.begin()];
     try {
       const r = this.attempt(run);
       return r.done ? r.problems : [{ severity: 'error', span: at, message: `calc can't tell whether a number here can be missing: the check needs more than ${EXPRESSION_STEPS} steps` }];
-    } finally { this.left = saved; }
+    } finally { this.left = saved; for (const end of ends) end(); }
   }
   /** Runs an analysis with its own list of problems; `done` is false when it ran out of steps, or of JS stack. */
   private attempt(run: () => void): { done: boolean; problems: Diagnostic[] } {
@@ -171,8 +196,13 @@ export class MissingAnalysis {
 
   private intern(key: string, make: (id: number) => Missing): Missing {
     let v = this.interned.get(key);
-    if (!v) this.interned.set(key, v = make(this.interned.size + 3));
+    if (!v) this.interned.set(key, v = make(this.nextId++));
     return v;
+  }
+  private numberOf(x: UserFunction | string): number {
+    let n = this.numbers.get(x);
+    if (n === undefined) this.numbers.set(x, n = this.numbers.size);
+    return n;
   }
   private arrayOf(of: Missing): Missing {
     return of === PRESENT ? PRESENT : this.intern(`[${of.id}`, id => ({ k: 'arr', id, of }));
@@ -181,7 +211,7 @@ export class MissingAnalysis {
     this.step(1 + fields.size);
     const kept = [...fields].filter(([, v]) => v !== PRESENT);
     if (!kept.length) return PRESENT;
-    const key = kept.map(([name, v]) => `${name}:${v.id}`).sort().join();
+    const key = kept.map(([name, v]) => `${this.numberOf(name)}:${v.id}`).sort().join();
     return this.intern(`{${key}`, id => ({ k: 'rec', id, fields: new Map(kept) }));
   }
   /** Either value: whatever can be missing in one can be missing. */
@@ -380,13 +410,15 @@ export class MissingAnalysis {
     const args = e.args.map(a => this.value(a, env));
     if (e.target) {
       const fn = e.target;
+      let refused = false;
       for (let i = 0; i < Math.min(fn.moduleInputs ?? 0, args.length); i++) {
         // A module's input (#611) is an input: what a call gives it must be there.
         this.need(e.args[i]!, args[i]!, env, `the input "${authored(fn.params[i]!)}" of ${callName(e)} needs a value`);
-        args[i] = PRESENT;
+        refused ||= args[i] !== PRESENT;
       }
       const { value, problem } = this.body(fn, args);
-      if (problem) this.report(e.span, problem.text, [callName(e), ...problem.through]);
+      // The result can still be missing; what the refused argument does in the module isn't reported again.
+      if (problem && !refused) this.report(e.span, problem.text, [callName(e), ...problem.through]);
       return value;
     }
     if (e.fn === 'isNone' || e.fn === 'len') return PRESENT;
@@ -403,16 +435,18 @@ export class MissingAnalysis {
     return args.reduce((a, b) => this.join(a, b), PRESENT);
   }
 
-  /** A function's own problems, found with every argument present. */
-  private own(fn: UserFunction): { own: ReadonlySet<string>; calls: Map<string, Called> } {
-    let known = this.functions.get(fn);
-    if (!known) {
+  /** Where a function's body has problems of its own, found with every argument present. */
+  private own(fn: UserFunction): ReadonlySet<string> {
+    let own = this.owns.get(fn);
+    if (!own) {
       const value = this.value(fn.body, { names: new Map(fn.params.map(p => [p, PRESENT])) });
-      known = { own: new Set(this.sink.keys()), calls: new Map([[fn.params.map(() => 0).join(), { value }]]) };
-      this.functions.set(fn, known);
+      own = new Set(this.sink.keys());
+      this.calls.set(this.callKey(fn, fn.params.map(() => PRESENT)), { value });
+      this.owns.set(fn, own);
     }
-    return known;
+    return own;
   }
+  private callKey(fn: UserFunction, args: readonly Missing[]): string { return `${this.numberOf(fn)}(${args.map(a => a.id).join()}`; }
   /** A call's result for these arguments, and the first problem they cause in the body, if any. */
   private body(fn: UserFunction, args: readonly Missing[]): Called {
     this.step(1 + args.length);
@@ -420,14 +454,13 @@ export class MissingAnalysis {
     try {
       // Problems found in here belong to the function, never to the caller's list.
       this.sink = new Map();
-      const { own, calls } = this.own(fn);
-      const key = args.map(a => a.id).join();
-      let done = calls.get(key);
+      const own = this.own(fn), key = this.callKey(fn, args);
+      let done = this.calls.get(key);
       if (!done) {
         this.sink = new Map();
         const value = this.value(fn.body, { names: new Map(fn.params.map((p, i) => [p, args[i] ?? PRESENT])) });
         const caused = [...this.sink].find(([at]) => !own.has(at));
-        calls.set(key, done = { value, ...(caused ? { problem: caused[1] } : {}) });
+        this.calls.set(key, done = { value, ...(caused ? { problem: caused[1] } : {}) });
       }
       return done;
     } finally { this.sink = outer; }

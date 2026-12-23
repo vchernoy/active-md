@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
+import { BUILTINS } from '@vchernoy/calc';
 import { renderActive } from '@vchernoy/remark-active';
 import { MAX_KIB, fullReference } from '../llms-full';
 
@@ -55,3 +56,9 @@ it('builds both authoring files at the GitHub Pages project root', async () => {
     rmSync(outDir, { recursive: true, force: true });
   }
 }, 60_000);
+
+it('lists every built-in Calc function in the one-page summary (#654)', () => {
+  const summary = fullReference().split('### Calc in one page')[1]?.split('\n### ')[0] ?? '';
+  const names = [...Object.keys(BUILTINS), 'sum', 'len', 'mean', 'range'];
+  expect(names.filter(name => !new RegExp('`' + name + '[`(]').test(summary))).toEqual([]);
+});

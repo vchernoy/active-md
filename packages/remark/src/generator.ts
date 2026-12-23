@@ -1,4 +1,4 @@
-import { MAX_STRING_RESULT_BYTES, utf8Bytes, formatNumber, parseFormat, type DisplayResult, type Format, type Result, type RowsEnd, type RowsResult } from '@vchernoy/calc';
+import { axisFormat, MAX_STRING_RESULT_BYTES, utf8Bytes, formatNumber, parseFormat, type DisplayResult, type Format, type Result, type RowsEnd, type RowsResult } from '@vchernoy/calc';
 import { NOTHING_SHOWN, barState, barTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, type BarStack, type StackLabels, type BarLabels } from './chart.js';
 
 /**
@@ -441,15 +441,17 @@ export function formatScale(values: readonly number[], format: Format | string, 
  * together than the format shows (`min=9950 max=10050 format=compact` reads 10K twice); the author chose both numbers,
  * so the labels then get more precision, the least that tells every label apart, up to 15 digits: more significant
  * digits for compact (10K and 10K become 9.95K and 10.1K), more decimals for the others (int becomes fixed:1 …,
- * auto fixed:7 …). Labels that are already distinct keep the format as is (#391).
+ * auto fixed:7 …). Labels that are already distinct keep the format as is (#391). An axis never mixes compact's
+ * words with scientific notation (#408).
  */
-export function scaleLabels(ticks: readonly number[], format: Format, locale: string | undefined): string[] {
+export function scaleLabels(ticks: readonly number[], spec: Format, locale: string | undefined): string[] {
+  const format = axisFormat(spec, ticks);
   const texts = (f: Format) => ticks.map(v => formatNumber(v, f, locale));
   const distinct = (t: string[]) => new Set(t).size === t.length;
   let labels = texts(format);
   if (distinct(labels)) return labels;
   const [from, more]: [number, (n: number) => Format] =
-    format.kind === 'compact' ? [format.digits + 1, digits => ({ kind: 'compact', digits })]
+    format.kind === 'compact' ? [format.digits + 1, digits => axisFormat({ kind: 'compact', digits }, ticks)]
     : format.kind === 'fixed' || format.kind === 'percent' || format.kind === 'pct' ? [format.digits + 1, digits => ({ kind: format.kind, digits })]
     : format.kind === 'plain' ? [format.digits === undefined ? 7 : format.digits + 1, digits => ({ kind: 'plain', digits })]
     : format.kind === 'int' ? [1, digits => ({ kind: 'fixed', digits })]

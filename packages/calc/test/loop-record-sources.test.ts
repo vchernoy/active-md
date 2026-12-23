@@ -156,7 +156,7 @@ describe('record sources in functions', () => {
 });
 
 /*
- * Acceptance (milestone 4a, #483): the S&P 500 rolling windows of investing-for-beginners. The page
+ * Acceptance (milestone 4a, #483): the S&P 500 rolling windows of a finance page. The page
  * finds the best and worst window with max/min of a numeric array and then, in a second pass, the
  * first year with that value; one record fold now gives the window and its year together. The
  * series is a made-up total-return index, deterministic and self-contained, for 150 years.

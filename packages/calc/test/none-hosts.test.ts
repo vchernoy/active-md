@@ -12,6 +12,7 @@ rows = for i in range(1, 3) do { i: i, v: if i == n then none else i, vs: [i, x]
 grid = [[x], [2, 3]]
 rec = { v: x, w: 1 }
 big = x ?? 0`;
+const session = (text: string) => createSession(parse([{ id: 'b', text }]));
 const open = () => {
   const p = parse([{ id: 'b', text: TEXT }]);
   expect(p.diagnostics).toEqual([]);
@@ -179,5 +180,29 @@ describe('inputs', () => {
     expect([s.get('y'), s.get('ys')]).toEqual([{ kind: 'value', value: 5 }, { kind: 'array', items: [1, 2] }]);
     expect(s.apply('{ y: x ?? 1, ys: [9] }')).toBeUndefined();
     expect(s.get('y')).toEqual({ kind: 'value', value: 2 });
+  });
+});
+
+describe('one expression after another', () => {
+  // Each function calls the one before with its arguments turned round, so argument combinations multiply.
+  const deep = (n: number) => 'x = none\nfn f0(a, b, c, d) (a ?? 0) + (b ?? 0) + c + d\n'
+    + Array.from({ length: n }, (_, i) => `fn f${i + 1}(a, b, c, d) f${i}(b, c, d, a) + f${i}(1, b, d, c) + f${i}(d, 1, b, a)`).join('\n');
+
+  it('gives the same answer however often it is compiled, and whatever was compiled before', () => {
+    const level = (i: number) => `fn f${i}(a, b, c, d, e, f) if 1 then a else f${i - 1}(b, c, d, e, f, a) + f${i - 1}(1, b, c, d, e, f) + f${i - 1}(a, 1, c, d, e, f) + f${i - 1}(f, e, d, c, b, a)`;
+    const text = ['x = none', 'fn f0(a, b, c, d, e, f) (a ?? 0) + b + c + d + e + f', ...Array.from({ length: 25 }, (_, i) => level(i + 1))].join('\n');
+    const s = session(text), wide = 'f25(x, x, x, x, x, x) ?? 5';
+    const first = s.compile(wide).diagnostics;
+    expect(first.map(d => d.message)).toEqual([expect.stringContaining("calc can't tell whether a number here can be missing")]);
+    for (let i = 0; i < 5; i++) expect(s.compile(wide).diagnostics).toEqual(first);
+    expect(s.compile('f3(x, 1, 1, 1, 1, 1) ?? 5').diagnostics).toEqual([]);
+    expect(s.compile(wide).diagnostics).toEqual(first);
+  });
+
+  it('reuses what the document found, and mixes up no values of different expressions', () => {
+    const s = session(`${deep(4)}\ny = f4(x, x, 1, 1)`);
+    const alone = (e: string) => session(`${deep(4)}\ny = f4(x, x, 1, 1)`).compile(e).diagnostics;
+    const expressions = ['f4(x, x, 1, 1) ?? 5', 'f4(1, 1, 1, 1)', 'f3(x, 1, x, 1)', 'f1({ a: x }.a, 1, 1, 1)', 'len([x, 1])', 'sum([[x], [1]][0])', 'f0(x, x, 1, 1)', 'f0(1, 1, x, 1)'];
+    for (const e of [...expressions, ...expressions.reverse()]) expect(s.compile(e).diagnostics, e).toEqual(alone(e));
   });
 });

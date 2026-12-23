@@ -41,10 +41,13 @@ describe('syntax', () => {
     expect(message('y > x ?? 0')).toEqual(['3:11 [??] "??" next to ">" needs parentheses: write a > (b ?? c) or (a > b) ?? c']);
     expect(message('not x ?? 0')).toEqual(['3:11 [??] "??" next to "not" needs parentheses: write not (a ?? b) or (not a) ?? b']);
     expect(message('x ?? not y')).toEqual(['3:10 [not] "??" next to "not" needs parentheses: write a ?? (not b)']);
-    for (const op of ['+', '-', '*', '/', '%', '^', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'in', 'not in', 'with']) {
+    for (const op of ['+', '-', '*', '/', '%', '^', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'in', 'not in']) {
       expect(message(`x ?? y ${op} y`)[0], op).toBe(`3:12 [${op === 'not in' ? 'not' : op}] "??" next to "${op}" needs parentheses: write (a ?? b) ${op} c or a ?? (b ${op} c)`);
       expect(message(`y ${op} x ?? y`)[0], op).toContain(`[??] "??" next to "${op}" needs parentheses: write a ${op} (b ?? c) or (a ${op} b) ?? c`);
     }
+    const withNone = '"??" gives a number, so it can\'t be next to "with"; use it inside the record, such as { n: x ?? 0 }';
+    expect(message('x ?? y with { a: 1 }')).toEqual([`3:12 [with] ${withNone}`]);
+    expect(message('y with { a: 1 } ?? y')).toEqual([`3:21 [??] ${withNone}`]);
     // The operator may be behind a sign, or several operands away.
     expect(message('x ?? -y ^ 2')[0]).toContain('"??" next to "^" needs parentheses');
     expect(message('-y ^ 2 ?? 1')[0]).toContain('"??" next to "^" needs parentheses');

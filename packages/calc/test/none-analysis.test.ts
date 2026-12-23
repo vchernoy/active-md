@@ -97,6 +97,10 @@ describe('inputs always have a value', () => {
   it('in the defaults, bindings and calls of a module', () => {
     expect(errors('module m {\n  input p = none\n  q = p\n  export { q }\n}')).toEqual([`2:13 [none] an input always has a value, so a module default can't be none`]);
     const m = 'module m {\n  input p = 1\n  q = p * 2\n  export { q }\n}\nx = none\n';
+    // The result stays missing, so what reads it is still told, once each.
+    const program = parse([{ id: 'b', text: `${m}y = m({ p: x }).q` }]);
+    expect(program.diagnostics).toHaveLength(1);
+    expect(program.optional?.has('y')).toBe(true);
     expect(errors(`${m}module k = m with { p: x }`)).toEqual([`7:24 [x] "x" can be missing, and the input "p" of k needs a value${use('x')}`]);
     expect(errors(`${m}y = m({ p: x }).q`)).toEqual([`7:12 [x] "x" can be missing, and the input "p" of m needs a value${use('x')}`]);
     expect(errors(`${m}o = { p: x }\ny = m(o).q`)).toEqual(['8:7 [o] the field "p" can be missing, and the input "p" of m needs a value; give it a value with ??, or name it and test isNone(name) first']);

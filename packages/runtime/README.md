@@ -17,6 +17,37 @@ const live = mount(container, { locale });   // later: live.destroy()
 - Values the browser restored into controls (back/forward, autofill) are adopted on mount.
 - Use the same `locale` (and math `output`) as the renderer so updated text matches the first render.
 
+### Replace the document, and clean up
+
+A preview renders new Markdown into the same container again and again. Destroy the old mount first, so its listeners
+and observers don't pile up. Destroy it once more when the container goes away.
+
+```ts
+import { renderActive } from '@vchernoy/remark-active';
+import { mount, type Mounted } from '@vchernoy/active-runtime';
+
+export function preview(container: HTMLElement, locale = 'en-US') {
+  let live: Mounted | undefined;
+  const close = () => {
+    live?.destroy();
+    live = undefined;
+    container.replaceChildren();
+  };
+  const show = (markdown: string) => {
+    close();
+    const { html, messages } = renderActive(markdown, { locale });
+    container.innerHTML = html;           // sanitized
+    live = mount(container, { locale });
+    return messages;                      // positioned errors and warnings for the author
+  };
+  return { show, close };
+}
+```
+
+Call `show(markdown)` for each edit and `close()` when the preview closes, for example in the cleanup of a React effect.
+Readers' values start from the defaults each time. To keep them, read `live.session.allInputValues()` before
+closing and pass the result as `initialInputs`, as in [Restoring reader inputs](#restoring-reader-inputs-050).
+
 The optional stylesheet is scoped to `.active-doc`, sizes number/range controls, marks invalid inputs with the current text color, and honors KaTeX MathML column alignment. A number box is `--active-input-ch` characters wide (plus room for its arrows). `mount` sizes each number box and formatted `:edit{format=…}` box itself and sets `--active-input-ch` inline on the element: a box with both bounds takes the length of its longest bound or starting value plus one (3–12 characters; 3–14 for a formatted box, counted as shown, with separators); a box without both bounds takes 8, or more when the starting value needs it (up to 12, or 14 formatted). The stylesheet's default `8` applies only before `mount`. Because the value is inline, setting `--active-input-ch` on an ancestor has no effect; to size a box, override it on the element with `!important` (`.my-doc input[data-active-input="price"] { --active-input-ch: 10 !important; }` sizes every box of the input `price`), or set its `width` with a more specific selector than `.active-doc .active-input input[type="number"]`. Load this stylesheet with the renderer in lazy integrations; importing the runtime JavaScript does not load CSS automatically. It adds no fonts, requests or theme palette.
 
 ### Optional document styles

@@ -47,7 +47,7 @@ The 4096-byte UTF-8 limit also applies.
 | `literal` | A finite number (`0.5`, `1e-3`), not an expression. |
 | `inputname` | The name of an `input` declared in a calc block. |
 | `id` | A flowchart node id: a lowercase letter, then up to 31 lowercase letters, digits, `_` or `-`. |
-| `fmt` | A number format: `auto`, `int`, `fixed` (= `fixed:0`), `fixed:N`, `percent:N` (a fraction: 0.08 → 8%), `pct:N` (already in percent: 8 → 8%), `plain` and `plain:N` (like `auto` and `fixed:N` but without digit grouping, for years: 2026), `compact` and `compact:N` (short large numbers in the locale's words: 1.2K, 3.4M, "1,2 млн"; N significant digits, 2 by default; below 0.000001 or from 10¹⁵ in size, the locale's scientific notation with the same digits, 1.2E-7, so the text stays short), with N from 0 to 15 (1 to 15 for `compact`). `percent` and `pct` alone mean N = 0. |
+| `fmt` | A number format: `auto`, `int`, `fixed` (= `fixed:0`), `fixed:N`, `percent:N` (a fraction: 0.08 → 8%), `pct:N` (already in percent: 8 → 8%), `plain` and `plain:N` (like `auto` and `fixed:N` but without digit grouping, for years: 2026), `compact` and `compact:N` (short large numbers in the locale's words: 1.2K, 3.4M, "1,2 млн"; N significant digits, 2 by default; below 0.000001 or from 10¹⁵ in size, the locale's scientific notation with the same digits, 1.2E-7, so the text stays short; on the value axis of a line chart and on a number line, one such number puts every tick but 0 in scientific notation), with N from 0 to 15 (1 to 15 for `compact`). `percent` and `pct` alone mean N = 0. |
 | `[Label {{constexpr \| fmt}}]` | A bracket label. `{{…}}` inside it is a constant number, optionally formatted, or a constant string without a format. |
 | `?` | Optional. |
 | `a\|b` | One of the listed words. |
@@ -86,6 +86,17 @@ fn name(param, …) { local = expr; expr }
 - Missing numbers (#547, unreleased): `none` is a number that is missing, as in `if len(xs) == 0 then none else mean(xs)`. Arithmetic passes it along; `x ?? 0` gives a fallback and `isNone(x)` tests it. A condition, a comparison, `sum` and every view need a number that is there, so handle it first. See DESIGN §4.3.
 - Structured inputs (0.36.0): `in array[N] of a..b`, `in array[..N] of {fund: 1..5, qty: number}`, a record shape, or a finite list. An array input keeps its order and repeats; only a checkbox group or multiple select stores a sorted, distinct selection. See "Structured data and actions" above.
 - Modules (0.37.0): `module`, `import`, `export`; see "Local Calc modules" below.
+
+### Calc in one page
+
+- **Operators,** from the weakest to the strongest: `or`; `and`; `not`; `==` `!=` `<` `<=` `>` `>=` `in` `not in`; `with`; `+` `-`; `*` `/` `%` (remainder); a leading `-`; `^` (power, from the right: `2^3^2` is 512, and `-2^2` is -4). Comparisons and logic give 1 or 0, and any number but 0 counts as true. Write `1 < x and x < 5`: `1 < x < 5` is an error.
+- **Choice:** `if c then a else b`, or `if(c1, a, c2, b, otherwise)` for several cases. Only the chosen part is evaluated, so `if n == 0 then 0 else total / n` is safe.
+- **Functions:** `round(x)`, `round(x, digits)`, `floor`, `ceil`, `abs`, `sqrt`, `min`, `max`, `exp`, `ln` (natural), `log(x)` (base 10), `log(x, base)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)` (radians), `deg`, `rad`, `even`, `odd`. On arrays: `sum`, `len`, `mean`, `min`, `max`, and `range(a, b)`, the whole numbers from `a` to `b`, both included. Repeatable chance: `rand(seed, draw)` is at least 0 and below 1, `randInt(seed, min, max, draw)` includes both ends; `draw` can be left out. Constants: `pi`, `e`.
+- **Comments** start with `//`. There are no `/* … */` comments, `true` or `false`.
+- **Whole numbers.** An input holds any number in its range, and a reader can type 2.5 even with `step=1`. For a count, round it first: `n = round(years)`, then `range(1, n)` has `n` items and `range(0, n)` one more.
+- **Comparing decimals.** Allow a small difference: `abs(total - 100) < 0.001`, also in an `assert`, which takes constants only.
+
+Outside calc blocks, two `$` in one paragraph can turn the text between them into math: write `\$5` for money. Attributes take a plain one: `prefix="$"`. On `:value`, write the space you want (`suffix=" %"` shows `5 %`, `suffix="%"` shows `5%`); an edit box keeps its own distance from its units.
 
 ### Local Calc modules (0.37.0)
 

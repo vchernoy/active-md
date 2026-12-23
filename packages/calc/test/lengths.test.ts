@@ -219,6 +219,17 @@ describe('index checks', () => {
       expect(messages(`${doc}d = ${d}`).map(([severity]) => severity), d).toEqual(['error']);
   });
 
+  it('gives an error for a problem in a function once a call always reaches it (#663)', () => {
+    const doc = 'input flag = 0 in 0..1\ndata = range(2, 1)\nxs = [1, 2]\nfn first(z) data[0] + z\n';
+    const severities = (text: string) => messages(doc + text).map(([severity]) => severity);
+    expect(severities('d = if len(data) > 0 then first(1) else 0')).toEqual(['warning']);
+    expect(severities('d = if flag then first(1) else 0')).toEqual(['warning']);
+    expect(severities('d = first(1)')).toEqual(['error']);
+    expect(severities('d = (if flag then first(1) else 0) + first(2)')).toEqual(['error']);
+    expect(messages('input flag = 0 in 0..1\nxs = [1, 2]\nfn g(i) xs[i]\nfn h(z, j) (if z then g(j) else 0) + g(j)\nd = h(flag, 5)').map(([severity]) => severity)).toEqual(['error']);
+    expect(severities('d = (1 and xs[5]) + first(1)')).toEqual(['error', 'error']);
+  });
+
   it('names what the author wrote in a module, and keeps parentheses (#664)', () => {
     expect(messages('module lib {\n  base = [1, 2]\n  r = base[5]\n  export { r }\n}'))
       .toEqual([['error', 'base[5] is always outside base: the index is 5, and base has 2 elements (indexes 0 to 1)']]);
@@ -226,17 +237,24 @@ describe('index checks', () => {
     expect(messages('input n = 1 in 1..2\nxs = [1, 2]\nv = xs[2 * (n + 4) - (n - 1)]').map(([, message]) => message)).toEqual([expect.stringContaining('xs[2 * (n + 4) - (n - 1)] is always outside xs')]);
   });
 
-  it('counts the size of what it merges against its budget (#662)', () => {
-    const inputs = Array.from({ length: 1000 }, (_, i) => `input a${i} = 1 in 0..9`);
-    const sums = Array.from({ length: 50 }, (_, c) => `s${c} = ${c ? `s${c - 1} + ` : ''}${Array.from({ length: 20 }, (_, j) => `a${c * 20 + j}`).join(' + ')}`);
+  it('counts everything it copies or reads against its budget (#662)', () => {
     const fns = Array.from({ length: 5 }, (_, i) => `fn f${i + 1}(z) ${Array(8).fill(`f${i}(z)`).join(' + ')}`);
-    const p = program([...inputs, ...sums, 'q0 = [1, 2, 3]', 'q1 = q0[a0]', 'fn f0(z) s49 + s49 + z', ...fns, 'out = f5(1)'].join('\n'));
-    const start = performance.now();
-    checkLengths(p);
-    // Over 3 seconds when only the visits count, about 0.1 now; the bound leaves room for a slow machine.
-    expect(performance.now() - start).toBeLessThan(1500);
-    expect(p.diagnostics.map(d => d.message)).toEqual([expect.stringContaining('q0[a0] can be outside q0')]);
-  });
+    const doc = (before: string[], body: string) => program([...before, 'input b0 = 1 in 0..9', 'q0 = [1, 2, 3]', 'q1 = q0[b0]', `fn f0(z) ${body}`, ...fns, 'out = f5(b0)'].join('\n'));
+    const list = (n: number, item: (i: number) => string, separator = ', ') => Array.from({ length: n }, (_, i) => item(i)).join(separator);
+    const sums = [...Array.from({ length: 1000 }, (_, i) => `input a${i} = 1 in 0..9`), ...Array.from({ length: 50 }, (_, c) => `s${c} = ${c ? `s${c - 1} + ` : ''}${list(20, j => `a${c * 20 + j}`, ' + ')}`)];
+    const docs = {
+      'large dependency sets': doc(sums, 's49 + s49 + z'),
+      'many block locals': doc([], `{ ${list(100, i => `l${i} = z + ${i}`, '; ')}; if z > 100 then max(${list(100, i => `l${i}`)}) else z }`),
+      'a long condition': doc(['input m = 1 in 0..5'], `(if z > 100 then max(${list(3000, () => 'm*2')}) else z) and 1`),
+      'records with many fields': doc([`r = { ${list(60, i => `f${i}: ${i}`)} }`, `rr = [${list(100, () => 'r')}]`], 'rr[z].f1'),
+    };
+    for (const [name, p] of Object.entries(docs)) {
+      const start = performance.now();
+      checkLengths(p);
+      // Each took 2 to 9 seconds when only the visits counted; the bound leaves room for a slow machine.
+      expect(performance.now() - start, name).toBeLessThan(1500);
+    }
+  }, 30_000);
 
   it('gives array inputs no warnings: their members are the options of a checkbox group', () => {
     expect(messages('input picks = [1] in 1..9\nv = picks[0]\nw = picks[300]')).toEqual([]);

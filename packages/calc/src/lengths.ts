@@ -48,9 +48,28 @@ export type World = {
   arrayInput(name: string): { range?: Range; constraint?: InputConstraint } | undefined;
 };
 
+/**
+ * The locals, parameters and narrowed names in scope, innermost first. A block's names share one map, and each
+ * local sees only the ones before it (`seen`), so a block of many locals copies nothing.
+ */
+class Env {
+  constructor(private readonly own: ReadonlyMap<string, { at: number; value: Lazy }>, private readonly seen = Infinity, private readonly outer?: Env) {}
+  static of(names: Iterable<[string, Lazy]>, outer?: Env): Env {
+    return new Env(new Map([...names].map(([name, value]) => [name, { at: 0, value }])), Infinity, outer);
+  }
+  get(name: string): Lazy | undefined {
+    for (let env: Env | undefined = this; env; env = env.outer) {
+      copied++;
+      const found = env.own.get(name);
+      if (found && found.at < env.seen) return found.value;
+    }
+    return undefined;
+  }
+}
+
 type Site = { span: Span; fn: string };
 type Cx = {
-  env: ReadonlyMap<string, Lazy>;
+  env: Env;
   /** Inputs and names read by the conditions this expression is under: an index they touch is guarded. */
   guards: Deps;
   depth: number;
@@ -108,9 +127,15 @@ type Scope = { settled: boolean; home(): Home | undefined };
 /** Arithmetic past this could overflow to a non-finite number, an evaluation error. */
 const SAFE_MAGNITUDE = 1e300;
 
-/** Dependencies copied since the last visit was counted: a step that merges large sets costs more than one (#662). */
+/**
+ * Work since the last visit was counted, in entries copied: a step that merges large sets, copies a long list of
+ * locals or reads a long condition for its names costs more than one visit (#662).
+ */
 let copied = 0;
 const COPIES_PER_VISIT = 64;
+/** A `Map` entry or an expression node costs a few copied names. */
+const ENTRY = 3;
+const copyOf = <T>(map: ReadonlyMap<string, T>): Map<string, T> => { copied += ENTRY * map.size; return new Map(map); };
 const union = (a: Deps, b: Deps): Deps => {
   if (!a.size || a === b) return b;
   if (!b.size) return a;
@@ -138,7 +163,7 @@ function constrainedInput(c: InputConstraint, deps: Deps): AV {
     len: { min, max, deps, exact: min === max, loose } };
 }
 
-/** The guards of a body that runs once for each element. */
+/** The guards of a body that runs once for each element, or for each call. */
 const eachOf = (len: Len | undefined): Deps => new Set(len && len.min > 0 ? [SOMETIMES] : [SOMETIMES, MAYBE_NEVER]);
 /** `v` as read by an index (`PICKED`). One whole number is what it is, whichever element it comes from. */
 const picked = (v: AV): AV => {
@@ -164,6 +189,7 @@ function fieldUnion(x: Lazy, y: Lazy): Lazy {
   return {
     force: guards => {
       if (unions >= MAX_UNIONS) return undefined;
+      copied += 4 * ENTRY;
       unions++;
       try { return hull(x.force(guards), y.force(guards), false); } finally { unions--; }
     },
@@ -191,6 +217,7 @@ function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps =
   }
   if (a.k === 'rec' && b.k === 'rec') {
     if (a.fields.size !== b.fields.size) return undefined;
+    copied += 2 * ENTRY * a.fields.size;
     const fields = new Map<string, Lazy>();
     for (const [name, x] of a.fields) {
       const y = b.fields.get(name);
@@ -205,6 +232,7 @@ function hull(a: AV | undefined, b: AV | undefined, exact: boolean, deps: Deps =
 /** Names an expression reads (an over-approximation: locals are not told apart). */
 function namesIn(e: Expr, out: Set<string> = new Set(), depth = 0): Set<string> {
   if (depth > MAX_DEPTH) return out;
+  copied += ENTRY;
   if (e.kind === 'ref' || e.kind === 'arrayRef') out.add(e.name);
   else if (e.kind === 'call' && e.fn === 'len') out.add('len()');
   const kids: Expr[] = e.kind === 'bin' || e.kind === 'coalesce' ? [e.left, e.right] : e.kind === 'not' || e.kind === 'neg' ? [e.arg] : e.kind === 'call' || e.kind === 'if' ? e.args
@@ -226,7 +254,7 @@ function show(e: Expr, depth = 0): string {
   switch (e.kind) {
     case 'num': return `${e.value}`;
     case 'ref': case 'arrayRef': return e.name.startsWith('#') ? '…' : authored(e.name);
-    case 'neg': return `-${part(e.arg, 2)}`;
+    case 'neg': return `-${e.arg.kind === 'neg' ? `(${show(e.arg, depth + 1)})` : part(e.arg, 2)}`;
     case 'field': return `${show(e.of, depth + 1)}.${e.name}`;
     case 'index': return `${show(e.of, depth + 1)}[${show(e.index, depth + 1)}]`;
     case 'bin': return PRECEDENCE[e.op] ? `${part(e.left, PRECEDENCE[e.op]!)} ${e.op} ${part(e.right, PRECEDENCE[e.op]! + 1)}` : '…';
@@ -276,17 +304,15 @@ export class LengthAnalysis {
   private readonly budget: number;
   private readonly check: AnalysisOptions['check'];
   private readonly memo = new Map<string, AV | undefined | null>();
-  private readonly reported = new Set<string>();
+  private readonly reported = new Map<string, Diagnostic>();
   /** Positions with a problem found without call context: the same problem in a call is not repeated. */
-  private readonly plain = new Set<string>();
+  private readonly plain = new Map<string, Diagnostic>();
   private readonly root: Cx;
 
   constructor(private readonly world: World, options: AnalysisOptions = {}) {
     this.budget = options.budget ?? 10_000;
     this.check = options.check;
-    const env = new Map<string, Lazy>();
-    for (const name of options.opaque ?? []) env.set(name, known(undefined));
-    this.root = { env, guards: EMPTY, depth: 0, fns: new Set() };
+    this.root = { env: Env.of([...(options.opaque ?? [])].map(name => [name, known(undefined)])), guards: EMPTY, depth: 0, fns: new Set() };
   }
 
   /** The length of an expression in document scope, and whether it comes from an array input (whose members calc doesn't see). */
@@ -306,9 +332,8 @@ export class LengthAnalysis {
   }
   /** Analyse a function body on its own, its parameters unknown (for the checks that don't depend on them). */
   analyseFunction(fn: UserFunction): void {
-    const env = new Map(this.root.env);
-    for (const p of fn.params) env.set(p, known(undefined));
-    this.settle(() => this.av(fn.body, { ...this.root, env, guards: new Set([SOMETIMES]), fns: new Set([fn.name]), owner: fn.name }));
+    const env = Env.of(fn.params.map(p => [p, known(undefined)]), this.root.env);
+    this.settle(() => this.av(fn.body, { ...this.root, env, guards: eachOf(undefined), fns: new Set([fn.name]), owner: fn.name }));
   }
 
   /** Runs an analysis from an entry point, the home of the lazy values of names already analysed. */
@@ -481,19 +506,18 @@ export class LengthAnalysis {
       case 'call': return this.call(e, deeper);
       case 'if': return this.conditional(e, deeper);
       case 'block': {
-        const env = new Map(cx.env);
+        const own = new Map<string, { at: number; value: Lazy }>();
         // The locals last as long as this analysis of the block: a chain of them is analysed from here.
         const block: Home = { live: this.live, active: true };
-        for (const d of e.defs) {
-          const inner = { ...deeper, env: new Map(env) };
-          env.set(d.name, this.lazy(d.expr, inner, block));
-          env.delete('@' + d.name);
-        }
+        copied += 4 * ENTRY * e.defs.length;
+        for (const d of e.defs) own.set(d.name, { at: own.size, value: this.lazy(d.expr, { ...deeper, env: new Env(own, own.size, cx.env) }, block) });
+        const env = new Env(own, Infinity, cx.env);
         try { return this.retry(block, () => this.av(e.result, { ...deeper, env })); }
         finally { block.active = false; }
       }
       case 'record': {
         const fields = new Map<string, Lazy>();
+        copied += 4 * ENTRY * e.fields.length;
         for (const f of e.fields) fields.set(f.name, this.lazy(f.expr, deeper));
         return { k: 'rec', fields, safe: true };
       }
@@ -506,7 +530,7 @@ export class LengthAnalysis {
       case 'with': {
         const base = this.av(e.base, deeper), rec = this.av(e.rec, deeper);
         if (rec?.k !== 'rec') return undefined;
-        const fields = new Map(base?.k === 'rec' ? base.fields : []);
+        const fields = copyOf(base?.k === 'rec' ? base.fields : new Map<string, Lazy>());
         for (const [n, f] of rec.fields) fields.set(n, f);
         return { k: 'rec', fields, safe: base?.k === 'rec' && base.safe && rec.safe, ...(rec.picked || (base?.k === 'rec' && base.picked) ? { picked: true } : {}) };
       }
@@ -524,8 +548,7 @@ export class LengthAnalysis {
         if (over?.k !== 'arr' || !over.len || over.len.max > 0) {
           // The state is known only at the start; in the body it is a record with unknown fields, or unknown.
           const state = init?.k === 'rec' ? { k: 'rec' as const, safe: true, fields: new Map([...init.fields.keys()].map(n => [n, known(undefined)] as [string, Lazy])) } : undefined;
-          const env = new Map(cx.env).set(e.state, known(state)).set(e.name, known(made(over?.k === 'arr' ? over.elem : undefined)));
-          env.delete('@' + e.state); env.delete('@' + e.name);
+          const env = Env.of([[e.state, known(state)], [e.name, known(made(over?.k === 'arr' ? over.elem : undefined))]], cx.env);
           this.av(e.body, { ...deeper, env, guards: union(cx.guards, eachOf(over?.k === 'arr' ? over.len : undefined)) });
         }
         if (e.mode === 'fold' || over?.k !== 'arr') return undefined;
@@ -630,8 +653,7 @@ export class LengthAnalysis {
     if (e.target) {
       const fn = e.target;
       if (cx.fns.has(fn.name)) return undefined;
-      const env = new Map<string, Lazy>();
-      fn.params.forEach((p, i) => env.set(p, this.lazy(e.args[i]!, cx)));
+      const env = Env.of(fn.params.map((p, i) => [p, this.lazy(e.args[i]!, cx)]));
       return this.av(fn.body, { env, guards: cx.guards, depth: cx.depth, site: { span: cx.site?.span ?? e.span, fn: fn.name }, fns: new Set([...cx.fns, fn.name]), ...(cx.owner ? { owner: cx.owner } : {}) });
     }
     if (e.fn === 'range' && e.args.length === 2) {
@@ -727,8 +749,7 @@ export class LengthAnalysis {
     const filtered = !!e.filter || leavesOut(e.body);
     if (src?.len && src.len.max === 0)
       return { k: 'arr', len: { min: 0, max: 0, exact: src.len.exact, deps: src.len.deps }, safe: src.safe && !filtered };
-    const env = new Map(cx.env).set(e.name, known(made(src?.elem)));
-    env.delete('@' + e.name);
+    const env = Env.of([[e.name, known(made(src?.elem))]], cx.env);
     let inner: Cx | null = { ...cx, env, guards: union(cx.guards, eachOf(src?.len)) };
     let filter: AV | undefined;
     if (e.filter) {
@@ -746,7 +767,9 @@ export class LengthAnalysis {
 
   /** What a condition reads, for guards: the inputs it depends on and the names in it. */
   private tokens(c: Expr, v: AV | undefined): Deps {
-    const out = namesIn(c).add(SOMETIMES).add(MAYBE_NEVER);
+    const out = namesIn(c).add(SOMETIMES);
+    // A condition with one value lets the expression run always, or never.
+    if (!isPoint(v)) out.add(MAYBE_NEVER);
     if (v?.k === 'num') { copied += v.deps.size; for (const d of v.deps) out.add(d); }
     return out;
   }
@@ -779,9 +802,9 @@ export class LengthAnalysis {
       if (k.lo === max) max--;
     }
     if (min > max) return null;
-    const key = target.kind === 'ref' && cx.env.has(target.name) ? target.name : '@' + target.name;
+    const key = target.kind === 'ref' && cx.env.get(target.name) ? target.name : '@' + target.name;
     const narrowed: Arr = { k: 'arr', len: { min, max, exact: false, deps: len.deps, ...(len.loose ? { loose: true } : {}) }, ...(current?.elem ? { elem: current.elem } : {}), safe: current?.safe ?? false };
-    return { ...cx, env: new Map(cx.env).set(key, known(narrowed)) };
+    return { ...cx, env: Env.of([[key, known(narrowed)]], cx.env) };
   }
 
   /** For `xs[len(xs) - k]` with a whole constant k ≥ 1 and the same array name on both sides: k. */
@@ -843,15 +866,21 @@ export class LengthAnalysis {
   /** Reports a problem at `at`, or at the outermost call that causes it, once. */
   private report(check: 'index' | 'empty', severity: 'error' | 'warning', message: string, at: Span, cx: Cx): void {
     const place = `${check}:${at.block}:${at.start}:${at.end}`;
+    // Found again, now where it runs for every input: the diagnostic there is becomes an error.
+    const again = (found: Diagnostic): void => { if (severity === 'error') found.severity = 'error'; };
     if (cx.site) {
-      if (this.plain.has(place)) return;
+      const found = this.plain.get(place);
+      if (found) return again(found);
       message = `in ${authored(cx.site.fn)}(…): ${message}`;
-    } else this.plain.add(place);
+    }
     const span = cx.site?.span ?? at;
     const key = `${span.block}:${span.start}:${span.end}:${message}`;
-    if (this.reported.has(key)) return;
-    this.reported.add(key);
-    this.diagnostics.push({ severity, message, span, ...(cx.owner ? { name: cx.owner } : {}) });
+    const found = this.reported.get(key);
+    if (found) return again(found);
+    const diagnostic: Diagnostic = { severity, message, span, ...(cx.owner ? { name: cx.owner } : {}) };
+    this.reported.set(key, diagnostic);
+    if (!cx.site) this.plain.set(place, diagnostic);
+    this.diagnostics.push(diagnostic);
   }
 }
 

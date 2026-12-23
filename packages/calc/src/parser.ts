@@ -3,7 +3,7 @@ import { parseConstraint, startsConstraint, constraintType, checkConstraint, typ
 import { inputTemplate, type InputTemplate } from './input-template.js';
 import { MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { checkIndexes, checkLengths } from './lengths.js';
-import { Budget, pageStepsSpent, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
+import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr, formatDomain } from './evaluate.js';
 import { arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, RESERVED } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
@@ -2364,7 +2364,7 @@ function visible(text: string): string {
  */
 function checkAssertion(program: Program, a: Assertion, limits: Limits): Diagnostic[] {
   const maxDepth = limits.maxDepth * 5;
-  const unchecked = (): Diagnostic[] => [{ severity: 'warning', span: a.span, message: `the assertion could not be checked within calc limits (${pageStepsSpent() ? 'of the whole page' : `${limits.maxSteps} steps`})` }];
+  const unchecked = (): Diagnostic[] => [{ severity: 'warning', span: a.span, message: `the assertion could not be checked within calc limits (${pageStepsUsed() >= 1 ? 'of the whole page' : `${limits.maxSteps} steps`})` }];
   const head = `assertion failed${a.message === undefined ? '' : `: ${visible(a.message)}`}`;
   let exhausted = false;
   const fold = (e: Expr): { value?: number; text?: string; error?: Extract<Result, { kind: 'error' }>; deps?: ReadonlySet<string> } => {

@@ -5,7 +5,7 @@ import { boxFormat, boxWidth, parseBox, showBox, showExact, showsExactly, stepBo
 import { mountQuizzes, planQuizzes, type QuizSeedSource } from './quiz-ui.js';
 import { EMPTY_QUIZ_STATE, type QuizState } from './quiz-state.js';
 import type { CompletedQuizAttempt } from './quiz-attempt.js';
-import { withinPage, pageStepsSpent, canonicalStructuredInput, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type ScalarResult, type Session } from '@vchernoy/calc';
+import { withinPage, pageStepsUsed, canonicalStructuredInput, canonicalStructuredInputs, inputMembers, createSession, formatNumber, parse, parseFormat, type Format, type InputValue, type Limits, type Program, type Result, type ScalarResult, type Session } from '@vchernoy/calc';
 import { renderKatex, placeholders, substitute, type MathOutput } from '@vchernoy/remark-active/tex';
 import { SHAPE_ARGS, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Drawing, type Mark, type ShapeKind } from '@vchernoy/remark-active/visuals';
 import { BAR_LABELS, MISSING_TEXT, NOTHING_SHOWN, PIE_LABELS, STACK_LABELS, barRect, barState, barTextHidden, barTexts, pieShapes, pieState, pieTexts, shownBarLayout, shownBy, sliceColor, stackLayout, stackState, stackTexts, zeroLine, type BarDirection, type BarLabels, type BarStack, type PieLabels, type StackLabels } from '@vchernoy/remark-active/chart';
@@ -1502,12 +1502,14 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     wasVisible.set(v.el, !v.el.closest('[data-active-when][hidden]'));
     if (blocked(v.el)) ctx.textRetries.add(v);
   }
-  // Views the page's step limit (#661) may have stopped: another pass tries them again after its own, since a change
-  // elsewhere can leave steps for them. A render that ran out doesn't say where, so then it is all of them.
-  const unfinished = new Set<View>(ctx.unfinished ? views : []);
+  // Views the page's step limit (#661) stopped, with the part of the steps used before each: another pass tries a view
+  // again, after its own, if it comes to it with more steps left. A render that ran out doesn't say where, so then it
+  // is all of them.
+  const unfinished = new Map<View, number>(ctx.unfinished ? views.map(v => [v, Infinity]) : []);
   const update = (v: View): void => {
+    const used = pageStepsUsed();
     v.update();
-    if (pageStepsSpent()) unfinished.add(v);
+    if (pageStepsUsed() >= 1) unfinished.set(v, used);
     else unfinished.delete(v);
     if (blocked(v.el)) ctx.textRetries.add(v);
     else ctx.textRetries.delete(v);
@@ -1542,13 +1544,15 @@ function buildScope(roots: readonly HTMLElement[], session: Session, ctx: ScopeC
     for (const v of pending) update(v);
     if (!initial) {
       const refreshed = new Set(pending);
-      for (const v of [...unfinished]) {
-        if (pageStepsSpent()) break;
-        if (refreshed.has(v) || v.el.closest('[data-active-when][hidden]')) continue;
+      const readers = new Set<View>();
+      for (const [v, stoppedAt] of [...unfinished]) {
+        if (pageStepsUsed() >= 1) break;
+        if (pageStepsUsed() >= stoppedAt || refreshed.has(v) || readers.has(v) || v.el.closest('[data-active-when][hidden]')) continue;
         ctx.textOutput.release(v.el);
         update(v);
-        for (const reader of v.readers ?? []) update(reader);
+        for (const reader of v.readers ?? []) readers.add(reader);
       }
+      for (const reader of readers) update(reader);
     }
     // One pass only, across the document and its quiz scopes. Retry previously blocked
     // views when an unrelated edit frees space, without rerunning successful bindings.

@@ -925,12 +925,13 @@ Status: proposal. The original v1–v3 lists, without the entries that the table
 too many steps (limit 10000000)` in its place, in document order when rendering; what came before keeps its value.
 The definitions count too, but keep their own `maxSteps`, so a name never fails because of the page. An update
 evaluates what the change reaches first, then what an earlier pass had no steps for, so on a page past the limit it
-may show values that a render replaces with the error, and an error goes away once the page is cheap enough. A folded
-constant counts as one step for the page. The definitions evaluated by a `session.set` keep only their own limit.
-Quizzes are set up in a pass of their own; each group evaluates the definitions again, and a group past that limit
-says `This quiz cannot be checked here.` The largest example here takes about 28,000 steps. A host that evaluates
-many expressions through a session wraps them in `withinPage(limits, run)`, with a synchronous `run`; without it only
-`maxSteps` applies to each.
+may show values that a render replaces with the error, and an error goes away once the page is cheap enough. Only
+something that must be a constant (`limit=`, an option's `value=`) waits for a new render. In diagnostics the page's
+limit is a warning, so a quiz on the page still works. A folded constant counts as one step for the page. The
+definitions evaluated by a `session.set` keep only their own limit. Quizzes are set up in a pass of their own; each
+group evaluates the definitions again, and a group past that limit says `This quiz cannot be checked here.` The
+largest example here takes about 28,000 steps. A host that evaluates many expressions through a session wraps them in
+`withinPage(limits, run)`, with a synchronous `run`; without it only `maxSteps` applies to each.
 
 **Fixed in ActiveMD:** constants in `@vchernoy/remark-active`; hosts cannot change them.
 
@@ -1070,7 +1071,7 @@ evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string
 evaluateDisplay(expr, lookup, budget?): ScalarResult   // like evaluateExpr below, but may give a string
 
 withinPage(limits: Limits | undefined, run: () => T): T   // the expressions `run` evaluates share maxPageSteps (#661, §4.10)
-pageStepsSpent(): boolean                                 // whether the page's work under way has used them up
+pageStepsUsed(): number                                   // the part its work under way has used; 1 or more when used up
 
 createSession(program: Program, limits?: Limits): Session
 session.get(name): NameResult | undefined   // Result, StringResult, NoneResult (#547), RecordResult (#333), or ArrayResult { kind: 'array', items } (#406)
@@ -1101,7 +1102,7 @@ Also exported from `packages/calc/src/index.ts`: `formatDomain` (writes a domain
 `MAX_HOST_ITEMS`, `MAX_ASSERT_MESSAGE`, `MAX_STRING_BYTES` and `MAX_STRING_RESULT_BYTES` (§4.10). The source of `index.ts` and its
 doc comments are the authoritative list of signatures.
 
-`set` and `reset` recompute only what the change reaches (#371). The session lists, once, the later definitions that read each definition, and visits them in document order from the changed input. A definition is recomputed when its input or a definition it reads changed in this pass. So a `set` costs the definitions it reaches, not the length of the program, and listeners get exactly the names whose results changed. Computed arrays have no definition, so the session also lists, once, the computed arrays that read each name (`Program.arrayDeps`, #413), and after the pass visits only the arrays that the change reached, in document order. Record fields count one by one, and an array that uses a whole record reads all of its fields, so an array that reads only `r.k` is not affected when only `r.j` changed. An array a host has read with `get` is evaluated again when one of those names changed, and listed only if its result differs: items compared deeply, an error by its message and position, so a change to or from an error counts. `get` then returns that kept, frozen result (an unchanged one stays the same object) without evaluating it again. These evaluations share one step budget per `set`, `apply` or `reset` (§4.10); once it runs out, the remaining affected arrays are dropped from the kept results and listed without being evaluated, and the next `get` evaluates them with its own budget. An array nobody has read is listed whenever a name it reads changed, without being evaluated. Array inputs are listed whenever they are set to a different value.
+`set` and `reset` recompute only what the change reaches (#371), and `batch` does it once for several `set` calls: with the steps they would have had one by one, up to ten times `maxSteps` (#661). The session lists, once, the later definitions that read each definition, and visits them in document order from the changed input. A definition is recomputed when its input or a definition it reads changed in this pass. So a `set` costs the definitions it reaches, not the length of the program, and listeners get exactly the names whose results changed. Computed arrays have no definition, so the session also lists, once, the computed arrays that read each name (`Program.arrayDeps`, #413), and after the pass visits only the arrays that the change reached, in document order. Record fields count one by one, and an array that uses a whole record reads all of its fields, so an array that reads only `r.k` is not affected when only `r.j` changed. An array a host has read with `get` is evaluated again when one of those names changed, and listed only if its result differs: items compared deeply, an error by its message and position, so a change to or from an error counts. `get` then returns that kept, frozen result (an unchanged one stays the same object) without evaluating it again. These evaluations share one step budget per `set`, `apply`, `reset` or `batch` (§4.10); once it runs out, the remaining affected arrays are dropped from the kept results and listed without being evaluated, and the next `get` evaluates them with its own budget. An array nobody has read is listed whenever a name it reads changed, without being evaluated. Array inputs are listed whenever they are set to a different value.
 
 ```ts
 

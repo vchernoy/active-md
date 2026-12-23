@@ -3,7 +3,7 @@
  * take their sum. `withinPage` counts one render or one update together.
  */
 import { describe, expect, it } from 'vitest';
-import { createSession, DEFAULT_LIMITS, pageStepsSpent, parse, withinPage, type Limits } from '../src/index.js';
+import { createSession, DEFAULT_LIMITS, pageStepsUsed, parse, withinPage, type Limits } from '../src/index.js';
 
 const PAGE = 'the page took too many steps (limit 5000)';
 const limits: Limits = { ...DEFAULT_LIMITS, maxSteps: 2000, maxPageSteps: 5000 };
@@ -43,9 +43,9 @@ describe('withinPage (#661)', () => {
     withinPage(limits, () => {
       for (let i = 0; i < 20; i++) withinPage(limits, () => c.evaluate());
       expect(c.evaluate()).toMatchObject({ kind: 'error', message: PAGE });
-      expect(pageStepsSpent()).toBe(true);
+      expect(pageStepsUsed()).toBeGreaterThan(1);
     });
-    expect(pageStepsSpent()).toBe(false);
+    expect(pageStepsUsed()).toBe(0);
     expect(() => withinPage(limits, () => { throw new Error('host'); })).toThrow('host');
     expect(c.evaluate().kind).toBe('value');
   });
@@ -198,6 +198,27 @@ describe('session.batch', () => {
     expect(s.inputValues()).toEqual(new Map([['a', 4], ['b', 6]]));
     expect(s.get('c')).toEqual({ kind: 'value', value: 10 });
     expect(heard.at(-1)).toEqual(['a', 'b', 'c', 'ys']);
+  });
+
+  it('has the steps its calls would have had one by one', () => {
+    const names = Array.from({ length: 6 }, (_, i) => i);
+    const s = session(names.map(i => `input n${i} = 0 in 0..5000\nd${i} = sum(range(1, n${i}))`).join('\n'));
+    // Over 1,600 steps each: past `maxSteps` together.
+    s.batch(() => { for (const i of names) s.set(`n${i}`, 800); });
+    for (const i of names) expect(s.get(`d${i}`)).toEqual({ kind: 'value', value: 320_400 });
+    // One that is over by itself still is.
+    s.batch(() => { s.set('n0', 5000); s.set('n1', 3); });
+    expect(s.get('d0')).toMatchObject({ kind: 'error', message: 'the calculation took too many steps (limit 2000)' });
+    expect(s.get('d1')).toEqual({ kind: 'value', value: 6 });
+  });
+
+  it('ends when a listener throws', () => {
+    const { s } = make();
+    const stop = s.subscribe(() => { throw new Error('listener'); });
+    expect(() => s.batch(() => s.set('a', 3))).toThrow('listener');
+    stop();
+    s.set('a', 5);
+    expect(s.get('c')).toEqual({ kind: 'value', value: 7 });
   });
 
   it('keeps what was set when the function throws, and says nothing when nothing changed', () => {

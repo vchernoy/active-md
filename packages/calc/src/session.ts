@@ -55,8 +55,8 @@ export type Session = {
   /** Put every input back to its default, array inputs included. */
   reset(): void;
   /**
-   * Several `set` calls as one change: each is checked and stored at once, and what depends on them is evaluated,
-   * and listeners are called, once, after `run`. Until then other names keep their results from before.
+   * Several `set` calls as one change: each is checked and stored at once, and results are evaluated, and listeners
+   * called, once, after `run`. Until then `get` gives the results from before; `inputValues` has the new values.
    */
   batch<T>(run: () => T): T;
   /**
@@ -190,6 +190,9 @@ function sameArrayResult(a: NameResult, b: NameResult): boolean {
   return true;
 }
 
+/** The most evaluations of `maxSteps` that one `batch` may take, however many inputs it sets. */
+const MAX_BATCH_PASSES = 10;
+
 /** A live evaluation of a program: inputs can change, and only affected names are recomputed. */
 export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS): Session {
   const prepared = program;
@@ -284,19 +287,23 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
   // Marks a definition queued in the current pass, so each is queued once without clearing an array per pass.
   const queued = new Uint32Array(defs.length);
   let pass = 0;
-  /** The names set so far in a `batch`. */
+  /** The names set so far in a `batch`, and how many calls set them. */
   let held: Set<string> | undefined;
+  let sets = 0;
   /** Evaluate what a batch has set so far, for a reader inside it. */
   const settle = (): void => {
     if (!held?.size) return;
-    const names = held;
+    const names = held, passes = Math.min(sets, MAX_BATCH_PASSES);
     held = undefined;
-    try { recompute(names); } finally { held = new Set(); }
+    sets = 0;
+    try { recompute(names, passes); } finally { held = new Set(); }
   };
-  const recompute = (dirty: ReadonlySet<string>): void => {
-    if (held) { for (const name of dirty) held.add(name); return; }
+  // `passes`: a batch has the steps its `set` calls would have had one by one, up to a limit, so making them one
+  // change never fails a definition that each of them alone could reach.
+  const recompute = (dirty: ReadonlySet<string>, passes = 1): void => {
+    if (held) { for (const name of dirty) held.add(name); sets++; return; }
     const changed = new Set<string>();
-    const budget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
+    let budget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
     pass++;
     const heap: number[] = [];
     const queue = (i: number): void => {
@@ -345,7 +352,15 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     while (heap.length) {
       const i = next();
       const def = defs[i]!;
-      const r = evaluateDefinition(program, def.name, results, values, budget, arrays, fields);
+      const evaluated = () => evaluateDefinition(program, def.name, results, values, budget, arrays, fields);
+      const fresh = budget.own() === limits.maxSteps;
+      let r = evaluated();
+      if (r.kind === 'error' && budget.own() < 0 && passes > 1) {
+        // Out of steps: the next pass starts here, or after this definition if it had all the steps of this one.
+        passes--;
+        budget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
+        if (!fresh) r = evaluated();
+      }
       if (!same(r, results.get(def.name))) {
         changed.add(def.name);
         if (def.kind === 'input' && def.record) changed.add(def.record);
@@ -589,9 +604,10 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     batch(run) {
       if (held) return run();
       held = new Set();
+      sets = 0;
       try { return run(); } finally {
-        settle();
-        held = undefined;
+        // A listener that throws must not leave the session holding later changes.
+        try { settle(); } finally { held = undefined; }
       }
     },
     lengthOf: name => lengthOf(prepared, name),

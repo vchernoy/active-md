@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { DEFAULT_LIMITS } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, pageStepsUsed, withinPage } from '@vchernoy/calc';
 import { renderActive } from '@vchernoy/remark-active';
 import { afterEach, expect, it } from 'vitest';
 import { mount } from '../src/index.js';
@@ -143,4 +143,33 @@ it('checking a quiz has a limit of its own', () => {
   button.click();
   button.click();
   expect(root.querySelector('.active-quiz-status')!.textContent).toBe('This quiz could not be checked.');
+});
+
+it('a quiz works after a condition or a chart that the limit stopped', () => {
+  const page = calc() + many + ':::when[n > 5]\nshown\n:::\n\n' + quiz;
+  const rendered = renderActive(page, { limits, quizManifest: true });
+  expect(rendered.messages).toMatchObject([{ severity: 'warning', message: `in :::when[n > 5]: ${FULL.slice(2)}` }]);
+  expect(rendered.quiz).toBeDefined();
+  expect(rendered.html).not.toContain(':answer');
+});
+
+it('charts with live labels recover with one change', () => {
+  const chart = ':::line[L]{rows="range(1, 5)" x=row limit=5}\n' + Array.from({ length: 8 }, (_, i) => `::series[S {{light + ${i}}}]{value="row * light"}\n`).join('') + ':::\n\n';
+  const { root, live } = setup(calc() + many + chart.repeat(3));
+  expect(root.textContent).toContain(FULL);
+  live.session.set('n', 3);
+  expect(root.textContent).not.toContain(FULL);
+});
+
+it('a display that can never fit is not tried again by every change', () => {
+  // The bars take the whole limit alone, and don't read `free`.
+  const bars = ':::bars[B]\n' + Array.from({ length: 6 }, (_, i) => `::bar[B${i}]{value="sum(range(1, n)) * 2 + sum(range(1, n)) * 3 + sum(range(1, n)) + ${i}"}`).join('\n') + '\n:::\n\n';
+  const { root, live } = setup(calc() + bars + ':value[light]\n');
+  expect(root.textContent).toContain(FULL);
+  const used: number[] = [];
+  for (let i = 2; i < 6; i++) withinPage(limits, () => { live.session.set('free', i); used.push(pageStepsUsed()); });
+  expect(root.querySelector('output')!.textContent).toBe('6');
+  expect(Math.max(...used.slice(1))).toBeLessThan(0.1);
+  live.session.set('n', 1);
+  expect(root.textContent).not.toContain(FULL);
 });

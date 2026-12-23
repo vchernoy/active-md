@@ -30,8 +30,8 @@ export function withinPage<T>(limits: Limits | undefined, run: () => T): T {
   try { return run(); } finally { page = undefined; }
 }
 
-/** Whether the steps of the page's work under way are used up, for a host about to start more of it. */
-export function pageStepsSpent(): boolean { return !!page && page.used >= page.max; }
+/** The part of the page's steps that its work under way has used, for a host about to start more of it: 1 or more when they are used up, 0 outside `withinPage`. */
+export function pageStepsUsed(): number { return page ? page.used / page.max : 0; }
 
 /** A step budget shared by one evaluation pass. */
 export class Budget {

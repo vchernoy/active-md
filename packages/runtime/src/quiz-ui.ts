@@ -1,4 +1,4 @@
-import { withinPage, pageStepsSpent, structuredInputsRead, createSession, DEFAULT_LIMITS, shuffleChoiceIds, type Limits, type Program, type Session } from '@vchernoy/calc';
+import { withinPage, pageStepsUsed, structuredInputsRead, createSession, DEFAULT_LIMITS, shuffleChoiceIds, type Limits, type Program, type Session } from '@vchernoy/calc';
 import type { QuizGroup } from '@vchernoy/remark-active';
 import { checkQuizGroup, type QuizGroupCheck } from './quiz-check.js';
 import { compileQuizManifest } from './quiz-compile.js';
@@ -219,7 +219,7 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
     const { group, submit, button, status, questions, bounds } = planned;
     const seed = group.seed;
     // A group evaluates the whole program again (#661).
-    if (pageStepsSpent()) { status.textContent = INERT; continue; }
+    if (pageStepsUsed() >= 1) { status.textContent = INERT; continue; }
     const groupSession = createSession(host.program, host.limits);
     const compiled = compileQuizManifest(plan.manifest, groupSession, group.id);
     if (compiled.kind !== 'compiled') { status.textContent = INERT; continue; }

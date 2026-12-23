@@ -161,6 +161,32 @@ describe('text and join: names of the document', () => {
     const s = session('module m {\n input y = 2025\n name = join("to ", text(y, "plain"))\n fn f(text) join(name, text)\n export { name, f }\n}\ninput last = 2026\nmodule n = m with {y: last}\na = n.name\nb = n.f("!")', 'de-DE');
     expect([value(s, 'a'), value(s, 'b')]).toEqual(['to 2026', 'to 2026!']);
   });
+
+  it('uses the locale of the document inside modules', () => {
+    const s = session(`module fmt {
+ fn money(q) join(text(q, "fixed:2"), " EUR")
+ half = text(0.5, "auto")
+ export { money, half }
+}
+module m {
+ import fmt
+ input y = 1.5
+ s = join(fmt.money(y), "|", text(y, "auto"))
+ export { s }
+}
+input z = 1234.5
+module n = m with {y: z}
+a = fmt.money(z)
+b = fmt.half
+c = n.s
+d = m({y: 7.5}).s`, 'de-DE');
+    expect(['a', 'b', 'c', 'd'].map(name => value(s, name))).toEqual(['1.234,50 EUR', '0,5', '1.234,50 EUR|1.234,5', '7,50 EUR|7,5']);
+  });
+
+  it.each(['sum', 'len', 'mean', 'text', 'join'])('survives a call without arguments to a broken function named %s', fn => {
+    const program = parse([{ id: 'c', text: `fn ${fn}(x) x + zz\nb = ${fn}()` }]);
+    expect(program.diagnostics.map(d => d.message)).toContain('unknown name "zz"');
+  });
 });
 
 describe('text: the locale', () => {

@@ -135,7 +135,7 @@ class ExprParser {
    * `firstLine`: the document line of the block's first line; calls then record their document line (#286).
    * `locale`: the host's, kept on each `text` call (#551).
    */
-  constructor(private tokens: Token[], readonly maxDepth: number, private firstLine?: number, readonly calculators?: ModuleCalls, private locale?: string) {}
+  constructor(private tokens: Token[], readonly maxDepth: number, private firstLine?: number, readonly calculators?: ModuleCalls, readonly locale?: string) {}
   peek(): Token { return this.tokens[this.p]!; }
   next(): Token { return this.tokens[this.p++]!; }
   /** Record a new node's height and reject trees deeper than the limit, so later recursive walks stay bounded. */
@@ -917,7 +917,7 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   const body = tokens.slice(begin, outer.pos - 1);
   body.push({ t: 'eof', span: close });
   const linked = new Map<string, Calculator>();
-  const p = new ExprParser(body, outer.maxDepth, line, linked);
+  const p = new ExprParser(body, outer.maxDepth, line, linked, outer.locale);
   const imports = new Set<string>();
   const exports = new Map<string, Span>();
   type Member = Extract<Raw, { kind: 'function' | 'value' | 'input' }>;

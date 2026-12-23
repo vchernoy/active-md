@@ -132,7 +132,7 @@ function arrayCost(e: Expr): number {
   if (e.kind === 'arrayRef') return e.cell.expr ? byArray(e.cell.expr, arrayCosts, cost) : 0;
   if (e.kind === 'call' && !e.target && (e.fn === 'text' || e.fn === 'join')) return textCost(e, MAX_STRING_BYTES);
   if (e.kind === 'call' && !e.target && ((arrayFunction(e.fn) && !readsNoArray(e.fn)) || ((e.fn === 'min' || e.fn === 'max') && e.args.length === 1)))
-    return e.fn === 'range' ? MAX_ARRAY_LENGTH : arrayLength(e.args[0]!);
+    return e.fn === 'range' || !e.args.length ? MAX_ARRAY_LENGTH : arrayLength(e.args[0]!); // no argument: a call to a broken function of this name
   return 0;
 }
 /** `==` on arrays (#507): a step for the lengths, then a step and the element comparison per pair. */

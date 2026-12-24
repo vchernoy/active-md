@@ -68,13 +68,13 @@ input portfolio = [] in array[..30] of {
 }
 ```
 
-A finite domain constrains membership, a length range only constrains size. The second declaration alone allows other tickers. To list them, put the domain inside the constraint, after 0.37.0 (#578): `ticker: ["VTI", "BND"]`, or `ticker: tickers` for a constant array defined above. Keep stable ticker values across languages and translate the option labels in the host. Verify domain uniqueness using decoded equality. Preserve leading zeros and whitespace. Use the same validation on initial values, edits, action patches, imports and restore.
+A finite domain constrains membership, a length range only constrains size. The second declaration alone allows other tickers. To list them, put the domain inside the constraint, in 0.38.0 (#578): `ticker: ["VTI", "BND"]`, or `ticker: tickers` for a constant array defined above. Keep stable ticker values across languages and translate the option labels in the host. Verify domain uniqueness using decoded equality. Preserve leading zeros and whitespace. Use the same validation on initial values, edits, action patches, imports and restore.
 
 Use Unicode scalar counts for `string[1]`, ranges and future `len`, indexing and slicing. “😀” has length 1, “é” with a combining accent has length 2 and “👩‍💻” has length 3. A user-visible grapheme can span several positions. Keep cursor movement and grapheme-aware truncation in the UI. Future indexing would return a one-scalar string. Prefer bounded copies for small slices to avoid retaining large backing strings. Budget scans, including repeated random indexing. Defer indexing until there is a measured need.
 
 The Playground uses tagged strings within structured snapshots. Legacy numeric values remain separate. Only include values in a shared link when they are safe for recipients. Embedding apps manage their own persistence.
 
-## Text from numbers (#551, unreleased)
+## Text from numbers (#551, 0.38.0)
 
 `join("2022-", text(last, "plain"))` names a table row after a live year. `text(value, format)` turns a number into a string with a format of `:value`, written as a literal, and `join` puts 2 to 8 strings together. The result works wherever a string does: names, records, arrays, functions, branches, `==`, table cells, chart labels and `:value`.
 
@@ -84,7 +84,7 @@ Decided against:
 - **Placeholders in a literal** (`"2022-{{last | plain}}"`). Such a literal is plain text today, and the braces already mean something when it stands inside a label.
 - **A default format.** `text(last)` would print a year as `2,025`.
 
-The text follows the page's locale, so a string built from a number can differ between readers. Compare and store the number. A string input whose default or domain uses `text` can refuse a value saved in another locale. See [the rules](DESIGN.md#text-from-numbers-551-unreleased).
+The text follows the page's locale, so a string built from a number can differ between readers. Compare and store the number. A string input whose default or domain uses `text` can refuse a value saved in another locale. See [the rules](DESIGN.md#text-from-numbers-551-0380).
 
 Still out: length, slices, search, upper and lower case, and reading a number from text. Each needs a rule for Unicode.
 

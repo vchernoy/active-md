@@ -75,15 +75,15 @@ fn name(param, …) { local = expr; expr }
 ````
 
 - `in a..b` is optional for number fields and required for sliders (or give the slider `min` and `max`).
-- `in [10, 15, 20]` (or `in name` for a constant array) is a finite domain (#566): the input takes only those values, for a radio or a select. Up to 256 unique constants; the default must be one of them. A list also works inside a constraint (#578, unreleased): `in array[..30] of {ticker: tickers, shares: 0..}`. See DESIGN §4.2.
-- `assert expr` (#553) checks a fact about constants when the page renders, such as `assert len(cpi) == 114`: 0 or an error is a positioned error, a live expression is an error ("assert needs a constant expression"), and an assertion too costly to check is a warning. Readers never run it. An optional message (#595, unreleased) is shown when it fails: `assert len(cpi) == 114, "one CPI value per year"` says `assertion failed: one CPI value per year (the left side is 113, the right side is 114)`. It is one nonempty string literal of at most 300 characters, plain text, on the same line or the next.
+- `in [10, 15, 20]` (or `in name` for a constant array) is a finite domain (#566): the input takes only those values, for a radio or a select. Up to 256 unique constants; the default must be one of them. A list also works inside a constraint (#578, 0.38.0): `in array[..30] of {ticker: tickers, shares: 0..}`. See DESIGN §4.2.
+- `assert expr` (#553) checks a fact about constants when the page renders, such as `assert len(cpi) == 114`: 0 or an error is a positioned error, a live expression is an error ("assert needs a constant expression"), and an assertion too costly to check is a warning. Readers never run it. An optional message (#595, 0.38.0) is shown when it fails: `assert len(cpi) == 114, "one CPI value per year"` says `assertion failed: one CPI value per year (the left side is 113, the right side is 114)`. It is one nonempty string literal of at most 300 characters, plain text, on the same line or the next.
 - Definitions are single assignment and define-before-use. Statements are separated by newlines or `;`.
 - Blocks (0.19.0): `{ defs; result }` is an expression with immutable local definitions and exactly one result, usable wherever an expression is (definitions, `:value[…]`, `when`, quoted attributes, `{{ … }}`). Locals are visible from their definition to the end of the block. In `{{…}}` put a space before a block: `{{ { y = 2; y } }}`. See [CALC-BLOCKS.md](CALC-BLOCKS.md).
 - Functions (0.20.0): `fn name(params) { … }` is a top-level statement; its body is a block. A call, `name(args)`, is an expression valid in later definitions and in bindings; it must be constant where the site needs a `constexpr`. A body sees its parameters and names defined above the `fn`, and calls only functions defined above it. See [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md).
-- Strings (0.36.0): `"text"` with double quotes and JSON escapes; strings take only `==`, `!=` and `in`. `input name = "Ada" in string[1..40]` is a text input, `input fund = "VOO" in ["VOO", "SPY"]` a choice. `join` and `text` build one from numbers (#551, unreleased, below). See [CALC-STRINGS.md](CALC-STRINGS.md).
+- Strings (0.36.0): `"text"` with double quotes and JSON escapes; strings take only `==`, `!=` and `in`. `input name = "Ada" in string[1..40]` is a text input, `input fund = "VOO" in ["VOO", "SPY"]` a choice. `join` and `text` build one from numbers (#551, 0.38.0, below). See [CALC-STRINGS.md](CALC-STRINGS.md).
 - Records: `{ age: 25, income: 100000 }`, `r.age`, `r with { age: 26 }` (replace), `r with new { city: 1 }` (add), `==`. See [CALC-RECORDS.md](CALC-RECORDS.md).
 - Arrays: `[1, 2, 3]`, `xs[i]` from 0, `range(a, b)` (a to b), `sum`, `len`, `mean`, `min`, `max`, `for x in xs do e` (map), `for x in xs if c then e` (filter), `x in xs`, and `fold s = init for x in xs do e` / `scan …` to carry a state. Elements can be records or arrays. See [CALC-ARRAYS.md](CALC-ARRAYS.md), [CALC-LOOPS.md](CALC-LOOPS.md), [CALC-NESTED.md](CALC-NESTED.md).
-- Missing numbers (#547, unreleased): `none` is a number that is missing, as in `if len(xs) == 0 then none else mean(xs)`. Arithmetic passes it along; `x ?? 0` gives a fallback and `isNone(x)` tests it. A condition, a comparison, `sum`, a control, a meter or a number line needs a number that is there, so handle it first. See DESIGN §4.3.
+- Missing numbers (#547, 0.38.0): `none` is a number that is missing, as in `if len(xs) == 0 then none else mean(xs)`. Arithmetic passes it along; `x ?? 0` gives a fallback and `isNone(x)` tests it. A condition, a comparison, `sum`, a control, a meter or a number line needs a number that is there, so handle it first. See DESIGN §4.3.
 - Structured inputs (0.36.0): `in array[N] of a..b`, `in array[..N] of {fund: 1..5, qty: number}`, a record shape, or a finite list. An array input keeps its order and repeats; only a checkbox group or multiple select stores a sorted, distinct selection. See "Structured data and actions" above.
 - Modules (0.37.0): `module`, `import`, `export`; see "Local Calc modules" below.
 
@@ -91,9 +91,9 @@ fn name(param, …) { local = expr; expr }
 
 - **Operators,** from the weakest to the strongest: `or`; `and`; `not`; `==` `!=` `<` `<=` `>` `>=` `in` `not in`; `with`; `+` `-`; `*` `/` `%` (remainder); a leading `-`; `^` (power, from the right: `2^3^2` is 512, and `-2^2` is -4). Comparisons and logic give 1 or 0, and any number but 0 counts as true. Write `1 < x and x < 5`: `1 < x < 5` is an error.
 - **Choice:** `if c then a else b`, or `if(c1, a, c2, b, otherwise)` for several cases. Only the chosen part is evaluated, so `if n == 0 then 0 else total / n` is safe.
-- **Missing numbers** (unreleased): `none` is no number, as in `if len(xs) == 0 then none else mean(xs)`. It shows as `—`. `x ?? 0` gives a fallback (in parentheses next to another operator) and `isNone(x)` is 1 or 0.
+- **Missing numbers** (0.38.0): `none` is no number, as in `if len(xs) == 0 then none else mean(xs)`. It shows as `—`. `x ?? 0` gives a fallback (in parentheses next to another operator) and `isNone(x)` is 1 or 0.
 - **Functions:** `round(x)`, `round(x, digits)`, `floor`, `ceil`, `abs`, `sqrt`, `min`, `max`, `exp`, `ln` (natural), `log(x)` (base 10), `log(x, base)`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)` (radians), `deg`, `rad`, `even`, `odd`. On arrays: `sum`, `len`, `mean`, `min`, `max`, and `range(a, b)`, the whole numbers from `a` to `b`, both included. Repeatable chance: `rand(seed, draw)` is at least 0 and below 1, `randInt(seed, min, max, draw)` includes both ends; `draw` can be left out. Constants: `pi`, `e`.
-- **Text from numbers** (unreleased): `join("2022-", text(last, "plain"))` is a string that follows `last`, for a row's name, a label or `:value`. `text(x, format)` takes the formats of `:value`, always written out (`"plain"` for a year, `"fixed:2"`), and prints in the page's locale. `join` takes 2 to 8 strings; `+` adds numbers only. The result can't go back into arithmetic. Compare numbers, not their text, which differs between locales.
+- **Text from numbers** (0.38.0): `join("2022-", text(last, "plain"))` is a string that follows `last`, for a row's name, a label or `:value`. `text(x, format)` takes the formats of `:value`, always written out (`"plain"` for a year, `"fixed:2"`), and prints in the page's locale. `join` takes 2 to 8 strings; `+` adds numbers only. The result can't go back into arithmetic. Compare numbers, not their text, which differs between locales.
 - **Comments** start with `//`. There are no `/* … */` comments, `true` or `false`.
 - **Whole numbers.** An input holds any number in its range, and a reader can type 2.5 even with `step=1`. For a count, round it first: `n = round(years)`, then `range(1, n)` has `n` items and `range(0, n)` one more.
 - **Comparing decimals.** Allow a small difference: `abs(total - 100) < 0.001`, also in an `assert`, which takes constants only.
@@ -151,7 +151,7 @@ $$ … {{expr | fmt?}} … $$
 
 - `good`/`bad` are conditions (nonzero is true) that color the value and add a marker (▲ / ▼, read as "good" / "bad"). When both hold, `bad` wins. Both are always checked: an error in either is reported and gives no tone.
 
-- A missing number (#547, unreleased) shows as `—`, without format, units or tone, in `:value`, math, live labels and generated tables. No error is reported. Some screen readers skip a lone dash, so say in words what is missing, with a `:::when[isNone(x)]` or in the text around it.
+- A missing number (#547, 0.38.0) shows as `—`, without format, units or tone, in `:value`, math, live labels and generated tables. No error is reported. Some screen readers skip a lone dash, so say in words what is missing, with a `:::when[isNone(x)]` or in the text around it.
 
 ## Numeric controls
 
@@ -218,6 +218,7 @@ attributes are plain text. Give the box a bracket label even when it has units.
 ## Labelled calculator groups (#571)
 
 Use `:::controls[Title]` to put related fields and results in one native fieldset.
+In 0.38.0, a group can also contain ordinary Markdown paragraphs, links and charts.
 For example, change the rental period or add a lock and the total updates.
 
 ````markdown
@@ -228,22 +229,30 @@ input lock = 0
 total = (price + lock * 2) * days
 ```
 
-:::controls[Bike rental]
+::::controls[Bike rental]
 ::checkbox[Add a lock for 2 USD per day]{input=lock}
 ::edit[Daily rate (USD)]{input=price}
 ::slider[Days]{input=days step=1}
 
 Total (USD): :value[total]{format=fixed:2}
+
+:::pie[Costs]
+::slice[Rental]{value="price * days"}
+::slice[Lock]{value="lock * 2 * days"}
 :::
+
+The lock is optional. [Try the playground](https://activemd.app/).
+::::
 ````
 
-- Supply a nonempty legend and 1–256 rows. No container attributes or nested containers.
+- Supply a nonempty legend and 1–256 direct blocks. No container attributes or nested calculator groups. Consecutive standalone rows share the existing aligned layout.
 - Use standalone `::edit`, `::slider` or numeric `::checkbox` rows with visible labels.
 - Put each result in its own paragraph, separated by blank lines. Write a plain text label
   (including any units) followed by one `:value[expression]`. Its native output has a
   label and displays the default calculation even before mounting. It cannot be edited.
-- Load the matching runtime `style.css` for the border and responsive alignment.
-  Keep longer explanations and other Markdown outside the group.
+- Ordinary Markdown paragraphs (including emphasis, links and inline values) stay paragraphs. A bare standalone `:value` still needs a plain label.
+- Supported visual children are `:::pie`, `:::bars`, `:::line`, `:::flow`, `:::numberline`, `::meter`, `::grid` and shapes (`::triangle`, `::rect`, `::circle`). Each uses its existing syntax, validation and limits. Use a longer outer fence, such as `::::controls`, around nested chart directives. Other nested containers and blocks are rejected.
+- Load the matching runtime `style.css` for the border and responsive alignment. Keep explanations short in compact calculators.
 
 ## Choice controls
 
@@ -490,7 +499,7 @@ A `:::table`, a `:::bars` with `from` and `next` (or `rows`), or a `:::line` mak
 - **`from`** is the first row: a record (usually) or a number. **`next`** gives the row after `row`, of the same type, for example `step(row)` with `fn step(r) r with { year: r.year + 1, … }`.
 - **`rows`** (#517; tables, generated bars plain or stacked, and line charts) is an array of rows that is already computed, such as `scan y = y0 for i in range(1, years) do step(y)` or `for p in plans do …`: records, or numbers, not arrays ("rows needs an array of numbers or of records; this is an array of arrays: …"). The control shows `from` (when given) and then each element, in order; `from` and the elements are the same type ("every element of rows must be a record { year, balance }, like from; its elements are numbers"). `next` can't be used with `rows`, and `rows`, like `from`, can't read `row`. The array is computed in full; `until`, `limit` and `every` only choose the rows shown, as with `next`, and `limit` counts `from`. When the array runs out before `until` holds and before `limit`, the control ends after its last element, with no note and no warning: nothing was cut. An empty array (and no `from`) gives an empty table, or a chart that says "Nothing to show.". Everything else (labels, `format`, including `labels=none` with `format`, the text for screen readers, `every`, budgets) is as with `next`.
 - **Length warnings for `rows`** (render warnings, at the control): when the analysis proves that `rows` is always an empty array ("rows is always an empty array, so nothing is shown", or "so only the from row is shown"); and, when there is no `until`, when `rows` can have more elements than `limit` shows for some inputs in their declared ranges ("rows can have up to 40 elements, more than limit=10 shows; the rows past the limit are cut without a note (raise limit to 40, or add until=)"). The analysis (CALC-NESTED "What is built") follows literals, `range(a, b)` with ends from constants and input ranges, `for` (a filter makes the smallest length 0), `scan`, `if` (a condition it decides picks its branch), blocks, names, record fields, array elements and function results; where it can't follow the value (an array input, whose options calc doesn't see, or an input without a range) it says nothing. With `until`, a cut is reported at render as with `next`.
-- **Index warnings from calc** (render warnings and errors, at the calc line): the same analysis checks `xs[i]` in calc blocks. An index outside every possible length is an error ("xs[3] is always outside xs: the index is 3, and xs has 3 elements (indexes 0 to 2)"), or a warning under a condition (#663, unreleased); one outside for some inputs in their declared ranges is a warning ("xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)"). An index under a condition that reads what it reads (`if i < len(xs) then xs[i] else 0`) is never warned about. `mean(xs)`, `min(xs)` and `max(xs)` warn the same way when `xs` can be empty (#547, unreleased); guard them with `if len(xs) == 0 then none else mean(xs)`. A control that offers fewer values than the input's calc range doesn't narrow it: declare the range the control allows (`input filing = 1 in 1..2`), or the values it offers as a finite domain (`input h = 10 in [10, 15, 20]`, #566), whose smallest and largest value bound the analysis.
+- **Index warnings from calc** (render warnings and errors, at the calc line): the same analysis checks `xs[i]` in calc blocks. An index outside every possible length is an error ("xs[3] is always outside xs: the index is 3, and xs has 3 elements (indexes 0 to 2)"), or a warning under a condition (#663, 0.38.0); one outside for some inputs in their declared ranges is a warning ("xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)"). An index under a condition that reads what it reads (`if i < len(xs) then xs[i] else 0`) is never warned about. `mean(xs)`, `min(xs)` and `max(xs)` warn the same way when `xs` can be empty (#547, 0.38.0); guard them with `if len(xs) == 0 then none else mean(xs)`. A control that offers fewer values than the input's calc range doesn't narrow it: declare the range the control allows (`input filing = 1 in 1..2`), or the values it offers as a finite domain (`input h = 10 in [10, 15, 20]`, #566), whose smallest and largest value bound the analysis.
 - **`until`** is a live stop condition over `row`. Rows are made while it is false; **the row for which it is true is the last one shown**. So `from=y0` (year 0) with `until="row.year >= years"` shows years 0 to `years`. Without `until`, there are exactly `limit` rows.
 - **`limit`** (required) is the most rows the generator may make: a whole number from 1 to 200. If `until` is still false at the limit, the rows stop there, a line under the control says so, and rendering gives a warning. Size it for the largest input: years 0..40 need `limit=41`. (It is not called `max` because `:::bars` already uses `max` for its scale.)
 - **`every`** shows every Nth row (rows 0, N, 2N, …), and **always the last row**, so the final year appears. 1 to `limit`; default 1.

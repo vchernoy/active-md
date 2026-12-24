@@ -94,7 +94,7 @@ document exceeds a budget and a single-pass rewrite cannot meet it. Check
 incompatible element types and cumulative output limits before allocating.
 Avoid reserving names already used by user functions.
 
-## Diagnostics added after 0.37.0
+## Diagnostics added in 0.38.0
 
 - #563. With `input years = 30 in 1..60`, a literal patch `{years: 70}` and a
   named function returning it are errors when the page renders. A patch that

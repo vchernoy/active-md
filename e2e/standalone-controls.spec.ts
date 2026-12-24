@@ -57,3 +57,27 @@ for (const width of [1400, 390, 320]) {
     for (const output of await page.locator('output').all()) expect((await output.boundingBox())!.x + (await output.boundingBox())!.width).toBeLessThanOrEqual(width - 16 + 1);
   });
 }
+
+for (const width of [960, 390, 320]) {
+  test(`a calculator fieldset with prose and a pie fits at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const md = '```calc\ninput amount = 2000 in 0..10000\n```\n\n'
+      + '::::controls[Quick estimate]\n::edit[Amount]{input=amount format=int prefix="$"}\n'
+      + '::slider[Amount again]{input=amount step=100}\n\nTotal: :value[amount]\n\n'
+      + ':::pie[Breakdown]\n::slice[Balance]{value=amount}\n::slice[Other]{value=1000}\n:::\n\n'
+      + 'A short assumption. [Full calculator](/more)\n::::';
+    const rendered = renderActive(md, { locale: 'en-US' });
+    expect(rendered.messages).toEqual([]);
+    await page.setContent(`<style>body { margin: 16px; }</style><style>${css}</style>${rendered.html}`);
+    const group = page.getByRole('group', { name: 'Quick estimate' });
+    await expect(group.getByRole('link', { name: 'Full calculator' })).toBeVisible();
+    await expect(group.locator('.active-pie')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const fieldset = (await group.boundingBox())!;
+    for (const element of await group.locator('input, .active-pie, a').all()) {
+      const r = (await element.boundingBox())!;
+      expect(r.x).toBeGreaterThanOrEqual(fieldset.x);
+      expect(r.x + r.width).toBeLessThanOrEqual(fieldset.x + fieldset.width + 1);
+    }
+  });
+}

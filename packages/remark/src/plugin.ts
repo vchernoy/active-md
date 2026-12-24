@@ -802,15 +802,23 @@ function activeTransform(options: ActiveOptions) {
         if (!children.length || children.length > 256) return fail('controls needs 1 to 256 rows');
         for (const child of children) {
           if (child.type === 'leafDirective' && ['edit', 'slider', 'checkbox'].includes(child.name)) continue;
-          // A native output is labelable. Keep its ordinary :value binding and source position.
-          if (child.type === 'paragraph' && child.children.length === 2) {
+          // Keep the ordinary chart/visual renderers and all of their own validation and limits.
+          // A longer outer fence makes these direct children; never nest another controls group.
+          if (child.type === 'containerDirective' && ['pie', 'bars', 'line', 'flow', 'numberline'].includes(child.name)) continue;
+          if (child.type === 'leafDirective' && (['meter', 'grid'].includes(child.name) || Object.hasOwn(SHAPE_ARGS, child.name))) continue;
+          if (child.type === 'paragraph') {
+            // A native output is labelable. Only the original two-node result row becomes a label;
+            // ordinary prose, emphasis, links and inline values remain paragraphs.
             const [text, result] = child.children;
-            if (text?.type === 'text' && text.value.trim() && result?.type === 'textDirective' && result.name === 'value') {
+            if (child.children.length === 2 && text?.type === 'text' && text.value.trim()
+              && result?.type === 'textDirective' && result.name === 'value') {
               child.data = { hName: 'label', hProperties: { className: ['active-control', 'active-result'] } };
-              continue;
+            } else if (child.children.length === 1 && text?.type === 'textDirective' && text.name === 'value') {
+              return fail('controls needs a plain label before a standalone :value[expression]');
             }
+            continue;
           }
-          return fail('controls rows must be ::edit, ::slider, ::checkbox or a plain label followed by :value[expression]');
+          return fail('controls rows must be controls, labelled results, Markdown paragraphs or supported charts and visuals');
         }
       }
       label.children = [];

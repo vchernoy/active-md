@@ -2,7 +2,9 @@
 
 All packages share one version.
 
-## Unreleased
+## 0.38.0
+
+- Labelled calculator groups (#681) can contain short Markdown paragraphs, links and existing charts/visuals (pie, bars, line, flow, number line, meter, grid and shapes) in the same bordered fieldset. The existing labelled control/output row layout, sanitization and live calculation behavior remain unchanged. Unsupported nested containers and group attributes remain errors.
 
 - An action (`apply=`) whose field is a constant its input can't take is now an error when the page renders, not only when the reader clicks (#563). With `input years = 30 in 1..60`, `::button[70 years]{apply="{years: 70}"}` and `apply="preset(70)"` give `apply: years: enter a number from 1 to 60`. This covers ranges and array constraints. Finite domains and string constraints already worked for a record written in place, and now also through a function or `with`. A field that reads an input is still checked when the action runs.
 - Session change sets now include computed arrays (#413). With `input n = 2` and `xs = range(1, n)`, setting `n` to 3 used to report only `n`; now listeners also hear `xs`. An array a host has read is reported only when its result changed (items compared deeply, or an error's message and position), and `get` returns that frozen result without evaluating it again. Those re-evaluations share one step budget per change; past it, arrays are reported without being evaluated. An array nobody has read is reported whenever a name it reads changed, without being evaluated. Record fields count one by one: an array that reads only `r.k` isn't reported when only `r.j` changed. A change visits only the arrays that read it, in document order. The runtime doesn't read reported arrays for its controls.

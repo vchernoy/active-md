@@ -23,6 +23,9 @@ Now under `BY_HAND`: `packages/cli` (`@vchernoy/activemd`).
    npm publish --workspace packages/cli --access public --provenance=false
    ```
 
+   For 0.38.0 itself, check out the commit on `main` that merged #682 instead of the tag: only the documentation
+   changed after the tag, and the package's README there no longer says that it isn't on npm.
+
    `--provenance=false` is needed because npm can only make a provenance record in CI. Later versions, published by the
    workflow, have one.
 3. **Try it** in an empty folder:

@@ -72,6 +72,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 
 | Example | What it shows | Needs |
 |---|---|---|
+| [Compact savings calculator](compact-calculator.md) | A bordered calculator group containing controls, labelled outputs, a pie, assumptions and a link | 0.38.0 (#681) |
 | [Readable edit and slider controls](readable-controls.md) | Accessible names, inline and standalone controls, and the legacy `:input` spelling | 0.18.2 (`format=fixed:2` box) |
 | [Build a watchlist](string-controls.md) | String edits, single and multiple selection | 0.36.0 (#598) |
 | [Pick a ticker and a label color](ticker-choice.md) | String and record choices with atomic button actions | 0.36.0 (string inputs) |

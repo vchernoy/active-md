@@ -242,6 +242,8 @@ Moving Stocks to 75 sets Bonds to 25 in the same update. In an action, `event.va
 the proposed value of the control. Input names read the previous values, so Swap can
 exchange both in one step. An invalid field cancels the entire change.
 
+In 0.38.0, a calculator group can also contain short Markdown paragraphs, links and charts. Use a longer outer fence when nesting a chart (see the [compact savings example](examples/compact-calculator.md)).
+
 Use matching Calc, renderer, runtime and runtime CSS versions. See the
 [controls guide](docs/CONTROLS.md#presets-and-linked-controls-563),
 [portfolio with optional fees](examples/linked-allocation.md) and

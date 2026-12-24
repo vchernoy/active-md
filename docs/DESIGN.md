@@ -1244,7 +1244,7 @@ forward/back target handling. Released in 0.6.2.
 | `:::radio[Visible label]{input=name}` / `:::select[Visible label]{input=name}` | Native choice control with visible option labels, on a number or string input | `input`; `options` (generated options, #600); `apply`, `require`, `message`; select: `size` (1–256), `multiple` (an array input, #566); child `::option[Label]{value=…}` directives, or one `::option{value=row.f label=row.g}` template with `options=` |
 | `:::checkbox[Group label]{input=name}` with `::option[Label]{value=…}` | A checkbox group that edits a flat number or string array input as a set (#86, 0.26.0) | `input`; `options`; `apply`, `require`, `message` |
 | `:checkbox[Label]{input=name}`, or `::checkbox` inside `:::checkboxes[Legend]` | An independent checkbox on a numeric 0/1 input (#558, 0.33.0) | `input`; `apply`, `require`, `message` |
-| `:::controls[Title]` | A fieldset of 1–256 standalone edit, slider, checkbox and labelled `:value` rows (#571) | none |
+| `:::controls[Title]` | A fieldset of 1–256 direct blocks: standalone controls, labelled results, prose, links and supported visuals (#571, #681) | none |
 | `::button[Label]{apply="expr"}` | A button that applies one action (#563) | `apply`, `require`, `message` |
 | `:input[name]{…}` | Legacy number box or slider (0.1–0.5 spelling) | `widget=slider`, `min`, `max`, `step`, `label`; `format` with `widget=slider` (#144) |
 | `:mark[text]{color=name}` | Colored prose (0.5.0) | `color` (red, green, blue, orange, purple, gray) |
@@ -1285,7 +1285,7 @@ implemented as array inputs (§4.8, "Array inputs"), and the checkbox control as
 edit, slider, numeric checkbox and labelled read-only `:value` rows in a native fieldset.
 Its legend uses the same constant text rules as `:::checkboxes`. The group adds no bindings.
 Each output row uses a wrapping label and participates in the standalone control layout.
-Nested containers and attributes on the group are errors.
+In 0.38.0 (#681), ordinary Markdown paragraphs (including links, emphasis and inline values) remain paragraphs. Direct pie, bar, line, flow and number-line charts, meters, grids and shapes are processed by their ordinary renderers and share their existing validation, limits and sanitization. A longer outer fence makes nested chart containers unambiguous. Consecutive control and labelled output rows still align together. Nested calculator groups, unsupported block types and group attributes are errors.
 
 ### Independent numeric checkboxes (#558)
 

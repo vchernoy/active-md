@@ -218,6 +218,7 @@ attributes are plain text. Give the box a bracket label even when it has units.
 ## Labelled calculator groups (#571)
 
 Use `:::controls[Title]` to put related fields and results in one native fieldset.
+In 0.38.0, a group can also contain ordinary Markdown paragraphs, links and charts.
 For example, change the rental period or add a lock and the total updates.
 
 ````markdown
@@ -228,22 +229,30 @@ input lock = 0
 total = (price + lock * 2) * days
 ```
 
-:::controls[Bike rental]
+::::controls[Bike rental]
 ::checkbox[Add a lock for 2 USD per day]{input=lock}
 ::edit[Daily rate (USD)]{input=price}
 ::slider[Days]{input=days step=1}
 
 Total (USD): :value[total]{format=fixed:2}
+
+:::pie[Costs]
+::slice[Rental]{value="price * days"}
+::slice[Lock]{value="lock * 2 * days"}
 :::
+
+The lock is optional. [Try the playground](https://activemd.app/).
+::::
 ````
 
-- Supply a nonempty legend and 1–256 rows. No container attributes or nested containers.
+- Supply a nonempty legend and 1–256 direct blocks. No container attributes or nested calculator groups. Consecutive standalone rows share the existing aligned layout.
 - Use standalone `::edit`, `::slider` or numeric `::checkbox` rows with visible labels.
 - Put each result in its own paragraph, separated by blank lines. Write a plain text label
   (including any units) followed by one `:value[expression]`. Its native output has a
   label and displays the default calculation even before mounting. It cannot be edited.
-- Load the matching runtime `style.css` for the border and responsive alignment.
-  Keep longer explanations and other Markdown outside the group.
+- Ordinary Markdown paragraphs (including emphasis, links and inline values) stay paragraphs. A bare standalone `:value` still needs a plain label.
+- Supported visual children are `:::pie`, `:::bars`, `:::line`, `:::flow`, `:::numberline`, `::meter`, `::grid` and shapes (`::triangle`, `::rect`, `::circle`). Each uses its existing syntax, validation and limits. Use a longer outer fence, such as `::::controls`, around nested chart directives. Other nested containers and blocks are rejected.
+- Load the matching runtime `style.css` for the border and responsive alignment. Keep explanations short in compact calculators.
 
 ## Choice controls
 

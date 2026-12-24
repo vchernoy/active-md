@@ -1,9 +1,9 @@
 # @vchernoy/activemd
 
-The `activemd` command checks [ActiveMD](../../README.md) documents: Markdown pages with live calculations. It renders
+The `activemd` command checks [ActiveMD](https://github.com/vchernoy/active-md#readme) documents: Markdown pages with live calculations. It renders
 each document with its default values, without a browser, and prints the errors and warnings with their line and column.
 
-It needs Node.js 18 or later and no installation:
+It needs Node.js 18 or later and no installation (before Node 22.12, npm warns about a dependency; the command works):
 
 ```sh
 npx @vchernoy/activemd check loan.md

@@ -1,18 +1,16 @@
 # active-md: design
 
-Status: **design intent, partly implemented** (0.37.0 release documentation). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), the record result kind for hosts, phase 5 (0.22.0, #333), and vertical columns, stacked bars and `show=` on chart items (0.23.0, #364), the `if … then … else` form, expression function bodies, destructuring and the newline rule (0.23.0, #222, #356, #357, #361), arrays of numbers, phase 1 (0.23.0, [CALC-ARRAYS.md](CALC-ARRAYS.md), #376), line charts over generated rows, live values in chart titles and labels, the `plain` and `compact` number formats and the empty array `[]` (0.24.0, #365, #240, #144, #388), and `for` bodies that start with `{`, `if` or `for` and can leave an element out (0.25.0, #396), `fold`/`scan` and `in` (0.27.0, #451, #423), and arrays of records with numeric fields and array equality (0.28.0, [CALC-NESTED.md](CALC-NESTED.md) milestone 1, #507), record state for `fold`/`scan` (0.29.0, milestone 2, #482), tables from computed rows, `rows=` (0.30.0, milestone 3, #517), and nested data: `fold`/`scan` over arrays of records, records holding arrays and arrays of arrays (0.31.0, milestone 4, #483).
+Status: **design intent, partly implemented** (0.38.0 release documentation). §0 describes the original subset. Implemented since then (release in brackets; details in [CHANGELOG.md](../CHANGELOG.md)): `when` conditions and numeric comparisons/`if` (0.2), log/trig built-ins (0.3), expression preparation (0.4), seeded draws and `:mark` prose colors (0.5), readable `edit`/`slider` controls, numeric `select`/`radio` (0.6), rendered quizzes with Check / Retry (0.7; Start / Check / Retake with snapshots, 0.21.0, #301), seeded variants (0.8), the completed-attempt callback (0.9), pie charts (0.14), bar charts (0.17), flowcharts and visuals (number lines, meters, grids, shapes, tone; 0.18), formatted `:edit{format=…}` boxes (0.18.2), Calc blocks `{ defs; result }` and the shared `{{…}}` scanner (0.19.0), the TeX depth limit (0.19.1), user functions `fn name(params) { … }` (0.20.0, [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), #275), records with field access, phase 1 (0.21.0, [CALC-RECORDS.md](CALC-RECORDS.md), #298), records as function arguments and results, phase 2 (0.22.0, #316), deriving records with `with`, phase 3 (0.22.0, #323), comparing records with `==`, phase 4 (0.22.0, #327), the record result kind for hosts, phase 5 (0.22.0, #333), and vertical columns, stacked bars and `show=` on chart items (0.23.0, #364), the `if … then … else` form, expression function bodies, destructuring and the newline rule (0.23.0, #222, #356, #357, #361), arrays of numbers, phase 1 (0.23.0, [CALC-ARRAYS.md](CALC-ARRAYS.md), #376), line charts over generated rows, live values in chart titles and labels, the `plain` and `compact` number formats and the empty array `[]` (0.24.0, #365, #240, #144, #388), and `for` bodies that start with `{`, `if` or `for` and can leave an element out (0.25.0, #396), `fold`/`scan` and `in` (0.27.0, #451, #423), and arrays of records with numeric fields and array equality (0.28.0, [CALC-NESTED.md](CALC-NESTED.md) milestone 1, #507), record state for `fold`/`scan` (0.29.0, milestone 2, #482), tables from computed rows, `rows=` (0.30.0, milestone 3, #517), and nested data: `fold`/`scan` over arrays of records, records holding arrays and arrays of arrays (0.31.0, milestone 4, #483).
 
-Later additions include checkbox groups on array inputs (0.26.0), generated charts from arrays (0.32.0) and independent numeric checkboxes (0.33.0). Version 0.34.0 adds [calculator groups](CONTROLS.md#labelled-calculator-groups-571), [native list boxes](CONTROLS.md#list-boxes-566), numeric control help and disablement, and [atomic actions](#atomic-input-actions-563). Version 0.35.0 adds [finite input domains](#finite-input-domains-566), [constant assertions](#constant-assertions-553) and the length analysis with index checks ([CALC-NESTED.md](CALC-NESTED.md) "Lengths"). Version 0.36.0 adds [string results](#string-results-593-0360), [string, record and structured inputs](#string-and-record-inputs-596-0360) ([structured input constraints](#structured-input-constraints-578-0360)), [string controls](#string-controls-598-0360), `require` and `message` guards on actions, `sortBy` on generated tables and [generated options](#generated-options-600-0360) (`options=`). Version 0.37.0 adds [local Calc modules](#local-calc-modules-611-0370) with calculator calls, `prepareModules` for host-supplied modules ([CALC-REGISTRY.md](CALC-REGISTRY.md)), and `prefix`/`suffix` on `::col` with `caption=hidden` on `:::table` ([column units](#column-units-and-a-hidden-caption-607)).
+Later additions include checkbox groups on array inputs (0.26.0), generated charts from arrays (0.32.0) and independent numeric checkboxes (0.33.0). Version 0.34.0 adds [calculator groups](CONTROLS.md#labelled-calculator-groups-571), [native list boxes](CONTROLS.md#list-boxes-566), numeric control help and disablement, and [atomic actions](#atomic-input-actions-563). Version 0.35.0 adds [finite input domains](#finite-input-domains-566), [constant assertions](#constant-assertions-553) and the length analysis with index checks ([CALC-NESTED.md](CALC-NESTED.md) "Lengths"). Version 0.36.0 adds [string results](#string-results-593-0360), [string, record and structured inputs](#string-and-record-inputs-596-0360) ([structured input constraints](#structured-input-constraints-578-0360)), [string controls](#string-controls-598-0360), `require` and `message` guards on actions, `sortBy` on generated tables and [generated options](#generated-options-600-0360) (`options=`). Version 0.37.0 adds [local Calc modules](#local-calc-modules-611-0370) with calculator calls, `prepareModules` for host-supplied modules ([CALC-REGISTRY.md](CALC-REGISTRY.md)), and `prefix`/`suffix` on `::col` with `caption=hidden` on `:::table` ([column units](#column-units-and-a-hidden-caption-607)). Version 0.38.0 adds [missing numbers](#missing-numbers-547-0380) (`none`, `??` and `isNone`, shown as a dash), [text from numbers](#text-from-numbers-551-0380) (`text` and `join`), lists of allowed values inside [structured input constraints](#structured-input-constraints-578-0360), one step limit for the whole page ([limits](#410-limits)) and the `activemd check` command ([packages/cli](../packages/cli/README.md)).
 
 Still **proposals**, marked "Status: proposal" where they appear: typed input declarations (`bool`, `int`), inputs without a default (§4.2), function clauses (§4.6; user functions themselves are implemented in 0.20.0, see [CALC-FUNCTIONS.md](CALC-FUNCTIONS.md)), recursion (§4.7), `:::table{for=…}` with a Markdown template row (§6; generated tables with `from`/`next`/`rows` and `::col` are implemented), the built-ins in §4.9 that are not in its table of implemented ones, host extensions ([EXTENSIONS.md](EXTENSIONS.md), §10) and the React wrapper. Automatic typesetting of a definition in math was dropped (D5 in [CALC-BLOCKS.md](CALC-BLOCKS.md)): `{{…}}` always inserts a value.
-
-Implemented and not released yet: [missing numbers](#missing-numbers-547-unreleased) in Calc (`none`, `??` and `isNone`), shown on the page as a dash, and [text from numbers](#text-from-numbers-551-unreleased) (`text` and `join`).
 
 Consumers: **TypeBridge** (vchernoy/typebridge) and **course-platform** (vchernoy/course-platform).
 
 **Contents beyond the numbered sections.** Several unnumbered sections hold reference material for earlier sections:
 
-- Calc (§4): [Local Calc modules](#local-calc-modules-611-0370) (after §4.1), [String results](#string-results-593-0360), [Text from numbers](#text-from-numbers-551-unreleased), [String and record inputs](#string-and-record-inputs-596-0360).
+- Calc (§4): [Local Calc modules](#local-calc-modules-611-0370) (after §4.1), [String results](#string-results-593-0360), [Text from numbers](#text-from-numbers-551-0380), [String and record inputs](#string-and-record-inputs-596-0360).
 - Controls (§6): [Numeric select controls](#numeric-select-controls-87-060), [Numeric radio controls](#numeric-radio-controls-85-060), [Compile-time numeric control attributes](#compile-time-numeric-control-attributes-123), [Constant control labels](#constant-control-labels-128), [Live values in chart titles and labels](#live-values-in-chart-titles-and-labels-240), [Named prose colors](#named-prose-colors-9-050), [String controls](#string-controls-598-0360), [Generated options](#generated-options-600-0360).
 - Quizzes (§7, §8): [Runtime quiz expression compilation](#runtime-quiz-expression-compilation-48-prerequisite-060), [Runtime group self-checking](#runtime-group-self-checking-48-prerequisite-060).
 - Playground: [Playground reader state](#playground-reader-state-8), [Content Security Policy](#playground-content-security-policy-321), [Demo entry](#playground-demo-entry-181), [Featured examples](#featured-examples-540).
@@ -52,7 +50,7 @@ Small, safe and usable as soon as possible in both course-platform and TypeBridg
 
 Calc remains numeric: comparisons `== != < <= > >=` and logic return 1/0, with zero false and every nonzero finite number true. Arithmetic binds first, then comparisons, `not`, `and`, `or`. Comparisons cannot be chained without explicit grouping. Equality is exact; write `abs(a-b) < 1e-9` for tolerance. `and`/`or` short-circuit. Reserved `if(c1, a, c2, b, …, otherwise)` takes an odd argument count of at least three, tests conditions in order and evaluates only the selected value. The keyword form `if c then a else b` (#222) means the same as `if(c, a, b)`. The condition and branches are any expression: a block, a record or another `if`. The else-branch extends to the end of the expression, so `1 + if c then 2 else 3 * 4` has the else-branch `3 * 4`; write `(if … else …).field` to read a field of the result. An `else if` chain is one multi-branch `if`. `then` and `else` are reserved words. `if` followed by parentheses with a comma at their top level is the call form; without one, the parentheses are the start of the condition. With #361, `then` and `else` can start the following lines. Every branch is still parsed and name-checked. `even(x)` and `odd(x)` test the nearest integer, with halves rounded toward positive infinity (JavaScript `Math.round`). For example, `odd(2.5)` is 1 because 2.5 rounds to 3, and `even(-2.5)` is 1 because −2.5 rounds to −2. `%` retains JavaScript semantics (`-3 % 2` is -1). New expression nodes use the existing depth and step budgets; skipped branches consume no evaluation steps.
 
-`:::when[expr]` conditionally shows sanitized content; only proven-false blocks are omitted. See §6 for nesting, control analysis and diagnostics. A condition that can be a [missing number](#missing-numbers-547-unreleased) is an error: write `isNone(x)` or `x ?? 0` (#547).
+`:::when[expr]` conditionally shows sanitized content; only proven-false blocks are omitted. See §6 for nesting, control analysis and diagnostics. A condition that can be a [missing number](#missing-numbers-547-0380) is an error: write `isNone(x)` or `x ?? 0` (#547).
 
 ## 1. Purpose
 
@@ -149,7 +147,7 @@ A record derive whose operand has an earlier author error propagates that depend
   - double quotes: `"Москва"`;
   - a literal is a JSON string: every JSON escape works (`\"`, `\\`, `\n`, `\t`, `\uXXXX` …), and any other escape or a raw control character is the error "invalid JSON escape or control character in string literal";
   - a literal stays on one line, holds at most 4,096 UTF-8 bytes (`MAX_STRING_BYTES`) and can't contain an unpaired surrogate;
-  - strings take only `==`, `!=` and `in`. `"a" < "b"` is an error ("a number is needed here; this is a string"), and so is `len("abc")`. `"x" + "y"` is one too, and its message names `join` and `text` ([text from numbers](#text-from-numbers-551-unreleased)). See [CALC-STRINGS.md](CALC-STRINGS.md).
+  - strings take only `==`, `!=` and `in`. `"a" < "b"` is an error ("a number is needed here; this is a string"), and so is `len("abc")`. `"x" + "y"` is one too, and its message names `join` and `text` ([text from numbers](#text-from-numbers-551-0380)). See [CALC-STRINGS.md](CALC-STRINGS.md).
 - **Arrays:** `[1, 2, 3]` (0.23.0, §4.8).
 
 ### Local Calc modules (#611, 0.37.0)
@@ -470,12 +468,12 @@ Every name evaluates to exactly one state:
 | State | When | Spreads | Display |
 |---|---|---|---|
 | **value** | It computed normally | — | Formatted value |
-| **missing** (unreleased, #547) | `none`, or a number computed from one | Yes, unless handled with `x ?? d` or `isNone(x)` | A dash, `—` |
+| **missing** (0.38.0, #547) | `none`, or a number computed from one | Yes, unless handled with `x ?? d` or `isNone(x)` | A dash, `—` |
 | **error** | Division by zero, a bad argument, a type mismatch, a limit exceeded, a value out of range | Yes, as "depends on an error in `name`" | An inline message, with the source position in the author's view |
 
 Missing is not an error: a mean of no data is a normal state. An input without a value, for a form that hasn't been filled in yet, is a proposal (§4.2).
 
-#### Missing numbers (#547, unreleased)
+#### Missing numbers (#547, 0.38.0)
 
 ```calc
 fn avg(xs) if len(xs) == 0 then none else mean(xs)
@@ -584,7 +582,7 @@ A quiz question can show a missing number like any other text.
 | 8 | unary `-` and `+` |
 | 9 | `^` (right-associative) |
 | 10 | call `f(x)`, index `a[i]`, field access `r.f` (a `.` directly after a name, `)`, `]` or `}`) |
-| no level | `a ?? b` (§4.3, unreleased): next to an operator of levels 1 to 9 it needs parentheses, except for a sign on an operand |
+| no level | `a ?? b` (§4.3, 0.38.0): next to an operator of levels 1 to 9 it needs parentheses, except for a sign on an operand |
 
 - `×` and `÷` are accepted as `*` and `/`.
 - `b with { a: 2 } == c` compares the derived record: `with` binds tighter than comparisons and looser than `+`.
@@ -658,7 +656,7 @@ A function may call itself only within its own clauses. Calls would be limited b
 
 ### 4.8 Lists (v2)
 
-**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (and `[]`, the empty array, since #388), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C then E` (a body that ends in an `if` without `else` leaves the element out, and `do` may be omitted before `{`, `if` or `for`; #396, 0.25.0), and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Since #406 (0.26.0): `xs[i]` from 0, arrays as function parameters, results and bodies, and `session.get` returning `{ kind: 'array', items }`. Since #507 (0.28.0): arrays of records of one shape, `rows[i].f`, `for r in rows`, inferred element types in functions, and `==`/`!=`/`in` on arrays (lengths first, then each element). Records holding arrays and arrays of arrays since 0.31.0 (CALC-NESTED milestones 4b, 4c). Since 0.35.0, the length analysis (CALC-NESTED "What is built") bounds the length of every array, folds `len(xs)` of a known length, and checks `xs[i]` before anything runs: an index outside every possible length is an error ("xs[3] is always outside xs: the index is 3, and xs has 3 elements (indexes 0 to 2)"), or a warning under a condition (#663, unreleased), one outside for some inputs a warning ("xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)"); evaluation is unchanged. Likewise `mean`, `min` and `max` of an array that can be empty warn ("xs can be empty; mean needs at least one element (guard it: …)"), except under a condition or in a loop body (#547, unreleased). Not yet: displaying an array. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1" and "Phase 2a", and [CALC-NESTED.md](CALC-NESTED.md).
+**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (and `[]`, the empty array, since #388), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C then E` (a body that ends in an `if` without `else` leaves the element out, and `do` may be omitted before `{`, `if` or `for`; #396, 0.25.0), and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Since #406 (0.26.0): `xs[i]` from 0, arrays as function parameters, results and bodies, and `session.get` returning `{ kind: 'array', items }`. Since #507 (0.28.0): arrays of records of one shape, `rows[i].f`, `for r in rows`, inferred element types in functions, and `==`/`!=`/`in` on arrays (lengths first, then each element). Records holding arrays and arrays of arrays since 0.31.0 (CALC-NESTED milestones 4b, 4c). Since 0.35.0, the length analysis (CALC-NESTED "What is built") bounds the length of every array, folds `len(xs)` of a known length, and checks `xs[i]` before anything runs: an index outside every possible length is an error ("xs[3] is always outside xs: the index is 3, and xs has 3 elements (indexes 0 to 2)"), or a warning under a condition (#663, 0.38.0), one outside for some inputs a warning ("xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)"); evaluation is unchanged. Likewise `mean`, `min` and `max` of an array that can be empty warn ("xs can be empty; mean needs at least one element (guard it: …)"), except under a condition or in a loop body (#547, 0.38.0). Not yet: displaying an array. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1" and "Phase 2a", and [CALC-NESTED.md](CALC-NESTED.md).
 
 ```calc
 prices = [12, 30, 7.5]
@@ -724,7 +722,7 @@ value unrestricted, `0..` sets a lower bound and `..100` sets an upper
 bound. Bare numeric inputs keep the existing range grammar. A shape
 constraint must name all fields. Reordering fields does not change the shape.
 
-**Lists of allowed values (#578, unreleased).** Where a constraint has a number or a
+**Lists of allowed values (#578, 0.38.0).** Where a constraint has a number or a
 string, it can have a list instead: in a record field, at any depth, or as the element of an array.
 
 ```calc
@@ -909,9 +907,9 @@ table says otherwise.
 | `even`, `odd` | 1 | test the nearest integer (§0.2) |
 | `if(c1, a, c2, b, …, otherwise)` | odd, at least 3 | lazy; also `if c then a else b` (§0.2) |
 | `rand(seed[, draw])`, `randInt(seed, min, max[, draw])` | 1–2, 3–4 | seeded and deterministic (§4.11) |
-| `isNone(x)` | 1 | 1 when `x` is a missing number, otherwise 0 (§4.3, unreleased) |
-| `text(x, format)` | 2 | the number as text; the format is a string literal ([text from numbers](#text-from-numbers-551-unreleased), unreleased) |
-| `join(a, b, …)` | 2–8 strings | one string (unreleased) |
+| `isNone(x)` | 1 | 1 when `x` is a missing number, otherwise 0 (§4.3, 0.38.0) |
+| `text(x, format)` | 2 | the number as text; the format is a string literal ([text from numbers](#text-from-numbers-551-0380), 0.38.0) |
+| `join(a, b, …)` | 2–8 strings | one string (0.38.0) |
 | `sum(xs)`, `len(xs)`, `mean(xs)` | 1 array | 0.23.0; `len` takes only an array, not a string |
 | `range(a, b)` | 2 | whole numbers from `a` to `b`, inclusive (0.23.0) |
 
@@ -1129,7 +1127,7 @@ parse(blocks: readonly { id: string; text: string; line?: number }[], limits?: L
 evaluate(program, values?: ReadonlyMap<string, InputValue>, limits?): Map<string, ScalarResult>   // pure
 // Result: { kind: 'value', value: number } | { kind: 'error', message, span? }
 // DisplayResult: Result | { kind: 'string', value: string } (0.36.0)
-// ScalarResult: DisplayResult | { kind: 'none' }, a missing number (#547, unreleased)
+// ScalarResult: DisplayResult | { kind: 'none' }, a missing number (#547, 0.38.0)
 evaluateDisplay(expr, lookup, budget?): ScalarResult   // like evaluateExpr below, but may give a string
 
 withinPage(limits: Limits | undefined, run: () => T): T   // the expressions `run` evaluates share maxPageSteps (#661, §4.10)
@@ -2400,7 +2398,7 @@ This needs a maintainer decision under TypeBridge's AGENTS.md, recorded in the T
 
 ## 12. Version plan
 
-Status: the original plan, kept as history where later decisions replaced it (lambdas inside built-ins became loop syntax, #451). Releases took another order (0.1–0.37, see [CHANGELOG.md](../CHANGELOG.md) and the status at the top). Shipped: numbers, strings (0.36.0), records (0.21.0–0.22.0) and arrays (0.23.0–0.31.0) with loop syntax; select, radio, checkbox and text controls; generated tables and charts; scored quizzes with single and multiple choice; Calc blocks (0.19.0), user functions without clauses (0.20.0) and local modules (0.37.0). Still planned: booleans as a type, typed declarations, missing values, function clauses, recursion, the React wrapper, matrix and finance built-ins, and units.
+Status: the original plan, kept as history where later decisions replaced it (lambdas inside built-ins became loop syntax, #451). Releases took another order (0.1–0.38, see [CHANGELOG.md](../CHANGELOG.md) and the status at the top). Shipped: numbers, strings (0.36.0), records (0.21.0–0.22.0) and arrays (0.23.0–0.31.0) with loop syntax; select, radio, checkbox and text controls; generated tables and charts; scored quizzes with single and multiple choice; Calc blocks (0.19.0), user functions without clauses (0.20.0) and local modules (0.37.0). Still planned: booleans as a type, typed declarations, missing values, function clauses, recursion, the React wrapper, matrix and finance built-ins, and units.
 
 | Version | Contents |
 |---|---|
@@ -2875,7 +2873,7 @@ reject text. Use `compileDisplay` at text sinks
 and `compile` in numeric ones. Generated table columns can opt into text
 through `displayColumns`. See [S1](CALC-STRINGS.md) for limits and examples.
 
-### Text from numbers (#551, unreleased)
+### Text from numbers (#551, 0.38.0)
 
 ```calc
 input last = 2025 in 2022..2030

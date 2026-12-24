@@ -142,7 +142,7 @@ The analysis carries, beside each array's type, the set of lengths it can have:
 - **From input ranges:** `range(1, n)` with `input n = 5 in 1..200` has a length from 1 to 200.
   A finite domain (`input h = 10 in [10, 15, 20]`, #566) counts as its smallest to largest value
   for now, so `range(1881, 2026 - h)` has 126 to 136 elements; the list itself isn't used yet. The same
-  holds for a list inside a constraint (`in {h: [10, 15, 20]}`, #578, unreleased).
+  holds for a list inside a constraint (`in {h: [10, 15, 20]}`, #578, 0.38.0).
   An array input has a length from its declared bounds (0 to `MAX_ARRAY_INPUT_LENGTH`).
 - **A filter** (`for x in xs if c then e`) gives a length from 0 to `xs`'s largest length.
 - **Through names, record fields, array elements and function results,** lengths follow the
@@ -207,7 +207,7 @@ folded `len` against an unfolded count on random programs and inputs.
   1, and xs has 1 element (indexes 0 to 0)`; an index that is never whole: `xs[0.5] never reads an
   element: an index must be a whole number`; inside a function, at the call that causes it: `in
   at(…): a[i] is always outside a: the index is 5, and a has 2 elements (indexes 0 to 1)`. Under a condition, or in a loop that may have no elements, it may
-  never run, so there it is a warning (#663, unreleased);
+  never run, so there it is a warning (#663, 0.38.0);
 - an index that is outside for some inputs is a **warning** (a render warning in documents): `xs[1]
   can be outside xs: the index is 1, and xs has 1 to 2 elements`. It is given only when both ends
   of the index and of the length are reached for some inputs, the index and the length don't depend
@@ -222,7 +222,7 @@ folded `len` against an unfolded count on random programs and inputs.
 - evaluation is unchanged: such an index is still an error value at run time, for the inputs
   where it is outside.
 
-**Empty arrays (#547, unreleased):** `mean`, `min` and `max` of one array need an element, so the same
+**Empty arrays (#547, 0.38.0):** `mean`, `min` and `max` of one array need an element, so the same
 analysis checks them, at the call, and gives a **warning** when the array can be empty: with `xs = range(1, n)` and `n in 0..5`, "xs can be empty; mean needs at least one element (guard it: if len(xs) == 0 then none
 else mean(xs))". An array that is always empty is a warning too ("xs is always empty; …"), not an error, since
 the rest of the page works. It is given only when the length 0 is reached for some inputs, so a filtered

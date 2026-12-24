@@ -1,6 +1,6 @@
 # Extensions (proposal)
 
-**Status: proposal for #9, unscheduled. Nothing here is implemented** (as of 0.37.0 there is no `defineCalc`, `defineExtension`, `defineBehavior`, `trust` option or `onEvent`). Two needs it names were met another way: quizzes ship as built-in directives (`:::question`, `:answer`, `::quiz-submit`; rendered since 0.7.0) with the host hooks `onQuizState` and `onQuizAttempt`, and Calc-written helpers can come from the host as modules through `prepareModules` (0.37.0, [CALC-REGISTRY.md](CALC-REGISTRY.md)). It turns the boundaries agreed in #9 into concrete APIs, so hosts such as course-platform can add their own directives, controls, functions and formats without changing active-md.
+**Status: proposal for #9, unscheduled. Nothing here is implemented** (as of 0.38.0 there is no `defineCalc`, `defineExtension`, `defineBehavior`, `trust` option or `onEvent`). Two needs it names were met another way: quizzes ship as built-in directives (`:::question`, `:answer`, `::quiz-submit`; rendered since 0.7.0) with the host hooks `onQuizState` and `onQuizAttempt`, and Calc-written helpers can come from the host as modules through `prepareModules` (0.37.0, [CALC-REGISTRY.md](CALC-REGISTRY.md)). It turns the boundaries agreed in #9 into concrete APIs, so hosts such as course-platform can add their own directives, controls, functions and formats without changing active-md.
 
 ## 1. Principles
 

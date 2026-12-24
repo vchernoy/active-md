@@ -34,7 +34,7 @@ Records (0.22.0): `student = { age: 25, income: 100000 }` defines a record and `
 
 Arrays (0.23.0): `prices = [12, 30, 7.5]` and `months = range(1, 12)` are arrays of numbers; `[]` (0.24.0) is the empty array, for example as an `if` branch. `for m in months do E` maps and `for p in prices if p > 10 then p * 2` also filters: a body that ends in an `if` without `else` leaves the element out, and `do` can be left out before a body starting with `{`, `if` or `for` (both 0.25.0; the 0.23.0 `if … do` filter still works, with a warning); `sum`, `len`, `mean`, and `min`/`max` with one array argument turn an array into a number. `xs[i]` reads an element, from 0, and functions take, build and return arrays (both 0.26.0). An array has at most 10,000 elements, and each element costs evaluation steps. Arrays can be document names, block locals, `if` results and function parameters and results. Since 0.31.0, records can hold arrays, and arrays can contain other arrays with different lengths, such as `[[1, 2], [3]]`. See [nested data](../../docs/CALC-NESTED.md). Arrays of records (0.28.0, #507): `rows = [{ age: 18, bal: 100 }, { age: 19, bal: 110 }]` or `for s in starts do { start: s, drip: … }` hold records of one shape; `rows[i].bal` reads a field, `for r in rows do r.bal` a column, `len(rows)` the length, and `==`, `!=` and `in` compare arrays by length, then element by element. `session.get` returns `{ kind: 'array', element: 'record', items }` for one, with every record a frozen plain object (at most 100,000 nodes, `MAX_HOST_ITEMS`). Where a number is needed, an array is a positioned error. `names` lists an array name with kind `'array'`, `Program.arrays` holds its expression, and `session.get` returns `ArrayResult`, `{ kind: 'array', items }` (0.26.0; it used to return `undefined`), so `NameResult` is `Result | RecordResult | ArrayResult`. See [docs/CALC-ARRAYS.md](../../docs/CALC-ARRAYS.md).
 
-## Text from numbers (unreleased)
+## Text from numbers (0.38.0)
 
 `text(last, "plain")` (#551) is a number as a string, with a format of `parseFormat` written as a literal, and
 `join("2022-", text(last, "plain"))` puts 2 to 8 strings together. `text` prints with the locale given to `parse`:
@@ -47,7 +47,7 @@ Give the locale you format values with, on the server and in the browser. Sessio
 program. Without one, `text` uses en-US, never the environment's, so a program gives the same values everywhere. An invalid
 locale throws a `RangeError` when a `text` call runs (`parse` runs constant ones), as `formatNumber` does.
 
-## Missing numbers (unreleased)
+## Missing numbers (0.38.0)
 
 ```calc
 fn avg(xs) if len(xs) == 0 then none else mean(xs)
@@ -84,7 +84,7 @@ s.compileRows({ rows: 'rows', cells: ['row.v'], displayColumns: 1, missing: true
 
 - An action (`checkApply`, `apply`) never writes a missing number to an input. There is no option for it.
 
-See [missing numbers](../../docs/DESIGN.md#missing-numbers-547-unreleased) in the design.
+See [missing numbers](../../docs/DESIGN.md#missing-numbers-547-0380) in the design.
 
 ## Local modules (0.37.0)
 
@@ -113,7 +113,7 @@ total = sum(for item in holdings do item.qty)
 
 The constraint keeps the element shape when the array is empty. Arrays preserve
 order and repetitions. Nested arrays and record fields are validated recursively.
-A leaf can also be a list of the values it takes (#578, unreleased), written out or
+A leaf can also be a list of the values it takes (#578, 0.38.0), written out or
 named: `in array[..30] of {ticker: ["VTI", "BND"], shares: 0..}`. A value outside it
 gives `"holdings[2].ticker" is outside its string domain`. The leaf's `values` hold the
 list. One list has up to 256 values, and those of one input 1,024 together
@@ -124,7 +124,7 @@ See [input constraints](../../docs/DESIGN.md#structured-input-constraints-578-03
 
 `input h = 10 in [10, 15, 20]` (#566) lists the only values an input can take: up to 256 unique constants, written as a literal or read from a constant array name. The default must be one of them. `Definition.domain` holds the list and `range` its smallest and largest value, which the analyses use. `checkInputValue`, `session.set`, `apply` and restored values accept only listed values (`choose one of [10, 15, 20]`), and `checkApply` rejects a constant field outside the domain. On an array input (`input extras = [] in [5, 10, 20]`) the domain constrains every member. `formatDomain(list)` writes a domain for messages.
 
-`assert expr` (#553) is a top-level statement checked by `parse`: the expression must fold to a constant within its own step budget. 0 or an error value is a positioned error ("assertion failed …"), a live expression is "assert needs a constant expression", and a budget that runs out is a warning. `assert expr, "message"` (#595, unreleased) puts a string literal of 1 to 300 characters (`MAX_ASSERT_MESSAGE`) in the failure: "assertion failed: message (detail)". An assertion defines no name and is never evaluated by a session. `Program.assertions` lists the statements' spans, so a host can leave them out of the source it ships to readers. `assert` stays an ordinary name everywhere else.
+`assert expr` (#553) is a top-level statement checked by `parse`: the expression must fold to a constant within its own step budget. 0 or an error value is a positioned error ("assertion failed …"), a live expression is "assert needs a constant expression", and a budget that runs out is a warning. `assert expr, "message"` (#595, 0.38.0) puts a string literal of 1 to 300 characters (`MAX_ASSERT_MESSAGE`) in the failure: "assertion failed: message (detail)". An assertion defines no name and is never evaluated by a session. `Program.assertions` lists the statements' spans, so a host can leave them out of the source it ships to readers. `assert` stays an ordinary name everywhere else.
 
 ## Record inputs
 
@@ -162,7 +162,7 @@ current frozen arrays too; returning `inputValues()` alone would omit them.
 sharing require a host format that supports arrays; adding this member alone does not
 upgrade a numeric-only save format. See [DESIGN §4.8](../../docs/DESIGN.md#48-lists-v2).
 
-`batch<T>(run: () => T): T` is **required** too (#661, unreleased): it makes the `set` calls in `run` one change. A mock
+`batch<T>(run: () => T): T` is **required** too (#661, 0.38.0): it makes the `set` calls in `run` one change. A mock
 that recomputes at once can use `batch: run => run()`.
 
 ## Choice self-check API (0.6.0)

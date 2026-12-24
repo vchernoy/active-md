@@ -14,7 +14,7 @@ Now under `BY_HAND`: `packages/cli` (`@vchernoy/activemd`).
    them. The workflow has then already checked the new package's tarball too. In the pull request that sets the
    version, replace the "not on npm yet" note in `packages/cli/README.md` with how to run it with `npx`, because that
    file goes to npm with the package. The CHANGELOG entry has the same note. Do step 2 right after the release.
-2. **Publish from the released tag**, in a clean checkout, with your own npm account. For version 0.38.0:
+2. **Publish from the released tag**, in a clean checkout, with Node 22.12 or later and your own npm account. For version 0.38.0:
 
    ```sh
    git fetch --tags && git checkout v0.38.0
@@ -22,6 +22,9 @@ Now under `BY_HAND`: `packages/cli` (`@vchernoy/activemd`).
    npm login
    npm publish --workspace packages/cli --access public --provenance=false
    ```
+
+   For 0.38.0 itself, check out the commit on `main` that merged #682 instead of the tag: only the documentation
+   changed after the tag, and the package's README there no longer says that it isn't on npm.
 
    `--provenance=false` is needed because npm can only make a provenance record in CI. Later versions, published by the
    workflow, have one.

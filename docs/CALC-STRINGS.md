@@ -1,6 +1,6 @@
 # Strings and structured data in Calc
 
-S1 is implemented in 0.36.0 (#593). [Try the bilingual plan example](../examples/plan-labels.md). S2 input data and finite choices are implemented in 0.36.0 (#596). Single-line edits and string choices are available in 0.36.0 (#598). Everything through "String controls" describes shipped behaviour. "Text from numbers" is implemented and not released yet. The sections "Later decisions" and "Related proposals in dependency order" remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
+S1 is implemented in 0.36.0 (#593). [Try the bilingual plan example](../examples/plan-labels.md). S2 input data and finite choices are implemented in 0.36.0 (#596). Single-line edits and string choices are available in 0.36.0 (#598). Everything through "String controls" describes shipped behaviour. "Text from numbers" shipped in 0.38.0. The sections "Later decisions" and "Related proposals in dependency order" remain proposals under [#551](https://github.com/vchernoy/active-md/issues/551).
 
 ## Which labels belong in the document?
 
@@ -68,7 +68,7 @@ input portfolio = [] in array[..30] of {
 }
 ```
 
-A finite domain constrains membership, a length range only constrains size. The second declaration alone allows other tickers. To list them, put the domain inside the constraint, in 0.38.0 (#578): `ticker: ["VTI", "BND"]`, or `ticker: tickers` for a constant array defined above. Keep stable ticker values across languages and translate the option labels in the host. Verify domain uniqueness using decoded equality. Preserve leading zeros and whitespace. Use the same validation on initial values, edits, action patches, imports and restore.
+A finite domain constrains membership, a length range only constrains size. The second declaration alone allows other tickers. To list them, put the domain inside the constraint, since 0.38.0 (#578): `ticker: ["VTI", "BND"]`, or `ticker: tickers` for a constant array defined above. Keep stable ticker values across languages and translate the option labels in the host. Verify domain uniqueness using decoded equality. Preserve leading zeros and whitespace. Use the same validation on initial values, edits, action patches, imports and restore.
 
 Use Unicode scalar counts for `string[1]`, ranges and future `len`, indexing and slicing. “😀” has length 1, “é” with a combining accent has length 2 and “👩‍💻” has length 3. A user-visible grapheme can span several positions. Keep cursor movement and grapheme-aware truncation in the UI. Future indexing would return a one-scalar string. Prefer bounded copies for small slices to avoid retaining large backing strings. Budget scans, including repeated random indexing. Defer indexing until there is a measured need.
 

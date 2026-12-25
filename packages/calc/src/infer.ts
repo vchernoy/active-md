@@ -415,7 +415,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     if (why) fail(at.span, `${what(at)} ${why}`);
     return { e: w.e, of };
   };
-  /** An array of numbers where one is needed (#507): `sum`, `mean`, and `min`/`max` of one array; a column hint for records. */
+  /** An array of numbers where one is needed (#507): `sum`, `mean`, `all`, `any`, and `min`/`max` of one array; a column hint for records. */
   const numbers = (a: { e: Expr; of: T }, at: Expr, fn: string, message?: string): Expr => {
     const of = store.prune(a.of);
     if (of.k === 'rec') { fail(at.span, message ?? columnHint(fn, at, of)); return a.e; }
@@ -576,7 +576,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
             if (unify(store, STR, w.t)) fail(a.span, joinProblem(show(store, w.t), store.prune(w.t).k === 'num', describe(a)));
             return w.e;
           }) } };
-          // len takes any array; sum and mean take numbers (#507).
+          // len takes any array; sum, mean, all and any take numbers (#507).
           return { t: NUM, e: { ...e, args: e.args.map(a => {
             const xs = array(walk(a), a, `${e.fn} needs an array, such as [1, 2, 3], range(1, 10) or for x in … do …`);
             return e.fn === 'len' ? xs.e : numbers(xs, a, e.fn);

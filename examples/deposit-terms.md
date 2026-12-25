@@ -6,7 +6,7 @@ A bank offers a few fixed terms, each with its own rate. The term is an input th
 terms = [3, 6, 12, 24, 60]          // months
 rates = [4.0, 4.2, 4.1, 3.9, 3.6]   // % per year, compounded monthly: example rates
 assert len(rates) == len(terms)
-assert sum(for i in range(1, len(terms) - 1) do terms[i] <= terms[i - 1]) == 0
+assert all(for i in range(1, len(terms) - 1) do terms[i] > terms[i - 1])
 
 input term = 12 in terms
 input deposit = 10000 in 0..1000000

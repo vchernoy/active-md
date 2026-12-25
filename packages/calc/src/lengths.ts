@@ -693,7 +693,7 @@ export class LengthAnalysis {
       return num(l.min, l.max, { int: true, exact: l.exact, deps: l.deps, safe: xs.safe });
     }
     if (args.length === 1 && needsElement(e.fn) && args[0]?.k === 'arr' && args[0].len) this.checkEmpty(e, args[0].len, cx);
-    if (e.fn === 'isNone') return num(0, 1, { int: true });
+    if (e.fn === 'isNone' || e.fn === 'all' || e.fn === 'any') return num(0, 1, { int: true });
     // Text of a number (#551) always fits a string; a join can be too long.
     if (e.fn === 'text') return { k: 'str', safe: args[0]?.k === 'num' && args[0].safe };
     if (e.fn === 'join') return { k: 'str', safe: false };

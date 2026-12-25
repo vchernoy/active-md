@@ -1,0 +1,16 @@
+{
+  "name": "active-md-pyodide-isolation-research",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node browser-test.mjs",
+    "demo": "node server.mjs"
+  },
+  "dependencies": {
+    "pyodide": "314.0.8"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "@sparticuz/chromium": "158.0.1"
+  }
+}

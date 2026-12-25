@@ -739,7 +739,7 @@ and the [0.36.0 migration notes](CHANGELOG.md#0360).
 
 ### Check a document locally
 
-From any folder, with Node.js 18 or later (since 0.38.0):
+With Node.js 18 or later, from any folder (the package exists since 0.38.0):
 
 ```sh
 npx @vchernoy/activemd check page.md
@@ -758,8 +758,8 @@ printf ':::note\n:value[amount]\n:::\n' | npm run --silent check -- --json -
 ```
 
 The second command deliberately fails. Replace `:value[amount]` with `:value[2 + 3]`
-and run it again. Use `-` for stdin, or give one or more files. With `--json`, use npm's
-`--silent` flag as above to keep its banner off stdout.
+and run it again. Use `-` for stdin, or give one or more files. With `npm run check`
+and `--json`, add npm's `--silent` flag as above to keep its banner off stdout; `npx` needs no flag.
 
 Here is the smallest useful document to start from: one input, one formula, one result.
 

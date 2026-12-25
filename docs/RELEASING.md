@@ -32,6 +32,8 @@ below.
    printf ':value[1 + 2]\n' > page.md
    npx @vchernoy/activemd@0.38.0 check page.md   # OK
    ```
+
+   npm can take a few minutes to show a new version. `ETARGET` or `No matching version` means wait and try again.
 4. **Link trusted publishing.** On npmjs.com open the package, then Settings → Trusted publishing → GitHub Actions:
    organization or user `vchernoy`, repository `active-md`, workflow filename `publish.yml`, no environment. If the
    form lists allowed actions, allow `npm publish`.

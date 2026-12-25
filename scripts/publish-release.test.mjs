@@ -1,11 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
-import { publishedVersion, publishRelease } from './publish-release.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { BY_HAND, PACKAGES, publishedVersion, publishRelease } from './publish-release.mjs';
 
 const sha = 'a'.repeat(40);
 const manifests = ['calc', 'remark', 'runtime'].map(dir => ({ dir: `packages/${dir}`, name: `@example/${dir}`, version: '1.0.0' }));
 const metadata = (index, gitHead) => ({ ...manifests[index], gitHead });
 
 describe('release source preflight', () => {
+  it('lists every package once, each after the packages it depends on', () => {
+    const listed = [...PACKAGES, ...BY_HAND];
+    expect([...listed].sort()).toEqual(readdirSync('packages').map(dir => `packages/${dir}`).sort());
+    const packed = listed.map(dir => JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')));
+    packed.forEach(({ dependencies = {} }, i) => {
+      for (const later of packed.slice(i)) expect(Object.keys(dependencies)).not.toContain(later.name);
+    });
+  });
+
   it('checks every package before publishing missing packages in dependency order', async () => {
     const events = [];
     await publishRelease(sha, manifests, {

@@ -84,7 +84,7 @@ Each megabyte contains eight megabits. Doubling the speed halves the time.
 
 ## Check the result
 
-Run `npx @vchernoy/activemd check example.md`: it prints `OK`, or each message with its line and column. It checks with the renderer of its own version, so for a host on 0.38.0 or later name that version, such as `npx @vchernoy/activemd@0.38.0 check example.md`. In a built active-md checkout, use `npm run check -- example.md`.
+Run `npx @vchernoy/activemd check example.md` (Node.js 18 or later): it prints `OK`, or each message with its line and column. It checks with the renderer of its own version, so if the host uses 0.38.0 or later, name the host's version, for example `npx @vchernoy/activemd@0.38.0 check example.md`. In a built active-md checkout, use `npm run check -- example.md`.
 
 Where the messages must not be logged, or for a host older than 0.38.0, run this from a project with the host's `@vchernoy/remark-active` installed. It prints only the locations, without document text or reader values.
 

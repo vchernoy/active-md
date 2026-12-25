@@ -2845,6 +2845,21 @@ request / worker per revision, terminate on error/abort/expiry/completion. A new
 enhancement supersedes its old worker; the host must also abort on replacing/hiding
 or unmounting. No source or new executable payload is logged or sent to an external site.
 
+Long-document coverage (#717, unreleased) is a separate opt-in
+`highlightCode: 'viewport'` renderer + runtime `mode: 'viewport'`. Discovery is capped at
+256 eligible original code nodes / 128 KiB; it is not tokenization. With the host's AbortSignal
+and IntersectionObserver, documents beyond the original eager budget schedule only blocks
+near the viewport (150 px margin) after 120 ms quiet time. Use one live worker/request at a time,
+with the unchanged input/token/depth and 350 ms request / 1,200 ms burst deadlines and 8-block /
+8 KiB burst cap. The revision consumes at most 128 attempts, 64 KiB attempted source, 32 worker
+bursts, 6 seconds of active worker-stage elapsed time, and 8,192 inserted DOM nodes.
+Canceled, rejected, selected and failed attempts are not retried; no eviction or replacement
+of active selection. Leaving the viewport cancels a running request, tab hiding stops active
+work, and host revision cancellation disconnects observers and timers. Timeout/failure or
+exhaustion ends work; remaining blocks stay plaintext. Without an observer or lifetime signal,
+or for documents within the eager budget, use the original finite pass. This mode is only for
+trusted approved documents, and it gives no guarantee that every fence will be colored.
+
 Lowlight's regular expressions can allocate or compute internally before the output
 budget; a browser timer and Worker are **not** a hard memory, realtime CPU or OS-provided
 sandbox. Do not use this as arbitrary untrusted document execution/highlighting permission.

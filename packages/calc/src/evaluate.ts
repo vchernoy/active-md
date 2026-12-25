@@ -194,7 +194,7 @@ function items(v: Value, e: Expr): readonly Value[] {
   if (isArray(v)) return v.items;
   throw new EvalError({ kind: 'error', message: 'this is not an array', span: e.span });
 }
-/** The elements of an array of numbers: `sum`, `mean`, `min` and `max` read only these (#507). */
+/** The elements of an array of numbers: `sum`, `mean`, `all`, `any`, `min` and `max` read only these (#507). */
 function numbers(v: Value, e: Expr): readonly number[] {
   const xs = items(v, e);
   for (const x of xs) {
@@ -468,7 +468,7 @@ function textCall(expr: Node<'call'>, lookup: Lookup, budget: Budget, frame: Fra
 
 /** A call that is not to a user function: a built-in, or a name that is not a function. */
 function builtinCall(expr: Node<'call'>, lookup: Lookup, budget: Budget, frame: Frame | undefined): Value {
-  // Arrays (#376): range makes one; sum, len, mean, and min/max of one argument, read one.
+  // Arrays (#376): range makes one; sum, len, mean, all, any, and min/max of one argument, read one.
   if (expr.fn === 'range' && expr.args.length === 2) {
     const from = num(evalExpr(expr.args[0]!, lookup, budget, frame), expr.args[0]!), to = num(evalExpr(expr.args[1]!, lookup, budget, frame), expr.args[1]!);
     if (!Number.isInteger(from) || !Number.isInteger(to)) throw new EvalError({ kind: 'error', message: `range needs whole numbers, got ${from} and ${to}`, span: expr.span });
@@ -477,11 +477,14 @@ function builtinCall(expr: Node<'call'>, lookup: Lookup, budget: Budget, frame: 
     budget.step(length);
     return array(Array.from({ length }, (_, i) => from + i), expr);
   }
-  if ((expr.fn === 'sum' || expr.fn === 'len' || expr.fn === 'mean') && expr.args.length === 1) {
+  if ((expr.fn === 'sum' || expr.fn === 'len' || expr.fn === 'mean' || expr.fn === 'all' || expr.fn === 'any') && expr.args.length === 1) {
     const all = items(evalExpr(expr.args[0]!, lookup, budget, frame), expr.args[0]!);
     budget.step(all.length);
     if (expr.fn === 'len') return all.length;
     const xs = numbers({ items: all }, expr.args[0]!);
+    // Quantifiers (#699): the array is already built, and truth is "not 0", as in a condition. all([]) is 1, any([]) is 0.
+    if (expr.fn === 'all') return Number(xs.every(x => x !== 0));
+    if (expr.fn === 'any') return Number(xs.some(x => x !== 0));
     if (expr.fn === 'mean' && !xs.length) throw new EvalError({ kind: 'error', message: 'mean of an empty array', span: expr.span });
     let total = 0;
     for (const x of xs) total += x;

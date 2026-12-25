@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc: `all(xs)` and `any(xs)` (#699). They give 1 when every element, or at least one, of an array of numbers is not 0, else 0; `all([])` is 1 and `any([])` is 0. `assert all(for i in range(1, len(terms) - 1) do terms[i] > terms[i - 1])` replaces `sum(for … do violation) == 0`. The array is computed in full, so errors and missing numbers in it stay errors. A document's own value, function or module named `all` or `any` keeps working.
+
 - Playground: diagnostic navigation uses the current source revision, clamps columns to the logical line, and reveals the caret even in long wrapped documents. Diagnostics without editable positions are plain text; warnings have their own color (#687). The source editor also shows the active caret’s logical line and UTF-16 column and the total line count, including blank lines.
 
 - Playground: Enter in the source editor preserves the current logical line's spaces and tabs (#688). Shift+Enter inserts a literal newline. The native undo history and draft saving still apply.

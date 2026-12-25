@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recorded Python trace — research</title>
+<link rel="stylesheet" href="replay.css">
+<h1>Recorded Python trace</h1>
+<p>Offline synthetic example. Move through captured states; stepping backward does not re-execute Python.</p>
+<div class="controls">
+ <button id="prev" type="button">Previous</button>
+ <label>Step <input id="timeline" type="range" min="0" max="0" value="0" step="1"></label>
+ <button id="next" type="button">Next</button>
+ <button id="reset" type="button">Reset</button>
+</div>
+<p id="position" role="status"></p>
+<main>
+ <section><h2>Source (before line execution)</h2><pre id="source"></pre></section>
+ <section><h2>Call stack</h2><ol id="stack"></ol><h2>Captured locals</h2><pre id="locals"></pre><h2>Output</h2><pre id="output"></pre></section>
+</main>
+<script type="module" src="replay.mjs"></script>
+</html>

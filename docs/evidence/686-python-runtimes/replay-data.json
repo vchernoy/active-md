@@ -1,0 +1,894 @@
+{
+  "source": "def accumulate(n):\n    values = []\n    alias = values\n    total = 0\n    for i in range(n):\n        values.append(i)\n        total += i\n    return total\n\ndef binary_search(values, key):\n    lo, hi = 0, len(values) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if values[mid] == key:\n            return mid\n        if values[mid] < key:\n            lo = mid + 1\n        else:\n            hi = mid - 1\n    return -1\n\ndef factorial(n):\n    if n <= 1:\n        return 1\n    return n * factorial(n - 1)\n\ndef recovered():\n    try:\n        raise ValueError(\"synthetic\")\n    except ValueError:\n        return \"handled\"\n\nprint(accumulate(4), binary_search([1, 3, 5, 7], 7), factorial(4), recovered())\n",
+  "events": [
+    [
+      "call",
+      "<module>",
+      0,
+      {}
+    ],
+    [
+      "line",
+      "<module>",
+      1,
+      {}
+    ],
+    [
+      "line",
+      "<module>",
+      10,
+      {}
+    ],
+    [
+      "line",
+      "<module>",
+      22,
+      {}
+    ],
+    [
+      "line",
+      "<module>",
+      27,
+      {}
+    ],
+    [
+      "line",
+      "<module>",
+      33,
+      {}
+    ],
+    [
+      "call",
+      "accumulate",
+      1,
+      {
+        "n": 4
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      2,
+      {
+        "n": 4
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      3,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": []
+        }
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      4,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": []
+        },
+        "alias": {
+          "ref": 1
+        }
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      5,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": []
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 0
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      6,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": []
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 0,
+        "i": 0
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      7,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 0,
+        "i": 0
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      5,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 0,
+        "i": 0
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      6,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 0,
+        "i": 1
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      7,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 0,
+        "i": 1
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      5,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 1,
+        "i": 1
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      6,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 1,
+        "i": 2
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      7,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1,
+            2
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 1,
+        "i": 2
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      5,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1,
+            2
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 3,
+        "i": 2
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      6,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1,
+            2
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 3,
+        "i": 3
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      7,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 3,
+        "i": 3
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      5,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 6,
+        "i": 3
+      }
+    ],
+    [
+      "line",
+      "accumulate",
+      8,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 6,
+        "i": 3
+      }
+    ],
+    [
+      "return",
+      "accumulate",
+      8,
+      {
+        "n": 4,
+        "values": {
+          "id": 1,
+          "items": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
+        "alias": {
+          "ref": 1
+        },
+        "total": 6,
+        "i": 3
+      }
+    ],
+    [
+      "call",
+      "binary_search",
+      10,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      11,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      12,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 0,
+        "hi": 3
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      13,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 0,
+        "hi": 3
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      14,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 0,
+        "hi": 3,
+        "mid": 1
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      16,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 0,
+        "hi": 3,
+        "mid": 1
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      17,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 0,
+        "hi": 3,
+        "mid": 1
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      12,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 2,
+        "hi": 3,
+        "mid": 1
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      13,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 2,
+        "hi": 3,
+        "mid": 1
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      14,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 2,
+        "hi": 3,
+        "mid": 2
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      16,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 2,
+        "hi": 3,
+        "mid": 2
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      17,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 2,
+        "hi": 3,
+        "mid": 2
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      12,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 3,
+        "hi": 3,
+        "mid": 2
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      13,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 3,
+        "hi": 3,
+        "mid": 2
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      14,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 3,
+        "hi": 3,
+        "mid": 3
+      }
+    ],
+    [
+      "line",
+      "binary_search",
+      15,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 3,
+        "hi": 3,
+        "mid": 3
+      }
+    ],
+    [
+      "return",
+      "binary_search",
+      15,
+      {
+        "values": {
+          "id": 1,
+          "items": [
+            1,
+            3,
+            5,
+            7
+          ]
+        },
+        "key": 7,
+        "lo": 3,
+        "hi": 3,
+        "mid": 3
+      }
+    ],
+    [
+      "call",
+      "factorial",
+      22,
+      {
+        "n": 4
+      }
+    ],
+    [
+      "line",
+      "factorial",
+      23,
+      {
+        "n": 4
+      }
+    ],
+    [
+      "line",
+      "factorial",
+      25,
+      {
+        "n": 4
+      }
+    ],
+    [
+      "call",
+      "factorial",
+      22,
+      {
+        "n": 3
+      }
+    ],
+    [
+      "line",
+      "factorial",
+      23,
+      {
+        "n": 3
+      }
+    ],
+    [
+      "line",
+      "factorial",
+      25,
+      {
+        "n": 3
+      }
+    ],
+    [
+      "call",
+      "factorial",
+      22,
+      {
+        "n": 2
+      }
+    ],
+    [
+      "line",
+      "factorial",
+      23,
+      {
+        "n": 2
+      }
+    ],
+    [
+      "line",
+      "factorial",
+      25,
+      {
+        "n": 2
+      }
+    ],
+    [
+      "call",
+      "factorial",
+      22,
+      {
+        "n": 1
+      }
+    ],
+    [
+      "line",
+      "factorial",
+      23,
+      {
+        "n": 1
+      }
+    ],
+    [
+      "line",
+      "factorial",
+      24,
+      {
+        "n": 1
+      }
+    ],
+    [
+      "return",
+      "factorial",
+      24,
+      {
+        "n": 1
+      }
+    ],
+    [
+      "return",
+      "factorial",
+      25,
+      {
+        "n": 2
+      }
+    ],
+    [
+      "return",
+      "factorial",
+      25,
+      {
+        "n": 3
+      }
+    ],
+    [
+      "return",
+      "factorial",
+      25,
+      {
+        "n": 4
+      }
+    ],
+    [
+      "call",
+      "recovered",
+      27,
+      {}
+    ],
+    [
+      "line",
+      "recovered",
+      28,
+      {}
+    ],
+    [
+      "line",
+      "recovered",
+      29,
+      {}
+    ],
+    [
+      "exception",
+      "recovered",
+      29,
+      {}
+    ],
+    [
+      "line",
+      "recovered",
+      30,
+      {}
+    ],
+    [
+      "line",
+      "recovered",
+      31,
+      {}
+    ],
+    [
+      "return",
+      "recovered",
+      31,
+      {}
+    ],
+    [
+      "return",
+      "<module>",
+      33,
+      {}
+    ]
+  ],
+  "finalOutput": "6 3 24 handled"
+}

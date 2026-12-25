@@ -1,4 +1,5 @@
 import {LIMITS,ARCHIVE_SHA,validInput,validGuestResult,sha} from './limits.mjs';
+import {isDedicatedLoopback} from './dedicated-loopback.mjs';
 const failure=()=>({status:'error',error:'Python runner unavailable or invalid'});
 const digest=/^[0-9a-f]{64}$/;
 // Assets are trusted application configuration, never document-controlled.
@@ -6,23 +7,28 @@ export function validateConfig(config,location){
   if(config?.enabled!==true)return null;
   if(typeof config.assetBase!=='string'||!digest.test(config.workerSHA??'')||!digest.test(config.frameSHA??''))throw Error('Invalid runtime manifest');
   const base=new URL(config.assetBase,location.href);
-  if(base.origin!==location.origin||base.username||base.password||base.search||base.hash||!base.pathname.endsWith('/')||
+  const dedicated=config.dedicatedLoopback===true;
+  if((dedicated?!isDedicatedLoopback(location.origin,config.assetBase):base.origin!==location.origin)||base.username||base.password||base.search||base.hash||!base.pathname.endsWith('/')||
     !(base.protocol==='https:'||(base.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(base.hostname))))throw Error('Invalid trusted asset base');
-  return {base:base.href,workerSHA:config.workerSHA,frameSHA:config.frameSHA};
+  return {base:base.href,workerSHA:config.workerSHA,frameSHA:config.frameSHA,dedicated};
 }
 // No response.arrayBuffer()/text(): bound stream copies even if Content-Length is absent or false.
-export async function readBounded(response,max,exact){
+export async function readBounded(response,max,exact,{dedicated=false,contentType}={}){
   if(!response.ok||!response.body)throw Error('Asset unavailable');
   const encoding=response.headers.get('content-encoding');
   if(encoding!==null&&encoding.toLowerCase().trim()!=='identity')throw Error('Runtime assets require identity encoding');
   const length=response.headers.get('content-length');
+  // A cross-origin response can hide non-safelisted headers. In the dedicated
+  // fixture require explicit exposed identity encoding and a known byte count.
+  if(dedicated&&(response.type!=='cors'||encoding?.toLowerCase().trim()!=='identity'||length===null||
+    response.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!==contentType))throw Error('Dedicated asset response contract mismatch');
   if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max||(exact!==undefined&&Number(length)!==exact)))throw Error('Unexpected asset size');
   const reader=response.body.getReader(),out=new Uint8Array(max);let total=0;
   try{
     for(;;){const {done,value}=await reader.read();if(done)break;
       if(!(value instanceof Uint8Array)||value.length>max-total)throw Error('Asset limit exceeded');
       out.set(value,total);total+=value.length}
-    if(exact!==undefined&&total!==exact)throw Error('Unexpected asset size');
+    if((exact!==undefined&&total!==exact)||(dedicated&&total!==Number(length)))throw Error('Unexpected asset size');
     return out.slice(0,total);
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
@@ -73,15 +79,15 @@ export function createPythonRunner(config={}){
       deadline=setTimeout(()=>finish({status:'timeout',phase:'absolute'}),LIMITS.absoluteMs);
       (async()=>{
         if(!cache){
-          const get=(path,max,exact)=>fetch(new URL(path,trusted.base),{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:abort.signal}).then(r=>readBounded(r,max,exact));
+          const get=(path,max,contentType,exact)=>fetch(new URL(path,trusted.base),{mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:abort.signal}).then(r=>readBounded(r,max,exact,{dedicated:trusted.dedicated,contentType}));
           const [bytes,worker,frameBytes]=await Promise.all([
-            get('python.zip',LIMITS.archiveBytes,LIMITS.archiveBytes),get('worker.js',200000),get('frame.html',100000)]);
+            get('python.zip',LIMITS.archiveBytes,'application/zip',LIMITS.archiveBytes),get('worker.js',200000,'text/javascript'),get('frame.html',100000,'text/html')]);
           if(await sha(bytes)!==ARCHIVE_SHA||await sha(worker)!==trusted.workerSHA||await sha(frameBytes)!==trusted.frameSHA)throw Error('Asset digest mismatch');
           if(settled||stopping)return;cache={archive:bytes.buffer,code:new TextDecoder('utf-8',{fatal:true}).decode(worker)};
         }
         if(settled||stopping)return;
         frame=document.createElement('iframe');frame.hidden=true;frame.sandbox='allow-scripts';frame.referrerPolicy='no-referrer';
-        // Trusted immutable same-origin route MUST return the exact preflighted body
+        // Trusted immutable route MUST return the exact preflighted body
         // with hash-only CSP + response sandbox and never redirect. No user URL allowed.
         frame.src=new URL('frame.html#'+id,trusted.base).href;document.body.append(frame);
       })().catch(()=>finish(failure()));

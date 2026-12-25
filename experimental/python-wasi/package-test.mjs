@@ -42,6 +42,15 @@ assert.throws(()=>createPythonRunner({enabled:true,assetBase:'https://activepres
 assert.equal(typeof createPythonRunner({enabled:true,assetBase:'/',workerSHA:'a'.repeat(64),frameSHA:'b'.repeat(64)}).run,'function');
 assert.throws(()=>loadPythonAssets({enabled:true,origin:'http://127.0.0.1:1234',assetBase:'https://activepress.example/',archivePath:'/missing'}),/loopback-only/);
 await assert.rejects(import('active-md-experimental-python-wasi/assets.mjs'),/not defined by "exports"/);
+const dedicatedBase='http://127.0.0.1:4321/immutable/python-wasi/'+artifact.sha256+'/';
+const dedicatedHost='http://localhost:1234';
+globalThis.location={origin:dedicatedHost,href:dedicatedHost+'/lesson'};
+const dedicatedConfig={enabled:true,dedicatedLoopback:true,assetBase:dedicatedBase,workerSHA:'a'.repeat(64),frameSHA:'b'.repeat(64)};
+assert.equal(typeof createPythonRunner(dedicatedConfig).run,'function');
+assert.throws(()=>createPythonRunner({...dedicatedConfig,dedicatedLoopback:false}),/loopback-only/);
+assert.throws(()=>createPythonRunner({...dedicatedConfig,assetBase:'https://activepress.example/'}),/loopback-only/);
+assert.throws(()=>loadPythonAssets({enabled:true,dedicatedLoopback:true,origin:dedicatedHost,assetBase:dedicatedBase+'?q=1',archivePath:'/missing'}),/loopback-only/);
+
 
 assert.throws(()=>loadPythonAssets({enabled:true,origin:'https://activepress.example',assetBase:'/',archivePath:'/missing'}),/loopback-only/);
 const pkg=path.join(process.cwd(),'node_modules/active-md-experimental-python-wasi');
@@ -55,6 +64,7 @@ assert.throws(()=>loadPythonAssets({enabled:true,origin:'http://127.0.0.1:1234',
 fs.writeFileSync(worker,original);
 const invalid=path.join(process.cwd(),'invalid-archive.zip');fs.writeFileSync(invalid,Buffer.alloc(artifact.archiveBytes));
 assert.throws(()=>loadPythonAssets({enabled:true,origin:'http://127.0.0.1:1234',assetBase:'/',archivePath:invalid}),/digest mismatch/);
+assert.throws(()=>loadPythonAssets({enabled:true,dedicatedLoopback:true,origin:dedicatedHost,assetBase:dedicatedBase,archivePath:invalid}),/digest mismatch/);
 const notices=fs.readFileSync(path.join(pkg,'dist/THIRD-PARTY-NOTICES.txt'),'utf8');
 for(const name of ['@bjorn3/browser_wasi_shim','fflate','@noble/hashes'])assert.ok(notices.includes(name));
 console.log('consumer: default-off/no fetch, manifest, tampered worker and exact-size wrong archive rejected; dependency notices present');

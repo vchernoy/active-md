@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
 import {createPythonRunner,validateConfig,readBounded,validFrameMessage} from './host.mjs';
+import {DEDICATED_PATH,isDedicatedLoopback} from './dedicated-loopback.mjs';
 const location={href:'https://example.test/page',origin:'https://example.test'};
 const config={enabled:true,assetBase:'/python-assets/',workerSHA:'a'.repeat(64),frameSHA:'b'.repeat(64)};
 assert.deepEqual(await createPythonRunner().run({source:'print(1)'}),{status:'disabled'});
 assert.equal(validateConfig(config,location).base,'https://example.test/python-assets/');
 for(const bad of ['https://other.test/','/path?query','/path#hash','/path','https://user@example.test/','javascript:alert(1)'])assert.throws(()=>validateConfig({...config,assetBase:bad},location));
 assert.throws(()=>validateConfig({...config,workerSHA:'bad'},location));
+const host='http://localhost:1234',asset='http://127.0.0.1:4321'+DEDICATED_PATH;
+const local={origin:host,href:host+'/lesson'};
+assert.equal(isDedicatedLoopback(host,asset),true);
+assert.equal(validateConfig({...config,assetBase:asset,dedicatedLoopback:true},local).dedicated,true);
+assert.throws(()=>validateConfig({...config,assetBase:asset},local));
+for(const bad of ['http://127.0.0.1:1234'+DEDICATED_PATH,'http://localhost:4321'+DEDICATED_PATH,'https://127.0.0.1:4321'+DEDICATED_PATH,asset+'?q=1',asset+'?',asset+'#x',asset+'extra',asset+'./','http://127.0.0.1:4321/../'+DEDICATED_PATH.slice(1),'http://user@127.0.0.1:4321'+DEDICATED_PATH])assert.throws(()=>validateConfig({...config,assetBase:bad,dedicatedLoopback:true},local));
+assert.throws(()=>validateConfig({...config,assetBase:asset,dedicatedLoopback:true},location));
+await assert.rejects(readBounded(new Response(Uint8Array.of(1),{headers:{'content-length':'1','content-encoding':'identity','content-type':'text/javascript'}}),2,1,{dedicated:true,contentType:'text/javascript'}),/contract/);
+
 assert.deepEqual(await readBounded(new Response(Uint8Array.of(1,2)),4,2),Uint8Array.of(1,2));
 await assert.rejects(readBounded(new Response(Uint8Array.of(1,2,3)),2),/limit/);
 await assert.rejects(readBounded(new Response(Uint8Array.of(1)),4,2),/size/);

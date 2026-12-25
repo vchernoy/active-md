@@ -6,7 +6,8 @@
     "build": "node build.mjs",
     "test": "node browser-test.mjs",
     "demo": "node server.mjs",
-    "test:policy": "node host-test.mjs && node policy-test.mjs",
+    "test:policy": "node host-test.mjs && node policy-test.mjs && node dedicated-server-test.mjs",
+    "test:dedicated": "node dedicated-browser-test.mjs",
     "test:pack": "node package-test.mjs"
   },
   "devDependencies": {

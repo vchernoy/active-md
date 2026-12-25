@@ -10,6 +10,7 @@ export interface PackagedPythonAssets {
 }
 export function loadPythonAssets(options?: {
   enabled?: boolean;
+  dedicatedLoopback?: true;
   origin?: string;
   assetBase?: string;
   archivePath?: string | URL;

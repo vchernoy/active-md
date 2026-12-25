@@ -739,7 +739,7 @@ and the [0.36.0 migration notes](CHANGELOG.md#0360).
 
 ### Check a document locally
 
-From any folder, with Node.js 18 or later (since 0.38.0):
+With Node.js 18 or later, from any folder (the package exists since 0.38.0):
 
 ```sh
 npx @vchernoy/activemd check page.md
@@ -758,8 +758,8 @@ printf ':::note\n:value[amount]\n:::\n' | npm run --silent check -- --json -
 ```
 
 The second command deliberately fails. Replace `:value[amount]` with `:value[2 + 3]`
-and run it again. Use `-` for stdin, or give one or more files. With `--json`, use npm's
-`--silent` flag as above to keep its banner off stdout.
+and run it again. Use `-` for stdin, or give one or more files. With `npm run check`
+and `--json`, add npm's `--silent` flag as above to keep its banner off stdout; `npx` needs no flag.
 
 Here is the smallest useful document to start from: one input, one formula, one result.
 
@@ -794,7 +794,7 @@ All packages share one version. Set it in each `packages/*/package.json` (and th
 
 Before publishing any package, the workflow checks all existing versions on npm. It skips a version only when its `gitHead` matches the exact release commit. To resume a partial release, re-run the original failed workflow on its original commit; starting a new run from a later `main` commit is refused even if the package versions are unchanged. Missing source metadata or registry lookup failures also stop the release before publishing or tagging; investigate these manually rather than bypassing the check.
 
-Publishing uses **npm trusted publishing** (OIDC). No npm token or secret is stored. Each package on npmjs.com lists `vchernoy/active-md` and the workflow `publish.yml` as its trusted publisher (Settings → Trusted publishing → GitHub Actions). If the workflow file is renamed, update the trusted publisher on every package, otherwise the next publish is refused. A **new** package (one that doesn't exist on npm yet) needs its first version published by hand before a trusted publisher can be added: see [docs/RELEASING.md](docs/RELEASING.md). `@vchernoy/activemd` is at that stage, so a release checks it but doesn't publish it, and says so.
+Publishing uses **npm trusted publishing** (OIDC). No npm token or secret is stored. Each package on npmjs.com lists `vchernoy/active-md` and the workflow `publish.yml` as its trusted publisher (Settings → Trusted publishing → GitHub Actions). If the workflow file is renamed, update the trusted publisher on every package, otherwise the next publish is refused. A **new** package (one that doesn't exist on npm yet) needs its first version published by hand before a trusted publisher can be added: see [docs/RELEASING.md](docs/RELEASING.md). The first version of `@vchernoy/activemd` was published this way; until its trusted publisher is set, a release checks it but doesn't publish it, and says so.
 
 ## Integrations
 

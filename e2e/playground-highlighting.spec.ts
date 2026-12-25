@@ -305,3 +305,83 @@ test('canceling a view while its lazy client chunk is still loading never starts
   expect((await trace(page)).created).toHaveLength(1);
   await expect(page.locator(code)).toHaveText('def next_view():\n    return 7');
 });
+
+function spacedChapter(count: number) {
+  return Array.from({ length: count }, (_, i) => [
+    '## Example ' + i, fence('def example_' + i + '():\n    return ' + i),
+    ...Array.from({ length: 4 }, () => 'A paragraph separates this example from the next one.'),
+  ].join('\n\n')).join('\n\n');
+}
+
+test('long authored chapters color late visible Python blocks, preserve text, and do not repeat work on reverse scroll', async ({ page }) => {
+  await observeWorkers(page);
+  await page.setViewportSize({ width: 390, height: 600 });
+  await author(page);
+  await page.locator('#highlight-code').check();
+  // The small 4-fence path retains the original eager behavior, while 11 and 140 use viewport demand.
+  await view(page, spacedChapter(4));
+  await expect(page.locator(marker)).toHaveCount(4);
+  await expect(page.locator(marker + ':has(.active-code-keyword)')).toHaveCount(4);
+  await expect.poll(async () => (await trace(page)).terminated).toBe(1);
+  for (const count of [11, 140]) {
+    const before = await trace(page);
+    await view(page, spacedChapter(count) + '\n\n' + fence('print(1)', 'python active') + '\n\n' + fence('x'.repeat(193)));
+    const blocks = page.locator(marker);
+    await expect(blocks).toHaveCount(count);
+    const originals = await page.locator(code).allTextContents();
+    const start = blocks.first();
+    await start.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'auto' }));
+    await expect(start.locator('.active-code-keyword').first()).toBeVisible();
+    await expect.poll(async () => { const t = await trace(page); return t.created.length - t.terminated; }).toBe(0);
+    const last = blocks.last();
+    // The last ordinary block is neither implicitly eager nor outside the marker budget.
+    expect(await last.locator('span').count()).toBe(0);
+    await last.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'auto' }));
+    await expect(last.locator('.active-code-keyword').first()).toBeVisible();
+    await expect.poll(async () => { const t = await trace(page); return t.created.length - t.terminated; }).toBe(0);
+    const after = await trace(page);
+    expect(after.sent - before.sent).toBeLessThan(count);
+    expect(after.sent - before.sent).toBeGreaterThanOrEqual(2);
+    expect(await page.locator(code).allTextContents()).toEqual(originals);
+    const selection = await last.evaluate(el => {
+      const range = document.createRange(); range.selectNodeContents(el);
+      const selected = getSelection()!; selected.removeAllRanges(); selected.addRange(range);
+      const value = selected.toString(); selected.removeAllRanges(); return value;
+    });
+    expect(selection).toBe(originals[count - 1]);
+    expect(await page.locator(code).nth(count).locator('span').count()).toBe(0);
+    expect(await page.locator(code).nth(count + 1).locator('span').count()).toBe(0);
+    const countBeforeReverse = (await trace(page)).sent;
+    await start.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'auto' }));
+    await expect(start.locator('.active-code-keyword').first()).toBeVisible();
+    // Return to the same two viewports; no new tokenization for already attempted fences.
+    await page.waitForTimeout(500);
+    expect((await trace(page)).sent).toBe(countBeforeReverse);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.locator('#doc code span[class^="active-code-"]').count()).toBeLessThanOrEqual(8192);
+    console.log('viewport ' + count + ' eligible fences: ' + (after.sent - before.sent) + ' requests, ' +
+      (after.created.length - before.created.length) + ' workers, text unchanged');
+  }
+});
+
+test('long-view active worker is canceled when scrolling away; stale revision cannot color later source', async ({ page }) => {
+  await observeWorkers(page, true);
+  await page.setViewportSize({ width: 390, height: 600 });
+  await author(page);
+  await page.locator('#highlight-code').check();
+  await view(page, spacedChapter(140));
+  const blocks = page.locator(marker);
+  await expect(blocks).toHaveCount(140);
+  await blocks.first().evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'auto' }));
+  await expect.poll(async () => (await trace(page)).sent, { intervals: [20] }).toBe(1);
+  await blocks.last().evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'auto' }));
+  await expect.poll(async () => (await trace(page)).terminated).toBeGreaterThanOrEqual(1);
+  await expect(blocks.last().locator('.active-code-keyword').first()).toBeVisible();
+  expect(await blocks.first().locator('span').count()).toBe(0);
+  await page.locator('#mode-edit').click();
+  await expect.poll(async () => { const t = await trace(page); return t.created.length - t.terminated; }).toBe(0);
+  await page.locator('#source').fill(fence('def fresh():\n    return 7'));
+  await page.locator('#mode-view').click();
+  await expect(page.locator(marker + ' .active-code-keyword').first()).toBeVisible();
+  await expect(page.locator(code)).toHaveText('def fresh():\n    return 7');
+});

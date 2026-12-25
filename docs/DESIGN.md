@@ -1193,6 +1193,17 @@ session validates canonical values against existing widget choice domains and di
 protected quiz seeds, with no cascade into widget actions. Structural host mocks need the
 new required method; they cannot implement it by repeatedly calling `set` in `batch`.
 
+The CLI scenario flag (#703, unreleased) uses one prepared Markdown program and
+a fresh session per case. It accepts only the versioned JSON v1 schema described
+in the [CLI README](../packages/cli/README.md#scenario-files-unreleased), never
+source expressions from JSON. Shape/resource validation is the same Calc input
+validator with domain rules removed for classification; actual domain validation
+is separate and a successful patch uses `setMany`. Independent rejection cases
+must be correctly typed and match exactly the rejected input names, not guess an
+offending key from the combined capacity cap. A shared ten-million-step page
+budget includes the default render and all scenarios, with independent JSON,
+entry, and comparison limits. No browser controls or arbitrary code execution.
+
 ```ts
 
 parseExpression(program, text, id?, limits?, constants?, display?, missing?)  // { expr?, deps, sourceDeps, diagnostics, missing? }

@@ -757,8 +757,10 @@ npx @vchernoy/activemd check page.md
 ```
 
 It prints `OK`, or one line per message. The check uses the renderer of its own version, with the Playground's quiz
-checks and a fixed en-US locale. It validates the default render. Test other reader inputs and the underlying model
-separately. All options are in [packages/cli](packages/cli/README.md).
+checks and a fixed en-US locale. It validates the default render. The unreleased optional
+`--scenarios loan.scenarios.json` flag also checks typed Calc inputs/results in one document;
+see [scenario files](packages/cli/README.md#scenario-files-unreleased). Browser behavior and
+untested inputs still need separate checks. All options are in [packages/cli](packages/cli/README.md).
 
 In a checkout of this repository, `npm run check` runs the same command with the renderer you built. Run `npm ci` and
 `npm run build` once, and rebuild after changing the renderer:

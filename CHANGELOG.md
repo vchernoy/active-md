@@ -6,13 +6,15 @@ All packages share one version.
 
 - Optional static Python syntax coloring (#698) for trusted authored documents. `renderActive(markdown, { highlightCode: true })` and `remarkActive` mark small ordinary Python/py fences, without changing the synchronous plaintext renderer or executing/interpolating code. A separate lazy browser helper uses one local Lowlight worker with bounded input/token validation, deadline, cancellation and plaintext fallback. The Playground's **Highlight Python** opt-in works for local drafts/examples, not imported share links. Existing server rendering, exports and other hosts stay plain unless explicitly integrated; this is not a hard browser resource sandbox.
 
+## 0.39.0
+
 - Calc: `all(xs)` and `any(xs)` (#699). They give 1 when every element, or at least one, of an array of numbers is not 0, else 0; `all([])` is 1 and `any([])` is 0. `assert all(for i in range(1, len(terms) - 1) do terms[i] > terms[i - 1])` replaces `sum(for … do violation) == 0`. The array is computed in full, so errors and missing numbers in it stay errors. A document's own value, function or module named `all` or `any` keeps working.
 
 - Playground: diagnostic navigation uses the current source revision, clamps columns to the logical line, and reveals the caret even in long wrapped documents. Diagnostics without editable positions are plain text; warnings have their own color (#687). The source editor also shows the active caret’s logical line and UTF-16 column and the total line count, including blank lines.
 
 - Playground: Enter in the source editor preserves the current logical line's spaces and tabs (#688). Shift+Enter inserts a literal newline. The native undo history and draft saving still apply.
 
-- The `activemd check` command is on npm as `@vchernoy/activemd`: `npx @vchernoy/activemd check page.md` (#537). README and the agent skill now use it. The package's page on npm still says that it isn't there; its next version corrects that.
+- The `activemd check` command is on npm as `@vchernoy/activemd`: `npx @vchernoy/activemd check page.md` (#537). README and the agent skill now use it. This version also corrects the package's page on npm, which still said that it wasn't there.
 
 ## 0.38.0
 

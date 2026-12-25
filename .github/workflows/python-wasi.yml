@@ -1,0 +1,32 @@
+name: optional-python-wasi
+on:
+  pull_request:
+    paths:
+      - 'experimental/python-wasi/**'
+      - 'docs/evidence/708-opaque-wasi/artifact.json'
+      - '.github/workflows/python-wasi.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'experimental/python-wasi/**'
+      - 'docs/evidence/708-opaque-wasi/artifact.json'
+      - '.github/workflows/python-wasi.yml'
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: experimental/python-wasi
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: experimental/python-wasi/package-lock.json
+      - run: cmp artifact.json ../../docs/evidence/708-opaque-wasi/artifact.json
+      - run: npm ci
+      - run: npm run test:policy
+      - run: npm run build

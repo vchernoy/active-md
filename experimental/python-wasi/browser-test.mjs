@@ -89,6 +89,10 @@ except MemoryError:
  console.log('memory',JSON.stringify(memory));assert.equal(memory.status,'result');assert.ok(memory.finalPages<=1024&&memory.finalPages>=640&&memory.maxBlocked);assert.doesNotMatch(memory.output,/UNEXPECTED/);assert.match(memory.output,/bounded memory/);
  const oversized=await run("import os\nprint('prefix',flush=True)\ntry:\n    os.write(1,b'x'*10000)\nexcept OSError:\n    print('bounded write',flush=True)");
  console.log('oversize',JSON.stringify(oversized));assert.equal(oversized.status,'result');assert.ok(oversized.truncated);assert.match(oversized.output,/bounded write/);assert.ok(new TextEncoder().encode(oversized.output+oversized.stderr).length<=4096);
+ const binary=await run("import os\nos.write(1,b'A'+b'\\xff'*1400)");
+ assert.equal(binary.status,'result');assert.equal(binary.output,'A'+'\uFFFD'.repeat(1365));assert.ok(binary.truncated);assert.equal(new TextEncoder().encode(binary.output).length,4096);
+ const boundary=await run("import os\nos.write(1,b'\\xff'+b'a'*4091+'😀'.encode())");
+ assert.equal(boundary.status,'result');assert.equal(boundary.output,'\uFFFD'+'a'.repeat(4091));assert.ok(boundary.truncated);assert.equal(new TextEncoder().encode(boundary.output).length,4094);
  const descriptors=await run(`for i in range(2000):
     try:
         open('/lesson/input.txt').close()
@@ -154,6 +158,11 @@ print(json.dumps(events,sort_keys=True))`;
  const frameTamper=await context.newPage();
  await frameTamper.route(server.origin+'/frame.html',r=>r.fulfill({contentType:'text/html',body:'<!doctype html>wrong frame'}));await frameTamper.goto(server.origin);
  const blockedFrame=await frameTamper.evaluate(()=>window.research.run({source:'print(1)',n:1,fixture:''}));assert.equal(blockedFrame.status,'error');assert.equal(await frameTamper.locator('iframe').count(),0);await frameTamper.close();
+ const encodedPage=await context.newPage();
+ await encodedPage.route(server.origin+'/worker.js',r=>r.fulfill({contentType:'text/javascript',headers:{'content-encoding':'gzip'},body:gzipSync(fs.readFileSync('dist/worker-bundle.js'))}));
+ await encodedPage.goto(server.origin);
+ const encoded=await encodedPage.evaluate(()=>window.research.run({source:'print(1)',n:1,fixture:''}));
+ assert.equal(encoded.status,'error');assert.equal(await encodedPage.locator('iframe').count(),0);await encodedPage.close();
  const tamperPage=await context.newPage();
  await tamperPage.route(server.origin+'/worker.js',r=>r.fulfill({contentType:'text/javascript',body:'/* altered synthetic bundle */'}));await tamperPage.goto(server.origin);
  const tamper=await tamperPage.evaluate(()=>window.research.run({source:'print(1)',n:1,fixture:''}));

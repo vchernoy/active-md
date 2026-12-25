@@ -5,6 +5,26 @@ import {ARCHIVE_SHA,ARTIFACT,LIMITS,validInput,sha} from './limits.mjs';
 export {ARCHIVE_SHA,LIMITS,validInput};
 const enc=new TextEncoder(),dec=new TextDecoder();
 const concat=arrays=>{const result=new Uint8Array(arrays.reduce((n,a)=>n+a.length,0));let i=0;for(const a of arrays){result.set(a,i);i+=a.length}return result};
+// Raw I/O and returned UTF-8 text have separate bounds: a binary byte can decode
+// to a three-byte replacement character. Keep whole code points of the visible
+// stdout-then-stderr prefix rather than letting valid bounded raw output fail protocol.
+export function boundedOutput(stdout,stderr,rawTruncated=false){
+  let remaining=LIMITS.outputBytes,truncated=rawTruncated,exhausted=false;
+  const decodePrefix=chunks=>{
+    if(exhausted){if(chunks.some(chunk=>chunk.length))truncated=true;return ''}
+    const text=dec.decode(concat(chunks));let units=0;
+    for(const character of text){
+      const cp=character.codePointAt(0);
+      const bytes=cp<0x80?1:cp<0x800?2:cp<0x10000?3:4;
+      if(bytes>remaining){truncated=true;exhausted=true;break}
+      remaining-=bytes;units+=character.length;
+    }
+    return text.slice(0,units);
+  };
+  const output=decodePrefix(stdout),errorOutput=decodePrefix(stderr);
+  return {output,stderr:errorOutput,truncated};
+}
+
 // Verify actual linker-enforced memory maximum; never rewrite the binary.
 export function verifyDefinedMemory(bytes){
   if(!(bytes instanceof Uint8Array)||bytes.length<8||![0,97,115,109,1,0,0,0].every((x,i)=>bytes[i]===x))throw Error('Invalid Wasm header');
@@ -169,5 +189,5 @@ export async function runGuest(archive,input,onCompiled=()=>{}){
   }
   let trace=[];
   if(input.trace){try{const [lines,flag,...extra]=dec.decode(concat(traceChunks)).split('\n');const parsed=JSON.parse(lines);if(extra.length||!['0','1'].includes(flag)||!Array.isArray(parsed)||parsed.length>64||parsed.some(x=>!Number.isSafeInteger(x)||x<1||x>8193))throw Error('Invalid trace');trace=parsed;traceTruncated ||= flag==='1'}catch{traceTruncated=true}}
-  return {trace,traceTruncated,exit,error,output:dec.decode(concat(stdout)),stderr:dec.decode(concat(stderr)),truncated,...state,compiledMs,runMs:performance.now()-start,finalPages,maxBlocked,imports:names.length};
+  return {trace,traceTruncated,exit,error,...boundedOutput(stdout,stderr,truncated),...state,compiledMs,runMs:performance.now()-start,finalPages,maxBlocked,imports:names.length};
 }

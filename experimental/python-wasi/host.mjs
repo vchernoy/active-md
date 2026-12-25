@@ -13,6 +13,8 @@ export function validateConfig(config,location){
 // No response.arrayBuffer()/text(): bound stream copies even if Content-Length is absent or false.
 export async function readBounded(response,max,exact){
   if(!response.ok||!response.body)throw Error('Asset unavailable');
+  const encoding=response.headers.get('content-encoding');
+  if(encoding!==null&&encoding.toLowerCase().trim()!=='identity')throw Error('Runtime assets require identity encoding');
   const length=response.headers.get('content-length');
   if(length!==null&&(!/^\d+$/.test(length)||Number(length)>max||(exact!==undefined&&Number(length)!==exact)))throw Error('Unexpected asset size');
   const reader=response.body.getReader(),out=new Uint8Array(max);let total=0;

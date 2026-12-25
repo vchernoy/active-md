@@ -13,6 +13,8 @@ await assert.rejects(readBounded(new Response(Uint8Array.of(1),{headers:{'conten
 let cancelled=false;
 const stream=new ReadableStream({start(c){c.enqueue(Uint8Array.of(1,2));c.enqueue(Uint8Array.of(3,4));},cancel(){cancelled=true}});
 await assert.rejects(readBounded(new Response(stream),3),/limit/);assert.equal(cancelled,true);
+await assert.rejects(readBounded(new Response(Uint8Array.of(1),{headers:{'content-encoding':'gzip'}}),4),/identity encoding/);
+assert.deepEqual(await readBounded(new Response(Uint8Array.of(1),{headers:{'content-encoding':'identity'}}),4,1),Uint8Array.of(1));
 await assert.rejects(readBounded(new Response(null,{status:404}),4),/unavailable/);
 assert.ok(validFrameMessage({id:'x',status:'running'},'x','startup'));
 assert.equal(validFrameMessage({id:'x',status:'running'},'x','executing'),false);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {unzipSync} from 'fflate';
 import {wasi} from '@bjorn3/browser_wasi_shim';
-import {createImportPolicy,LIMITS,validInput,runGuest,verifyDefinedMemory} from './guest.mjs';
+import {createImportPolicy,LIMITS,validInput,runGuest,verifyDefinedMemory,boundedOutput} from './guest.mjs';
 import {validGuestResult} from './limits.mjs';
 const memory=new WebAssembly.Memory({initial:2,maximum:2});
 const host={inst:{exports:{memory}},args:['python','-B'],env:['PYTHONPATH=/lib'],fds:[{}, {}, {}, {}],wasiImport:Object.create(null)};
@@ -43,6 +43,15 @@ for(let i=0;i<256;i++){
 }
 for(let i=0;i<256;i++)assert.equal(copyPolicy.imports.random_get(0,65536),0);
 assert.equal(copyPolicy.imports.random_get(0,1),wasi.ERRNO_NOTCAPABLE);
+const rawInvalid=Uint8Array.from([65,...Array(1400).fill(255)]),enc=new TextEncoder();
+const invalid=boundedOutput([rawInvalid],[]);
+assert.equal(invalid.output,'A'+'\uFFFD'.repeat(1365));assert.equal(enc.encode(invalid.output).length,4096);assert.equal(invalid.truncated,true);
+const rawBoundary=Uint8Array.from([255,...Array(4091).fill(97),...enc.encode('😀')]);
+const boundary=boundedOutput([rawBoundary],[]);
+assert.equal(rawBoundary.length,4096);assert.equal(boundary.output,'\uFFFD'+'a'.repeat(4091));assert.equal(enc.encode(boundary.output).length,4094);assert.ok(boundary.truncated);
+const combined=boundedOutput([new Uint8Array(4094).fill(97)],[enc.encode('😀z')]);
+assert.equal(combined.output.length,4094);assert.equal(combined.stderr,'');assert.ok(combined.truncated);
+assert.deepEqual(boundedOutput([enc.encode('😀')],[enc.encode('é')]),{output:'😀',stderr:'é',truncated:false});
 const valid={trace:[],traceTruncated:false,exit:0,error:'',output:'ok',stderr:'',truncated:false,hostCalls:1,denials:0,compiledMs:1,runMs:1,finalPages:640,maxBlocked:true,imports:42};
 assert.ok(validGuestResult(valid));for(const r of [{...valid,output:'x'.repeat(4097)},{...valid,hostCalls:Infinity},{...valid,imports:43},{...valid,trace:Array(65).fill(1)},{...valid,trace:[Infinity]},{...valid,trace:Array(1)},{...valid,unknown:'field'},{...valid,finalPages:1025}])assert.equal(validGuestResult(r),false);
 await assert.rejects(runGuest(new ArrayBuffer(LIMITS.archiveBytes),{source:'print(1)',fixture:'',n:1}),/SHA-256 mismatch/);
@@ -67,4 +76,9 @@ const runtime=unzipSync(bytes)['python.wasm'];assert.equal(verifyDefinedMemory(r
 const smoke=await runGuest(raw,{source:'import sys\nprint(sys.version_info[:3])\nprint(sum(range(n)))',fixture:'',n:4});
 assert.equal(smoke.exit,0);assert.equal(smoke.output,'(3, 14, 11)\n6\n');assert.equal(smoke.maxBlocked,true);
 console.log('Linked artifact Node smoke',JSON.stringify(smoke));
+const binary=await runGuest(raw,{source:"import os\nos.write(1,b'A'+b'\\xff'*1400)",fixture:'',n:1});
+assert.equal(binary.exit,0);assert.equal(binary.output,invalid.output);assert.ok(binary.truncated);
+assert.ok(validGuestResult(binary));
+const multi=await runGuest(raw,{source:"import os\nos.write(1,b'\\xff'+b'a'*4091+'😀'.encode())",fixture:'',n:1});
+assert.equal(multi.exit,0);assert.equal(multi.output,boundary.output);assert.ok(multi.truncated);assert.ok(validGuestResult(multi));
 }else console.log('No local artifact: linked guest smoke not run');

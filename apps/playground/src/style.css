@@ -61,6 +61,8 @@ main { flex: 1; display: flex; }
 }
 .problems { border-top: 1px solid var(--line); background: var(--panel); padding: 8px 16px; position: sticky; bottom: 0; max-height: 30vh; overflow: auto; }
 .problems h2 { font-size: 14px; margin: 0; color: var(--muted); font-weight: 600; }
+.problems-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+#source-position { margin: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 #problems { list-style: none; margin: 4px 0 0; padding: 0; }
 #problems :is(button, span) { border: 0; background: none; padding: 2px 0; text-align: left; color: var(--error); font-size: 14px; }
 #problems .warning { color: var(--warning); }

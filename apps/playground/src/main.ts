@@ -6,7 +6,7 @@ import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { setupAIInstructions } from './ai-instructions';
 import { enableAutoIndent } from './auto-indent';
-import { revealSourceOffset, sourceOffset } from './source-navigation';
+import { enableSourcePosition, revealSourceOffset, sourceOffset } from './source-navigation';
 import { copyOrShow } from './clipboard';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
@@ -44,6 +44,7 @@ const output = 'htmlAndMathml' as const;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const source = $<HTMLTextAreaElement>('source');
+const updateSourcePosition = enableSourcePosition(source, $('source-position'));
 const editPane = $('edit-pane');
 const viewPane = $('view-pane');
 const doc = $('doc');
@@ -162,7 +163,10 @@ function showProblems(text: string, messages: RenderMessage[]): void {
       label.setAttribute('aria-label', `${m.severity === 'warning' ? 'Warning' : 'Error'}: ${label.textContent}`);
       label.addEventListener('click', () => {
         // A delayed click or keyboard activation must not jump into a newer revision.
-        if (source.value === text && offset !== undefined) revealSourceOffset(source, offset);
+        if (source.value === text && offset !== undefined) {
+          revealSourceOffset(source, offset);
+          updateSourcePosition();
+        }
       });
     } else {
       const severity = document.createElement('span');
@@ -229,6 +233,7 @@ function setMode(next: 'edit' | 'view', focus = true): void {
     showView();
   } else {
     stopView();
+    updateSourcePosition();
     check();
     if (focus) source.focus();
   }
@@ -247,6 +252,7 @@ function dropShareHash(): void {
 }
 
 enableAutoIndent(source, () => {
+  updateSourcePosition();
   stopView(false);
   rememberInputs = true;
   forgetInputs();

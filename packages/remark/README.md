@@ -64,7 +64,11 @@ fences with explicit lowercase language `python` or `py` and **no metadata**:
 The marker follows the original code node via its properties, survives the default sanitizer
 only on `code` with the fixed value `python`, and is not executable. The code stays plain,
 escaped text, and the renderer remains synchronous with the same diagnostics and calculations.
-Without the opt-in the output is unchanged. Nothing loads a grammar or tokenizes code on the server.
+For a trusted host choosing the unreleased long-document scheduler (#717),
+`highlightCode: 'viewport'` marks at most 256 eligible fences / 128 KiB of text
+with the same per-fence bounds. Discovery is not a promise to color all of them: the
+optional browser mode applies separate viewport/work/DOM caps. The original
+`highlightCode: true` still marks only eight / 8 KiB. Without the opt-in the output is unchanged. Nothing loads a grammar or tokenizes code on the server.
 
 See [optional browser enhancement](../runtime/README.md#optional-static-python-coloring-0400-698)
 for the trusted-host API, input limits, cancellation and its restricted resource model. Do not

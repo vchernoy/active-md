@@ -6,96 +6,17 @@
 
 **Pyodide is the better compatibility candidate if a Python educational runtime is eventually approved, but neither tested stock build is ready for arbitrary untrusted documents.** MicroPython is much smaller/faster to start but the actual corpus exposes many CPython standard library and language/runtime semantic differences. Its tracing build cannot provide locals needed by a variable visualizer. Pyodide is heavy, and both bridges/memory limits fail the intended isolation requirements. Prefer ordinary static code highlighting first and make a runner a separately reviewed explicit, lazy opt-in. Do not block educational publishing on execution.
 
-## Exact corpus and experiment
+## Aggregate compatibility evidence
 
-Used the 65 numbered independent programs at the reference revision in #686: vchernoy/python-examples `84a0519e5c84adaa3e846280e811315d0fce6cd6`. The four repository files were fetched at that revision; no source copied into this public evidence PR. The included scripts operate on a separately authorized local corpus checkout and produce local-only fixtures/results. **Do not commit the generated cases.json or raw outputs** (they include corpus source and fixtures).
+Private educational benchmark; source, per-program observations, test methods, package mapping, revision identifiers, and corpus-specific harness are intentionally excluded from this public report. Only aggregate outcomes and generic runtime configuration are shared. No real network/desktop/system integrations were tested.
 
-- CPython 3.12.16, Pillow 13.0.0, cryptography 50.0.0, openpyxl 3.1.5, et_xmlfile 2.0.0. Existing compile command succeeds for all 65. Original offline suite: 25/25 test methods, all 65 programs executed, including explicit network/GUI/system/clock mocks. The suite is a behavioral oracle, not a claim of real external integration.
-- Pyodide npm 314.0.8, actual CPython 3.14.2/Emscripten. Core plus local wheels for optional Pillow 12.2.0, cryptography 47.0.0/cffi/six/pycparser, micropip, pure openpyxl/et_xmlfile. Wheel hashes from pinned Pyodide lock verified; pure wheel versions exact. SQLite works in actual tests. No live package install or network calls during the browser runs.
-- Official MicroPython npm `@micropython/micropython-webassembly-pyscript@1.29.0-6`: actual MicroPython v1.29.0-6.gc763859f35, webassembly, version reported 3.4.0; both standard .wasm and separately supplied settrace .wasm. Same JS wrapper. Do not infer CPython compatibility from reported version.
-- Real Chromium in a local ephemeral port, 390×844 viewport; Playwright 1.66.1 and isolated Chromium package 158.0.1 (pinned Playwright downloads unavailable in this environment). Worker per independent direct program. No Firefox/WebKit or physical mobile device results, no production origin or data. Server only served allowlisted local runtime asset filenames and harness; CSP blocked other origins. Browser context external request counter zero. Inputs/copies of practice files came from that existing test suite's temporary directories, bounded to 500 KiB each. No machine filesystem mount from the browser; files are disposable virtual copies, not touched originals.
-- Actual code compilation in each of the three WASM builds: 65/65, no syntax errors. Compilation alone does not show runtime support.
+- CPython 3.12.16 reference: 65 independent programs compiled and executed in an offline test suite with 25 passing test methods (some use mocks).
+- Pyodide npm 314.0.8 (CPython 3.14.2/Emscripten) and official MicroPython npm 1.29.0-6 WebAssembly standard and trace builds each compiled 65/65. Direct fixture executions exclude 19 programs requiring host/service/clock mocks. Compilation alone does not imply semantic compatibility.
+- Pyodide core: 38/46 direct cases executed; 36 matched captured outputs/files, 2 have non-semantic environment differences accepted by the reference test assertions. Eight needed optional dependencies. With pinned optional WASM or pure Python packages loaded locally, all 65 programs executed; original offline reference tests passed 24/25 (one nondeterministic fixture), then 25/25 with only its test fixture made deterministic, not program source. Mocks do not establish actual host/service support.
+- MicroPython: 46 direct cases attempted without a CPython-only argv setup; 10 completed, 9 matched outputs/files, one semantic difference, 36 failed due to absent modules/APIs or semantic restrictions. The full CPython-dependent test suite was not run through MicroPython. This is aggregate evidence, not a runtime guarantee for other programs.
+- Real Chromium local ephemeral server at 390×844, Playwright 1.66.1, independently packaged Chromium 158.0.1 (standard downloader unavailable). One fresh worker per independent program, copied disposable virtual fixtures only; no real files or services. Server allowed only local runtime assets/harness, CSP blocked other origins; external request counter zero. No Firefox/WebKit or physical mobile results.
 
-### Reference suite and actual direct fixture runs
-
-Captured the first successful fixture execution for each program from the CPython suite, including deterministic inputs, argv, virtual file inputs and reference outputs. Of 65, 46 do not require host/service/clock mocks for that fixture; direct browser execution attempted these. The 19 mock-dependent examples are **not** unmodified live-browser integration tests. Pyodide additionally ran the actual original offline smoke suite with its own fixtures and mocks in the virtual filesystem; MicroPython import capability probes for omitted mock cases and a separate date/time-only probe clarify gaps. Do not silently replace or rewrite the author's scripts to claim a pass.
-
-**Pyodide:**
-- Core-only direct runs: 38/46 executed, 36 matched stdout (only trailing whitespace normalized) and compared file bytes; 8 needed optional dependencies not part of the npm core distribution. Example 3 file traversal order differed; the existing suite checks all desired filenames and the unreadable input, passed. Example 22 absolute temporary path and raw ZIP bytes differ; original ZIP member-content oracle passed. No claim of exact ZIP metadata equality.
-- With all pinned optional assets locally present: original smoke suite executed **all 65**, 24/25 methods passed. The sole original failure was example 17 screenshot mock: date/time names collided (2 unique vs expected 3) because sleep was mocked but datetime.now was not. The real example requires an interval >=1s; the test's nondeterministic clock is the issue, not screenshot support. Re-ran as a separately labeled fixture variation patching only the clock of that one test, in the Pyodide harness, without editing the program; Pyodide all **25/25 methods, all 65 executed, no skips/errors**. Recommend fixing the upstream test's deterministic clock independently. Real network, subprocess, screenshot, GUI and speech service execution was neither attempted nor validated.
-- Mocked dependency imports (requests, bs4, Selenium, psutil, tqdm, pyautogui, gTTS, tkinter) were absent from these local assets where applicable; those tests use stubs and must not be described as actual supported host features. Pillow/cryptography require appropriate WASM wheels; spreadsheet wheels are pure Python; no ordinary native CPython extension reuse in WASM.
-
-**MicroPython standard build:** the first harness accidentally assigned a read-only/missing sys.argv; discarded those setup-only failures and reran direct cases without assigning that CPython attribute. Outcome on actual unchanged source: 46 direct cases attempted, 10 completed, 9 matched outputs/files, example 54 **different meaning** (does not preserve dictionary insertion order, which the lesson relies on), 36 failed. Missing modules or methods/API differences are reported below; adding a subset of micropython-lib is possible research but does not turn it into CPython. Date example 8 separately executes using actual clock (different date from fixed oracle, not an exact test); example 21 actual probe lacks monotonic. Other mock/host cases were not directly executed; import probes identified missing modules. No actual Wi-Fi, desktop, external services or user files were accessed. We did not port the entire CPython unittest.mock harness into MicroPython, so this is not a full unmodified execution of all 65 there; explicit negative/untested categories below.
-
-| Example | Pyodide evidence (full suite with wheels, mock qualifications as noted) | MicroPython standard evidence |
-| ---: | --- | --- |
-| 01 | direct exact stdout/files + suite pass | ImportError: no module named 'csv' |
-| 02 | offline mock pass | not run directly: offline mock/host; missing secrets |
-| 03 | direct traversal order differs; suite pass | AttributeError: 'Path' object has no attribute 'is_symlink' |
-| 04 | offline mock pass | not run directly: offline mock/host; missing urllib.parse, requests, bs4 |
-| 05 | local wheel semantic test pass (core-only import missing) | ImportError: no module named 'PIL' |
-| 06 | offline mock pass | not run directly: offline mock/host; missing urllib.parse, mimetypes, requests, bs4, selenium |
-| 07 | offline mock pass | not run directly: offline mock/host; missing psutil |
-| 08 | offline mock pass | actual date-clock run succeeds; fixed reference date not injected |
-| 09 | direct exact stdout/files + suite pass | ImportError: no module named 'argparse' |
-| 10 | direct exact stdout/files + suite pass | ImportError: no module named 'csv' |
-| 11 | offline mock pass | not run directly: offline mock/host; missing socket, urllib.parse |
-| 12 | Pillow local wheel + progress mock pass | not run directly: offline mock/host; missing PIL, tqdm |
-| 13 | offline mock pass | not run directly: offline mock/host; missing subprocess |
-| 14 | offline mock pass | not run directly: offline mock/host; missing selenium, selenium.webdriver.chrome.options |
-| 15 | direct exact stdout/files + suite pass | ImportError: no module named 'csv' |
-| 16 | local wheel semantic test pass (core-only import missing) | ImportError: no module named 'cryptography' |
-| 17 | fixed-clock mock pass (original fixture failed) | not run directly: offline mock/host; missing pyautogui |
-| 18 | direct exact stdout/files + suite pass | NameError: name 'format' isn't defined |
-| 19 | direct exact stdout/files + suite pass | ImportError: no module named 'argparse' |
-| 20 | direct exact stdout/files + suite pass | ImportError: no module named 'decimal' |
-| 21 | offline mock pass | time.monotonic missing (actual probe) |
-| 22 | direct absolute path/raw ZIP differ; suite member test pass | ImportError: no module named 'zipfile' |
-| 23 | direct exact stdout/files + suite pass | ImportError: no module named 'csv' |
-| 24 | direct exact stdout/files + suite pass | ImportError: no module named 'csv' |
-| 25 | offline mock pass | not run directly: offline mock/host; missing gtts |
-| 26 | local wheel semantic test pass (core-only import missing) | ImportError: no module named 'PIL' |
-| 27 | offline mock pass | not run directly: offline mock/host; missing requests, bs4 |
-| 28 | offline mock pass | not run directly: offline mock/host; missing csv, requests |
-| 29 | direct exact stdout/files + suite pass | direct exact pass |
-| 30 | offline mock pass | not run directly: offline mock/host; missing tkinter |
-| 31 | direct exact stdout/files + suite pass | direct exact pass |
-| 32 | local wheel semantic test pass (core-only import missing) | ImportError: no module named 'argparse' |
-| 33 | offline mock pass | not run directly: offline mock/host; missing requests |
-| 34 | direct exact stdout/files + suite pass | ImportError: no module named 'email' |
-| 35 | direct exact stdout/files + suite pass | AttributeError: 'str' object has no attribute 'casefold' |
-| 36 | offline mock pass | not run directly: offline mock/host; missing tkinter |
-| 37 | direct exact stdout/files + suite pass | direct exact pass |
-| 38 | direct exact stdout/files + suite pass | AttributeError: 'sha256' object has no attribute 'hexdigest' |
-| 39 | direct exact stdout/files + suite pass | ImportError: no module named 'decimal' |
-| 40 | direct exact stdout/files + suite pass | direct exact pass |
-| 41 | local wheel semantic test pass (core-only import missing) | ImportError: no module named 'PIL' |
-| 42 | direct exact stdout/files + suite pass | direct exact pass |
-| 43 | local wheel semantic test pass (core-only import missing) | ImportError: no module named 'csv' |
-| 44 | offline mock pass | not run directly: offline mock/host; missing requests |
-| 45 | direct exact stdout/files + suite pass | ImportError: no module named 'collections.Counter' |
-| 46 | local wheel semantic test pass (core-only import missing) | ImportError: no module named 'openpyxl' |
-| 47 | direct exact stdout/files + suite pass | ImportError: no module named 'ipaddress' |
-| 48 | local wheel semantic test pass (core-only import missing) | ImportError: no module named 'openpyxl' |
-| 49 | offline mock pass | not run directly: offline mock/host; missing tkinter |
-| 50 | direct exact stdout/files + suite pass | AttributeError: 'str' object has no attribute 'removeprefix' |
-| 51 | direct exact stdout/files + suite pass | ImportError: no module named 'decimal' |
-| 52 | direct exact stdout/files + suite pass | direct exact pass |
-| 53 | direct exact stdout/files + suite pass | AttributeError: 'str' object has no attribute 'title' |
-| 54 | direct exact stdout/files + suite pass | semantic difference: dictionary insertion order |
-| 55 | direct exact stdout/files + suite pass | ImportError: no module named 'collections.Counter' |
-| 56 | direct exact stdout/files + suite pass | ImportError: no module named 'decimal' |
-| 57 | direct exact stdout/files + suite pass | direct exact pass |
-| 58 | direct exact stdout/files + suite pass | direct exact pass |
-| 59 | direct exact stdout/files + suite pass | ImportError: no module named 'csv' |
-| 60 | direct exact stdout/files + suite pass | ValueError: regex too complex |
-| 61 | direct exact stdout/files + suite pass | direct exact pass |
-| 62 | direct exact stdout/files + suite pass | ImportError: no module named 'argparse' |
-| 63 | direct exact stdout/files + suite pass | AttributeError: 'Path' object has no attribute 'is_symlink' |
-| 64 | direct exact stdout/files + suite pass | ImportError: no module named 'dataclasses' |
-| 65 | direct exact stdout/files + suite pass | ImportError: no module named 'sqlite3' |
-
-All CPython original fixture assertions passed. The direct rows reflect actual outputs and files with the captured input, not a claim of exhaustive input coverage; the aggregate source compile check passed in both WASM builds. Mock-only cases are intentionally not executed against live host capabilities.
+The public synthetic probes below are independently reproducible without access to any private repository. Aggregate compatibility results are reported, rather than disclosing underlying data or corpus-specific reproduction instructions.
 
 ## Load and memory cost
 
@@ -138,7 +59,7 @@ Before production: dedicated separate-origin isolation with no application cooki
 
 ## Reproduction
 
-See [research harness setup](686-python-runtimes/README.md). Public evidence code only contains generic fixture capture/worker code, original synthetic traces and static replay (no private numbered examples or fixtures). Run in a disposable directory, not a production deployment. Local versions, exact assets, matrix and limitations are recorded here. Package sources: [Pyodide versioned browser docs](https://pyodide.org/en/314.0.8/usage/index.html), [JS API](https://pyodide.org/en/stable/usage/api/js-api.html), [official MicroPython WebAssembly v1.29 port](https://github.com/micropython/micropython/blob/v1.29.0/ports/webassembly/README.md), [CPython tracing API](https://docs.python.org/3/library/sys.html#sys.settrace). Pyodide npm license MPL-2.0, MicroPython npm MIT; Python, bundled libraries, wheels and redistributed runtime notices/licenses need their own review before distribution. No dependency added to this repo.
+See [research harness setup](686-python-runtimes/README.md). Public evidence contains only synthetic probes and recorded synthetic replay; private corpus capture and test-specific integration are not provided. Run in a disposable directory, not a production deployment. Runtime versions, assets, aggregate outcomes and limitations are recorded here. Package sources: [Pyodide versioned browser docs](https://pyodide.org/en/314.0.8/usage/index.html), [JS API](https://pyodide.org/en/stable/usage/api/js-api.html), [official MicroPython WebAssembly v1.29 port](https://github.com/micropython/micropython/blob/v1.29.0/ports/webassembly/README.md), [CPython tracing API](https://docs.python.org/3/library/sys.html#sys.settrace). Pyodide npm license MPL-2.0, MicroPython npm MIT; Python, bundled libraries, wheels and redistributed runtime notices/licenses need their own review before distribution. No dependency added to this repo.
 
 ## Decision requested
 

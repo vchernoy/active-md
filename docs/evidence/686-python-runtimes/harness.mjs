@@ -38,8 +38,6 @@ try{
    worker.onmessage=e=>{if(e.data.phase==="ready"){ready=e.data;if(data.task==="loop"){clearTimeout(timer);timer=setTimeout(()=>{worker.terminate();resolve({ok:false,timeout:true,ready,total:performance.now()-start})},1500);}return;}clearTimeout(timer);worker.terminate();resolve({...e.data,ready,total:performance.now()-start})};
    worker.postMessage(data);
  }),{data,timeout});}
- const cases=JSON.parse(fs.readFileSync("cases.json","utf8"));
- const corpus=Object.fromEntries(["README.md","tools/examples.py","tools/test_examples.py"].map(p=>[p,fs.readFileSync("corpus/"+p,"utf8")]));
  const mode=process.argv[2]??"probe";
  let output={};
  if(mode==="replay"){
@@ -56,33 +54,12 @@ try{
   for(const runtime of ["pyodide","micro"]){let a=await task({runtime,task:"bound",n:4});let b=await task({runtime,task:"bound",n:5});let c=await task({runtime,task:"bound",n:99});console.log(runtime,"typed copied 4/5",a.out,b.out,"invalid",c.ok,c.error);output[runtime]={a,b,c};}
  }else if(mode==="probe"){
   for(const runtime of ["pyodide","micro","microtrace"]){requested.clear();let r=await task({runtime,task:"info"});console.log(runtime,JSON.stringify(r),Object.fromEntries(requested));output[runtime]=r}
- }else if(mode==="compile"){
-  for(const runtime of ["pyodide","micro","microtrace"]){let r=await task({runtime,task:"compile",programs:cases.map(c=>({number:c.number,code:c.code}))},25000);console.log(runtime,"compile count",r.compile?.filter(x=>x.ok).length,"failures",r.compile?.filter(x=>!x.ok).map(x=>x.number),r.error);output[runtime]=r}
- }else if(mode==="smoke"){
-  const loadWheels=process.env.WHEELS ? fs.readdirSync(assets.py).filter(x=>x.endsWith(".whl")) : null;
-  const r=await task({runtime:"pyodide",task:"smoke",corpus,loadWheels,deterministicClock:process.env.FIX_CLOCK==="1"},60000);console.log("smoke",JSON.stringify(r).slice(0,16000));output.pyodide=r;
- }else if(mode==="cases"||mode==="microcases"||mode==="clock"){
-  for(const runtime of mode==="cases"?["pyodide","micro"]:["micro"]){let answers=[];for(const c of cases){if(c.notCaptured||(mode==="clock"?![8,21].includes(c.number):c.mocked))continue;const r=await task({runtime,task:"case",caseData:c},18000);const out=r.out??"";
-    const normal=s=>s?.replace(/\r\n/g,"\n").replace(/\s+$/,"");
-    const fileEqual=Object.entries(c.after??{}).map(([p,b64])=>[p,r.files?.[p]===b64]);
-    answers.push({number:c.number,optional:c.optional,ok:r.ok,stdoutEqual:normal(out)===normal(c.result),fileEqual,elapsed:r.elapsed,init:r.init,memory:r.memory,error:r.error,err:r.err,out:out.slice(0,300),expected:c.result?.slice(0,300),timeout:r.timeout});
-    console.log(runtime,c.number,r.ok?"ran":"failed",normal(out)===normal(c.result)?"stdout=reference":"stdout different",r.error?.split("\n").slice(-2).join(" ").slice(0,120)??"");
-  }output[runtime]=answers; }
  }else if(mode==="trace"){
   for(const runtime of ["pyodide","micro","microtrace"]){let r=await task({runtime,task:"trace",traceCode:fs.readFileSync("trace-demo.py","utf8")}); console.log(runtime,JSON.stringify(r).slice(0,10000));output[runtime]=r;}
- }else if(mode==="importProbe"){
-  for(const runtime of ["pyodide","micro"]){
-    const programs=cases.map(c=>({number:c.number, imports:[...new Set([...c.code.matchAll(/^(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))/gm)].map(m=>m[1]??m[2]))]}));
-    const loadWheels=runtime==="pyodide"?fs.readdirSync(assets.py).filter(x=>x.endsWith(".whl")):null;
-    const r=await task({runtime,task:"importProbe",programs,loadWheels},30000); console.log(runtime,"import probe",r.ok,r.imports?.flatMap(x=>x.modules.filter(m=>!m[1]).map(m=>[x.number,m[0]])).slice(0,100));output[runtime]=r;
-  }
  }else if(mode==="memory"){
   for(const runtime of ["pyodide","micro","microtrace"]){let r=await task({runtime,task:"memory"}); console.log(runtime,"allocation",r.ok,"before",r.ready?.memory,"after",r.memory,r.error); output[runtime]=r;}
  }else if(mode==="bridge"){
   for(const runtime of ["pyodide","micro","microtrace"]){let r=await task({runtime,task:"bridge"});let o=await task({runtime,task:"outputLimit"});console.log(runtime,JSON.stringify(r).slice(0,1000), "output limit", o.ok,o.error?.slice(-100),o.out?.length);output[runtime]={bridge:r,output:o};}
- }else if(mode==="packages"){
-  let wheels=fs.readdirSync(assets.py).filter(x=>x.endsWith(".whl"));
-  let r=await task({runtime:"pyodide",task:"packages",packages:wheels},30000); console.log("packages",JSON.stringify(r).slice(0,3000));output.pyodide=r;
  }else if(mode==="isolation"){
   for(const runtime of ["pyodide","micro","microtrace"]){let a=await task({runtime,task:"fresh"});let b=await task({runtime,task:"freshCheck"});let loop=await task({runtime,task:"loop"},15000);console.log(runtime,"fresh",a.out,b.out,"timeout",loop.timeout,"ready",loop.ready);output[runtime]={a,b,loop};}
  }

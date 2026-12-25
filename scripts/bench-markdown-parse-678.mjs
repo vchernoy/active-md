@@ -34,19 +34,35 @@ if (process.argv[2] === '--child') {
   renderActive('A short warmup.\n');
   const start = performance.now();
   let messages = 0;
-  if (stage === 'upstream') unified().use(remarkParse).use(remarkGfm).use(remarkDirective).use(remarkMath).parse(input);
+  if (stage === 'bare') unified().use(remarkParse).parse(input);
+  else if (stage === 'upstream') unified().use(remarkParse).use(remarkGfm).use(remarkDirective).use(remarkMath).parse(input);
   else if (stage === 'parse') createProcessor().parse(input);
   else messages = renderActive(input).messages.length;
   console.log(JSON.stringify({ name, bytes: Buffer.byteLength(input), stage, ms: Math.round((performance.now() - start) * 10) / 10, messages }));
 } else {
-  for (const name of Object.keys(fixtures)) {
-    for (const size of [2048, 4096, 8192]) {
-      for (const stage of ['upstream', 'parse', 'render']) {
-        const result = spawnSync(process.execPath,
-          ['--max-old-space-size=384', fileURLToPath(import.meta.url), '--child', name, String(size), stage],
-          { encoding: 'utf8', timeout: 3500, maxBuffer: 1024 * 1024 });
-        if (result.status === 0) console.log(result.stdout.trim());
-        else console.log(JSON.stringify({ name, bytes: Buffer.byteLength(fixture(name, size)), stage, outcome: result.error?.code === 'ETIMEDOUT' ? 'deadline 3500ms (includes process startup)' : 'child failed/limited' }));
+  function measure(name, size, stage) {
+    const started = performance.now();
+    const result = spawnSync(process.execPath,
+      ['--max-old-space-size=384', fileURLToPath(import.meta.url), '--child', name, String(size), stage],
+      { encoding: 'utf8', timeout: 3500, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 });
+    if (result.status === 0) console.log(result.stdout.trim());
+    else {
+      const timeout = result.error?.code === 'ETIMEDOUT';
+      console.log(JSON.stringify({ name, bytes: Buffer.byteLength(fixture(name, size)), stage,
+        outcome: timeout ? 'deadline 3500ms (includes process startup)' : 'child failed',
+        wallMs: Math.round(performance.now() - started),
+        ...(timeout ? {} : { status: result.status, signal: result.signal,
+          error: result.error?.message, stderr: result.stderr?.split(/\r?\n/).find(line => line.trim()) }) }));
+      if (!timeout) process.exitCode = 1;
+    }
+  }
+  if (process.argv[2] === '--supplemental') {
+    for (const name of ['nestedImage', 'nestedEmphasis', 'setext', 'incompleteHtml']) measure(name, 4096, 'bare');
+    measure('nestedImage', 16384, 'render');
+  } else {
+    for (const name of Object.keys(fixtures)) {
+      for (const size of [2048, 4096, 8192]) {
+        for (const stage of ['upstream', 'parse', 'render']) measure(name, size, stage);
       }
     }
   }

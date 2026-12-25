@@ -237,11 +237,46 @@ test('browser CSP/worker-origin boundary and malformed message fallback keep cod
   await expect(page.locator(code)).toHaveText(payload);
   expect(await page.locator(colors).count()).toBe(0);
   expect(await page.locator('#doc img, #doc script').count()).toBe(0);
-  expect(await page.evaluate(() => {
-    try { const worker = new Worker('https://example.invalid/highlight.js', { type: 'module' }); worker.terminate(); return false; }
-    catch { return true; }
-  })).toBe(true);
   expect(external).toEqual([]);
+
+  // Use a reachable second local origin rather than an invalid DNS address:
+  // an unintended cross-origin fetch must not be mistaken for a CSP rejection.
+  // Chromium can throw synchronously; Firefox can return a Worker and emit
+  // an asynchronous error. Never terminate before observing the outcome.
+  let probeRequests = 0;
+  const probeServer = createServer((_request, response) => {
+    probeRequests++;
+    response.writeHead(200, { 'Content-Type': 'text/javascript', 'Access-Control-Allow-Origin': '*' });
+    response.end('self.postMessage("cross-origin script executed");');
+  });
+  await new Promise<void>(done => probeServer.listen(0, '127.0.0.1', done));
+  const probeUrl = 'http://127.0.0.1:' + (probeServer.address() as { port: number }).port + '/highlight.js';
+  try {
+    // Positive control that the script is available on the second origin.
+    const probe = await page.request.get(probeUrl);
+    expect(probe.ok()).toBe(true);
+    expect(await probe.text()).toContain('cross-origin script executed');
+    expect(probeRequests).toBe(1);
+    const result = await page.evaluate(address => new Promise<string>(resolve => {
+      let worker: Worker;
+      try { worker = new Worker(address, { type: 'module' }); }
+      catch (error) {
+        resolve(error instanceof DOMException && error.name === 'SecurityError' ? 'rejected' : 'unexpected throw');
+        return;
+      }
+      const finish = (outcome: string) => { clearTimeout(timer); worker.terminate(); resolve(outcome); };
+      const timer = setTimeout(() => finish('timed out'), 3000);
+      worker.addEventListener('message', () => finish('script executed'), { once: true });
+      worker.addEventListener('error', event => { event.preventDefault(); finish('rejected'); }, { once: true });
+    }), probeUrl);
+    expect(result).toBe('rejected');
+    // The only HTTP request to the probe origin must be the positive control.
+    expect(probeRequests).toBe(1);
+    // Browsers may emit an attempted request event for a blocked resource.
+    expect(external.filter(address => address !== probeUrl)).toEqual([]);
+  } finally {
+    await new Promise<void>(done => probeServer.close(() => done()));
+  }
 });
 
 test('canceling a view while its lazy client chunk is still loading never starts a stale worker', async ({ page }) => {

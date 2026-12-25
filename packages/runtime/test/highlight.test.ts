@@ -316,3 +316,39 @@ it('limits a flood of visible candidates to at most 8 jobs per burst and 128 cum
     expect(TestIntersectionObserver.latest.disconnected).toBe(true);
   });
 });
+
+it.each([
+  { name: 'DOM nodes', source: Array.from({ length: 5 }, () => 'x'.repeat(100)).join('\n'), dense: true, expected: 9 },
+  { name: 'attempted bytes', source: Array.from({ length: 10 }, () => 'x'.repeat(190)).join('\n'), dense: false, expected: 34 },
+])('bounds cumulative $name independently from candidate count', async ({ source, dense, expected }) => {
+  await withViewport(async () => {
+    const root = longMount(50, () => source);
+    const code = [...root.querySelectorAll('pre code')];
+    const controller = new AbortController();
+    let sent = 0, stopped = 0, workers = 0;
+    const promise = highlightCode(root, { mode: 'viewport', signal: controller.signal, createWorker: () => {
+      workers++;
+      const worker = new TestWorker();
+      worker.postMessage = m => {
+        sent++;
+        worker.sends.push(m);
+        const segments = dense ? Array.from(m.source, char => ['keyword', char]) : [[null, m.source]];
+        queueMicrotask(() => worker.reply({ id: m.id, segments }));
+      };
+      worker.terminate = () => {
+        expect(worker.sends.reduce((n, m) => n + m.source.length, 0)).toBeLessThanOrEqual(8192);
+        stopped++;
+      };
+      return worker.asWorker();
+    } });
+    TestIntersectionObserver.latest.show(...code);
+    await vi.advanceTimersByTimeAsync(5000);
+    await promise;
+    expect(sent).toBe(expected);
+    expect(stopped).toBe(workers);
+    expect(TestIntersectionObserver.latest.disconnected).toBe(true);
+    expect(code.map(node => node.textContent)).toEqual(code.map(() => source + '\n'));
+    expect(root.querySelectorAll('code span').length * 2).toBeLessThanOrEqual(8192);
+    if (dense) expect(root.querySelectorAll('code:has(span)')).toHaveLength(8);
+  });
+});

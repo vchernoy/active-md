@@ -12,7 +12,7 @@ Secondary evidence:
 - Course Platform public revision `652262942bdc81555c9fd3f76928b2823db7a72c`: 12 code units in four tracked MD/MDX files; 17 test files with Calc-shaped strings screened. In this corpus most are simple author/host examples.
 - TypeBridge public revision `3004a0181a9b5d6357710d6a914b0f2bab22e8df`: 56 Markdown/example/fixture text files checked, 11 Calc code units including welcome, templates, example and baseline fixtures; simple scalar models, none of those 11 uses fold/scan/none. No access to readers' private saved documents and no claim of their coverage.
 
-The private content pins Calc and remark-active 0.38.0; published 0.38.0 was used for the executable language probes below. This is an audit of source at recorded revisions, not a claim that every source was deployed live at the same instant. The screen extracts complete calc fences and .calc files; strips line-comment suffixes for approximate token/line matching, groups bilingual equivalents, then examines candidates with source context. Counts are conservative lexical signals (not AST-based semantic counts; comments/string quoting, multi-line expressions and compact/full representation can affect counts). Match the semantics before changing code.
+The private content pins Calc and remark-active 0.38.0; published 0.38.0 was used for the executable language probes below. This is an audit of source at recorded revisions, not a claim that every source was deployed live at the same instant. The screen extracts complete calc fences and .calc files; strips line-comment suffixes for approximate token/line matching, groups bilingual equivalents, then examines candidates with source context. Counts are conservative lexical signals (not AST-based semantic counts; comments/string quoting, multi-line expressions and compact/full representation can affect counts). Match the semantics before changing code. The zero-comparison and nested-else-if rows were secondary heuristic tallies, not flags in the private inventory; an independent lexical recount found 30 and 7 instead of the initial 27 and 6. Report these as approximate ranges, not precisely reproducible group flags. This does not affect the inspected source examples.
 
 | Pattern | Content groups (of 120) | Reading |
 |---|---:|---|
@@ -20,12 +20,12 @@ The private content pins Calc and remark-active 0.38.0; published 0.38.0 was use
 | fold | 26 | Often actual simulation/finance model, not removable boilerplate. |
 | scan | 25 | Existing stateful sequence model is important. |
 | record with / module with | 12 | Existing update form actively useful. |
-| if with a comparison to zero | 27 | Mixed: mathematical guards, UI choices, or absence. |
+| if with a comparison to zero | approx. 27–30 | Mixed: mathematical guards, UI choices, or absence. |
 | if returning zero fallback | 29 | Most zero values are intentional; inspect before replacing. |
 | sum(for ...) | 25 | Numeric aggregation and predicates both common. |
 | sum(for ...) == 0 | 7 | Validation/absence tests; candidate for a quantifier. |
 | range(0,len(...)-1)-style indexed iteration | 9 | Some deliberate slicing; useful aligned series patterns. |
-| nested else if | 6 | Often mathematical/bracket logic, not inherently language gap. |
+| nested else if | approx. 6–7 | Often mathematical/bracket logic, not inherently language gap. |
 | none, isNone or ?? | 0 | New feature has not appeared in this real corpus yet; opportunity to measure adoption, not evidence of uselessness. |
 
 ## 1. First: use the language we shipped (high confidence; no new syntax)
@@ -37,7 +37,7 @@ Synthetic before/after, both implemented except the misleading zero seed in the 
 ```calc
 input threshold = 4 in 0..10
 xs = [0, 3, 5, 8]
-// Before: a valid match of 0 cannot be distinguished from not found.
+// Before: at threshold=0 the valid first match 0 is overwritten by 3.
 old = fold found = 0 for x in xs do if found == 0 and x >= threshold then x else found
 // After (0.38): a missing number is not a valid 0.
 first = fold found = none for x in xs do if isNone(found) and x >= threshold then x else found
@@ -47,7 +47,7 @@ matches = for x in xs if x >= threshold then x
 again = if len(matches) == 0 then none else matches[0]
 ```
 
-Ran the two after-forms on 0.38.0: threshold 0 → value 0, 4 → value 5, 10 → none, no diagnostics. The fold can skip the predicate after the first match through existing lazy boolean branches; filtering evaluates the predicate for all elements, so do not equate them where a later evaluation can error. For missing numeric averages, the following already passes, versus returning an artificial zero:
+Ran all three forms on 0.38.0: threshold 0 → old 3 (wrong), both after-forms 0; threshold 4 → all 5; threshold 10 → old 0 (ambiguous sentinel), both after-forms none; no diagnostics. The fold can skip the predicate after the first match through existing lazy boolean branches; filtering evaluates the predicate for all elements, so do not equate them where a later evaluation can error. For missing numeric averages, the following already passes, versus returning an artificial zero:
 
 ```calc
 input n = 0 in 0..1
@@ -60,7 +60,7 @@ The public [long-runs example](../../examples/long-runs.md) already presents the
 
 Do **not** replace actual zero contributions, taxes, balances after payoff, counts, and legitimate empty sums. A maximum sentinel used as *unbounded* financial threshold is not necessarily "missing"; converting it requires an explicit unbounded branch, not coalescing to 0. Distinguish data semantics. Prioritize a consumer migration with independent numerical cases (old and new where semantically equal), visible missing cases, hidden conditions, input edits, current 0.38 renderer output, and old saved scenarios.
 
-## 2. Best/first/index queries: the main residual language opportunity
+## 2. Best/first/index queries: prefer the shipped fold
 
 Four separate real model families already use record-state folds for a best/worst row. A few other calculations still compute an extreme value and independently search for its row, which #483 identified. The public [phone plans](../../examples/phone-plans.md) already demonstrates the correct first-tie, single-fold idiom:
 
@@ -78,11 +78,11 @@ index = fold k = none for i in range(0, len(xs)-1) do if isNone(k) then i else i
 value = if isNone(index) then none else xs[index]
 ```
 
-Tested actual 0.38.0: n=3/2 → first minimum index 1, value 3 (ties retain first); n=1 → index 0, value 5; n=0 → none for both, no diagnostics. This is already a usable idiom, so #483 should not be reopened as an unmet computational capability. The repetitive parts are the special seed, first/tie rule, current row comparison, and safe empty indexing.
+Tested actual 0.38.0: n=3/2 → first minimum index 1, value 3 (ties retain first); n=1 → index 0, value 5; n=0 → none for both, no diagnostics. The maintainer explicitly closed [#483](https://github.com/vchernoy/active-md/issues/483) with the decision to use the tested single-pass fold with explicit empty and tie behavior and **no additional built-in planned**. The existing record fold was already available through #525; #483 closed without a new builtin or claim that downstream models were migrated. The measured real examples in this audit demonstrate reuse/adoption opportunities, not a new case the fold cannot express efficiently. The repetitive parts are the special seed, first/tie rule and safe empty indexing; numeric none improves these without language changes.
 
-**Proposed syntax for discussion only:** `argmin(xs)` / `argmax(xs)` returning the zero-based first index or numeric none for an empty source. For records the author can supply a numeric key array (same length, maintained order), or the language could eventually support an indexed/comparator binding. Prefer trying this narrow built-in before generic lambdas or new keywords. The single-argument builtin eliminates seed and conditional, but creates an extra key array for records and does not express lexicographic tie-breaking. The current record fold remains the correct option for those cases. A corresponding hypothetical `firstIndex(for ...conditions...)` needs an explicit predicate contract and strict-vs-short-circuit behavior; a simple existing filter or numeric fold may suffice. Do not define search over arbitrary unbounded iterators.
+**No new argmin/argmax proposal on this evidence.** Use the shipped single-pass fold and the optional numeric index in actual consumers first. A hypothetical numeric-index helper would remove a seed and conditional, but would create a key array for records and would not express lexicographic tie-breaking. Reopen #483 only if a new independently measured production case proves existing idioms inefficient or materially error-prone despite migration, with explicit comparison of allocation/work, empty/tie behavior and source readability. A corresponding hypothetical firstIndex would also require an explicit predicate and strict-vs-short-circuit contract; current filter/fold already works. Do not define search over arbitrary unbounded iterators.
 
-Acceptance: empty/singleton/duplicates, valid index 0 distinct from none, ties (first), missing keys rejected or explicitly filtered while keeping original index semantics, no NaN/error swallowing, dynamic lengths and reactive inputs, names shadowable like current builtins, budgets/positioned diagnostics, equivalent custom folds. Measure readability and actual work at existing limits before implementation.
+If reopening is later justified, acceptance would cover empty/singleton/duplicates, valid index 0 distinct from none, ties (first), missing keys rejected or explicitly filtered while keeping original index semantics, no NaN/error swallowing, dynamic lengths and reactive inputs, names shadowable like current builtins, budgets/positioned diagnostics, equivalent custom folds. Measure readability and actual work at existing limits before implementation.
 
 Whole-record optional: one **public editor example** ([lot-editor](../../examples/lot-editor.md)) uses a fabricated record with a sentinel ID for a failed lookup, with an explicit uniqueness guard on its action. Generic optional records could remove that record, but an action's require check and field-read static typing would need coherent narrowing. No comparable widespread confirmed production demand for optional whole records/arrays/strings. A numeric optional index can already represent many missing row selections. Defer general Option<T> and pattern matching until a real consumer requires them.
 
@@ -118,7 +118,7 @@ Current source declares each expression and lexical scope in `packages/calc/src/
 ## Priority/decision
 
 1. **Use existing 0.38 numeric none for reviewed missing-value migrations; keep explicit zero and errors.** Real opportunities in multiple independent domains. No language change, current code probes pass.
-2. **Research narrow best/first index primitives** (numeric returned index/none, tie contract); measure against currently clear record folds. Proceed only after comparing actual authorship and workload. #483 already implemented the necessary record-fold capability.
+2. **Migrate best/first index cases to the existing fold idiom where useful.** Keep the #483 maintainer decision closed; no new argmin/argmax priority on present evidence. Revisit only with new measured evidence that the existing fold cannot express a case efficiently or safely.
 3. **Consider all/any and either index binding or strict zip:** do little unless their readability and safety improve actual examples. #108 covers collection design.
 4. **Advance #581 concat/immutable edits if the concrete editor/scan cases justify it**, without changing existing scan length or semantics.
 5. **Defer universal Option, general lambdas, sorting/comparator language, broad pattern matching and new conditional forms** on current evidence. Keep a targeted public editor sentinel example as a future optional-record test case.

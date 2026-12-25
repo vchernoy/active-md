@@ -270,7 +270,7 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   error.
 - **Aggregates:** `sum`, `len`, `mean`, and `min`/`max` with a single array argument. `sum([])`
   and `len([])` are 0; `mean`, `min` and `max` of an empty array are error values.
-- **Quantifiers (#699, unreleased):** `all(xs)` and `any(xs)` take an array of numbers and give 1 or 0, with "not 0"
+- **Quantifiers (#699, 0.39.0):** `all(xs)` and `any(xs)` take an array of numbers and give 1 or 0, with "not 0"
   as true, as in a condition. `all([])` is 1 and `any([])` is 0. They read an array that is already built, so there is
   no short circuit: an error or a missing element anywhere in it is an error.
 - **Missing elements (#547, 0.38.0):** an element can be `none`, a missing number. `len` counts it, `for` and `xs[i]`

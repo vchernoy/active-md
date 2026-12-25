@@ -5,11 +5,11 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 // Published in this order, dependencies first.
-const PACKAGES = ['packages/calc', 'packages/remark', 'packages/runtime'];
+const PACKAGES = ['packages/calc', 'packages/remark', 'packages/runtime', 'packages/cli'];
 // Packages that npm does not let this workflow publish yet, so a release must not try: it would fail after the
 // others are already out. Move one to the end of PACKAGES once its first version is on npm and this workflow is
 // its trusted publisher (docs/RELEASING.md).
-const BY_HAND = ['packages/cli'];
+const BY_HAND = [];
 
 export function publishedVersion(spec, run = execFileSync) {
   let json;

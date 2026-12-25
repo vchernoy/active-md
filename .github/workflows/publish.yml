@@ -1,5 +1,5 @@
 name: release
-# Publishes @vchernoy/calc, @vchernoy/remark-active and @vchernoy/active-runtime to npm.
+# Publishes @vchernoy/calc, @vchernoy/remark-active, @vchernoy/active-runtime and @vchernoy/activemd to npm.
 #
 # Two ways to start it:
 # - Actions → release → Run workflow, with the version (for example 0.1.2). It runs from main,
@@ -9,9 +9,7 @@ name: release
 #
 # Authentication: npm trusted publishing (OIDC). Each package lists this repository and
 # publish.yml as its trusted publisher on npmjs.com; no npm token secret is used.
-#
-# Not published here yet: @vchernoy/activemd (packages/cli). It is checked with the others, but the maintainer
-# publishes its first version by hand and links it first. Steps: docs/RELEASING.md.
+# A new package needs its first version published by hand: docs/RELEASING.md.
 on:
   push:
     tags: ['v*']

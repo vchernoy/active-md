@@ -46,6 +46,15 @@ export type Session = {
    * fields of a record input together. Individual dotted writes are rejected.
    */
   set(name: string, value: InputValue): string | undefined;
+  /**
+   * Atomically validate and set a map of whole, declared inputs. The final combined array-member
+   * limit is checked against the current values, not defaults or an intermediate edit. No pending
+   * change is published on rejection. The optional host validator sees canonical values before
+   * commit, as in apply. A no-op preserves results; successful changes join an enclosing batch,
+   * otherwise recompute and notify once. A listener throwing after commit does not undo the inputs.
+   * Reentrant writes during validation and immediate notification are rejected as in apply.
+   */
+  setMany(changes: ReadonlyMap<string, InputValue>, validate?: (name: string, value: InputValue) => string | undefined): string | undefined;
   /** Check the record shape and writable targets, and each field that is a constant against its input (#563).
    * A field that reads an input is not evaluated here; it is checked on commit. */
   checkApply(expression: string, sourceName?: string, protectedNames?: ReadonlySet<string>, guard?: ApplyGuard): string | undefined;
@@ -67,7 +76,7 @@ export type Session = {
    * Undefined for other names, names with an error, and arrays the analysis can't bound. Computed when asked.
    */
   lengthOf(name: string): LengthRange | undefined;
-  /** Called with changed names after set, apply or reset. Returns an unsubscribe function. */
+  /** Called with changed names after set, setMany, apply or reset. Returns an unsubscribe function. */
   subscribe(listener: (changed: ReadonlySet<string>) => void): () => void;
   /**
    * Compile a binding expression. Scoped constants shadow program names in this expression only. An
@@ -492,6 +501,63 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     return { expr: parsed.expr, guard: condition && guard ? { condition, message: guard.message } : undefined };
   };
 
+  const capacityProblem = `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} values in one document`;
+  // Stage canonical copies against the current inputs. No values, results, batch bookkeeping or
+  // listeners are touched until commit; an action may replace its tentative source edit.
+  const transaction = (validate?: (name: string, value: InputValue) => string | undefined, keepEqualRecords = false) => {
+    const pending = new Map<string, InputValue>();
+    let count = arrayMembers;
+    let stagedMembers = 0;
+    const stage = (name: string, value: InputValue): string | undefined => {
+      const input = arrayInputs.get(name) ?? recordInputs.get(name);
+      if (input) {
+        const next = canonicalStructuredInput(input, value);
+        if (typeof next === 'string') return next;
+        value = next;
+        const previous = pending.get(name);
+        const prior = previous ?? arrays.get(name) ?? recordValues.get(name)!;
+        const members = inputMembers(next);
+        const priorMembers = inputMembers(prior);
+        count += members - priorMembers;
+        stagedMembers += members - (previous === undefined ? 0 : priorMembers);
+      } else {
+        const problem = checkInputValue(program, name, value);
+        if (problem) return problem;
+      }
+      pending.set(name, value);
+      return validate?.(name, value);
+    };
+    const commit = (validateAll?: (name: string, value: InputValue) => string | undefined): string | undefined => {
+      if (count > MAX_ARRAY_INPUT_TOTAL) return capacityProblem;
+      // setMany validates the complete frozen patch before any host callback. apply
+      // keeps its existing per-edit validation, including the tentative source edit.
+      if (validateAll) for (const [name, value] of pending) {
+        const problem = validateAll(name, value);
+        if (problem !== undefined) return naming(name, problem);
+      }
+      const dirty = new Set<string>();
+      for (const [name, value] of pending) {
+        if (typeof value !== 'object') {
+          if (Object.is(values.get(name), value)) continue;
+          values.set(name, value);
+        } else if (Array.isArray(value)) {
+          if (sameInput(arrays.get(name)!, value)) continue;
+          arrays.set(name, value);
+        } else {
+          // setMany has the same record no-op semantics as set; retain apply's existing write.
+          if (keepEqualRecords && sameInput(recordValues.get(name)!, value)) continue;
+          storeRecord(name, value as InputRecord, dirty);
+          continue;
+        }
+        dirty.add(name);
+      }
+      arrayMembers = count;
+      if (dirty.size) recompute(dirty);
+      return undefined;
+    };
+    return { pending, stage, commit, stagedMembers: () => stagedMembers };
+  };
+
   let applying = false;
   return {
     program,
@@ -508,24 +574,8 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       settle();
       applying = true;
       try {
-        const pending = new Map<string, InputValue>();
-        let count = arrayMembers;
-        const stage = (name: string, value: InputValue) => {
-          const input = arrayInputs.get(name) ?? recordInputs.get(name);
-          if (input) {
-            const next = canonicalStructuredInput(input, value);
-            if (typeof next === 'string') return next;
-            value = next;
-            // An explicit destination may replace the pending source edit.
-            const prior = pending.get(name) ?? arrays.get(name) ?? recordValues.get(name)!;
-            count += inputMembers(next) - inputMembers(prior);
-          } else {
-            const problem = checkInputValue(program, name, value);
-            if (problem) return problem;
-          }
-          pending.set(name, value);
-          return validate?.(name, value);
-        };
+        const transactionResult = transaction(validate);
+        const { pending, stage } = transactionResult;
         const source = edit?.name;
         if (edit && source !== undefined) {
           const problem = stage(source, edit.value);
@@ -542,24 +592,41 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
             if (problem !== undefined) return naming(name, problem);
           }
         }
-        if (count > MAX_ARRAY_INPUT_TOTAL) return `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} values in one document`;
-        const dirty = new Set<string>();
-        for (const [name, value] of pending) {
-          if (typeof value !== 'object') {
-            if (Object.is(values.get(name), value)) continue;
-            values.set(name, value);
-          } else if (Array.isArray(value)) {
-            if (sameInput(arrays.get(name)!, value)) continue;
-            arrays.set(name, value);
-          } else {
-            storeRecord(name, value as InputRecord, dirty);
-            continue;
+        return transactionResult.commit();
+      } finally { applying = false; }
+    },
+    setMany(changes, validate) {
+      if (applying) return 'an action is already in progress';
+      applying = true;
+      try {
+        // Copy only distinct, declared input names before inspecting any values. A malformed
+        // host iterator cannot create an unbounded list or reenter the session with a write.
+        const requested = new Map<string, InputValue>();
+        try {
+          for (const [name, value] of changes) {
+            if (typeof name !== 'string') return 'input names must be strings';
+            if (!inputNames().has(name)) return `"${name}" is not an input`;
+            if (requested.has(name)) return `"${name}" is supplied more than once`;
+            requested.set(name, value);
           }
-          dirty.add(name);
+        } catch {
+          return 'invalid input map';
         }
-        arrayMembers = count;
-        if (dirty.size) recompute(dirty);
-        return undefined;
+        const tx = transaction(undefined, true);
+        // Session input order (numeric, text, arrays, records), not the map's
+        // insertion order, controls validation and dirty names.
+        for (const name of inputNames()) {
+          if (!requested.has(name)) continue;
+          const problem = tx.stage(name, requested.get(name)!);
+          if (problem !== undefined) return naming(name, problem);
+          // With distinct targets, the staged members alone are a lower bound on the
+          // final total. Reject an impossibly large patch without holding unbounded copies;
+          // this cannot reject a grow/shrink transaction that fits at the final snapshot.
+          if (tx.stagedMembers() > MAX_ARRAY_INPUT_TOTAL) return capacityProblem;
+        }
+        // Do not settle an enclosing batch. Its current inputs are authoritative for validation,
+        // and its earlier dirty names must stay pending even if this transaction is rejected.
+        return tx.commit(validate);
       } finally { applying = false; }
     },
     set(name, value) {

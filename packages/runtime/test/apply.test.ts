@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { InputValue } from '@vchernoy/calc';
 import { renderActive } from '@vchernoy/remark-active';
 import { mount } from '../src/index.js';
 
@@ -95,6 +96,30 @@ it.each(['radio', 'select'])('rolls back a %s edit when a later destination viol
   live.destroy();
 });
 
+it('atomically validates mounted scalar and selection domains before synchronizing views', () => {
+  const root = fixture('input level = 1\ninput n = 0\ninput extras = [1]\ntotal = n + level + sum(extras)',
+    ':::select[Level]{input=level}' + options +
+    '\n\n:::checkbox[Extras]{input=extras}' + options +
+    '\n\n::edit[N]{input=n apply="{level:3}"}\n\n:value[total]');
+  const live = mount(root);
+  const before = live.session.allInputValues();
+  const notify = vi.fn(); live.session.subscribe(notify);
+  expect(live.session.setMany(new Map([['n', 4], ['level', 2]]))).toContain('available option');
+  expect(live.session.setMany(new Map<string, InputValue>([['n', 4], ['level', 3], ['extras', [2]]]))).toContain('available options');
+  expect(live.session.allInputValues()).toEqual(before);
+  expect(root.querySelector('select')?.value).toBe('1');
+  expect(root.querySelector('output')?.textContent).toBe('2');
+  expect(notify).not.toHaveBeenCalled();
+  // Host writes are not widget events: this does not fire the edit's apply action.
+  expect(live.session.setMany(new Map<string, InputValue>([['extras', [3]], ['n', 4], ['level', 1]]))).toBeUndefined();
+  expect(live.session.inputValues()).toEqual(new Map([['level', 1], ['n', 4]]));
+  expect(root.querySelector<HTMLInputElement>('input[data-active-input=n]')?.value).toBe('4');
+  expect(root.querySelector<HTMLInputElement>('input[type=checkbox][value="3"]')?.checked).toBe(true);
+  expect(root.querySelector('output')?.textContent).toBe('8');
+  expect(notify).toHaveBeenCalledTimes(1);
+  live.destroy();
+});
+
 it('uses array and toggle edits as sources without triggering actions on restored selections', () => {
   const root = fixture('input extras = [1]\ninput n = 0\ninput flag = 0',
     ':::checkbox[Extras]{input=extras apply="{n: sum(event.value)}"}' + options +
@@ -118,7 +143,15 @@ it('protects quiz seeds even when a host invokes an action directly', () => {
   root.innerHTML = rendered.html;
   const live = mount(root, { quiz: rendered.quiz });
   expect(live.session.apply('{x: 2, variant: 3}')).toContain('quiz seed');
+  const before = live.session.allInputValues(), notify = vi.fn();
+  live.session.subscribe(notify);
+  expect(live.session.setMany(new Map([['x', 2], ['variant', 3]]))).toContain('quiz seed');
+  expect(live.session.allInputValues()).toEqual(before);
   expect(live.session.inputValues().get('x')).toBe(0);
+  expect(notify).not.toHaveBeenCalled();
+  expect(live.session.setMany(new Map([['x', 2]]))).toBeUndefined();
+  expect(live.session.get('x')).toEqual({kind:'value', value:2});
+  expect(notify).toHaveBeenCalledTimes(1);
   live.destroy();
 });
 

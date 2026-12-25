@@ -284,6 +284,13 @@ function mountPage(root: HTMLElement, options: MountOptions): { mounted: Mounted
   };
   // Quiz groups that fit the manifest own their questions' bindings (#301): plan them before anything evaluates.
   const plan = options.quiz !== undefined ? planQuizzes(doc, options.quiz, session) : undefined;
+  // The typed host transaction must not bypass mounted widget domains or protected quiz seeds.
+  // Calc supplies the exact canonical copy and keeps every edit staged until all checks pass.
+  const setInputs = session.setMany.bind(session);
+  session.setMany = (changes, validate) => setInputs(changes, (name, value) => {
+    if (plan?.seeds.has(name)) return 'cannot update a quiz seed';
+    return domainProblem(name, value) ?? validate?.(name, value);
+  });
   // An action (including a host action) must fit every destination before publishing any change.
   // Disabled and hidden widgets remain views of their inputs, just as on restore.
   const applyInputs = session.apply.bind(session);

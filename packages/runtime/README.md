@@ -188,6 +188,13 @@ the control actively being edited is not rewritten under the cursor. Model sette
 validate model ranges; hosts restoring state should use `initialInputs` to additionally
 validate all authored control bounds.
 
+The unreleased `session.setMany(changes, validate?)` API (#703) performs one typed atomic host
+edit. Mounted sessions check their existing widget choice domains and protected quiz seeds
+against canonical staged values before any edit commits; a rejection updates neither
+controls nor views. It uses the usual change notification, does not fire widget `apply`
+actions, and joins an enclosing batch without flushing it. See the [Calc transaction
+contract](../calc/README.md#atomic-host-input-edits-unreleased).
+
 For asynchronous restore, keep the rendered container hidden/staged, load saved values,
 call `mount(container, { initialInputs })`, then `await live.settled()` before revealing
 it so math and conditional visibility agree. Subscribe for persistence only after mount

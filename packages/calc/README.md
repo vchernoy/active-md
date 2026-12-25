@@ -137,6 +137,38 @@ extra or missing fields, mismatched shapes and nonfinite numbers are rejected.
 `structuredInputsRead(program, names)` identifies records and arrays that numeric
 snapshots cannot represent.
 
+## Atomic host input edits (unreleased)
+
+Use `session.setMany(new Map<string, InputValue>([...]))` when several typed, whole
+inputs form one change. For example, to exchange the membership of two array inputs,
+pass a map with the new values of both. Unlike several `set` calls in a `batch`,
+one invalid key, type, shape, domain, host validation or final aggregate array-member
+limit rejects the entire map. The previous current values (not defaults) are authoritative.
+There is no intermediate cap failure when a valid final map grows one input and shrinks
+another. Strings and records are checked as in `set`; only declared input names, not dotted
+record fields, are writable. Zero is a valid value, and names like `constructor` and
+`__proto__` are ordinary Map keys.
+
+The map is copied and structured values are checked and frozen before commit. An optional
+second argument `(name, value) => string | undefined` lets a trusted host reject a staged
+canonical value before commit, just as the action API provides host validation. It sees
+the complete staged values independently of caller mutation, in session input order (numbers, strings, arrays, records; declaration order within each); a
+returned error or thrown exception commits nothing. No write or action may reenter while
+validation or the immediate change notification is underway. Use a separate change after
+the call returns.
+
+An empty map or unchanged values preserve cached results and notify nobody. Accepted edits
+recompute the dirty-name union once with the normal budget and notification; inside a
+`batch`, they join the pending edits without forcing a pass. A rejection does not flush
+that batch. A downstream formula/budget error after an accepted edit is a Calc result,
+not a rollback. A listener exception propagates after the inputs are committed; later
+writes remain possible. A batch's later notification retains its existing batch semantics.
+
+This is a typed host API, not Calc source generation, a change to `batch` rollback
+semantics or a scenario-file CLI. The mounted Session also checks widget choice domains
+and rejects protected quiz seeds before committing. It does not trigger a control's
+attached `apply` expression.
+
 ## Session compatibility for hosts and mocks
 
 Numeric array inputs preserve their order and repetitions (#579). In standalone Calc, `input xs = [3, 1, 3]` starts with 3 and has length 3. Reordering triggers recomputation. Hosts that relied on automatic sorting and uniqueness must opt into a selection binding or validate and order selections before writing them. ActiveMD checkbox groups and multiple selects do this automatically.
@@ -164,6 +196,11 @@ upgrade a numeric-only save format. See [DESIGN §4.8](../../docs/DESIGN.md#48-l
 
 `batch<T>(run: () => T): T` is **required** too (#661, 0.38.0): it makes the `set` calls in `run` one change. A mock
 that recomputes at once can use `batch: run => run()`.
+
+`setMany(changes, validate?)` is a new required member in the unreleased API (#703).
+Actual Calc and mounted sessions implement it; structural mocks must implement the same
+atomic validation/commit contract or use a real session. A loop of `set` calls inside
+`batch` is not a correct implementation.
 
 ## Choice self-check API (0.6.0)
 

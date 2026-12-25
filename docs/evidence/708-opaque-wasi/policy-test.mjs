@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {unzipSync} from 'fflate';
 import {wasi} from '@bjorn3/browser_wasi_shim';
-import {createImportPolicy,LIMITS,validInput,runGuest} from './guest.mjs';
+import {createImportPolicy,LIMITS,validInput,runGuest,verifyDefinedMemory} from './guest.mjs';
 import {validGuestResult} from './limits.mjs';
 const memory=new WebAssembly.Memory({initial:2,maximum:2});
 const host={inst:{exports:{memory}},args:['python','-B'],env:['PYTHONPATH=/lib'],fds:[{}, {}, {}, {}],wasiImport:Object.create(null)};
@@ -37,3 +39,23 @@ const valid={exit:0,error:'',output:'ok',stderr:'',truncated:false,hostCalls:1,d
 assert.ok(validGuestResult(valid));for(const r of [{...valid,output:'x'.repeat(4097)},{...valid,hostCalls:Infinity},{...valid,imports:43},{...valid,diagnostics:{opaque:true}},{...valid,unknown:'field'},{...valid,finalPages:1025}])assert.equal(validGuestResult(r),false);
 await assert.rejects(runGuest(new ArrayBuffer(LIMITS.archiveBytes),{source:'print(1)',fixture:'',n:1}),/SHA-256 mismatch/);
 console.log('Malformed pointer/vector/length, write/network/path/descriptor limits, input and host-call quota passed.');
+
+const bytes=fs.readFileSync('python.zip');
+const raw=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+const runtime=unzipSync(bytes)['python.wasm'];
+assert.equal(verifyDefinedMemory(runtime),runtime,'must preserve exact original bytes');
+const header=[0,97,115,109,1,0,0,0],memorySection=[5,6,1,1,128,5,128,8];
+const minimal=Uint8Array.from([...header,...memorySection]);
+assert.ok(WebAssembly.validate(minimal));assert.equal(verifyDefinedMemory(minimal),minimal);
+const wasm=(...section)=>Uint8Array.from([...header,...section]);
+for(const invalid of [wasm(5,4,1,0,128,5), // no maximum
+  wasm(5,6,1,1,128,5,129,8), // larger maximum
+  wasm(5,6,1,3,128,5,128,8), // shared memory
+  wasm(...memorySection,...memorySection),wasm(),
+  wasm(...memorySection,0,8,7,...new TextEncoder().encode('.debug_')),
+  Uint8Array.from([1,97,115,109,1,0,0,0,...memorySection])]){
+  assert.throws(()=>verifyDefinedMemory(invalid),/memory|debug|header/);
+}
+const smoke=await runGuest(raw,{source:'import sys\nprint(sys.version_info[:3])\nprint(sum(range(n)))',fixture:'',n:4});
+assert.equal(smoke.exit,0);assert.equal(smoke.output,'(3, 14, 11)\n6\n');assert.equal(smoke.maxBlocked,true);
+console.log('Linked artifact Node smoke',JSON.stringify(smoke));

@@ -1,29 +1,24 @@
 import {WASI, File, Directory, OpenFile, PreopenDirectory, ConsoleStdout, wasi} from '@bjorn3/browser_wasi_shim';
 import {unzipSync} from 'fflate';
 
-import {ARCHIVE_SHA,LIMITS,validInput,sha} from './limits.mjs';
+import {ARCHIVE_SHA,ARTIFACT,LIMITS,validInput,sha} from './limits.mjs';
 export {ARCHIVE_SHA,LIMITS,validInput};
 const enc=new TextEncoder(),dec=new TextDecoder();
 const concat=arrays=>{const result=new Uint8Array(arrays.reduce((n,a)=>n+a.length,0));let i=0;for(const a of arrays){result.set(a,i);i+=a.length}return result};
-function leb(n){const out=[];do{const b=n&127;n=Math.floor(n/128);out.push(b|(n?128:0))}while(n);return Uint8Array.from(out)}
-// Research-only binary transformation of the exact verified release, never a distributed runtime.
-// Production must build with explicit linker max-memory, not rely on rewriting a released binary.
-export function capDefinedMemory(bytes){
+// Verify actual linker-enforced memory maximum; never rewrite the binary.
+export function verifyDefinedMemory(bytes){
+  if(!(bytes instanceof Uint8Array)||bytes.length<8||![0,97,115,109,1,0,0,0].every((x,i)=>bytes[i]===x))throw Error('Invalid Wasm header');
   let pos=8,found=0;
   const read=()=>{let n=0,shift=0;for(;;){if(pos>=bytes.length||shift>28)throw Error('Invalid LEB');const x=bytes[pos++];n+=(x&127)*2**shift;if(!(x&128))return n;shift+=7}};
-  const parts=[bytes.subarray(0,8)];
   while(pos<bytes.length){
-    const start=pos,type=bytes[pos++],size=read(),end=pos+size;
+    const type=bytes[pos++],size=read(),end=pos+size;
     if(end>bytes.length)throw Error('Invalid section');
-    if(type===5){
-      if(++found!==1||read()!==1||read()!==0||read()!==640||pos!==end)throw Error('Unexpected memory section');
-      const body=concat([leb(1),leb(1),leb(640),leb(LIMITS.maxPages)]);
-      parts.push(Uint8Array.of(5),leb(body.length),body);
-    }else parts.push(bytes.subarray(start,end));
+    if(type===5&&(++found!==1||read()!==1||read()!==1||read()!==640||read()!==LIMITS.maxPages||pos!==end))throw Error('Unexpected defined memory limits');
+    if(type===0){const nameLength=read();if(pos+nameLength>end)throw Error('Invalid custom section');if(dec.decode(bytes.subarray(pos,pos+nameLength)).startsWith('.debug_'))throw Error('Unexpected debug section')}
     pos=end;
   }
   if(found!==1)throw Error('Missing defined memory');
-  return concat(parts);
+  return bytes;
 }
 const permitted=new Set('args_get args_sizes_get environ_get environ_sizes_get clock_res_get clock_time_get fd_advise fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_pread fd_prestat_get fd_prestat_dir_name fd_read fd_readdir fd_seek fd_sync fd_tell fd_write path_filestat_get path_open proc_exit sched_yield random_get'.split(' '));
 const denied=new Set('fd_filestat_set_size fd_filestat_set_times fd_pwrite path_create_directory path_filestat_set_times path_link path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff sock_accept sock_recv sock_send sock_shutdown'.split(' '));
@@ -117,8 +112,8 @@ export async function runGuest(archive,input,onCompiled=()=>{}){
   const begin=performance.now(),hash=await sha(archive);
   if(hash!==ARCHIVE_SHA)throw Error('Archive SHA-256 mismatch');
   const entries=unzipSync(new Uint8Array(archive)); // only after trusted, exact artifact hash
-  if(Object.keys(entries).length!==583||Object.values(entries).reduce((n,a)=>n+a.length,0)!==LIMITS.unpackedBytes||entries['python.wasm']?.length!==30198962)throw Error('Unexpected archive contents');
-  const module=await WebAssembly.compile(capDefinedMemory(entries['python.wasm']));
+  if(Object.keys(entries).length!==ARTIFACT.entries||Object.values(entries).reduce((n,a)=>n+a.length,0)!==LIMITS.unpackedBytes||entries['python.wasm']?.length!==ARTIFACT.wasmBytes)throw Error('Unexpected archive contents');
+  const module=await WebAssembly.compile(verifyDefinedMemory(entries['python.wasm']));
   const names=knownImports(module),lib=makeLib(entries);
   const stdout=[],stderr=[];let outputBytes=0,truncated=false;
   const capture=target=>data=>{if(outputBytes+data.length>LIMITS.outputBytes){truncated=true;throw Error('Output quota exceeded')};outputBytes+=data.length;target.push(data.slice())};

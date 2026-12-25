@@ -1,6 +1,8 @@
 import {sha256} from '@noble/hashes/sha2.js';
-export const ARCHIVE_SHA='af31d6d63f8833fbaba7cd8013893fc06fdf9af3f6abfb14223d061858ac4a4f';
-export const LIMITS=Object.freeze({archiveBytes:14108609,unpackedBytes:40357652,sourceBytes:8192,fixtureBytes:2048,outputBytes:4096,maxPages:1024,maxCalls:50000,maxFds:512,ioBytes:1048576,runMs:3000,absoluteMs:16000,startupMs:12000});
+import artifact from './artifact.json' with {type:'json'};
+export const ARTIFACT=Object.freeze(artifact);
+export const ARCHIVE_SHA=ARTIFACT.sha256;
+export const LIMITS=Object.freeze({archiveBytes:ARTIFACT.archiveBytes,unpackedBytes:ARTIFACT.unpackedBytes,sourceBytes:8192,fixtureBytes:2048,outputBytes:4096,maxPages:1024,maxCalls:50000,maxFds:512,ioBytes:1048576,runMs:3000,absoluteMs:16000,startupMs:12000});
 const enc=new TextEncoder();
 export function bounded(s,limit){return typeof s==='string'&&s.length<=limit&&enc.encode(s).length<=limit}
 export function validInput(x){return x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===3&&['source','fixture','n'].every(k=>Object.hasOwn(x,k))&&bounded(x.source,LIMITS.sourceBytes)&&bounded(x.fixture,LIMITS.fixtureBytes)&&Number.isSafeInteger(x.n)&&x.n>=0&&x.n<=100}

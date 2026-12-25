@@ -2,7 +2,9 @@
 
 **Design/security review only. Not a production runtime or release artifact.** This is a focused follow-up to [#706](https://github.com/vchernoy/active-md/pull/706) and #700. It compares the stock/custom Pyodide route with a real capability-limited WASI command, using only public release artifacts and original synthetic programs. No runtime dependency in the workspace, actual ActiveMD/ActivePress/TypeBridge integration, execution on render, external deployment or live documents. Keep #708 open. Python learning content migration remains gated on actual reviewed runtime and host support.
 
-## Reproduce
+> **Historical snapshot (#710):** The measurements and commands below refer to the comparison artifact and code at [commit `2e5dcc4a`](https://github.com/vchernoy/active-md/tree/2e5dcc4a/docs/evidence/708-opaque-wasi), not the current directory. The newer verified official source build and unchanged-binary runner are documented in [SOURCE-BUILD.md](SOURCE-BUILD.md). The comparison ZIP must not be distributed.
+
+## Reproduce the historical comparison snapshot only
 
 From this directory, with Node 22.12+ and a native Python 3 executable on PATH (for the fixed synthetic trace reference):
 

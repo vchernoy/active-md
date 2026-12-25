@@ -6,26 +6,41 @@
     "build": "node build.mjs",
     "test": "node browser-test.mjs",
     "demo": "node server.mjs",
-    "test:policy": "node host-test.mjs && node policy-test.mjs"
-  },
-  "dependencies": {
-    "@bjorn3/browser_wasi_shim": "0.4.2",
-    "fflate": "0.8.2",
-    "@noble/hashes": "2.0.1"
+    "test:policy": "node host-test.mjs && node policy-test.mjs",
+    "test:pack": "node package-test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
     "playwright": "1.66.1",
-    "@sparticuz/chromium": "158.0.1"
+    "@sparticuz/chromium": "158.0.1",
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "fflate": "0.8.2",
+    "@noble/hashes": "2.0.1"
   },
   "exports": {
     ".": {
       "types": "./host.d.ts",
-      "import": "./host.mjs"
+      "import": "./dist/runner.mjs"
     },
     "./assets": {
       "types": "./assets.d.ts",
-      "import": "./assets.mjs"
-    }
-  }
+      "import": "./dist/assets.mjs"
+    },
+    "./artifact.json": "./artifact.json"
+  },
+  "version": "0.0.0-experimental.1",
+  "license": "MIT",
+  "files": [
+    "dist/runner.mjs",
+    "dist/assets.mjs",
+    "dist/worker-bundle.js",
+    "dist/frame-bundle.js",
+    "dist/asset-manifest.json",
+    "dist/THIRD-PARTY-NOTICES.txt",
+    "host.d.ts",
+    "assets.d.ts",
+    "artifact.json",
+    "README.md",
+    "LICENSE"
+  ]
 }

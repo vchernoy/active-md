@@ -2367,7 +2367,7 @@ One repository, **`vchernoy/active-md`**, with npm workspaces and one CI:
 packages/calc      @vchernoy/calc            the language (no dependencies)
 packages/remark    @vchernoy/remark-active   the remark plugin (unified, remark-directive, remark-math, remark-gfm)
 packages/runtime   @vchernoy/active-runtime  the browser runtime (KaTeX loaded on demand)
-packages/cli       @vchernoy/activemd        the activemd command (depends on the renderer only; not on npm yet)
+packages/cli       @vchernoy/activemd        the activemd command (depends on the renderer only)
 apps/playground    the browser playground
 docs/              DESIGN.md (this file), CONTROLS.md (syntax reference), CALC-*.md (Calc design notes:
                    arrays, blocks, functions, loops, nested data, records, recursion, the module registry,

@@ -703,7 +703,7 @@ The second plan includes :value[plans[1].included] GB; the cheapest bill is :val
 | `@vchernoy/calc` | The calc language: parse, evaluate, sessions. Pure TypeScript, no dependencies, no DOM. |
 | `@vchernoy/remark-active` | A remark plugin and `renderActive`: calc blocks, controls, values, charts, tables and quizzes to sanitized HTML |
 | `@vchernoy/active-runtime` | A browser runtime that makes the rendered page live |
-| `@vchernoy/activemd` | The `activemd` command, which [checks a document](#check-a-document-locally). Not on npm yet. |
+| `@vchernoy/activemd` | The `activemd` command, which [checks a document](#check-a-document-locally) |
 
 `apps/playground` is the GitHub Pages app: `npm run dev -w apps/playground`.
 
@@ -739,10 +739,18 @@ and the [0.36.0 migration notes](CHANGELOG.md#0360).
 
 ### Check a document locally
 
-From the repository root, run `npm ci` and `npm run build` once. Rebuild after changing the renderer.
-The check uses the built renderer offline, with the Playground's quiz checks and a fixed en-US locale.
-It validates the default render. Test other reader inputs and the underlying model separately.
-`npm run check` runs the `activemd check` command of [packages/cli](packages/cli/README.md), which is not on npm yet.
+With Node.js 18 or later, from any folder (the package exists since 0.38.0):
+
+```sh
+npx @vchernoy/activemd check page.md
+```
+
+It prints `OK`, or one line per message. The check uses the renderer of its own version, with the Playground's quiz
+checks and a fixed en-US locale. It validates the default render. Test other reader inputs and the underlying model
+separately. All options are in [packages/cli](packages/cli/README.md).
+
+In a checkout of this repository, `npm run check` runs the same command with the renderer you built. Run `npm ci` and
+`npm run build` once, and rebuild after changing the renderer:
 
 ```sh
 npm run check -- examples/compound-interest.md
@@ -750,8 +758,8 @@ printf ':::note\n:value[amount]\n:::\n' | npm run --silent check -- --json -
 ```
 
 The second command deliberately fails. Replace `:value[amount]` with `:value[2 + 3]`
-and run it again. Use `-` for stdin, or give one or more files. With `--json`, use npm's
-`--silent` flag as above to keep its banner off stdout.
+and run it again. Use `-` for stdin, or give one or more files. With `npm run check`
+and `--json`, add npm's `--silent` flag as above to keep its banner off stdout; `npx` needs no flag.
 
 Here is the smallest useful document to start from: one input, one formula, one result.
 
@@ -766,7 +774,7 @@ total = price * 1.2
 Total with 20% tax: :value[total]{format=fixed:2}
 ````
 
-Save it as `price.md` and run `npm run check -- price.md`. It prints `OK`. Now misspell the result as `:value[totl]`
+Save it as `price.md` and run `npx @vchernoy/activemd check price.md`. It prints `OK`. Now misspell the result as `:value[totl]`
 and check again. The message gives the line, the column and the closest name:
 
 ```text
@@ -786,7 +794,7 @@ All packages share one version. Set it in each `packages/*/package.json` (and th
 
 Before publishing any package, the workflow checks all existing versions on npm. It skips a version only when its `gitHead` matches the exact release commit. To resume a partial release, re-run the original failed workflow on its original commit; starting a new run from a later `main` commit is refused even if the package versions are unchanged. Missing source metadata or registry lookup failures also stop the release before publishing or tagging; investigate these manually rather than bypassing the check.
 
-Publishing uses **npm trusted publishing** (OIDC). No npm token or secret is stored. Each package on npmjs.com lists `vchernoy/active-md` and the workflow `publish.yml` as its trusted publisher (Settings → Trusted publishing → GitHub Actions). If the workflow file is renamed, update the trusted publisher on every package, otherwise the next publish is refused. A **new** package (one that doesn't exist on npm yet) needs its first version published by hand before a trusted publisher can be added: see [docs/RELEASING.md](docs/RELEASING.md). `@vchernoy/activemd` is at that stage, so a release checks it but doesn't publish it, and says so.
+Publishing uses **npm trusted publishing** (OIDC). No npm token or secret is stored. Each package on npmjs.com lists `vchernoy/active-md` and the workflow `publish.yml` as its trusted publisher (Settings → Trusted publishing → GitHub Actions). If the workflow file is renamed, update the trusted publisher on every package, otherwise the next publish is refused. A **new** package (one that doesn't exist on npm yet) needs its first version published by hand before a trusted publisher can be added: see [docs/RELEASING.md](docs/RELEASING.md). The first version of `@vchernoy/activemd` was published this way; until its trusted publisher is set, a release checks it but doesn't publish it, and says so.
 
 ## Integrations
 

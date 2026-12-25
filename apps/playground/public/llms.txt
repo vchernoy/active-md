@@ -36,5 +36,5 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 - [Watchlist](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/string-controls.md) uses string edits and single and multiple string selection (0.36.0+).
 - [Ticker and label color](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/ticker-choice.md) uses string and record inputs with finite domains, changed by buttons (0.36.0+).
 - [Plan labels](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/plan-labels.md) shows bilingual string labels in values and a sorted table (0.36.0+).
-- [Deposit terms](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/deposit-terms.md) binds a finite input domain to a radio and checks a rate table with `assert` and `all` (after 0.38.0, unreleased).
+- [Deposit terms](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/deposit-terms.md) binds a finite input domain to a radio and checks a rate table with `assert` and `all` (0.39.0).
 - [Household budget](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/household-budget.md) puts `$` and units around table columns with `prefix`/`suffix` and hides a caption with `caption=hidden` (0.37.0+).

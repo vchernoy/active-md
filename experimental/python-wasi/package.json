@@ -23,7 +23,7 @@
       "import": "./dist/runner.mjs"
     },
     "./assets": {
-      "types": "./assets.d.ts",
+      "types": "./package-assets.d.ts",
       "import": "./dist/assets.mjs"
     },
     "./artifact.json": "./artifact.json"
@@ -38,7 +38,7 @@
     "dist/asset-manifest.json",
     "dist/THIRD-PARTY-NOTICES.txt",
     "host.d.ts",
-    "assets.d.ts",
+    "package-assets.d.ts",
     "artifact.json",
     "README.md",
     "LICENSE"

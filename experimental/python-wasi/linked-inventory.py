@@ -13,6 +13,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tarfile
 import zipfile
 from collections import defaultdict
 from pathlib import Path
@@ -20,6 +21,85 @@ from pathlib import Path
 ARTIFACT = json.loads(Path(__file__).with_name("artifact.json").read_text())
 ARCHIVE_REF = re.compile(r"\s([^\s]+\.a)\(([^)]+)\):")
 OBJECT_REF = re.compile(r"\s([^\s():]+\.o):")
+NOTICE_SOURCES = json.loads((Path(__file__).parents[2] / "docs/evidence/708-opaque-wasi/notice-sources.json").read_text())
+SOURCE_SHA256 = "700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335"
+
+
+def validate_notice_manifest(notices: Path, pinned: dict[str, str], generated: dict[str, str]) -> dict[str, str]:
+    manifest = json.loads((notices / "manifest.json").read_text())
+    expected = pinned | generated
+    if not isinstance(manifest, dict) or not pinned or set(manifest) != set(expected) or len(expected) != len(pinned) + len(generated):
+        raise ValueError("Missing or unexpected required notice files")
+    for name, expected_hash in expected.items():
+        if (Path(name).name != name or not re.fullmatch(r"[0-9a-f]{64}", expected_hash)
+                or manifest[name] != expected_hash or sha((notices / name).read_bytes()) != expected_hash):
+            raise ValueError(f"Unverified local notice file: {name}")
+    return manifest
+
+
+def verified_notice_inventory(scratch: Path) -> dict[str, str]:
+    """Verify generated notice bytes against the original hash-pinned source tarball.
+
+    This mirrors the reviewed #712 collector; a self-consistent attacker manifest
+    cannot substitute a notice or omit required files. It isn't a complete license SBOM.
+    """
+    notices = scratch / "notices"
+    pinned = {name: item["sha256"] for name, item in NOTICE_SOURCES.items()}
+    for name, expected in pinned.items():
+        if sha((notices / name).read_bytes()) != expected:
+            raise ValueError(f"Unverified pinned notice: {name}")
+    source = scratch / "Python-3.14.11.tar.xz"
+    if sha(source.read_bytes()) != SOURCE_SHA256:
+        raise ValueError("Source tarball doesn't match reviewed release")
+    generated = {}
+    sbom = json.loads((notices / "cpython-source.spdx.json").read_text())
+    prefixes = ("Modules/expat/", "Modules/_hacl/", "Modules/_decimal/libmpdec/", "Lib/ctypes/macholib/")
+    vendored = {item["fileName"]: next(x["checksumValue"] for x in item["checksums"] if x["algorithm"] == "SHA256")
+                for item in sbom["files"] if item["fileName"].startswith(prefixes)}
+    if len(vendored) != 137:
+        raise ValueError("Unexpected pinned vendored-source file count")
+    copied = {"LICENSE", "Doc/license.rst", "Modules/expat/COPYING"}
+    header_dirs = ("Modules/_decimal/libmpdec/", "Modules/_hacl/")
+    # One sequential pass through the verified XZ source, no extraction or repeated seeks.
+    sources: dict[str, bytes] = {}
+    with tarfile.open(source, "r|xz") as tar:
+        prefix = "Python-3.14.11/"
+        for member in tar:
+            if not member.name.startswith(prefix) or not member.isfile():
+                continue
+            name = member.name[len(prefix):]
+            if name not in copied and name not in vendored and not (
+                    name.startswith(header_dirs) and Path(name).suffix in {".c", ".h"}):
+                continue
+            if name in sources:
+                raise ValueError("Duplicate source entry")
+            file = tar.extractfile(member)
+            if file is None:
+                raise ValueError(f"Missing source entry: {name}")
+            with file:
+                sources[name] = file.read()
+    for name in copied:
+        generated["cpython-" + name.replace("/", "-")] = sha(sources[name])
+    headers: dict[str, list[str]] = {}
+    for directory in header_dirs:
+        for name in sorted(sources, key=Path):
+            if name.startswith(directory) and Path(name).suffix in {".c", ".h"}:
+                text = sources[name].decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+                match = re.match(r"\s*(/\*.*?\*/)", text, re.S)
+                if match and re.search(r"copyright|license|redistribution", match[1], re.I):
+                    headers.setdefault(match[1], []).append(name)
+    if len(headers) != 4:
+        raise ValueError("Unexpected vendored source notice inventory")
+    contents = "\n\n".join("\n".join(paths) + "\n" + text for text, paths in headers.items()) + "\n"
+    generated["cpython-vendored-source-notices.txt"] = sha(contents.encode("utf-8"))
+    for name, expected in vendored.items():
+        if sha(sources[name]) != expected:
+            raise ValueError(f"SBOM source hash mismatch: {name}")
+    generated["source-verification.json"] = sha((json.dumps({
+        "verifiedVendoredSourceFiles": len(vendored),
+        "upstreamNoticeDigests": NOTICE_SOURCES,
+    }, indent=2) + "\n").encode("utf-8"))
+    return validate_notice_manifest(notices, pinned, generated)
 
 
 def sha(data: bytes) -> str:
@@ -95,11 +175,7 @@ def inventory(scratch: Path) -> dict:
         entries = {name: sha(package.read(name)) for name in sorted(package.namelist())}
     if len(entries) != ARTIFACT["entries"] or entries["python.wasm"] != ARTIFACT["wasmSHA256"]:
         raise ValueError("Unexpected archive contents")
-    notices = scratch / "notices"
-    notice_manifest = json.loads((notices / "manifest.json").read_text())
-    for name, expected_hash in notice_manifest.items():
-        if Path(name).name != name or sha((notices / name).read_bytes()) != expected_hash:
-            raise ValueError("Unverified local notice file")
+    notice_manifest = verified_notice_inventory(scratch)
     return {"artifact": ARTIFACT, "linkedArchives": libraries, "directObjects": objects,
             "archiveEntries": entries, "noticeFiles": notice_manifest,
             "note": "Byte-identical map relink; linked objects and distributed paths are inventoried, not an attested source-level license SBOM."}

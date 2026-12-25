@@ -48,3 +48,16 @@ assert.equal(reversed.get('n').value,1);
 assert.deepEqual([...canonicalStructuredInputs(arrays,edits)].map(([k,v])=>[k,inputMembers(v)]),[['a0',0],['a8',1]]);
 assert.deepEqual([...canonicalStructuredInputs(arrays,new Map([['a8',[99]]]))],[]);
 console.log('Scenario API probes passed: structured reads, unknown and builtin names, missing/error distinction, fresh defaults, partial batch, order-dependent cap and canonical final snapshot.');
+
+const ty = render('input rate = 5 in 0..30\ninput constructor = 1\ninput prototype = 2\ninput __proto__ = 3\ninput rec = {constructor: 4, prototype: 5, __proto__: 6}');
+const typed = createSession(ty);
+assert.match(typed.set('rate',31),/0 to 30/);
+assert.match(typed.set('rate','31'),/number.*string/);
+assert.match(typed.set('rate','abc'),/number.*string/);
+const special = new Map(Object.entries(JSON.parse('{"constructor":7,"prototype":8,"__proto__":9}')));
+for(const [key,value] of special){assert.equal(typed.set(key,value),undefined);assert.equal(typed.get(key).value,value);}
+assert.equal(typed.set('rec',Object.assign(Object.create(null),JSON.parse('{"constructor":10,"prototype":11,"__proto__":12}'))),undefined);
+assert.equal(typed.get('rec.__proto__').value,12);
+assert.ok(typed.set('rec',{constructor:1,prototype:2}), 'missing record field must refuse');
+assert.equal(Object.getPrototypeOf({}),Object.prototype);
+console.log('Wrong type versus domain refusals and own-key-safe valid names characterized.');

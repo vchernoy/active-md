@@ -1,0 +1,18 @@
+:root { color-scheme: light dark; font: 16px system-ui,sans-serif; }
+body { margin: 1rem; max-width: 65rem; }
+textarea { box-sizing: border-box; width: 100%; min-height: 8rem; font: 14px monospace; }
+pre { overflow-x: auto; max-width: 100%; white-space: pre; padding: .75rem; background:#f1f3f5; color:#24292f; }
+code { font-family: ui-monospace,monospace; }
+.active-code-keyword,.active-code-operator { color:#99411a; }
+.active-code-string { color:#116329; }
+.active-code-comment { color:#52616b; }
+.active-code-number,.active-code-literal { color:#174f9d; }
+.active-code-title,.active-code-builtin,.active-code-meta { color:#713a91; }
+@media (prefers-color-scheme: dark) {
+  pre { background:#161b22; color:#e6edf3; }
+  .active-code-keyword,.active-code-operator { color:#ffa97a; }
+  .active-code-string { color:#9ce5aa; }
+  .active-code-comment { color:#b5bec9; }
+  .active-code-number,.active-code-literal { color:#91c9ff; }
+  .active-code-title,.active-code-builtin,.active-code-meta { color:#e1b4ff; }
+}

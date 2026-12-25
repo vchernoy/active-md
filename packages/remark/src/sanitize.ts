@@ -51,6 +51,8 @@ export const activeSchema: Schema = {
     // Pie legends (#143) keep GitHub's task-list classes and add the chart's own.
     ul: [...(defaultSchema.attributes?.['ul'] ?? []).filter(a => !(Array.isArray(a) && a[0] === 'className')), ['className', 'contains-task-list', 'active-chart-legend', 'active-bars-list', 'active-bars-key', 'active-line-key', 'active-marks-list', 'active-flow-steps', 'active-visually-hidden']],
     li: [['className', 'task-list-item', 'active-chart-item', 'active-flow-step', 'active-flow-on'], 'dataActiveSlice', 'dataActiveBar', 'dataActiveBarColor', 'dataActiveShow', 'dataActiveFlowOn', 'dataActivePoint', 'dataActiveFrom', 'dataActiveTo', 'dataActiveColor'],
+    // Only the fixed, inert opt-in marker from ordinary Python fences.
+    code: [...(defaultSchema.attributes?.code ?? []), ['dataActiveHighlight', 'python']],
     meter: ['min', 'max', 'low', 'high', 'optimum', 'value'],
     select: ['multiple', 'size'],
     option: ['value', 'selected'],

@@ -29,18 +29,31 @@
     },
     "./style.css": "./style.css",
     "./sketch.css": "./sketch.css",
-    "./styles.css": "./styles.css"
+    "./styles.css": "./styles.css",
+    "./highlight": {
+      "types": "./dist/highlight.d.ts",
+      "import": "./dist/highlight.js"
+    },
+    "./highlight/worker": {
+      "types": "./dist/highlight-worker.d.ts",
+      "import": "./dist/highlight-worker.js"
+    },
+    "./highlight.css": "./highlight.css",
+    "./highlight-notices.txt": "./highlight-notices.txt"
   },
   "files": [
     "dist",
     "style.css",
     "sketch.css",
-    "styles.css"
+    "styles.css",
+    "highlight.css",
+    "highlight-notices.txt"
   ],
   "sideEffects": [
     "./style.css",
     "./sketch.css",
-    "./styles.css"
+    "./styles.css",
+    "./highlight.css"
   ],
   "engines": {
     "node": ">=18"
@@ -55,6 +68,8 @@
   "dependencies": {
     "@vchernoy/calc": "0.38.0",
     "@vchernoy/remark-active": "0.38.0",
-    "katex": "0.19.1"
+    "highlight.js": "11.11.2",
+    "katex": "0.19.1",
+    "lowlight": "3.3.0"
   }
 }

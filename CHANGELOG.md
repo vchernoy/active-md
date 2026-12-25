@@ -4,6 +4,9 @@ All packages share one version.
 
 ## Unreleased
 
+- Optional static Python syntax coloring (#698) for trusted authored documents. `renderActive(markdown, { highlightCode: true })` and `remarkActive` mark small ordinary Python/py fences, without changing the synchronous plaintext renderer or executing/interpolating code. A separate lazy browser helper uses one local Lowlight worker with bounded input/token validation, deadline, cancellation and plaintext fallback. The Playground's **Highlight Python** opt-in works for local drafts/examples, not imported share links. Existing server rendering, exports and other hosts stay plain unless explicitly integrated; this is not a hard browser resource sandbox.
+
+
 - Playground: diagnostic navigation uses the current source revision, clamps columns to the logical line, and reveals the caret even in long wrapped documents. Diagnostics without editable positions are plain text; warnings have their own color (#687). The source editor also shows the active caret’s logical line and UTF-16 column and the total line count, including blank lines.
 
 - Playground: Enter in the source editor preserves the current logical line's spaces and tabs (#688). Shift+Enter inserts a literal newline. The native undo history and draft saving still apply.

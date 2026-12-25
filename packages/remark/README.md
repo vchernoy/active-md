@@ -49,11 +49,26 @@ Raw HTML in the Markdown is dropped. Output goes through `rehype-sanitize` (GitH
 
 `renderActive` doesn't throw on deeply nested Markdown: markers more than 50 levels deep (`MAX_MARKDOWN_DEPTH`: quotes, lists, footnotes, `:::` containers, emphasis, links and labels together) are shown as text, with one positioned error (#670). The size of the Markdown is yours to limit; 256 KB is sensible on a server, together with a time limit if other people write the documents ([Limits](../../docs/DESIGN.md#410-limits)).
 
-`activeSchema` is designed for this default pipeline, where the only HTML is what the plugin generated. It allows `className` and every `data-active-*` attribute on all elements, and the steps after the sanitizer (math typesetting, chart and flow drawing) act on them. Don't combine it with `rehype-raw` or other author-supplied HTML: a host that allows raw HTML should use its own, narrower schema.
+`activeSchema` is designed for this default pipeline, where the only HTML is what the plugin generated. It allows `className` and the existing control/chart `data-active-*` attributes on generated elements (the highlighting marker is restricted to code), and the steps after the sanitizer (math typesetting, chart and flow drawing) act on them. Don't combine it with `rehype-raw` or other author-supplied HTML: a host that allows raw HTML should use its own, narrower schema.
 
 ## Output for the runtime
 
 The document is wrapped in `<div class="active-doc" data-active-calc="[…calc sources…]" data-active-calc-lines="[…first lines…]">`; the lines let the runtime name the same document lines in errors inside functions. Controls carry `data-active-input`, views `data-active-value` (and `data-active-format`), and math `data-active-tex` with the `{{…}}` template. `@vchernoy/active-runtime` reads these to make the page live.
+
+## Optional static Python coloring (unreleased, #698)
+
+A trusted host may pass `highlightCode: true` to `renderActive`, `createProcessor` or
+`remarkActive` in its own compatible pipeline. This marks up to eight small nonempty ordinary
+fences with explicit lowercase language `python` or `py` and **no metadata**:
+`<pre><code class="language-python" data-active-highlight="python">…</code></pre>`.
+The marker follows the original code node via its properties, survives the default sanitizer
+only on `code` with the fixed value `python`, and is not executable. The code stays plain,
+escaped text, and the renderer remains synchronous with the same diagnostics and calculations.
+Without the opt-in the output is unchanged. Nothing loads a grammar or tokenizes code on the server.
+
+See [optional browser enhancement](../runtime/README.md#optional-static-python-coloring-unreleased-698)
+for the trusted-host API, input limits, cancellation and its restricted resource model. Do not
+enable this solely because a document or shared link requests it.
 
 ## Math helpers
 

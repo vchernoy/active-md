@@ -51,6 +51,10 @@
     "./visuals": {
       "types": "./dist/visuals.d.ts",
       "import": "./dist/visuals.js"
+    },
+    "./highlight": {
+      "types": "./dist/highlight.d.ts",
+      "import": "./dist/highlight.js"
     }
   },
   "files": [

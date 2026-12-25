@@ -22,7 +22,7 @@ const origin='http://127.0.0.1:'+server.address().port;
 const options={headless:true};
 if(process.env.USE_SPARTICUZ==='1') {
   const {default:Chromium}=await import('@sparticuz/chromium');
-  Object.assign(options,{executablePath:await Chromium.executablePath(),args:Chromium.args});
+  Object.assign(options,{executablePath:await Chromium.executablePath()});
 }
 let browser;
 try {

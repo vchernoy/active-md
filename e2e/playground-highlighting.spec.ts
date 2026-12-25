@@ -1,0 +1,272 @@
+import { expect, test, type Page } from '@playwright/test';
+import { build } from 'vite';
+import { createServer, type Server } from 'node:http';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
+
+let server: Server;
+let directory: string;
+let url: string;
+// Use the production chunks. Vite's first-time dev optimizer can add server
+// compilation time to the worker's intentional 350 ms startup deadline.
+test.beforeAll(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'active-md-highlight-'));
+  await build({ root: new URL('../apps/playground', import.meta.url).pathname, base: '/', logLevel: 'error',
+    build: { outDir: directory, emptyOutDir: true } });
+  const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+    '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
+  server = createServer(async (request, response) => {
+    try {
+      const pathname = new URL(request.url!, 'http://127.0.0.1').pathname;
+      const file = resolve(directory, '.' + (pathname === '/' ? '/index.html' : pathname));
+      if (!file.startsWith(directory + sep)) throw new Error('invalid asset');
+      const content = await readFile(file);
+      response.setHeader('Content-Type', types[extname(file)] ?? 'application/octet-stream');
+      response.setHeader('Cache-Control', 'no-store');
+      response.end(content);
+    } catch { response.writeHead(404); response.end(); }
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/';
+});
+test.afterAll(async () => {
+  await new Promise<void>(done => server ? server.close(() => done()) : done());
+  if (directory) await rm(directory, { recursive: true, force: true });
+});
+const fence = (code: string, language = 'python') => '```' + language + '\n' + code + '\n```';
+const payload = 'def greet(name: str) -> str:\n    # <script>alert(1)</script> {{x}} 😀\n    return f"Hello {name}"';
+const marker = '#doc pre > code[data-active-highlight="python"]';
+const colors = marker + ' span[class^="active-code-"]';
+const code = '#doc pre > code';
+
+async function author(page: Page) {
+  await page.goto(url + '?playground=edit');
+  await expect(page.locator('#source')).not.toHaveValue('');
+  await expect(page.locator('#highlight-code')).toBeEnabled();
+  await expect(page.locator('#highlight-code')).not.toBeChecked();
+}
+async function view(page: Page, markdown: string) {
+  await page.locator('#mode-edit').click();
+  await page.locator('#source').fill(markdown);
+  await page.locator('#mode-view').click();
+}
+async function observeWorkers(page: Page, stallFirst = false) {
+  await page.addInitScript(stall => {
+    const Original = Worker;
+    const trace = { created: [] as string[], terminated: 0, sent: 0 };
+    Object.assign(window, { highlightTrace: trace });
+    window.Worker = class Observed extends Original {
+      private readonly stall: boolean;
+      constructor(path: string | URL, options?: WorkerOptions) {
+        super(path, options);
+        trace.created.push(String(path));
+        this.stall = stall && trace.created.length === 1;
+      }
+      override postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions) {
+        trace.sent++;
+        // The first request is intentionally never delivered; exercise real
+        // browser lifecycle and client fallback without running synthetic code.
+        if (!this.stall) {
+          if (transfer === undefined) super.postMessage(message);
+          else super.postMessage(message, transfer as Transferable[]);
+        }
+      }
+      override terminate() { trace.terminated++; super.terminate(); }
+    };
+  }, stallFirst);
+}
+const trace = (page: Page) => page.evaluate(() => (window as unknown as {
+  highlightTrace: { created: string[]; terminated: number; sent: number };
+}).highlightTrace);
+
+test('author opt-in loads no highlighter for plain/unsupported fences, one fixed worker for Python/py; text/copy/colors survive', async ({ page, browserName, context }) => {
+  const assets: string[] = [];
+  const thirdParty: string[] = [];
+  page.on('request', r => {
+    const address = r.url();
+    if (!address.startsWith(url)) thirdParty.push(address);
+    // Exclude the tiny renderer marker/limit module, which is not a highlighter.
+    if (/\/assets\/(?:highlight-|python-highlight-worker-)/.test(address)) assets.push(address);
+  });
+  await observeWorkers(page);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await author(page);
+  await page.locator('#highlight-code').check();
+  const plainInputs = [fence(payload, 'python active'), fence(payload, 'JavaScript'),
+    fence('x'.repeat(193)), fence(payload, ''), fence(payload, 'Python'),
+    fence(payload, 'python https://example.invalid/grammar.js')].join('\n\n');
+  await view(page, plainInputs);
+  await expect(page.locator(code)).toHaveCount(6);
+  expect(await trace(page)).toEqual({ created: [], terminated: 0, sent: 0 });
+  expect(assets).toEqual([]);
+
+  // Compare the same rendered code before and after opt-in, without touching Calc or author source.
+  const input = fence(payload) + '\n\n' + fence('print("hello")', 'py') + '\n\n' +
+    fence(payload, 'python active') + '\n\n' + fence('input n = 2 in 0..10', 'calc') + '\n\n:edit{input=n} :value[n*2]';
+  await page.locator('#highlight-code').uncheck();
+  await view(page, input);
+  const originals = await page.locator(code).allTextContents();
+  expect(await page.locator(colors).count()).toBe(0);
+  const selectedText = () => page.evaluate(selector => {
+    const range = document.createRange(); range.selectNodeContents(document.querySelector(selector)!);
+    const selection = getSelection()!;
+    selection.removeAllRanges(); selection.addRange(range);
+    const text = selection.toString();
+    selection.removeAllRanges();
+    return text;
+  }, code);
+  const plainSelection = await selectedText();
+  const copyCode = async () => {
+    await page.evaluate(selector => {
+      const range = document.createRange(); range.selectNodeContents(document.querySelector(selector)!);
+      getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
+    }, code);
+    await page.keyboard.press('Control+c');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    return copied;
+  };
+  let plainClipboard: string | undefined;
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    plainClipboard = await copyCode();
+    expect(plainClipboard.trimEnd()).toBe(plainSelection.trimEnd());
+  }
+  await page.locator('#highlight-code').check();
+  await expect(page.locator(marker)).toHaveCount(2);
+  await expect(page.locator(marker + ' .active-code-keyword').first()).toBeVisible();
+  await expect.poll(async () => (await trace(page)).terminated).toBe(1);
+  const recorded = await trace(page);
+  expect(recorded.created).toHaveLength(1);
+  expect(recorded.created[0]).toContain('python-highlight-worker');
+  expect(recorded.sent).toBe(2);
+  expect(assets.some(address => /\/assets\/highlight-.*\.js$/.test(address))).toBe(true);
+  expect(assets.some(address => /\/assets\/highlight-.*\.css$/.test(address))).toBe(true);
+  expect(await page.locator(code).allTextContents()).toEqual(originals);
+  expect(await selectedText()).toBe(plainSelection);
+  expect(await page.locator('#doc pre:nth-of-type(3) code span').count()).toBe(0);
+  expect(await page.locator('#doc script').count()).toBe(0);
+  await expect(page.locator(marker + ' .active-code-keyword').first()).toHaveCSS('color', 'rgb(153, 65, 26)');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator(marker + ' .active-code-keyword').first()).toHaveCSS('color', 'rgb(255, 169, 122)');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  // Fixed paper/board styles keep their own palette, independent of the host color scheme.
+  await page.locator('#doc-style').selectOption('notebook');
+  await expect(page.locator(marker + ' .active-code-keyword').first()).toHaveCSS('color', 'rgb(153, 65, 26)');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.locator('#doc-style').selectOption('chalkboard');
+  await expect(page.locator(marker + ' .active-code-keyword').first()).toHaveCSS('color', 'rgb(255, 169, 122)');
+  await page.locator('#doc-style').selectOption('plain');
+  // Native clipboard bytes are the same before and after introducing adjacent spans.
+  if (plainClipboard !== undefined) expect(await copyCode()).toBe(plainClipboard);
+  const inputBox = page.locator('#doc input[data-active-input="n"]');
+  await inputBox.fill('5');
+  await expect(page.locator('#doc output[data-active-value="n*2"]')).toHaveText('10');
+  expect(thirdParty).toEqual([]);
+
+  // Serialize the actual already-colored DOM with the optional CSS: static offline content
+  // does not depend on loading another Worker. This is not the TypeBridge interactive exporter.
+  const html = await page.locator('#doc').innerHTML();
+  const offline = await context.newPage();
+  const offlineRequests: string[] = [];
+  await offline.route('**/*', request => { offlineRequests.push(request.request().url()); return request.abort(); });
+  await offline.setContent('<meta charset="utf-8"><style>' + readFileSync(new URL('../packages/runtime/highlight.css', import.meta.url), 'utf8') + '</style>' + html);
+  expect(await offline.locator('pre code').allTextContents()).toEqual(originals);
+  expect(await offline.locator('.active-code-keyword').count()).toBeGreaterThan(0);
+  expect(offlineRequests).toEqual([]);
+  await offline.close();
+});
+
+test('stale worker terminates on switching to Edit, and a new view colors only new source', async ({ page }) => {
+  await observeWorkers(page, true);
+  await author(page);
+  await page.locator('#highlight-code').check();
+  await view(page, fence(payload));
+  await expect.poll(async () => (await trace(page)).sent).toBe(1);
+  await page.locator('#mode-edit').click();
+  await expect.poll(async () => (await trace(page)).terminated).toBe(1);
+  await page.locator('#source').fill(fence('def fresh():\n    return 123'));
+  await page.locator('#mode-view').click();
+  await expect(page.locator('#doc .active-code-keyword').first()).toBeVisible();
+  await expect(page.locator(code)).toHaveText('def fresh():\n    return 123');
+  await expect.poll(async () => (await trace(page)).terminated).toBe(2);
+  expect((await trace(page)).created).toHaveLength(2);
+});
+
+test('a browser worker that does not answer falls back, and the next revision remains usable', async ({ page }) => {
+  await observeWorkers(page, true);
+  await author(page);
+  await page.locator('#highlight-code').check();
+  await view(page, fence(payload) + '\n\n' + fence('print(9)'));
+  await expect.poll(async () => (await trace(page)).terminated).toBe(1);
+  expect((await trace(page)).sent).toBe(1);
+  expect(await page.locator(colors).count()).toBe(0);
+  await view(page, fence('def fresh():\n    return 1'));
+  await expect(page.locator(colors).first()).toBeVisible();
+});
+
+test('shared links are always plain, including when their source explicitly requests Python', async ({ page }) => {
+  await observeWorkers(page);
+  const hash = deflateRawSync(Buffer.from(fence(payload))).toString('base64url');
+  await page.goto(url + '?playground#doc=' + hash);
+  await expect(page.locator('#doc code')).toHaveText(payload);
+  await expect(page.locator('#highlight-code')).toBeDisabled();
+  await expect(page.locator(marker)).toHaveCount(0);
+  expect(await trace(page)).toEqual({ created: [], terminated: 0, sent: 0 });
+});
+
+test('browser CSP/worker-origin boundary and malformed message fallback keep code plain and literal', async ({ page }) => {
+  await observeWorkers(page);
+  const external: string[] = [];
+  page.on('request', request => { if (!request.url().startsWith(url)) external.push(request.url()); });
+  await author(page);
+  // Serve a synthetic invalid response from the same trusted local asset route.
+  // The real browser worker posts it through the same structured-clone boundary.
+  await page.route(/\/assets\/python-highlight-worker-.*\.js(?:\?|$)/, route => route.fulfill({
+    contentType: 'text/javascript',
+    body: 'self.onmessage=e=>self.postMessage({id:e.data.id,segments:[["<img src=x onerror=alert(1)>",e.data.source]]});',
+  }));
+  await page.locator('#highlight-code').check();
+  await view(page, fence(payload));
+  await expect.poll(async () => (await trace(page)).terminated).toBe(1);
+  await expect(page.locator(code)).toHaveText(payload);
+  expect(await page.locator(colors).count()).toBe(0);
+  expect(await page.locator('#doc img, #doc script').count()).toBe(0);
+  expect(await page.evaluate(() => {
+    try { const worker = new Worker('https://example.invalid/highlight.js', { type: 'module' }); worker.terminate(); return false; }
+    catch { return true; }
+  })).toBe(true);
+  expect(external).toEqual([]);
+});
+
+test('canceling a view while its lazy client chunk is still loading never starts a stale worker', async ({ page }) => {
+  await observeWorkers(page);
+  await author(page);
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>(done => { release = done; });
+  let requested = false;
+  await page.route(/\/assets\/highlight-.*\.js$/, async route => {
+    requested = true;
+    await gate;
+    await route.continue();
+  });
+  await page.locator('#highlight-code').check();
+  await view(page, fence(payload));
+  try {
+    await expect.poll(() => requested).toBe(true);
+    await page.locator('#mode-edit').click();
+    expect((await trace(page)).created).toHaveLength(0);
+  } finally { release!(); }
+  // The same lazy import can complete for the next revision, but only the new
+  // snapshot creates a worker. The aborted old callback stays inert.
+  await page.locator('#source').fill(fence('def next_view():\n    return 7'));
+  await page.locator('#mode-view').click();
+  await expect(page.locator(colors).first()).toBeVisible();
+  expect((await trace(page)).created).toHaveLength(1);
+  await expect(page.locator(code)).toHaveText('def next_view():\n    return 7');
+});

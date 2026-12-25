@@ -29,6 +29,14 @@ flowchart TD
 
 `@vchernoy/remark-active` turns the Markdown document into sanitized HTML that already shows the starting results. `@vchernoy/active-runtime` then makes that HTML live in the browser: when a reader changes an input, the results that depend on it update. Both use `@vchernoy/calc`, which checks and calculates the formulas. See [Packages](#packages) for how to install and call them.
 
+## Optional static code coloring (unreleased, #698)
+
+Ordinary `python` and `py` fences remain literal source text (no execution or Calc interpolation).
+A local author can tick **Highlight Python** in the Playground to color eligible fences in View.
+The optional browser worker and styles load only when needed; larger, unsupported or failed
+blocks stay plain. Imported shared links stay plain. Host integration and the resource limits
+are described in [the runtime guide](packages/runtime/README.md#optional-static-python-coloring-unreleased-698).
+
 ## Reusable calculators (0.37.0)
 
 Define a local Calc module, export selected values and functions, and compare scenarios with different inputs. A binding such as `module loan = mortgage with {principal: amount}` follows the reader's changes. A call such as `loan({years: 15})` overrides one value for that calculation.

@@ -53,6 +53,12 @@ const problemsTitle = $('problems-title');
 const status = $('status');
 const editButton = $<HTMLButtonElement>('mode-edit');
 const viewButton = $<HTMLButtonElement>('mode-view');
+const highlightOption = $<HTMLInputElement>('highlight-code');
+// A deliberate, tab-local opt-in for the author's own draft or bundled example.
+// This is not a resource sandbox for unknown shared documents.
+highlightOption.checked = false;
+highlightOption.disabled = location.hash.startsWith('#doc=');
+let stopHighlight: AbortController | undefined;
 
 let live: Mounted | undefined;
 let stopMathScroll: (() => void) | undefined;
@@ -194,6 +200,8 @@ function check(): void {
 }
 
 function stopView(preserve = true): void {
+  stopHighlight?.abort();
+  stopHighlight = undefined;
   stopMathScroll?.();
   stopMathScroll = undefined;
   if (live && preserve) { readerInputs = live.session.allInputValues(); readerQuiz = live.quizState(); }
@@ -206,7 +214,8 @@ function showView(): void {
   stopView();
   // Quizzes (#48): the manifest goes to the runtime directly; answers never enter the HTML.
   const text = source.value;
-  const { html, quiz } = renderActive(text, { locale, output, quizManifest: true });
+  const colorCode = highlightOption.checked && !highlightOption.disabled;
+  const { html, quiz } = renderActive(text, { locale, output, quizManifest: true, highlightCode: colorCode });
   doc.innerHTML = html; // sanitized by the renderer: raw HTML dropped, rehype-sanitize, KaTeX with trust: false
   offerQuiz(quiz);
   // Values from this tab win; otherwise values saved in this browser for this exact source (#203).
@@ -218,6 +227,14 @@ function showView(): void {
   // Remember accepted reader values only; the source keeps authored defaults.
   mounted.session.subscribe(() => saveInputs(text, withoutSeeds(mounted.session.allInputValues(), quiz)));
   stopMathScroll = watchMathScroll(doc, $('math-scroll-hint'));
+  // Neither the optional helper, style sheet nor grammar worker is loaded when
+  // there is no eligible fence. Cancel even while the helper import is pending.
+  if (colorCode && doc.querySelector('pre > code[data-active-highlight="python"]')) {
+    const controller = stopHighlight = new AbortController();
+    void import('./highlight').then(module => {
+      if (!controller.signal.aborted) return module.highlightView(doc, controller.signal);
+    }).catch(() => { /* unsupported CSP/offline/failed load: keep the literal code */ });
+  }
 }
 
 function setMode(next: 'edit' | 'view', focus = true): void {
@@ -266,6 +283,9 @@ enableAutoIndent(source, () => {
 
 editButton.addEventListener('click', () => setMode('edit'));
 viewButton.addEventListener('click', () => setMode('view'));
+highlightOption.addEventListener('change', () => {
+  if (mode === 'view') showView();
+});
 document.addEventListener('keydown', e => {
   if (atHome) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'e') {
@@ -328,6 +348,7 @@ picker.addEventListener('change', () => {
   rememberInputs = true;
   forgetInputs();
   source.value = text;
+  highlightOption.disabled = false;
   dropShareHash();
   save();
   setMode(mode, false);
@@ -459,7 +480,9 @@ async function start(): Promise<void> {
   }
   // If the reader typed or loaded the example meanwhile, their text wins (their edit already dropped the hash).
   if (revision !== before) return;
+  highlightOption.disabled = fromLink !== undefined;
   if (fromLink !== undefined) {
+    highlightOption.checked = false;
     stopView(false);
     rememberInputs = false;
     source.value = fromLink;

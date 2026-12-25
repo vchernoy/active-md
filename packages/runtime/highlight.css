@@ -1,0 +1,53 @@
+/* Optional Python syntax palette; no fonts, layout changes or external assets. */
+.active-doc code[data-active-highlight="python"] {
+  --active-code-keyword: #99411a;
+  --active-code-string: #116329;
+  --active-code-comment: #52616b;
+  --active-code-number: #174f9d;
+  --active-code-title: #713a91;
+}
+@media (prefers-color-scheme: dark) {
+  .active-doc code[data-active-highlight="python"] {
+    --active-code-keyword: #ffa97a;
+    --active-code-string: #9ce5aa;
+    --active-code-comment: #b5bec9;
+    --active-code-number: #91c9ff;
+    --active-code-title: #e1b4ff;
+  }
+}
+[data-theme="light"] .active-doc code[data-active-highlight="python"] {
+  --active-code-keyword: #99411a;
+  --active-code-string: #116329;
+  --active-code-comment: #52616b;
+  --active-code-number: #174f9d;
+  --active-code-title: #713a91;
+}
+[data-theme="dark"] .active-doc code[data-active-highlight="python"] {
+  --active-code-keyword: #ffa97a;
+  --active-code-string: #9ce5aa;
+  --active-code-comment: #b5bec9;
+  --active-code-number: #91c9ff;
+  --active-code-title: #e1b4ff;
+}
+[data-active-style="notebook"] .active-doc code[data-active-highlight="python"] {
+  --active-code-keyword: #99411a;
+  --active-code-string: #116329;
+  --active-code-comment: #52616b;
+  --active-code-number: #174f9d;
+  --active-code-title: #713a91;
+}
+[data-active-style="chalkboard"] .active-doc code[data-active-highlight="python"] {
+  --active-code-keyword: #ffa97a;
+  --active-code-string: #9ce5aa;
+  --active-code-comment: #b5bec9;
+  --active-code-number: #91c9ff;
+  --active-code-title: #e1b4ff;
+}
+.active-doc code[data-active-highlight="python"] :is(.active-code-keyword, .active-code-operator) { color: var(--active-code-keyword); }
+.active-doc code[data-active-highlight="python"] .active-code-string { color: var(--active-code-string); }
+.active-doc code[data-active-highlight="python"] .active-code-comment { color: var(--active-code-comment); }
+.active-doc code[data-active-highlight="python"] :is(.active-code-number, .active-code-literal) { color: var(--active-code-number); }
+.active-doc code[data-active-highlight="python"] :is(.active-code-title, .active-code-builtin, .active-code-meta) { color: var(--active-code-title); }
+@media (forced-colors: active) {
+  .active-doc code[data-active-highlight="python"] span { color: CanvasText; }
+}

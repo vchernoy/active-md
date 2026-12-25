@@ -1,4 +1,5 @@
 import { fullReference } from './llms-full';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
@@ -10,6 +11,10 @@ export default defineConfig({
   resolve: {
     alias: {
       '@vchernoy/calc': src('calc/src/index.ts'),
+      '@vchernoy/remark-active/highlight': src('remark/src/highlight.ts'),
+      '@vchernoy/active-runtime/highlight/worker': src('runtime/src/highlight-worker.ts'),
+      '@vchernoy/active-runtime/highlight.css': src('runtime/highlight.css'),
+      '@vchernoy/active-runtime/highlight': src('runtime/src/highlight.ts'),
       '@vchernoy/remark-active/tex': src('remark/src/tex.ts'),
       '@vchernoy/remark-active/selection': src('remark/src/selection.ts'),
       '@vchernoy/remark-active/chart': src('remark/src/chart.ts'),
@@ -27,6 +32,7 @@ export default defineConfig({
     name: 'playground-llms-full',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'llms-full.txt', source: fullReference() });
+      this.emitFile({ type: 'asset', fileName: 'highlight-notices.txt', source: readFileSync(src('runtime/highlight-notices.txt')) });
     },
   }, {
     // Emit the same Playground shell at a directly bookmarkable Pages path.

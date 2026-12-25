@@ -36,6 +36,7 @@ test('two diagnostics navigate and reveal their caret, even on narrow wrapped so
   expect(p.at).toBe(document.indexOf('absentFirst'));
   expect(p.end).toBe(p.at);
   expect(p.top).toBeLessThan(200);
+  await expect(page.locator('#source-position')).toHaveText(`Ln 4, Col 5 · ${document.split('\n').length} lines`);
   await last.click();
   await expect(source).toBeFocused();
   p = await position();
@@ -69,4 +70,33 @@ test('a captured old diagnostic cannot move the selection while new checks are p
   await expect(problem).toContainText('Line 4');
   await problem.click();
   expect(await source.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(('Heading\n\n' + document).indexOf('absent'));
+});
+
+
+test('caret status follows logical source lines and the active end of a selection, even without diagnostics', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url + '?playground=edit');
+  const source = page.locator('#source');
+  const position = page.locator('#source-position');
+  const text = '😀a\n\n\t' + 'long '.repeat(100) + '\nend\n';
+  await source.fill(text.replaceAll('\n', '\r\n'));
+  await expect(source).toHaveValue(text);
+  await expect(position).toHaveText('Ln 5, Col 1 · 5 lines');
+  await source.press('Control+Home');
+  await expect(position).toHaveText('Ln 1, Col 1 · 5 lines');
+  await source.press('ArrowRight');
+  await expect(position).toHaveText('Ln 1, Col 3 · 5 lines');
+  await source.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(5, 205, 'backward'));
+  await expect(position).toHaveText('Ln 3, Col 1 · 5 lines');
+  await source.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(5, 205, 'forward'));
+  await expect(position).toHaveText('Ln 3, Col 201 · 5 lines');
+  await source.fill('');
+  await expect(position).toHaveText('Ln 1, Col 1 · 1 line');
+  await source.press('Enter');
+  await expect(position).toHaveText('Ln 2, Col 1 · 2 lines');
+  await page.locator('#mode-view').click();
+  await expect(position).toBeHidden();
+  await page.locator('#mode-edit').click();
+  await expect(position).toHaveText('Ln 2, Col 1 · 2 lines');
+  await expect(position).not.toHaveAttribute('aria-live');
 });

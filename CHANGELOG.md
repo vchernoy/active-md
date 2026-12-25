@@ -4,7 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
-- Playground: diagnostic navigation uses the current source revision, clamps columns to the logical line, and reveals the caret even in long wrapped documents. Diagnostics without editable positions are plain text; warnings have their own color (#687).
+- Playground: diagnostic navigation uses the current source revision, clamps columns to the logical line, and reveals the caret even in long wrapped documents. Diagnostics without editable positions are plain text; warnings have their own color (#687). The source editor also shows the active caret’s logical line and UTF-16 column and the total line count, including blank lines.
 
 - Playground: Enter in the source editor preserves the current logical line's spaces and tabs (#688). Shift+Enter inserts a literal newline. The native undo history and draft saving still apply.
 

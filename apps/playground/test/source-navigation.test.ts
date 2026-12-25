@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sourceOffset } from '../src/source-navigation';
+import { sourceOffset, sourcePositions } from '../src/source-navigation';
 
 describe('sourceOffset', () => {
   it('maps logical lines including blanks, tabs and CRLF', () => {
@@ -21,5 +21,29 @@ describe('sourceOffset', () => {
       expect(sourceOffset('text', line, 1)).toBeUndefined();
     for (const column of [0, -1, 1.5, NaN, Infinity])
       expect(sourceOffset('text', 1, column)).toBeUndefined();
+  });
+});
+
+
+describe('sourcePositions', () => {
+  it('counts blank lines, a trailing newline, tabs and UTF-16 columns', () => {
+    const position = sourcePositions('😀a\r\n\r\n\tsecond\rlast\n');
+    expect(position(0)).toEqual({ line: 1, column: 1, lines: 5 });
+    expect(position(1)).toEqual({ line: 1, column: 1, lines: 5 });
+    expect(position(2)).toEqual({ line: 1, column: 3, lines: 5 });
+    expect(position(3)).toEqual({ line: 1, column: 4, lines: 5 });
+    expect(position(4)).toEqual({ line: 1, column: 4, lines: 5 });
+    expect(position(5)).toEqual({ line: 2, column: 1, lines: 5 });
+    expect(position(7)).toEqual({ line: 3, column: 1, lines: 5 });
+    expect(position(8)).toEqual({ line: 3, column: 2, lines: 5 });
+    expect(position(15)).toEqual({ line: 4, column: 1, lines: 5 });
+    expect(position(20)).toEqual({ line: 5, column: 1, lines: 5 });
+  });
+  it('clamps offsets and does not turn a long wrapped line into more logical lines', () => {
+    const position = sourcePositions('a'.repeat(100_000));
+    expect(position(-1)).toEqual({ line: 1, column: 1, lines: 1 });
+    expect(position(50_000)).toEqual({ line: 1, column: 50_001, lines: 1 });
+    expect(position(200_000)).toEqual({ line: 1, column: 100_001, lines: 1 });
+    expect(sourcePositions('')(0)).toEqual({ line: 1, column: 1, lines: 1 });
   });
 });

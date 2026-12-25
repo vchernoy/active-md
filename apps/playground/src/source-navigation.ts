@@ -68,3 +68,47 @@ export function revealSourceOffset(source: HTMLTextAreaElement, offset: number):
     mirror.remove();
   }
 }
+
+/** Index logical line starts once per source revision, not per caret move. Columns use the same
+ * UTF-16 convention as renderer diagnostics, not screen widths or tab expansion. */
+export function sourcePositions(text: string): (offset: number) => { line: number; column: number; lines: number } {
+  const starts = [0];
+  const ends = /\r\n?|\n/g;
+  while (ends.exec(text)) starts.push(ends.lastIndex);
+  return offset => {
+    let at = Math.max(0, Math.min(text.length, Number.isFinite(offset) ? Math.trunc(offset) : 0));
+    // The two code units of CRLF belong to one logical line ending. A native textarea normalizes it to LF.
+    if (text[at - 1] === '\r' && text[at] === '\n') at--;
+    if (/[\uDC00-\uDFFF]/.test(text[at] ?? '') && /[\uD800-\uDBFF]/.test(text[at - 1] ?? '')) at--;
+    let lo = 0, hi = starts.length;
+    while (lo + 1 < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (starts[mid]! <= at) lo = mid; else hi = mid;
+    }
+    return { line: lo + 1, column: at - starts[lo]! + 1, lines: starts.length };
+  };
+}
+
+/** Plain status text, not an aria-live announcement on every keystroke. The caller invokes the
+ * returned updater after document replacement/input and explicit diagnostic navigation. */
+export function enableSourcePosition(source: HTMLTextAreaElement, status: HTMLElement): () => void {
+  let text = source.value;
+  let position = sourcePositions(text);
+  const update = () => {
+    if (source.value !== text) {
+      text = source.value;
+      position = sourcePositions(text);
+    }
+    const offset = source.selectionDirection === 'backward' ? source.selectionStart : source.selectionEnd;
+    const { line, column, lines } = position(offset);
+    const next = `Ln ${line}, Col ${column} · ${lines} ${lines === 1 ? 'line' : 'lines'}`;
+    if (status.textContent !== next) status.textContent = next;
+  };
+  for (const event of ['selectionchange', 'select', 'keyup', 'pointerup', 'focus']) source.addEventListener(event, update);
+  // Older engines dispatch selectionchange on the document rather than on the textarea.
+  source.ownerDocument.addEventListener('selectionchange', () => {
+    if (source.ownerDocument.activeElement === source) update();
+  });
+  update();
+  return update;
+}

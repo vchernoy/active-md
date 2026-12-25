@@ -66,7 +66,10 @@
       <label for="source" class="visually-hidden">Document source (Markdown, LaTeX and calc)</label>
       <textarea id="source" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
       <div class="problems">
-        <h2 id="problems-title">No problems</h2>
+        <div class="problems-heading">
+          <h2 id="problems-title">No problems</h2>
+          <p id="source-position" title="Logical line and UTF-16 column, not visual wraps">Ln 1, Col 1 · 1 line</p>
+        </div>
         <ul id="problems" aria-labelledby="problems-title"></ul>
       </div>
     </section>

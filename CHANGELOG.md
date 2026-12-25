@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Optional viewport-demand Python highlighting for long trusted documents (#717): opt-in marker discovery and bounded browser bursts color late visible ordinary fences without raising per-block worker limits. Small documents and the original eager API stay unchanged; canceled or budget-exhausted blocks stay plain. No execution or untrusted/shared-link highlighting.
+
 ## 0.40.0
 
 - Optional static Python syntax coloring (#698) for trusted authored documents. `renderActive(markdown, { highlightCode: true })` and `remarkActive` mark small ordinary Python/py fences, without changing the synchronous plaintext renderer or executing/interpolating code. A separate lazy browser helper uses one local Lowlight worker with bounded input/token validation, deadline, cancellation and plaintext fallback. The Playground's **Highlight Python** opt-in works for local drafts/examples, not imported share links. Existing server rendering, exports and other hosts stay plain unless explicitly integrated; this is not a hard browser resource sandbox.

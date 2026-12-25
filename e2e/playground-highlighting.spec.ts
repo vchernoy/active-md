@@ -362,6 +362,19 @@ test('long authored chapters color late visible Python blocks, preserve text, an
     expect(await page.locator('#doc code span[class^="active-code-"]').count()).toBeLessThanOrEqual(8192);
     console.log('viewport ' + count + ' eligible fences: ' + (after.sent - before.sent) + ' requests, ' +
       (after.created.length - before.created.length) + ' workers, text unchanged');
+    if (count === 11) {
+      // A chapter small enough for the cumulative budget can color every ordinary block as read.
+      for (let i = 0; i < count; i++) {
+        const block = blocks.nth(i);
+        await block.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'auto' }));
+        await expect(block.locator('.active-code-keyword').first()).toBeVisible();
+        await expect.poll(async () => { const t = await trace(page); return t.created.length - t.terminated; }).toBe(0);
+      }
+      await expect(page.locator(marker + ':has(.active-code-keyword)')).toHaveCount(11);
+      expect((await trace(page)).sent - before.sent).toBe(11);
+      expect(await page.locator(code).allTextContents()).toEqual(originals);
+      console.log('viewport 11/11 blocks colored on demand with exactly 11 requests');
+    }
   }
 });
 

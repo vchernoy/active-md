@@ -57,15 +57,29 @@ async function observeWorkers(page: Page, stallFirst = false) {
   await page.addInitScript(stall => {
     const Original = Worker;
     const trace = { created: [] as string[], terminated: 0, sent: 0 };
-    Object.assign(window, { highlightTrace: trace });
+    const readiness = { sent: 0, received: 0, prematureSource: 0, elapsedMs: [] as number[] };
+    Object.assign(window, { highlightTrace: trace, highlightReadiness: readiness });
     window.Worker = class Observed extends Original {
       private readonly stall: boolean;
+      private waiting: number | undefined;
       constructor(path: string | URL, options?: WorkerOptions) {
         super(path, options);
         trace.created.push(String(path));
         this.stall = stall && trace.created.length === 1;
+        this.addEventListener('message', event => {
+          if (event.data?.id === 0 && event.data?.ready === true && this.waiting !== undefined) {
+            readiness.received++; readiness.elapsedMs.push(performance.now() - this.waiting); this.waiting = undefined;
+          }
+        });
       }
       override postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions) {
+        const control = message as { id?: unknown; ready?: unknown } | null;
+        if (control?.id === 0 && control.ready === true) {
+          readiness.sent++; this.waiting = performance.now();
+          super.postMessage(message); // a stalled test stalls only the source, not initialization
+          return;
+        }
+        if (this.waiting !== undefined) readiness.prematureSource++;
         trace.sent++;
         // The first request is intentionally never delivered; exercise real
         // browser lifecycle and client fallback without running synthetic code.
@@ -81,6 +95,9 @@ async function observeWorkers(page: Page, stallFirst = false) {
 const trace = (page: Page) => page.evaluate(() => (window as unknown as {
   highlightTrace: { created: string[]; terminated: number; sent: number };
 }).highlightTrace);
+const readiness = (page: Page) => page.evaluate(() => (window as unknown as {
+  highlightReadiness: { sent: number; received: number; prematureSource: number; elapsedMs: number[] };
+}).highlightReadiness);
 
 test('author opt-in loads no highlighter for plain/unsupported fences, one fixed worker for Python/py; text/copy/colors survive', async ({ page, browserName, context }) => {
   const assets: string[] = [];
@@ -360,6 +377,10 @@ test('long authored chapters color late visible Python blocks, preserve text, an
     expect((await trace(page)).sent).toBe(countBeforeReverse);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.locator('#doc code span[class^="active-code-"]').count()).toBeLessThanOrEqual(8192);
+    const ready = await readiness(page);
+    expect(ready.prematureSource).toBe(0);
+    expect(ready.elapsedMs.every(ms => ms < 600)).toBe(true);
+    console.log('long-view initialization max: ' + Math.max(...ready.elapsedMs).toFixed(0) + 'ms');
     console.log('viewport ' + count + ' eligible fences: ' + (after.sent - before.sent) + ' requests, ' +
       (after.created.length - before.created.length) + ' workers, text unchanged');
     if (count === 11) {
@@ -398,4 +419,32 @@ test('long-view active worker is canceled when scrolling away; stale revision ca
   await page.locator('#mode-view').click();
   await expect(page.locator(marker + ' .active-code-keyword').first()).toBeVisible();
   await expect(page.locator(code)).toHaveText('def fresh():\n    return 7');
+});
+
+test('cold long-view worker initializes without source, then colors after a delay beyond the old source deadline', async ({ page }) => {
+  await observeWorkers(page);
+  await page.setViewportSize({ width: 390, height: 600 });
+  await author(page);
+  let delayed = false;
+  await page.route(/\/assets\/python-highlight-worker-.*\.js(?:\?|$)/, async route => {
+    if (!delayed) {
+      delayed = true;
+      // Actual locally bundled grammar asset: a controlled cold transfer delay beyond 350 ms.
+      await new Promise(resolve => setTimeout(resolve, 380));
+    }
+    await route.continue();
+  });
+  await page.locator('#highlight-code').check();
+  await view(page, spacedChapter(11));
+  const block = page.locator(marker).first();
+  await expect.poll(async () => (await readiness(page)).sent, { intervals: [20] }).toBe(1);
+  await expect(block.locator('.active-code-keyword').first()).toBeVisible();
+  await expect.poll(async () => (await trace(page)).terminated).toBe(1);
+  const recorded = await readiness(page);
+  expect(recorded.received).toBe(1);
+  expect(recorded.prematureSource).toBe(0);
+  expect(recorded.elapsedMs[0]).toBeGreaterThan(350);
+  expect(delayed).toBe(true);
+  expect(await block.textContent()).toBe('def example_0():\n    return 0\n');
+  console.log('cold source-free readiness: ' + recorded.elapsedMs[0]!.toFixed(0) + 'ms; source still has its own 350ms deadline');
 });

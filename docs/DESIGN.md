@@ -2875,7 +2875,10 @@ Long-document coverage (#717, unreleased) is a separate opt-in
 and IntersectionObserver, documents beyond the original eager budget schedule only blocks
 near the viewport (150 px margin) after 120 ms quiet time. Use one live worker/request at a time,
 with the unchanged input/token/depth and 350 ms request / 1,200 ms burst deadlines and 8-block /
-8 KiB burst cap. The revision consumes at most 128 attempts, 64 KiB attempted source, 32 worker
+8 KiB burst cap. Long-view worker loading is a source-free readiness exchange (ID 0) capped at
+600 ms inside the same 1,200 ms burst and cumulative active time. Each source request still
+has its own 350 ms deadline after readiness; source-free startup never spends a source attempt.
+The revision consumes at most 128 attempts, 64 KiB attempted source, 32 worker
 bursts, 6 seconds of active worker-stage elapsed time, and 8,192 inserted DOM nodes.
 Canceled, rejected, selected and failed attempts are not retried; no eviction or replacement
 of active selection. Leaving the viewport cancels a running request, tab hiding stops active

@@ -46,11 +46,14 @@ function flatten(root: TokenTree, source: string): HighlightSegment[] | null {
 }
 
 /** Worker message handler. Import/use only inside the host's dedicated local Worker entry point. */
-export function pythonHighlightReply(data: unknown): { id: number; segments: HighlightSegment[] | null } | undefined {
+export function pythonHighlightReply(data: unknown): { id: number; segments: HighlightSegment[] | null; ready?: true } | undefined {
   if (!data || typeof data !== 'object') return undefined;
-  const { id, source } = data as { id?: unknown; source?: unknown };
+  const { id, source, ready } = data as { id?: unknown; source?: unknown; ready?: unknown };
+  // A control exchange confirms the fixed module (and its grammar) has loaded, without
+  // admitting any source to the tokenizer. Never overload a source request or response id.
+  if (id === 0 && ready === true && source === undefined) return { id: 0, segments: null, ready: true };
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || id > LIMITS.blocks ||
-    typeof source !== 'string' || highlightBytes(source) === undefined) return undefined;
+    ready !== undefined || typeof source !== 'string' || highlightBytes(source) === undefined) return undefined;
   let segments: HighlightSegment[] | null = null;
   // This regex work is isolated in the worker but cannot enforce a hard heap ceiling.
   try { segments = flatten(lowlight.highlight('python', source), source); } catch { /* keep plaintext */ }

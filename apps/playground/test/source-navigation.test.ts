@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { sourceOffset } from '../src/source-navigation';
+
+describe('sourceOffset', () => {
+  it('maps logical lines including blanks, tabs and CRLF', () => {
+    const text = 'first\r\n\r\n\tsecond\rlast\n';
+    expect(sourceOffset(text, 1)).toBe(0);
+    expect(sourceOffset(text, 2, 50)).toBe(7);
+    expect(sourceOffset(text, 3, 2)).toBe(10);
+    expect(sourceOffset(text, 4)).toBe(17);
+    expect(sourceOffset(text, 5)).toBe(text.length);
+  });
+  it('clamps columns without crossing the line boundary and respects UTF-16', () => {
+    expect(sourceOffset('😀a\nnext', 1, 2)).toBe(0);
+    expect(sourceOffset('😀a\nnext', 1, 3)).toBe(2);
+    expect(sourceOffset('😀a\nnext', 1, 999)).toBe(3);
+    expect(sourceOffset('😀a\nnext', 2, 2)).toBe(5);
+  });
+  it('rejects invalid lines and columns', () => {
+    for (const line of [undefined, 0, -1, 1.5, Infinity, NaN, 2])
+      expect(sourceOffset('text', line, 1)).toBeUndefined();
+    for (const column of [0, -1, 1.5, NaN, Infinity])
+      expect(sourceOffset('text', 1, column)).toBeUndefined();
+  });
+});

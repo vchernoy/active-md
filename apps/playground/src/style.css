@@ -1,13 +1,13 @@
 :root {
   --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --panel: #f6f8fa;
-  --accent: #2563eb; --accent-fg: #ffffff; --error: #c62828; --error-bg: #fdecea;
+  --accent: #2563eb; --accent-fg: #ffffff; --error: #c62828; --error-bg: #fdecea; --warning: #8b5d00;
   --art-1: #0072b2; --art-2: #009e73; --art-3: #e69f00; --demo: #eef4ff;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --panel: #151b23;
-    --accent: #4c8dff; --accent-fg: #0d1117; --error: #ff8a80; --error-bg: #3a1d1d;
+    --accent: #4c8dff; --accent-fg: #0d1117; --error: #ff8a80; --error-bg: #3a1d1d; --warning: #ffc766;
     --art-1: #56b4e9; --art-2: #2fbf95; --art-3: #e6b84a; --demo: #17283e;
     color-scheme: dark;
   }
@@ -62,7 +62,8 @@ main { flex: 1; display: flex; }
 .problems { border-top: 1px solid var(--line); background: var(--panel); padding: 8px 16px; position: sticky; bottom: 0; max-height: 30vh; overflow: auto; }
 .problems h2 { font-size: 14px; margin: 0; color: var(--muted); font-weight: 600; }
 #problems { list-style: none; margin: 4px 0 0; padding: 0; }
-#problems button { border: 0; background: none; padding: 2px 0; text-align: left; color: var(--error); font-size: 14px; }
+#problems :is(button, span) { border: 0; background: none; padding: 2px 0; text-align: left; color: var(--error); font-size: 14px; }
+#problems .warning { color: var(--warning); }
 #problems button:hover { text-decoration: underline; }
 
 .doc { max-width: 760px; width: 100%; margin: 0 auto; padding: 24px 16px 48px; overflow-wrap: anywhere; }

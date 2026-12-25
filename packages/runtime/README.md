@@ -124,7 +124,7 @@ the old one. Terminate the worker after completion, cancellation or timeout.
   `highlight-notices.txt` in this package. Include the notices when redistributing the worker.
   The Playground emits and links them.
 
-For long, trusted documents (#717, unreleased), a host may explicitly pair renderer
+For long, trusted documents (#717, 0.41.0), a host may explicitly pair renderer
 `highlightCode: 'viewport'` with runtime `mode: 'viewport'` in the options above.
 The renderer and client independently cap discovery at 256 marked candidates / 128 KiB.
 The runtime requires the host's lifetime AbortSignal and a working IntersectionObserver;
@@ -193,12 +193,12 @@ the control actively being edited is not rewritten under the cursor. Model sette
 validate model ranges; hosts restoring state should use `initialInputs` to additionally
 validate all authored control bounds.
 
-The unreleased `session.setMany(changes, validate?)` API (#703) performs one typed atomic host
+The `session.setMany(changes, validate?)` API (0.41.0, #703) performs one typed atomic host
 edit. Mounted sessions check their existing widget choice domains and protected quiz seeds
 against canonical staged values before any edit commits; a rejection updates neither
 controls nor views. It uses the usual change notification, does not fire widget `apply`
 actions, and joins an enclosing batch without flushing it. See the [Calc transaction
-contract](../calc/README.md#atomic-host-input-edits-unreleased).
+contract](../calc/README.md#atomic-host-input-edits-0410).
 
 For asynchronous restore, keep the rendered container hidden/staged, load saved values,
 call `mount(container, { initialInputs })`, then `await live.settled()` before revealing

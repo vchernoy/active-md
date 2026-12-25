@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.40.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.41.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://activemd.app/llms.txt). For one download, use the [full reference](https://activemd.app/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit. The Calc language itself is described in this README. Agents that load skills can copy [skills/activemd](skills/activemd/SKILL.md), a bundled skill for writing and checking ActiveMD documents.
 
@@ -34,7 +34,8 @@ flowchart TD
 Ordinary `python` and `py` fences remain literal source text (no execution or Calc interpolation).
 A local author can tick **Highlight Python** in the Playground to color eligible fences in View.
 The optional browser worker and styles load only when needed; larger, unsupported or failed
-blocks stay plain. Imported shared links stay plain. Host integration and the resource limits
+blocks stay plain. Since 0.41.0, trusted long documents can use bounded viewport-demand coloring,
+including late fences. Imported shared links stay plain. Host integration and the resource limits
 are described in [the runtime guide](packages/runtime/README.md#optional-static-python-coloring-0400-698).
 
 ## Reusable calculators (0.37.0)
@@ -744,7 +745,7 @@ See the [runtime README](packages/runtime/README.md).
 described above. To save a reader's inputs, use `session.allInputValues()`: `inputValues()` returns numeric inputs
 only and misses arrays, records and strings. `program.textInputs` lists the string inputs, and `compileDisplay`
 compiles an expression whose result may be text. For an all-or-nothing typed update use
-`session.setMany(new Map([...]))` (unreleased); `batch` coalesces evaluations but does not roll back earlier sets.
+`session.setMany(new Map([...]))` (0.41.0); `batch` coalesces evaluations but does not roll back earlier sets.
 See [the Calc package](packages/calc/README.md#session-compatibility-for-hosts-and-mocks)
 and the [0.36.0 migration notes](CHANGELOG.md#0360).
 

@@ -137,7 +137,7 @@ extra or missing fields, mismatched shapes and nonfinite numbers are rejected.
 `structuredInputsRead(program, names)` identifies records and arrays that numeric
 snapshots cannot represent.
 
-## Atomic host input edits (unreleased)
+## Atomic host input edits (0.41.0)
 
 Use `session.setMany(new Map<string, InputValue>([...]))` when several typed, whole
 inputs form one change. For example, to exchange the membership of two array inputs,
@@ -197,7 +197,7 @@ upgrade a numeric-only save format. See [DESIGN §4.8](../../docs/DESIGN.md#48-l
 `batch<T>(run: () => T): T` is **required** too (#661, 0.38.0): it makes the `set` calls in `run` one change. A mock
 that recomputes at once can use `batch: run => run()`.
 
-`setMany(changes, validate?)` is a new required member in the unreleased API (#703).
+`setMany(changes, validate?)` is a new required member in the 0.41.0 API (#703).
 Actual Calc and mounted sessions implement it; structural mocks must implement the same
 atomic validation/commit contract or use a real session. A loop of `set` calls inside
 `batch` is not a correct implementation.

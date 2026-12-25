@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+## 0.41.0
+
 - Optional viewport-demand Python highlighting for long trusted documents (#717): opt-in marker discovery and bounded browser bursts color late visible ordinary fences without raising per-block worker limits. Small documents and the original eager API stay unchanged; canceled or budget-exhausted blocks stay plain. No execution or untrusted/shared-link highlighting. Long-view cold workers confirm readiness without source, with a separate 600 ms startup cap inside the original burst and active-time budgets; each source request keeps its 350 ms limit.
 
 - Calc host API: `Session.setMany(changes, validate?)` (#703) atomically validates typed whole-input values against current state and final array capacity, then commits the dirty union once or joins a batch. Rejected maps leave prior edits and cached results untouched; `batch` itself remains non-atomic. Mounted sessions preserve widget domains and protected quiz seeds. No CLI scenario files yet. Structural Session implementations/mocks need the new required method.

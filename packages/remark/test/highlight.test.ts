@@ -42,3 +42,16 @@ it('caps candidate count, per-block bytes/lines/line length and total selected b
   expect(count(Array.from({ length: 8 }, () => fence('py', block)).join('\n\n'))).toBe(4);
   expect(count(fence('python', '    '))).toBe(0);
 });
+
+it('viewport discovery marks late ordinary fences but still bounds metadata separately from work', () => {
+  const items = Array.from({ length: 270 }, (_, i) => fence('py', 'print(' + i + ')'));
+  const source = [fence('python active', 'print(0)'), fence('python', 'x'.repeat(193)), ...items].join('\n\n');
+  const plain = renderActive(source).html;
+  const viewport = renderActive(source, { highlightCode: 'viewport' }).html;
+  expect(viewport.split(marker).length - 1).toBe(256);
+  expect(viewport.replaceAll(marker, '')).toBe(plain);
+  expect(count(source)).toBe(8);
+  const large = Array.from({ length: 10 }, () => 'x'.repeat(190)).join('\n');
+  const long = renderActive(Array.from({ length: 100 }, () => fence('python', large)).join('\n\n'), { highlightCode: 'viewport' }).html;
+  expect(long.split(marker).length - 1).toBe(Math.floor(128 * 1024 / 1910));
+});

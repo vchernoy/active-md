@@ -182,3 +182,173 @@ it('keeps plain text when creating the worker fails or a message cannot be decod
   expect(worker.stopped).toBe(1);
   expect(root.innerHTML).toBe(original);
 });
+
+class TestIntersectionObserver {
+  static latest: TestIntersectionObserver;
+  readonly observed = new Set<Element>();
+  disconnected = false;
+  constructor(private callback: IntersectionObserverCallback) { TestIntersectionObserver.latest = this; }
+  observe(node: Element) { this.observed.add(node); }
+  unobserve(node: Element) { this.observed.delete(node); }
+  disconnect() { this.disconnected = true; this.observed.clear(); }
+  show(...targets: Element[]) {
+    const entries = [...this.observed].map(target => ({ target, isIntersecting: targets.includes(target) }) as IntersectionObserverEntry);
+    this.callback(entries, this as unknown as IntersectionObserver);
+  }
+}
+
+function longMount(n: number, text = (i: number) => 'print(' + i + ')') {
+  const root = document.createElement('div');
+  root.innerHTML = renderActive(Array.from({ length: n }, (_, i) => fence(text(i))).join('\n\n'), { highlightCode: 'viewport' }).html;
+  document.body.append(root);
+  return root;
+}
+
+async function withViewport(run: (setVisibility: (state: DocumentVisibilityState) => void) => Promise<void>) {
+  vi.stubGlobal('IntersectionObserver', TestIntersectionObserver);
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+  try { await run(state => { visibility.mockReturnValue(state); }); }
+  finally { visibility.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+}
+
+it('late visible fences can be colored, leaving early fences plain; reverse scrolling never repeats and abort disconnects', async () => {
+  await withViewport(async () => {
+    const root = longMount(140);
+    const code = [...root.querySelectorAll('pre code')];
+    const originals = code.map(e => e.textContent);
+    const controller = new AbortController();
+    const workers: TestWorker[] = [];
+    const promise = highlightCode(root, { mode: 'viewport', signal: controller.signal, createWorker: () => {
+      const worker = new TestWorker(); workers.push(worker); return worker.asWorker();
+    } });
+    const observer = TestIntersectionObserver.latest;
+    expect(observer.observed.size).toBe(140);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(workers).toHaveLength(0);
+    observer.show(code[139]!);
+    await vi.advanceTimersByTimeAsync(120);
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.sends).toEqual([{ id: 1, source: 'print(139)\n' }]);
+    workers[0]!.reply(pythonHighlightReply(workers[0]!.sends[0]));
+    await Promise.resolve();
+    expect(code[139]!.querySelector('span')).not.toBeNull();
+    expect(code[0]!.querySelector('span')).toBeNull();
+    expect(workers[0]!.stopped).toBe(1);
+    observer.show(code[0]!, code[139]!);
+    await vi.advanceTimersByTimeAsync(120);
+    expect(workers).toHaveLength(2);
+    const range = document.createRange(); range.selectNodeContents(code[0]!);
+    document.getSelection()!.addRange(range);
+    workers[1]!.reply(pythonHighlightReply(workers[1]!.sends[0]));
+    await Promise.resolve();
+    expect(document.getSelection()!.toString()).toBe(originals[0]);
+    expect(code[0]!.querySelector('span')).toBeNull();
+    document.getSelection()!.removeAllRanges();
+    observer.show(code[0]!, code[139]!);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(workers).toHaveLength(2);
+    expect(code.map(e => e.textContent)).toEqual(originals);
+    controller.abort();
+    await promise;
+    expect(observer.disconnected).toBe(true);
+    expect(workers.every(w => w.stopped === 1)).toBe(true);
+  });
+});
+
+it('rapid movement cancels an active offscreen request, never retries it, and stops while hidden', async () => {
+  await withViewport(async setVisibility => {
+    const root = longMount(20);
+    const code = [...root.querySelectorAll('pre code')];
+    const controller = new AbortController();
+    const workers: TestWorker[] = [];
+    const promise = highlightCode(root, { mode: 'viewport', signal: controller.signal, createWorker: () => {
+      const worker = new TestWorker(); workers.push(worker); return worker.asWorker();
+    } });
+    const observer = TestIntersectionObserver.latest;
+    for (const node of code.slice(0, 15)) observer.show(node);
+    await vi.advanceTimersByTimeAsync(120);
+    expect(workers[0]!.sends[0]!.source).toBe('print(14)\n');
+    observer.show(code[19]!);
+    expect(workers[0]!.stopped).toBe(1);
+    workers[0]!.reply(pythonHighlightReply(workers[0]!.sends[0]));
+    await vi.advanceTimersByTimeAsync(121);
+    expect(workers[1]!.sends[0]!.source).toBe('print(19)\n');
+    setVisibility('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(workers[1]!.stopped).toBe(1);
+    observer.show(code[18]!);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(workers).toHaveLength(2);
+    setVisibility('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(120);
+    expect(workers[2]!.sends[0]!.source).toBe('print(18)\n');
+    controller.abort();
+    await promise;
+    expect(observer.disconnected).toBe(true);
+    expect(workers.every(w => w.stopped === 1)).toBe(true);
+    expect(colored(root)).toHaveLength(0);
+  });
+});
+
+it('limits a flood of visible candidates to at most 8 jobs per burst and 128 cumulative attempts', async () => {
+  await withViewport(async () => {
+    const root = longMount(200);
+    const code = [...root.querySelectorAll('pre code')];
+    const controller = new AbortController();
+    let workers = 0, stopped = 0, sent = 0, active = 0, maxActive = 0;
+    const promise = highlightCode(root, { mode: 'viewport', signal: controller.signal, createWorker: () => {
+      workers++; active++; maxActive = Math.max(maxActive, active);
+      const worker = new TestWorker();
+      worker.postMessage = m => { sent++; worker.sends.push(m); queueMicrotask(() => worker.reply(pythonHighlightReply(m))); };
+      worker.terminate = () => { expect(worker.sends.length).toBeLessThanOrEqual(8); active--; stopped++; };
+      return worker.asWorker();
+    } });
+    TestIntersectionObserver.latest.show(...code);
+    await vi.advanceTimersByTimeAsync(5000);
+    await promise;
+    expect(sent).toBe(128);
+    expect(workers).toBe(16);
+    expect(stopped).toBe(workers);
+    expect(maxActive).toBe(1);
+    expect(root.querySelectorAll('pre code:has(span)')).toHaveLength(128);
+    expect(TestIntersectionObserver.latest.disconnected).toBe(true);
+  });
+});
+
+it.each([
+  { name: 'DOM nodes', source: Array.from({ length: 5 }, () => 'x'.repeat(100)).join('\n'), dense: true, expected: 9 },
+  { name: 'attempted bytes', source: Array.from({ length: 10 }, () => 'x'.repeat(190)).join('\n'), dense: false, expected: 34 },
+])('bounds cumulative $name independently from candidate count', async ({ source, dense, expected }) => {
+  await withViewport(async () => {
+    const root = longMount(50, () => source);
+    const code = [...root.querySelectorAll('pre code')];
+    const controller = new AbortController();
+    let sent = 0, stopped = 0, workers = 0;
+    const promise = highlightCode(root, { mode: 'viewport', signal: controller.signal, createWorker: () => {
+      workers++;
+      const worker = new TestWorker();
+      worker.postMessage = m => {
+        sent++;
+        worker.sends.push(m);
+        const segments = dense ? Array.from(m.source, char => ['keyword', char]) : [[null, m.source]];
+        queueMicrotask(() => worker.reply({ id: m.id, segments }));
+      };
+      worker.terminate = () => {
+        expect(worker.sends.reduce((n, m) => n + m.source.length, 0)).toBeLessThanOrEqual(8192);
+        stopped++;
+      };
+      return worker.asWorker();
+    } });
+    TestIntersectionObserver.latest.show(...code);
+    await vi.advanceTimersByTimeAsync(5000);
+    await promise;
+    expect(sent).toBe(expected);
+    expect(stopped).toBe(workers);
+    expect(TestIntersectionObserver.latest.disconnected).toBe(true);
+    expect(code.map(node => node.textContent)).toEqual(code.map(() => source + '\n'));
+    expect(root.querySelectorAll('code span').length * 2).toBeLessThanOrEqual(8192);
+    if (dense) expect(root.querySelectorAll('code:has(span)')).toHaveLength(8);
+  });
+});

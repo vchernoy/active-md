@@ -124,7 +124,28 @@ the old one. Terminate the worker after completion, cancellation or timeout.
   `highlight-notices.txt` in this package. Include the notices when redistributing the worker.
   The Playground emits and links them.
 
-The current Playground uses a tab-local author **Highlight Python** checkbox (off by
+For long, trusted documents (#717, unreleased), a host may explicitly pair renderer
+`highlightCode: 'viewport'` with runtime `mode: 'viewport'` in the options above.
+The renderer and client independently cap discovery at 256 marked candidates / 128 KiB.
+The runtime requires the host's lifetime AbortSignal and a working IntersectionObserver;
+without either, or within the original small-document budget, it uses the bounded eager
+pass above. Otherwise, near-viewport blocks (150 px margin) are scheduled in bursts after
+a 120 ms quiet period. At most one worker and request are outstanding; each burst retains
+the original 8-block / 8 KiB / 1,200 ms limits. Across one mounted document revision,
+at most 128 attempted blocks, 64 KiB of attempted text, 32 worker bursts, 6 seconds of
+active worker-stage elapsed time, and 8,192 inserted DOM nodes are allowed. Existing
+per-block input/output limits still apply. Timeouts or worker failures end the revision.
+A block that leaves the observer margin while in flight, or a tab hidden during work,
+cancels the worker; later activity can schedule different unattempted blocks. No block is
+retried, even if canceled or selected; no colors are evicted (preserving selection/copy).
+When any budget is exhausted, further blocks remain plain. This is bounded demand-driven
+coverage, not a guarantee that every fence will be colored. The returned promise can
+remain pending while observing a long document; abort it on document replacement,
+hide/unmount, or before a new enhancement. A fresh enhancement is for a fresh mounted
+document, not recurring retries on the same DOM. No additional grammar or external
+network, process or heap isolation is provided.
+
+The current Playground uses viewport mode with a tab-local author **Highlight Python** checkbox (off by
 default and disabled for a document opened from a shared link), the fixed module Worker
 factory and cancellation above. No interpreter or reactive code block behavior is added.
 

@@ -13,11 +13,14 @@ export type HighlightOptions = {
   mode?: 'viewport';
 };
 
-function request(worker: Worker, id: number, source: string, deadline: number, signal?: AbortSignal): Promise<{ segments: unknown } | undefined> {
+type HighlightRequest = { id: number; source: string } | { id: 0; ready: true };
+type HighlightResponse = { segments: unknown; ready: unknown };
+
+function request(worker: Worker, payload: HighlightRequest, deadline: number, signal?: AbortSignal): Promise<HighlightResponse | undefined> {
   return new Promise(resolve => {
     let timer: ReturnType<typeof setTimeout>;
     let settled = false;
-    const finish = (result?: { segments: unknown }) => {
+    const finish = (result?: HighlightResponse) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -28,10 +31,10 @@ function request(worker: Worker, id: number, source: string, deadline: number, s
       resolve(result);
     };
     const message = (event: MessageEvent<unknown>) => {
-      const data = event.data as { id?: unknown; segments?: unknown } | null;
+      const data = event.data as { id?: unknown; segments?: unknown; ready?: unknown } | null;
       if (signal?.aborted || performance.now() >= deadline) { finish(); return; }
-      if (data?.id !== id) return;
-      finish({ segments: data.segments });
+      if (data?.id !== payload.id) return;
+      finish({ segments: data.segments, ready: data.ready });
     };
     const fail = () => finish();
     if (signal?.aborted || performance.now() >= deadline) { resolve(undefined); return; }
@@ -40,7 +43,7 @@ function request(worker: Worker, id: number, source: string, deadline: number, s
     worker.addEventListener('messageerror', fail);
     signal?.addEventListener('abort', fail, { once: true });
     timer = setTimeout(fail, Math.max(0, deadline - performance.now()));
-    try { worker.postMessage({ id, source }); } catch { fail(); }
+    try { worker.postMessage(payload); } catch { fail(); }
   });
 }
 
@@ -78,7 +81,7 @@ function stillPlain(root: ParentNode, { code, text, source }: Candidate): boolea
 /**
  * Demand-driven pass for a long, explicitly approved document. No eviction or retries: a candidate
  * costs its attempted bytes even if canceled, fails, or is selected. This avoids DOM churn and gives
- * a hard cumulative allocation/work bound (not a browser heap ceiling). Retain only the fixed
+ * bounded admitted work and inserted DOM (not a browser heap or real-time ceiling). Retain only the fixed
  * candidate list, one bounded visibility set, timer and at most one worker/request.
  */
 function highlightViewport(root: ParentNode, candidates: Candidate[], createWorker: () => Worker,
@@ -146,14 +149,24 @@ function highlightViewport(root: ParentNode, candidates: Candidate[], createWork
     const run = async () => {
       if (done || burst || hidden() || signal.aborted) return;
       if (exhausted() || !pending.size) { finish(); return; }
-      if (!next()) { schedule(); return; }
+      const first = next();
+      if (!first) { schedule(); return; }
       const current = burst = new AbortController();
       const started = performance.now();
       const deadline = started + Math.min(LIMITS.documentMs, VIEWPORT.activeMs - activeMs);
       let count = 0, total = 0;
       bursts++;
       try {
+        // A module worker may spend much of a cold request on loading and initialization.
+        // Ask for readiness without giving it any source; this is still charged to the same
+        // externally bounded burst and cumulative active time, never to a source attempt.
+        inFlight = first.code;
         const service = worker = createWorker();
+        const ready = await request(service, { id: 0, ready: true },
+          Math.min(deadline, started + VIEWPORT.readyMs), current.signal);
+        inFlight = undefined;
+        if (done || current.signal.aborted) return;
+        if (!ready || ready.ready !== true || ready.segments !== null || performance.now() >= deadline) { finish(); return; }
         while (!done && !current.signal.aborted && !hidden() &&
           count < LIMITS.blocks && !workExhausted()) {
           if (performance.now() >= deadline) { finish(); break; }
@@ -164,7 +177,7 @@ function highlightViewport(root: ParentNode, candidates: Candidate[], createWork
           pending.delete(candidate.code);
           inFlight = candidate.code;
           attempts++; bytes += candidate.bytes; total += candidate.bytes; count++;
-          const result = await request(service, count, candidate.source,
+          const result = await request(service, { id: count, source: candidate.source },
             Math.min(deadline, performance.now() + LIMITS.perBlockMs), current.signal);
           inFlight = undefined;
           const wanted = visible.has(candidate.code);
@@ -174,13 +187,14 @@ function highlightViewport(root: ParentNode, candidates: Candidate[], createWork
           // broken or expensive worker on every scroll. Invalid replies leave just this block plain.
           if (!result || performance.now() >= deadline) { finish(); break; }
           if (!wanted || hidden() || !stillPlain(root, candidate) ||
-            !validHighlightSegments(result.segments, candidate.source)) continue;
+            result.ready !== undefined || !validHighlightSegments(result.segments, candidate.source)) continue;
           const added = result.segments.reduce((n, [role]) => n + (role === null ? 1 : 2), 0);
           if (nodes + added > VIEWPORT.domNodes) { finish(); break; }
           if (color(candidate.code, result.segments)) nodes += added;
         }
       } catch { finish(); }
       finally {
+        inFlight = undefined;
         stop();
         burst = undefined;
         activeMs += performance.now() - started;
@@ -261,9 +275,9 @@ export async function highlightCode(root: ParentNode, { createWorker, signal, mo
     for (let i = 0; i < candidates.length; i++) {
       const { code, source } = candidates[i]!;
       if (revision.signal.aborted || performance.now() >= deadline) break;
-      const result = await request(current, i + 1, source, Math.min(deadline, performance.now() + LIMITS.perBlockMs), revision.signal);
+      const result = await request(current, { id: i + 1, source }, Math.min(deadline, performance.now() + LIMITS.perBlockMs), revision.signal);
       if (!result || revision.signal.aborted || performance.now() >= deadline) break;
-      if (!stillPlain(root, candidates[i]!) ||
+      if (!stillPlain(root, candidates[i]!) || result.ready !== undefined ||
         !validHighlightSegments(result.segments, source)) continue;
       color(code, result.segments);
     }

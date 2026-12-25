@@ -124,14 +124,19 @@ the old one. Terminate the worker after completion, cancellation or timeout.
   `highlight-notices.txt` in this package. Include the notices when redistributing the worker.
   The Playground emits and links them.
 
-For long, trusted documents (#717, unreleased), a host may explicitly pair renderer
+For long, trusted documents (#717, 0.41.0), a host may explicitly pair renderer
 `highlightCode: 'viewport'` with runtime `mode: 'viewport'` in the options above.
 The renderer and client independently cap discovery at 256 marked candidates / 128 KiB.
 The runtime requires the host's lifetime AbortSignal and a working IntersectionObserver;
 without either, or within the original small-document budget, it uses the bounded eager
 pass above. Otherwise, near-viewport blocks (150 px margin) are scheduled in bursts after
 a 120 ms quiet period. At most one worker and request are outstanding; each burst retains
-the original 8-block / 8 KiB / 1,200 ms limits. Across one mounted document revision,
+the original 8-block / 8 KiB / 1,200 ms limits. Before sending source, a long-view
+burst uses a source-free readiness control exchange (ID 0, handled by the same
+`pythonHighlightReply` worker entry) capped externally at 600 ms within that burst.
+Each actual source request keeps its 350 ms deadline. Startup spends active burst
+and revision time, not a source attempt; missing readiness ends the enhancement.
+Across one mounted document revision,
 at most 128 attempted blocks, 64 KiB of attempted text, 32 worker bursts, 6 seconds of
 active worker-stage elapsed time, and 8,192 inserted DOM nodes are allowed. Existing
 per-block input/output limits still apply. Timeouts or worker failures end the revision.
@@ -188,12 +193,12 @@ the control actively being edited is not rewritten under the cursor. Model sette
 validate model ranges; hosts restoring state should use `initialInputs` to additionally
 validate all authored control bounds.
 
-The unreleased `session.setMany(changes, validate?)` API (#703) performs one typed atomic host
+The `session.setMany(changes, validate?)` API (0.41.0, #703) performs one typed atomic host
 edit. Mounted sessions check their existing widget choice domains and protected quiz seeds
 against canonical staged values before any edit commits; a rejection updates neither
 controls nor views. It uses the usual change notification, does not fire widget `apply`
 actions, and joins an enclosing batch without flushing it. See the [Calc transaction
-contract](../calc/README.md#atomic-host-input-edits-unreleased).
+contract](../calc/README.md#atomic-host-input-edits-0410).
 
 For asynchronous restore, keep the rendered container hidden/staged, load saved values,
 call `mount(container, { initialInputs })`, then `await live.settled()` before revealing

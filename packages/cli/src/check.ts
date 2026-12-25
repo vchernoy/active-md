@@ -33,9 +33,10 @@ type Read = (file: string) => string | Promise<string>;
 type Checked = { messages: RenderMessage[] } | { error: string };
 
 class TooLarge extends Error {}
+class InvalidUtf8 extends Error {}
 
-/** The text of a file, or of standard input for `-`. Reads no more than the limit, whatever the file's size says. */
-export async function readInput(file: string): Promise<string> {
+/** Read bounded bytes of a file or stdin, whatever the file size says. */
+async function readBytes(file: string): Promise<Buffer> {
   // process.stdin is empty, without an error, when standard input is a folder.
   if (file === '-' && fstatSync(0).isDirectory()) throw new Error('Standard input is a folder');
   // Not readFileSync(0): it fails when the program that writes to the pipe is slower than this one.
@@ -47,7 +48,18 @@ export async function readInput(file: string): Promise<string> {
     length += chunk.length;
     if (length > MAX_BYTES) throw new TooLarge();
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+/** Preserve legacy Markdown decoding; the versioned scenario file must be valid UTF-8. */
+export async function readInput(file: string): Promise<string> {
+  return (await readBytes(file)).toString('utf8');
+}
+
+async function readScenarioInput(file: string): Promise<string> {
+  const bytes = await readBytes(file);
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { throw new InvalidUtf8(); }
 }
 
 /**
@@ -93,8 +105,9 @@ async function checkScenarios(args: string[], read: Read, json: boolean): Promis
   if (documents.length !== 1 || !documents[0] || options.some((option, i) => !OPTIONS.includes(option) || options.indexOf(option) !== i))
     return fail(SCENARIO_USAGE);
   let scenarioSource: string, source: string;
-  try { scenarioSource = await read(scenarioFile); }
-  catch (error) { return fail(error instanceof TooLarge ? 'Scenario input is larger than 1 MiB.' : 'Cannot read scenario input.'); }
+  try { scenarioSource = await (read === readInput ? readScenarioInput(scenarioFile) : read(scenarioFile)); }
+  catch (error) { return fail(error instanceof TooLarge ? 'Scenario input is larger than 1 MiB.'
+    : error instanceof InvalidUtf8 ? 'Scenario input is not valid UTF-8.' : 'Cannot read scenario input.'); }
   if (Buffer.byteLength(scenarioSource) > MAX_BYTES) return fail('Scenario input is larger than 1 MiB.');
   const scenarios = parseScenarios(scenarioSource);
   if (typeof scenarios === 'string') return fail(scenarios);

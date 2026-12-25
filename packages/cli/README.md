@@ -124,8 +124,8 @@ order of keys does not affect the final aggregate capacity check.
 Schema v1 requires precisely `version` and `scenarios` at the root, 1–32 scenarios, each
 with unique nonempty `name`, `set` and exactly one of `expect` or `rejects`.
 Only numbers, strings, arrays, records and expectation-only null are supported; no
-booleans, duplicate JSON keys (even escaped aliases), unknown schema fields or
-nonfinite numbers. Names are at most 256 characters. Each set/expect/reject list
+booleans, duplicate JSON keys (even escaped aliases), unknown schema fields,
+malformed UTF-8 or nonfinite numbers. Names are at most 256 characters. Each set/expect/reject list
 is limited to 64 entries. Files are each bounded at 1 MiB streamed bytes, JSON
 to nesting depth 32 and 100,000 value/key nodes; strings at most 256 KiB UTF-8.
 Calc retains its usual input, evaluation and result caps, including 2,000 total

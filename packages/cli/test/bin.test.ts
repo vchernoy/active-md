@@ -33,7 +33,7 @@ describe.skipIf(!built)('the installed command', () => {
   }, 30_000);
 
   it('runs typed scenarios via the installed command on a named file and stdin', () => {
-    const source = '\x60\x60\x60calc\ninput rate = 5 in 0..30\ninput principal = 12000\nr = rate / 1200\npayment = if r == 0 then principal/12 else principal*r/(1-(1+r)^(-12))\n\x60\x60\x60';
+    const source = '\x60\x60\x60calc\ninput rate = 5 in 0..30\ninput principal = 12000\ninput label = "a"\nr = rate / 1200\npayment = if r == 0 then principal/12 else principal*r/(1-(1+r)^(-12))\n\x60\x60\x60';
     writeFileSync(join(dir, 'loan.md'), source);
     const scenarios = [
       {name:'zero rate',set:{rate:0},expect:{payment:1000}},
@@ -52,6 +52,16 @@ describe.skipIf(!built)('the installed command', () => {
     expect(fail.status).toBe(1);
     expect(fail.stdout).not.toContain('31');
     expect(JSON.parse(fail.stdout).scenarios[0].status).toBe('failed');
+    // A lossy decoder would silently substitute U+FFFD and the typed case would pass.
+    writeFileSync(join(dir,'loan.scenarios.json'),Buffer.concat([
+      Buffer.from('{"version":1,"scenarios":[{"name":"bad encoding","set":{"label":"'),
+      Buffer.from([0xff]),
+      Buffer.from('"},"expect":{"label":"\ufffd"}}]}'),
+    ]));
+    expect(activemd([...args,'loan.md','--json'])).toEqual({status:2,stdout:'{"error":"Scenario input is not valid UTF-8."}\n',stderr:''});
+    // Legacy Markdown input retains its existing replacement-decoding behavior.
+    writeFileSync(join(dir,'bad-byte.md'), Buffer.from([0xff]));
+    expect(activemd(['check','bad-byte.md'])).toEqual({status:0,stdout:'OK\n',stderr:''});
     writeFileSync(join(dir,'loan.scenarios.json'),' '.repeat(1024*1024+1));
     expect(activemd([...args,'loan.md','--json'])).toEqual({status:2,stdout:'{"error":"Scenario input is larger than 1 MiB."}\n',stderr:''});
   }, 30_000);

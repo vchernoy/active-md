@@ -270,12 +270,15 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   error.
 - **Aggregates:** `sum`, `len`, `mean`, and `min`/`max` with a single array argument. `sum([])`
   and `len([])` are 0; `mean`, `min` and `max` of an empty array are error values.
+- **Quantifiers (#699, unreleased):** `all(xs)` and `any(xs)` take an array of numbers and give 1 or 0, with "not 0"
+  as true, as in a condition. `all([])` is 1 and `any([])` is 0. They read an array that is already built, so there is
+  no short circuit: an error or a missing element anywhere in it is an error.
 - **Missing elements (#547, 0.38.0):** an element can be `none`, a missing number. `len` counts it, `for` and `xs[i]`
-  read it, and `sum`, `mean`, `min`, `max`, `==` and `in` of an array that can hold one are errors at the array. Leave the missing
+  read it, and `sum`, `mean`, `all`, `any`, `min`, `max`, `==` and `in` of an array that can hold one are errors at the array. Leave the missing
   ones out first: `mean(for x in xs if not isNone(x) then x)`. The mean, minimum and maximum of an empty array stay errors,
   never `none`; write `if len(xs) == 0 then none else mean(xs)` to choose it. A host reads a missing element as `null`.
   See DESIGN §4.3, "Missing numbers".
-- **Names:** `sum`, `len`, `mean` and `range` are not reserved: they stay usable as names for
+- **Names:** `sum`, `len`, `mean`, `all`, `any` and `range` are not reserved: they stay usable as names for
   values, and only a call means the built-in. A user function with one of these names replaces
   it. `for` and `do` were reserved in #367.
 - **Where arrays can be:** document definitions, block locals, `if` branches (all branches

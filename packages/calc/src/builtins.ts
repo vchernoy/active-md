@@ -61,7 +61,7 @@ export function builtin(name: string): Builtin | undefined {
  */
 export type ArrayFunction = { args: number; max?: number };
 export const ARRAY_FUNCTIONS: Readonly<Record<string, ArrayFunction>> = Object.freeze(Object.assign(Object.create(null) as Record<string, ArrayFunction>, {
-  sum: { args: 1 }, len: { args: 1 }, mean: { args: 1 }, range: { args: 2 }, isNone: { args: 1 }, text: { args: 2 }, join: { args: 2, max: 8 },
+  sum: { args: 1 }, len: { args: 1 }, mean: { args: 1 }, all: { args: 1 }, any: { args: 1 }, range: { args: 2 }, isNone: { args: 1 }, text: { args: 2 }, join: { args: 2, max: 8 },
 }));
 export function arrayFunction(name: string): ArrayFunction | undefined {
   return Object.hasOwn(ARRAY_FUNCTIONS, name) ? ARRAY_FUNCTIONS[name] : undefined;
@@ -75,6 +75,11 @@ export function wrongCount(name: string, f: ArrayFunction, count: number): strin
 }
 /** Functions of that list that read no array: a module can have their names, and each has its own cost. */
 export const readsNoArray = (name: string): boolean => name === 'isNone' || name === 'text' || name === 'join';
+/**
+ * Whether a module instance or calculator can have the name of an array function. `all` and `any` (#699) came
+ * after documents could use those names, and a module's own function of a name wins over the built-in.
+ */
+export const allowsModuleName = (name: string): boolean => readsNoArray(name) || name === 'all' || name === 'any';
 /** The most elements an array can have (DESIGN §4.8). */
 export const MAX_ARRAY_LENGTH = 10_000;
 

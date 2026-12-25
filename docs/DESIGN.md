@@ -511,7 +511,7 @@ if the number there *can* be missing:
   comparison with `none` itself points to `isNone`;
 - an index, and the ends of `range`;
 - the number of `text`: text is never missing, so write `if isNone(x) then "no data" else text(x, "int")`;
-- the elements of `sum`, `mean`, `min` or `max` of an array. The message suggests the filter
+- the elements of `sum`, `mean`, `all`, `any`, `min` or `max` of an array. The message suggests the filter
   `for x in xs if not isNone(x) then x`. `len` counts missing elements;
 - an `assert`, an input's default, range and domain, and the default, binding or argument of a module's input;
 - a field that an action writes. At run time a missing value also refuses the whole action.
@@ -656,7 +656,7 @@ A function may call itself only within its own clauses. Calls would be limited b
 
 ### 4.8 Lists (v2)
 
-**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (and `[]`, the empty array, since #388), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C then E` (a body that ends in an `if` without `else` leaves the element out, and `do` may be omitted before `{`, `if` or `for`; #396, 0.25.0), and `sum`, `len`, `mean`, and `min`/`max` of one array. Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Since #406 (0.26.0): `xs[i]` from 0, arrays as function parameters, results and bodies, and `session.get` returning `{ kind: 'array', items }`. Since #507 (0.28.0): arrays of records of one shape, `rows[i].f`, `for r in rows`, inferred element types in functions, and `==`/`!=`/`in` on arrays (lengths first, then each element). Records holding arrays and arrays of arrays since 0.31.0 (CALC-NESTED milestones 4b, 4c). Since 0.35.0, the length analysis (CALC-NESTED "What is built") bounds the length of every array, folds `len(xs)` of a known length, and checks `xs[i]` before anything runs: an index outside every possible length is an error ("xs[3] is always outside xs: the index is 3, and xs has 3 elements (indexes 0 to 2)"), or a warning under a condition (#663, 0.38.0), one outside for some inputs a warning ("xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)"); evaluation is unchanged. Likewise `mean`, `min` and `max` of an array that can be empty warn ("xs can be empty; mean needs at least one element (guard it: …)"), except under a condition or in a loop body (#547, 0.38.0). Not yet: displaying an array. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1" and "Phase 2a", and [CALC-NESTED.md](CALC-NESTED.md).
+**Implemented in 0.23.0 (#376): arrays of numbers.** `[a, b, c]` (and `[]`, the empty array, since #388), `range(a, b)` (whole numbers, inclusive, empty when `b < a`), `for x in A do E` and `for x in A if C then E` (a body that ends in an `if` without `else` leaves the element out, and `do` may be omitted before `{`, `if` or `for`; #396, 0.25.0), and `sum`, `len`, `mean`, and `min`/`max` of one array (`all` and `any` since #699, unreleased). Arrays can be document names, block locals and `if` results; a whole array where a number is needed is a positioned error. At most 10,000 elements (§4.10). Evaluation is strict and charges steps per element. Since #406 (0.26.0): `xs[i]` from 0, arrays as function parameters, results and bodies, and `session.get` returning `{ kind: 'array', items }`. Since #507 (0.28.0): arrays of records of one shape, `rows[i].f`, `for r in rows`, inferred element types in functions, and `==`/`!=`/`in` on arrays (lengths first, then each element). Records holding arrays and arrays of arrays since 0.31.0 (CALC-NESTED milestones 4b, 4c). Since 0.35.0, the length analysis (CALC-NESTED "What is built") bounds the length of every array, folds `len(xs)` of a known length, and checks `xs[i]` before anything runs: an index outside every possible length is an error ("xs[3] is always outside xs: the index is 3, and xs has 3 elements (indexes 0 to 2)"), or a warning under a condition (#663, 0.38.0), one outside for some inputs a warning ("xs[i] can be outside xs: the index is 0 to 10, and xs has 3 elements (indexes 0 to 2)"); evaluation is unchanged. Likewise `mean`, `min` and `max` of an array that can be empty warn ("xs can be empty; mean needs at least one element (guard it: …)"), except under a condition or in a loop body (#547, 0.38.0). Not yet: displaying an array. Details in [CALC-ARRAYS.md](CALC-ARRAYS.md), "Phase 1" and "Phase 2a", and [CALC-NESTED.md](CALC-NESTED.md).
 
 ```calc
 prices = [12, 30, 7.5]
@@ -911,10 +911,15 @@ table says otherwise.
 | `text(x, format)` | 2 | the number as text; the format is a string literal ([text from numbers](#text-from-numbers-551-0380), 0.38.0) |
 | `join(a, b, …)` | 2–8 strings | one string (0.38.0) |
 | `sum(xs)`, `len(xs)`, `mean(xs)` | 1 array | 0.23.0; `len` takes only an array, not a string |
+| `all(xs)`, `any(xs)` | 1 array of numbers | 1 or 0: every, or at least one, element is not 0; `all([])` is 1, `any([])` is 0 (#699, unreleased) |
 | `range(a, b)` | 2 | whole numbers from `a` to `b`, inclusive (0.23.0) |
 
-`pi` and `e` are constants (below). `sum`, `len`, `mean`, `range`, `isNone`, `text` and `join` are function names only in a call, so a
-document may still define `sum = …`. Loops are syntax, not functions: `for`, `for … if`, `fold … for` and `scan … for`
+`pi` and `e` are constants (below). `sum`, `len`, `mean`, `all`, `any`, `range`, `isNone`, `text` and `join` are function names only in a call, so a
+document may still define `sum = …`. A module instance or calculator may also be named `all` or `any`.
+
+`all` and `any` are functions of an array, not loops with a predicate of their own: the array is built and every
+element checked (strings, records, arrays and missing numbers are errors, as for `sum`) before the answer, and each
+element costs one evaluation step, so they never hide an error that a later element would give. Loops are syntax, not functions: `for`, `for … if`, `fold … for` and `scan … for`
 ([CALC-LOOPS.md](CALC-LOOPS.md)). Several built-ins from the proposals below shipped under other names: `avg` is
 `mean`, `random`/`randomInt` are `rand`/`randInt`, and `at(list, i)` is `xs[i]`.
 

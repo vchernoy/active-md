@@ -438,7 +438,7 @@ export class MissingAnalysis {
     if (e.fn === 'join') return PRESENT;
     if (e.fn === 'text') { this.need(e.args[0]!, args[0]!, env, 'text needs a number'); return PRESENT; }
     if (e.fn === 'range') { e.args.forEach((a, i) => this.need(a, args[i]!, env, 'range needs numbers')); return PRESENT; }
-    if (e.args.length === 1 && (e.fn === 'sum' || e.fn === 'mean' || args[0]!.k === 'arr')) {
+    if (e.args.length === 1 && (e.fn === 'sum' || e.fn === 'mean' || e.fn === 'all' || e.fn === 'any' || args[0]!.k === 'arr')) {
       const xs = args[0]!;
       if (xs === PRESENT) return PRESENT;
       if (xs === UNSURE) { this.need(e.args[0]!, xs, env, `${e.fn} needs numbers`); return PRESENT; }

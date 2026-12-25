@@ -287,7 +287,7 @@ function columnHint(fn: string, rows: Shape, arg: Expr): string {
   return `${fn} needs an array of numbers; ${what ? `"${what}"` : 'this'} is an array of records { ${fieldList(rows)} }: use a column, such as ${fn}(for r in ${what ?? '…'} do r.${field})`;
 }
 
-/** The argument of `sum`, `len` or `mean` (#376): an array; of numbers, except for `len` (#507). */
+/** The argument of `sum`, `len`, `mean`, `all` or `any` (#376): an array; of numbers, except for `len` (#507). */
 function arrayArgument(fn: string, r: Resolved, cx: Context, arg: Expr): Expr {
   if (r.t === 'array' && (r.strings || r.rows || r.of) && fn !== 'len') {
     cx.problems.push({ severity: 'error', span: arg.span, message: r.strings ? `${fn} needs an array of numbers; this is an array of strings` : r.rows ? columnHint(fn, r.rows, arg) : rowsHint(fn, r.of!, arg) });
@@ -690,8 +690,8 @@ function resolve(e: Expr, cx: Context): Resolved {
         }
         if (layer.declared?.has(e.fn)) { layer.early!.push({ name: e.fn, span: e.span, self: false, call: true }); break; }
       }
-      // Functions over arrays (#376): `range(a, b)` makes one; `sum`, `len`, `mean`, and `min`/`max`
-      // with a single argument, take one.
+      // Functions over arrays (#376): `range(a, b)` makes one; `sum`, `len`, `mean`, `all`, `any`, and
+      // `min`/`max` with a single argument, take one.
       // A user function of the same name, defined above, takes precedence (#376), also when it has an error (#675).
       if (arrayFunction(e.fn) && cx.sigs(e.fn) === undefined) {
         // A wrong number of arguments is reported with the other call checks.

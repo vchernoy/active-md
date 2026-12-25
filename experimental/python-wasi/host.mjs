@@ -28,7 +28,7 @@ export async function readBounded(response,max,exact,{dedicated=false,contentTyp
     for(;;){const {done,value}=await reader.read();if(done)break;
       if(!(value instanceof Uint8Array)||value.length>max-total)throw Error('Asset limit exceeded');
       out.set(value,total);total+=value.length}
-    if(exact!==undefined&&total!==exact)throw Error('Unexpected asset size');
+    if((exact!==undefined&&total!==exact)||(dedicated&&total!==Number(length)))throw Error('Unexpected asset size');
     return out.slice(0,total);
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }

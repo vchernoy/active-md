@@ -11,7 +11,7 @@ import {DEDICATED_PATH} from './dedicated-loopback.mjs';
 const root=fileURLToPath(new URL('./',import.meta.url));
 const npm=(args,cwd=root)=>execFileSync('npm',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']});
 const listen=server=>new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
-const close=server=>new Promise(resolve=>server.close(resolve));
+const close=server=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
 const cspBase="default-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; ";
 const page=readFileSync(new URL('index.html',import.meta.url),'utf8').replace('src="/host.mjs"','src="/client.mjs"');
 const client=readFileSync(new URL('dedicated-client.mjs',import.meta.url),'utf8');
@@ -97,7 +97,7 @@ export async function serveDedicated({archivePath}){
   await listen(assetServer);assetOrigin='http://127.0.0.1:'+assetServer.address().port;
   assets=installed.loadPythonAssets({enabled:true,dedicatedLoopback:true,origin:parentOrigin,
     assetBase:assetOrigin+DEDICATED_PATH,archivePath});
-  return {parentOrigin,assetOrigin,assetBase:assets.config.assetBase,hostRequests,assetRequests,
+  return {parentOrigin,assetOrigin,assetBase:assets.config.assetBase,hostRequests,assetRequests,workerBytes:Buffer.from(assets.worker),
    close:async()=>{await Promise.all([close(hostServer),close(assetServer)]);rmSync(scratch,{recursive:true,force:true})}};
  }catch(error){
   if(hostServer?.listening)await close(hostServer);if(assetServer?.listening)await close(assetServer);

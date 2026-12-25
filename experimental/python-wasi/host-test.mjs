@@ -12,7 +12,7 @@ const local={origin:host,href:host+'/lesson'};
 assert.equal(isDedicatedLoopback(host,asset),true);
 assert.equal(validateConfig({...config,assetBase:asset,dedicatedLoopback:true},local).dedicated,true);
 assert.throws(()=>validateConfig({...config,assetBase:asset},local));
-for(const bad of ['http://127.0.0.1:1234'+DEDICATED_PATH,'http://localhost:4321'+DEDICATED_PATH,'https://127.0.0.1:4321'+DEDICATED_PATH,asset+'?q=1',asset+'#x',asset+'extra','http://user@127.0.0.1:4321'+DEDICATED_PATH])assert.throws(()=>validateConfig({...config,assetBase:bad,dedicatedLoopback:true},local));
+for(const bad of ['http://127.0.0.1:1234'+DEDICATED_PATH,'http://localhost:4321'+DEDICATED_PATH,'https://127.0.0.1:4321'+DEDICATED_PATH,asset+'?q=1',asset+'?',asset+'#x',asset+'extra',asset+'./','http://127.0.0.1:4321/../'+DEDICATED_PATH.slice(1),'http://user@127.0.0.1:4321'+DEDICATED_PATH])assert.throws(()=>validateConfig({...config,assetBase:bad,dedicatedLoopback:true},local));
 assert.throws(()=>validateConfig({...config,assetBase:asset,dedicatedLoopback:true},location));
 await assert.rejects(readBounded(new Response(Uint8Array.of(1),{headers:{'content-length':'1','content-encoding':'identity','content-type':'text/javascript'}}),2,1,{dedicated:true,contentType:'text/javascript'}),/contract/);
 

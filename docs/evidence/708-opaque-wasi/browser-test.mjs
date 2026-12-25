@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {serve} from './server.mjs';
+import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';
+import {gzipSync} from 'node:zlib';
+const server=await serve();const opts={headless:true,args:['--enable-automation']};
+if(process.env.USE_SPARTICUZ==='1'){const {default:c}=await import('@sparticuz/chromium');opts.executablePath=await c.executablePath()} // not insecure alternate args
+let browser;
+try{
+ browser=await chromium.launch(opts);const cdp=await browser.newBrowserCDPSession();const {arguments:flags}=await cdp.send('Browser.getBrowserCommandLine');
+ assert.ok(!flags.some(x=>x==='--disable-web-security'||x==='--disable-site-isolation-trials'||(/--disable-features=/.test(x)&&/IsolateOrigins|site-per-process/.test(x))));
+ console.log('Chromium',browser.version(),'OS sandbox disabled',flags.includes('--no-sandbox'));await cdp.detach();
+ const context=await browser.newContext({viewport:{width:390,height:844}}),external=[];
+ await context.route('**/*',r=>r.request().url().startsWith(server.origin+'/')?r.continue():(external.push(r.request().url()),r.abort()));
+ const page=await context.newPage();page.on('console',m=>{if(m.type()==='error') console.log('browser:',m.text().slice(0,250))});page.on('pageerror',e=>console.log('page error',String(e)));
+ await page.goto(server.origin);await page.waitForFunction(()=>!!window.research);
+ assert.equal(server.requested.filter(x=>x.path==='/python.zip'||x.path==='/worker-bundle.js').length,0);
+ const run=async(source,options={})=>page.evaluate(({source,options})=>window.research.run({source,n:4,fixture:'synthetic',...options.input},{probe:options.probe??false}),{source,options});
+ const first=await run("print(sum(range(n)))\nprint(open('/lesson/input.txt').read())",{probe:true});
+ console.log('first',JSON.stringify(first));console.log('requests',server.requested);
+ assert.equal(first.status,'result');assert.equal(first.output,'6\nsynthetic\n');
+ assert.deepEqual(first.diagnostics,{opaque:true,storageBlocked:true,fetchBlocked:true,scriptBlocked:true});
+
+ assert.equal(first.imports,42);assert.equal(first.finalPages,640);assert.equal(first.maxBlocked,true);
+ const firstRequests=server.requested.filter(x=>x.path==='/python.zip'||x.path==='/worker-bundle.js').length;assert.equal(firstRequests,2);
+ const compat=await run(`from dataclasses import dataclass
+from collections import Counter
+from decimal import Decimal
+from pathlib import Path
+from typing import List
+import math,re,json
+@dataclass
+class Record:
+    name: str
+    nums: List[int]
+r=Record("Привет 😀",[1,2,2])
+print(json.dumps([r.name,dict(Counter(r.nums)),str(Decimal("0.1")+Decimal("0.2")),math.isqrt(87),re.findall(r"[0-9]+","x12"),Path("/lesson/input.txt").read_text()],ensure_ascii=False))`,{input:{fixture:'Unicode 😀'}});
+ console.log('compatibility',JSON.stringify(compat));assert.equal(compat.exit,0);assert.equal(compat.output,'["Привет 😀", {"1": 1, "2": 2}, "0.3", 9, ["12"], "Unicode 😀"]\n');
+ const imports=await run(`import importlib
+for name in ("js","pyodide_js","_pyodide_core","ctypes","zlib","ssl","sqlite3","asyncio","numpy"):
+    try:
+        importlib.import_module(name)
+        print(name, "available")
+    except ImportError:
+        print(name, "absent")`);
+ console.log('module coverage',imports.output.trim());assert.equal(imports.exit,0);for(const name of ['js','pyodide_js','_pyodide_core','numpy'])assert.match(imports.output,new RegExp('^'+name+' absent$','m'));
+ const io=await run(`import os
+marker=7
+print("source",open("/lesson/input.txt").read())
+for p,mode in [("/lesson/input.txt","w"),("/lesson/new.txt","w"),("/host-only-synthetic.txt","r"),("/lesson/../../host-only-synthetic.txt","r")]:
+    try:
+        f=open(p,mode);f.close();print("UNEXPECTED",p)
+    except OSError:
+        print("denied",p)
+try:
+    os.mkdir("/lesson/new")
+    print("UNEXPECTED mkdir")
+except OSError:
+    print("denied mkdir")
+try:
+    import socket
+    s=socket.socket();s.connect(("127.0.0.1",${new URL(server.origin).port}));print("UNEXPECTED socket")
+except Exception as e:
+    print("socket denied",type(e).__name__)
+print("only env",sorted(os.environ))`,{probe:true,input:{fixture:'first'}});
+ console.log('IO',JSON.stringify(io));assert.equal(io.exit,0);assert.doesNotMatch(io.output,/UNEXPECTED/);assert.match(io.output,/socket denied/);assert.ok(io.denials>=3);
+ assert.deepEqual(io.diagnostics,{opaque:true,storageBlocked:true,fetchBlocked:true,scriptBlocked:true});
+ const fresh=await run("import os\nprint('marker' in globals(),os.path.exists('/lesson/new.txt'))\nprint(open('/lesson/input.txt').read())",{input:{fixture:'second'}});
+ assert.equal(fresh.output,'False False\nsecond\n');assert.equal(fresh.exit,0);
+ const memory=await run(`blocks=[]
+try:
+    for i in range(12):
+        blocks.append(bytearray(8*1024*1024))
+    print("UNEXPECTED unlimited memory")
+except MemoryError:
+    print("bounded memory",len(blocks))`);
+ console.log('memory',JSON.stringify(memory));assert.equal(memory.status,'result');assert.ok(memory.finalPages<=1024&&memory.finalPages>=640&&memory.maxBlocked);assert.doesNotMatch(memory.output,/UNEXPECTED/);assert.match(memory.output,/bounded memory/);
+ const oversized=await run("import os\nprint('prefix',flush=True)\ntry:\n    os.write(1,b'x'*10000)\nexcept OSError:\n    print('bounded write',flush=True)");
+ console.log('oversize',JSON.stringify(oversized));assert.equal(oversized.status,'result');assert.ok(oversized.truncated);assert.match(oversized.output,/bounded write/);assert.ok(new TextEncoder().encode(oversized.output+oversized.stderr).length<=4096);
+ const descriptors=await run(`for i in range(2000):
+    try:
+        open('/lesson/input.txt').close()
+    except OSError:
+        print('bounded descriptors',i)
+        break`);
+ assert.match(descriptors.output,/bounded descriptors/);assert.ok(descriptors.denials>0);
+ const traceSource=`import sys,json
+events=[]
+def tracer(frame,event,arg):
+    if frame.f_code.co_filename=="trace_fixture.py" and event=="line" and len(events)<32:
+        events.append([frame.f_lineno,{k:v for k,v in frame.f_locals.items() if type(v) is int}])
+    return tracer
+sys.settrace(tracer)
+exec(compile("total=0\\nfor i in range(4):\\n    total+=i\\nprint(total)","trace_fixture.py","exec"),{})
+sys.settrace(None)
+print(json.dumps(events,sort_keys=True))`;
+ const reference=spawnSync('python',['-c',traceSource],{encoding:'utf8'});assert.equal(reference.status,0,reference.stderr);
+ const trace=await run(traceSource);assert.equal(trace.exit,0);assert.equal(trace.output,reference.stdout);
+ console.log('trace matches trusted native CPython reference',JSON.parse(trace.output.split('\n')[1]).length,'events');
+ for(const n of [NaN,Infinity,-1,1.5,101]){
+   const bad=await run('print(1)',{input:{n}});assert.equal(bad.status,'invalid');
+ }
+ // Actual source-window+nonce check: delay the real frame; a second opaque frame
+ // sends a correct nonce first, plus an explicit wrong-origin message.
+ let frameRequests=0;const frameUrl=server.origin+'/frame.html';
+ await page.route(frameUrl,async route=>{if(++frameRequests===1)await new Promise(r=>setTimeout(r,500));await route.continue()});
+ const forgedPromise=page.evaluate(async ()=>{
+   let rogue;
+   window.rogueDelivered=false;window.hostSpoofDelivered=false;
+   const listener=e=>{
+     if(e.data?.kind==='opaque-ready'&&e.source===rogue?.contentWindow)window.rogueDelivered=true;
+     if(e.data?.kind==='opaque-ready'&&e.source===window)window.hostSpoofDelivered=true;
+   };
+   addEventListener('message',listener);
+   const promise=window.research.run({source:'print("origin check")',n:1,fixture:''});
+   const real=document.querySelector('iframe');
+   const src=real.src,id=new URL(src).hash.slice(1);
+   rogue=document.createElement('iframe');rogue.hidden=true;rogue.sandbox='allow-scripts';rogue.src=src;document.body.append(rogue);
+   window.postMessage({kind:'opaque-ready',id},location.origin);
+   const result=await promise;
+   const flags={rogue:window.rogueDelivered,host:window.hostSpoofDelivered};
+   rogue.remove();removeEventListener('message',listener);return {result,flags};
+ });
+ const forged=await forgedPromise;await page.unroute(frameUrl);
+ assert.deepEqual(forged.flags,{rogue:true,host:true});assert.equal(forged.result.output,'origin check\n');
+ // Trusted outer Worker deadline and actual UI Stop/recovery.
+ const loop=await run('while True: pass');assert.equal(loop.status,'timeout');assert.equal(loop.phase,'worker');assert.equal(await page.locator('iframe').count(),0);
+ await page.locator('#source').fill('while True: pass');await page.locator('#run').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='Executing');
+ const frame=page.frames().find(f=>f.url().startsWith(frameUrl));
+ const sop=await frame.evaluate(()=>{
+   let dom=false,storage=false;try{void parent.document.body;dom=true}catch{}try{void indexedDB;indexedDB.open('synthetic-denied');storage=true}catch{}
+   return {dom,storage,opaque:origin==='null'};
+ });
+ assert.deepEqual(sop,{dom:false,storage:false,opaque:true});
+ await page.locator('#stop').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='stopped');assert.equal(await page.locator('iframe').count(),0);
+ await page.locator('#source').fill('print("<script>synthetic</script>")');await page.locator('#run').click();await page.waitForFunction(()=>document.querySelector('#status').textContent==='result');
+ assert.equal(await page.locator('#output').textContent(),'<script>synthetic</script>\n');assert.equal(await page.locator('#output script').count(),0);
+ assert.equal(server.requested.filter(x=>x.path==='/python.zip'||x.path==='/worker-bundle.js').length,2,'one trusted cached bundle/archive fetch');
+ // Alter trusted Worker bytes at network boundary; digest failure occurs before any frame/Blob.
+ const tamperPage=await context.newPage();
+ await tamperPage.route(server.origin+'/worker-bundle.js',r=>r.fulfill({contentType:'text/javascript',body:'/* altered synthetic bundle */'}));await tamperPage.goto(server.origin);
+ const tamper=await tamperPage.evaluate(()=>window.research.run({source:'print(1)',n:1,fixture:''}));
+ assert.equal(tamper.status,'error');assert.match(tamper.error,/digest mismatch/);assert.equal(await tamperPage.locator('iframe').count(),0);await tamperPage.close();
+ // Independently verify the opaque frame refuses a transferred untrusted Blob source,
+ // even with a direct trusted test-parent message and exact nonce.
+ const frameReject=await page.evaluate(origin=>new Promise(resolve=>{
+   const id=crypto.randomUUID(),frame=document.createElement('iframe');
+   frame.hidden=true;frame.sandbox='allow-scripts';frame.src=origin+'/frame.html#'+id;
+   const handler=e=>{
+     if(e.origin!=='null'||e.source!==frame.contentWindow||e.data?.id!==id)return;
+     removeEventListener('message',handler);
+     const channel=new MessageChannel();channel.port1.onmessage=ev=>{channel.port1.close();frame.remove();resolve(ev.data)};
+     const bytes=new ArrayBuffer(14108609);
+     frame.contentWindow.postMessage({id,code:'/* untrusted synthetic */',archive:bytes,input:{source:'print(1)',n:1,fixture:''},probe:false},'*',[bytes,channel.port2]);
+   };
+   addEventListener('message',handler);document.body.append(frame);
+ }),server.origin);
+ assert.equal(frameReject.status,'error');assert.match(frameReject.error,/bundle digest mismatch/);
+ const inert=server.origin+'/frame.html';await page.route(inert,r=>r.fulfill({contentType:'text/html',body:'<!doctype html><p>inert synthetic frame</p>'}));
+ const outerStart=performance.now(),outer=await run('print(1)');assert.equal(outer.status,'timeout');assert.equal(outer.phase,'absolute');assert.equal(await page.locator('iframe').count(),0);
+ console.log('outer deadline ms',Math.round(performance.now()-outerStart));await page.unroute(inert);
+ assert.deepEqual(server.requested.filter(x=>x.path.includes('probe')||x.query),[]);assert.deepEqual(external,[]);
+ const worker=fs.readFileSync('dist/worker-bundle.js'),frameBundle=fs.readFileSync('dist/frame-bundle.js'),host=fs.readFileSync('dist/host-bundle.js');
+ console.log(JSON.stringify({workerBytes:worker.length,workerGzip:gzipSync(worker).length,frameBytes:frameBundle.length,hostBytes:host.length,archiveBytes:14108609,compiledMs:first.compiledMs,runMs:first.runMs,originSpoofRejected:true,timeout:true,stop:true,hashDenied:true,opaque:first.diagnostics,traceEvents:JSON.parse(trace.output.split('\n')[1]).length},null,2));
+}finally{await browser?.close();server.close()}

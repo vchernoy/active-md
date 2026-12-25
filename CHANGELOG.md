@@ -2,6 +2,10 @@
 
 All packages share one version.
 
+## Unreleased
+
+- The `activemd check` command is on npm as `@vchernoy/activemd`: `npx @vchernoy/activemd check page.md` (#537). README and the agent skill now use it. The package's page on npm still says that it isn't there; its next version corrects that.
+
 ## 0.38.0
 
 - **Upgrading hosts.** Upgrade the Calc, renderer and runtime packages together. For TypeScript: `Session` has a new required member, `batch`; a mock that recomputes at once can use `batch: run => run()`. `session.get` and `evaluate` can return `{ kind: 'none' }`, and computed arrays and records can hold `null`, only for documents that use `none`.

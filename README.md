@@ -703,7 +703,7 @@ The second plan includes :value[plans[1].included] GB; the cheapest bill is :val
 | `@vchernoy/calc` | The calc language: parse, evaluate, sessions. Pure TypeScript, no dependencies, no DOM. |
 | `@vchernoy/remark-active` | A remark plugin and `renderActive`: calc blocks, controls, values, charts, tables and quizzes to sanitized HTML |
 | `@vchernoy/active-runtime` | A browser runtime that makes the rendered page live |
-| `@vchernoy/activemd` | The `activemd` command, which [checks a document](#check-a-document-locally). Not on npm yet. |
+| `@vchernoy/activemd` | The `activemd` command, which [checks a document](#check-a-document-locally) |
 
 `apps/playground` is the GitHub Pages app: `npm run dev -w apps/playground`.
 
@@ -739,10 +739,18 @@ and the [0.36.0 migration notes](CHANGELOG.md#0360).
 
 ### Check a document locally
 
-From the repository root, run `npm ci` and `npm run build` once. Rebuild after changing the renderer.
-The check uses the built renderer offline, with the Playground's quiz checks and a fixed en-US locale.
-It validates the default render. Test other reader inputs and the underlying model separately.
-`npm run check` runs the `activemd check` command of [packages/cli](packages/cli/README.md), which is not on npm yet.
+From any folder, with Node.js 18 or later (since 0.38.0):
+
+```sh
+npx @vchernoy/activemd check page.md
+```
+
+It prints `OK`, or one line per message. The check uses the renderer of its own version, with the Playground's quiz
+checks and a fixed en-US locale. It validates the default render. Test other reader inputs and the underlying model
+separately. All options are in [packages/cli](packages/cli/README.md).
+
+In a checkout of this repository, `npm run check` runs the same command with the renderer you built. Run `npm ci` and
+`npm run build` once, and rebuild after changing the renderer:
 
 ```sh
 npm run check -- examples/compound-interest.md
@@ -766,7 +774,7 @@ total = price * 1.2
 Total with 20% tax: :value[total]{format=fixed:2}
 ````
 
-Save it as `price.md` and run `npm run check -- price.md`. It prints `OK`. Now misspell the result as `:value[totl]`
+Save it as `price.md` and run `npx @vchernoy/activemd check price.md`. It prints `OK`. Now misspell the result as `:value[totl]`
 and check again. The message gives the line, the column and the closest name:
 
 ```text

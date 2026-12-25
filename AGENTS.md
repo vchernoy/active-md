@@ -31,7 +31,7 @@ Syntax is described in several places. When you add or change a directive, attri
 - `examples/`: a new example must be listed in `examples/README.md` and render with no errors or warnings (`packages/remark/test/examples.test.ts`).
 - `apps/playground/public/llms.txt` and `skills/activemd/SKILL.md`. The examples listed in llms.txt are inlined into llms-full.txt, which must stay under 96 KiB (`apps/playground/test/llms-full.test.ts`).
 - Run `npm run check -- file.md` on every new or changed sample (it takes several files), and `npm run release:check` when you bump the version.
-- `packages/cli/README.md`: the `activemd` command behind `npm run check`. It is not on npm yet, so don't tell readers to use `npx` ([docs/RELEASING.md](docs/RELEASING.md)).
+- `packages/cli/README.md`: the `activemd` command behind `npm run check`. Authors outside this repository run it as `npx @vchernoy/activemd check page.md` (since 0.38.0). npm shows this file with the package.
 
 ## Process
 

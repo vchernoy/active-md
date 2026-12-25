@@ -1,5 +1,7 @@
 export interface PythonRuntimeConfig {
   enabled?: boolean;
+  /** Disposable explicit localhost→127.0.0.1 fixture; no production use. */
+  dedicatedLoopback?: true;
   assetBase?: string;
   workerSHA?: string;
   frameSHA?: string;

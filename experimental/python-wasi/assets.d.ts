@@ -7,4 +7,5 @@ export function preparePythonAssets(options: {
   origin: string;
   assetBase: string;
   enabled?: boolean;
+  dedicatedLoopback?: true;
 }): { config: PythonRuntimeConfig; body: string; frameCSP: string };

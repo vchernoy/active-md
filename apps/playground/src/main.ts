@@ -5,6 +5,7 @@ import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { setupAIInstructions } from './ai-instructions';
+import { enableAutoIndent } from './auto-indent';
 import { copyOrShow } from './clipboard';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
@@ -241,7 +242,7 @@ function dropShareHash(): void {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 }
 
-source.addEventListener('input', () => {
+enableAutoIndent(source, () => {
   stopView(false);
   rememberInputs = true;
   forgetInputs();

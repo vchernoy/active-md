@@ -336,6 +336,12 @@ test('long authored chapters color late visible Python blocks, preserve text, an
     const last = blocks.last();
     // The last ordinary block is neither implicitly eager nor outside the marker budget.
     expect(await last.locator('span').count()).toBe(0);
+    const selectedText = () => last.evaluate(el => {
+      const range = document.createRange(); range.selectNodeContents(el);
+      const selected = getSelection()!; selected.removeAllRanges(); selected.addRange(range);
+      const value = selected.toString(); selected.removeAllRanges(); return value;
+    });
+    const plainSelection = await selectedText();
     await last.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'auto' }));
     await expect(last.locator('.active-code-keyword').first()).toBeVisible();
     await expect.poll(async () => { const t = await trace(page); return t.created.length - t.terminated; }).toBe(0);
@@ -343,12 +349,7 @@ test('long authored chapters color late visible Python blocks, preserve text, an
     expect(after.sent - before.sent).toBeLessThan(count);
     expect(after.sent - before.sent).toBeGreaterThanOrEqual(2);
     expect(await page.locator(code).allTextContents()).toEqual(originals);
-    const selection = await last.evaluate(el => {
-      const range = document.createRange(); range.selectNodeContents(el);
-      const selected = getSelection()!; selected.removeAllRanges(); selected.addRange(range);
-      const value = selected.toString(); selected.removeAllRanges(); return value;
-    });
-    expect(selection).toBe(originals[count - 1]);
+    expect(await selectedText()).toBe(plainSelection);
     expect(await page.locator(code).nth(count).locator('span').count()).toBe(0);
     expect(await page.locator(code).nth(count + 1).locator('span').count()).toBe(0);
     const countBeforeReverse = (await trace(page)).sent;

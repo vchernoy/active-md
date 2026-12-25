@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+## 0.41.0
+
 - Calc host API: `Session.setMany(changes, validate?)` (#703) atomically validates typed whole-input values against current state and final array capacity, then commits the dirty union once or joins a batch. Rejected maps leave prior edits and cached results untouched; `batch` itself remains non-atomic. Mounted sessions preserve widget domains and protected quiz seeds. No CLI scenario files yet. Structural Session implementations/mocks need the new required method.
 
 ## 0.40.0

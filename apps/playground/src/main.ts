@@ -215,7 +215,7 @@ function showView(): void {
   // Quizzes (#48): the manifest goes to the runtime directly; answers never enter the HTML.
   const text = source.value;
   const colorCode = highlightOption.checked && !highlightOption.disabled;
-  const { html, quiz } = renderActive(text, { locale, output, quizManifest: true, highlightCode: colorCode });
+  const { html, quiz } = renderActive(text, { locale, output, quizManifest: true, highlightCode: colorCode ? 'viewport' : false });
   doc.innerHTML = html; // sanitized by the renderer: raw HTML dropped, rehype-sanitize, KaTeX with trust: false
   offerQuiz(quiz);
   // Values from this tab win; otherwise values saved in this browser for this exact source (#203).

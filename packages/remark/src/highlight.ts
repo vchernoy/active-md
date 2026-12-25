@@ -6,6 +6,13 @@ export const CODE_HIGHLIGHT_LIMITS = Object.freeze({
   nodes: 512, depth: 24, perBlockMs: 350, documentMs: 1200,
 });
 
+/** Marker discovery is separate from the browser's demand/work limits (#717). */
+export const VIEWPORT_HIGHLIGHT_LIMITS = Object.freeze({
+  markers: 256, markerBytes: 128 * 1024,
+  attempts: 128, bytes: 64 * 1024, domNodes: 8192, bursts: 32, activeMs: 6000,
+  delayMs: 120, nearPx: 150,
+});
+
 /** Check length before walking/encoding text; count the newline actually rendered in <code>. */
 export function highlightBytes(source: unknown): number | undefined {
   const limits = CODE_HIGHLIGHT_LIMITS;

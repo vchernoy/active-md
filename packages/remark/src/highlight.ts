@@ -10,7 +10,7 @@ export const CODE_HIGHLIGHT_LIMITS = Object.freeze({
 export const VIEWPORT_HIGHLIGHT_LIMITS = Object.freeze({
   markers: 256, markerBytes: 128 * 1024,
   attempts: 128, bytes: 64 * 1024, domNodes: 8192, bursts: 32, activeMs: 6000,
-  delayMs: 120, nearPx: 150,
+  delayMs: 120, nearPx: 150, readyMs: 600,
 });
 
 /** Check length before walking/encoding text; count the newline actually rendered in <code>. */

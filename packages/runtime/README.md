@@ -131,7 +131,12 @@ The runtime requires the host's lifetime AbortSignal and a working IntersectionO
 without either, or within the original small-document budget, it uses the bounded eager
 pass above. Otherwise, near-viewport blocks (150 px margin) are scheduled in bursts after
 a 120 ms quiet period. At most one worker and request are outstanding; each burst retains
-the original 8-block / 8 KiB / 1,200 ms limits. Across one mounted document revision,
+the original 8-block / 8 KiB / 1,200 ms limits. Before sending source, a long-view
+burst uses a source-free readiness control exchange (ID 0, handled by the same
+`pythonHighlightReply` worker entry) capped externally at 600 ms within that burst.
+Each actual source request keeps its 350 ms deadline. Startup spends active burst
+and revision time, not a source attempt; missing readiness ends the enhancement.
+Across one mounted document revision,
 at most 128 attempted blocks, 64 KiB of attempted text, 32 worker bursts, 6 seconds of
 active worker-stage elapsed time, and 8,192 inserted DOM nodes are allowed. Existing
 per-block input/output limits still apply. Timeouts or worker failures end the revision.

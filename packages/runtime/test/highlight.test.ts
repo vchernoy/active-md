@@ -6,10 +6,19 @@ import { pythonHighlightReply } from '../src/highlight-worker.js';
 import { CODE_HIGHLIGHT_LIMITS as LIMITS } from '@vchernoy/remark-active/highlight';
 import { validHighlightSegments } from '../src/highlight-protocol.js';
 
+type WorkerMessage = { id: number; source: string } | { id: 0; ready: true };
+
 class TestWorker extends EventTarget {
   sends: { id: number; source: string }[] = [];
   stopped = 0;
-  postMessage(message: { id: number; source: string }) { this.sends.push(message); }
+  ready = 0;
+  autoReady = true;
+  postMessage(message: WorkerMessage) {
+    if ('ready' in message) {
+      this.ready++;
+      if (this.autoReady) queueMicrotask(() => this.reply(pythonHighlightReply(message)));
+    } else this.sends.push(message);
+  }
   terminate() { this.stopped++; }
   reply(data: unknown) { this.dispatchEvent(new MessageEvent('message', { data })); }
   asWorker() { return this as unknown as Worker; }
@@ -33,6 +42,9 @@ it('worker only accepts bounded fixed-grammar requests, returns exact text/role 
   expect(reply.segments?.some(([role]) => role === 'comment')).toBe(true);
   expect(pythonHighlightReply({ id: 1, source: 'x'.repeat(LIMITS.line + 1) })).toBeUndefined();
   expect(pythonHighlightReply({ id: 0, source })).toBeUndefined();
+  expect(pythonHighlightReply({ id: 0, ready: true })).toEqual({ id: 0, ready: true, segments: null });
+  expect(pythonHighlightReply({ id: 0, ready: true, source })).toBeUndefined();
+  expect(pythonHighlightReply({ id: 1, ready: true, source })).toBeUndefined();
   expect(pythonHighlightReply({ id: LIMITS.blocks + 1, source })).toBeUndefined();
   const stress = Array.from({ length: 10 }, () => 'f"' + '{"'.repeat(90)).join('\n');
   expect(pythonHighlightReply({ id: 1, source: stress })?.segments).toBeNull();
@@ -301,7 +313,7 @@ it('limits a flood of visible candidates to at most 8 jobs per burst and 128 cum
     const promise = highlightCode(root, { mode: 'viewport', signal: controller.signal, createWorker: () => {
       workers++; active++; maxActive = Math.max(maxActive, active);
       const worker = new TestWorker();
-      worker.postMessage = m => { sent++; worker.sends.push(m); queueMicrotask(() => worker.reply(pythonHighlightReply(m))); };
+      worker.postMessage = m => { if ('ready' in m) { queueMicrotask(() => worker.reply(pythonHighlightReply(m))); return; } sent++; worker.sends.push(m); queueMicrotask(() => worker.reply(pythonHighlightReply(m))); };
       worker.terminate = () => { expect(worker.sends.length).toBeLessThanOrEqual(8); active--; stopped++; };
       return worker.asWorker();
     } });
@@ -330,6 +342,7 @@ it.each([
       workers++;
       const worker = new TestWorker();
       worker.postMessage = m => {
+        if ('ready' in m) { queueMicrotask(() => worker.reply(pythonHighlightReply(m))); return; }
         sent++;
         worker.sends.push(m);
         const segments = dense ? Array.from(m.source, char => ['keyword', char]) : [[null, m.source]];
@@ -350,5 +363,106 @@ it.each([
     expect(code.map(node => node.textContent)).toEqual(code.map(() => source + '\n'));
     expect(root.querySelectorAll('code span').length * 2).toBeLessThanOrEqual(8192);
     if (dense) expect(root.querySelectorAll('code:has(span)')).toHaveLength(8);
+  });
+});
+
+it('allows bounded cold initialization beyond the source deadline, then gives the source its unchanged own deadline', async () => {
+  await withViewport(async () => {
+    const root = longMount(11);
+    const code = [...root.querySelectorAll('pre code')];
+    const controller = new AbortController();
+    const worker = new TestWorker(); worker.autoReady = false;
+    const promise = highlightCode(root, { mode: 'viewport', signal: controller.signal, createWorker: () => worker.asWorker() });
+    TestIntersectionObserver.latest.show(code[10]!);
+    await vi.advanceTimersByTimeAsync(120);
+    expect(worker.ready).toBe(1);
+    expect(worker.sends).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(worker.stopped).toBe(0); // old 350 ms source-vs-startup deadline would have expired
+    worker.reply(pythonHighlightReply({ id: 0, ready: true }));
+    await Promise.resolve();
+    expect(worker.sends).toEqual([{ id: 1, source: 'print(10)\n' }]);
+    await vi.advanceTimersByTimeAsync(300);
+    worker.reply(pythonHighlightReply(worker.sends[0]));
+    await Promise.resolve();
+    expect(code[10]!.querySelector('span')).not.toBeNull();
+    expect(worker.stopped).toBe(1);
+    controller.abort(); await promise;
+  });
+});
+
+it.each([false, true])('ends the viewport revision on stalled readiness or stalled source (ready=%s)', async ready => {
+  await withViewport(async () => {
+    const root = longMount(11);
+    const code = [...root.querySelectorAll('pre code')];
+    const controller = new AbortController();
+    const worker = new TestWorker(); worker.autoReady = false;
+    let workers = 0;
+    const promise = highlightCode(root, { mode: 'viewport', signal: controller.signal, createWorker: () => { workers++; return worker.asWorker(); } });
+    const observer = TestIntersectionObserver.latest;
+    observer.show(code[0]!, code[1]!);
+    await vi.advanceTimersByTimeAsync(120);
+    expect(worker.sends).toHaveLength(0);
+    if (ready) {
+      await vi.advanceTimersByTimeAsync(400);
+      worker.reply(pythonHighlightReply({ id: 0, ready: true }));
+      await Promise.resolve();
+      expect(worker.sends).toHaveLength(1);
+      // A repeated control reply isn't a source reply and cannot extend the 350 ms deadline.
+      await vi.advanceTimersByTimeAsync(349);
+      worker.reply({ id: 0, ready: true, segments: null });
+      expect(worker.stopped).toBe(0);
+      await vi.advanceTimersByTimeAsync(2);
+    } else await vi.advanceTimersByTimeAsync(601);
+    await promise;
+    expect(worker.stopped).toBe(1);
+    expect(observer.disconnected).toBe(true);
+    expect(worker.sends).toHaveLength(ready ? 1 : 0);
+    observer.show(code[10]!);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(workers).toBe(1);
+    expect(colored(root)).toHaveLength(0);
+  });
+});
+
+it('cancels a cold worker when its demand leaves or the tab hides, ignores late readiness and checks selection on source reply', async () => {
+  await withViewport(async setVisibility => {
+    const root = longMount(11);
+    const code = [...root.querySelectorAll('pre code')];
+    const controller = new AbortController();
+    const workers: TestWorker[] = [];
+    const promise = highlightCode(root, { mode: 'viewport', signal: controller.signal, createWorker: () => {
+      const worker = new TestWorker(); worker.autoReady = false; workers.push(worker); return worker.asWorker();
+    } });
+    const observer = TestIntersectionObserver.latest;
+    observer.show(code[0]!); await vi.advanceTimersByTimeAsync(120);
+    expect(workers[0]!.ready).toBe(1);
+    observer.show(code[10]!);
+    expect(workers[0]!.stopped).toBe(1);
+    workers[0]!.reply({ id: 0, ready: true, segments: null });
+    await vi.advanceTimersByTimeAsync(121);
+    expect(workers[0]!.sends).toHaveLength(0);
+    expect(workers[1]!.ready).toBe(1);
+    setVisibility('hidden'); document.dispatchEvent(new Event('visibilitychange'));
+    expect(workers[1]!.stopped).toBe(1);
+    workers[1]!.reply({ id: 0, ready: true, segments: null });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(workers[1]!.sends).toHaveLength(0);
+    expect(workers).toHaveLength(2);
+    setVisibility('visible'); document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(120);
+    const third = workers[2]!;
+    expect(third.ready).toBe(1);
+    third.reply({ id: 0, ready: true, segments: null });
+    await Promise.resolve();
+    expect(third.sends).toEqual([{ id: 1, source: 'print(10)\n' }]);
+    const range = document.createRange(); range.selectNodeContents(code[10]!); document.getSelection()!.addRange(range);
+    third.reply(pythonHighlightReply(third.sends[0]));
+    await Promise.resolve();
+    expect(document.getSelection()!.toString()).toBe('print(10)\n');
+    expect(colored(root)).toHaveLength(0);
+    controller.abort(); await promise;
+    expect(observer.disconnected).toBe(true);
+    expect(workers.every(w => w.stopped === 1)).toBe(true);
   });
 });

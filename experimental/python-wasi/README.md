@@ -1,0 +1,45 @@
+# Optional Python runner (experimental, not published)
+ 
+This is an isolated private package outside the ActiveMD npm workspaces. It does not modify Calc, remark, renderer, standard runtime, SSR, export, syntax highlighting or production documents. The historical #710/#712 research snapshots remain in [evidence](../../docs/evidence/708-opaque-wasi/SOURCE-BUILD.md); this package is the reusable candidate that a future trusted host may integrate only after review. No compiled Python, bundles or notices are committed/published. Do not redistribute the comparison artifact or the new artifact until source/linked notices and owner distribution approval are established.
+
+## Trusted integration contract
+
+Default is **disabled**, no fetch, no worker, no DOM changes. A host may lazily import `createPythonRunner` from `host.mjs` (typed contract `host.d.ts`) on explicit user Run, after an authored static ordinary Python code block has been accepted by the host. Never derive configuration from Markdown or reader input. Never auto-run on load, render, input change, or navigation. The host supplies a trusted manifest (`enabled: true`, same-origin HTTPS immutable asset-base URL, exact SHA-256 hashes of frame and worker) and uses the exact source build archive SHA pinned in `artifact.json`. Loopback HTTP only for local testing. No public integration or artifact publication here.
+
+```ts
+// Host code, only on explicit user action; not document code.
+const runner = createPythonRunner(trustedConfig);
+const result = await runner.run({ source: codeText, fixture: '4\\n', n: 4, trace: true }, { signal });
+// Render output/stderr/error strictly as text. Stop with runner.stop().
+// On route/component teardown call runner.dispose().
+```
+
+No registry, dynamic arbitrary code URLs, external scripts, remote package install or arbitrary JS bridge. Fixed asset routes `python.zip`, `worker.js`, `frame.html`. The server helper `preparePythonAssets` is a Node-only trusted build/startup function: use the reviewed built frame/worker and exact archive. It returns data for serving the immutable frame body with a hash-only CSP and response sandbox. It defaults to disabled config; a host must explicitly enable it. A production host must use an approved immutable manifest, no redirect/middleware substitution, no dynamic user endpoint, correct content type, CSP and response headers, and no secrets/application state in the guest. The parent preflights all three digests with bounded streamed fetches, credentials omitted and redirects rejected. The frame URL must remain immutable between preflight and navigation; a compromised/tricky same-origin server/XSS is not protected by this design (TOCTOU between preflight and frame navigation is a trusted-server contract). The parent CSP must permit these exact trusted routes. Local demo server shows the contract, not a production server. No absolute process isolation guarantee.
+
+Each explicit run creates an opaque sandboxed iframe with source-window/nonce/origin handshake, transferred one-use MessagePort, verified fixed Blob Worker, strict result phases and shape, independent parent absolute 16s deadline, 12s startup/3s executing deadlines, explicit abort/Stop/cleanup. No arbitrary JS from the Python guest; readonly virtual stdlib and source/input files, fixture also supplies finite stdin, no persistent FS or network capabilities. Runtime core only 42 enumerated preview1 imports; other imports denied. Linear memory 64 MiB linker cap, 8KiB source, 2KiB fixture, 4KiB output, 64 trace lines and 1KiB trace channel, 50k host calls, 512 descriptor slots, 1MiB per I/O call, 16MiB cumulative I/O/host-copy allowance. Invalid ranges, vectors, huge offsets rejected before calling shim. Trusted archive parsing/compile and worker copies, structured clone and browser JS overhead are outside the linear cap; browser throttling affects deadlines. No hard portable process memory/time limit.
+
+Optional trace is a **best-effort instructional line-number sequence only**, with a distinct bounded output channel; no arbitrary object serialization/locals, no grading/security assurances (Python can disable or forge its own trace). User-supplied snippet itself may throw; report bounded stdout/stderr as plain text, not HTML. No persistent modules/wheels or desktop full stdlib: ssl, sqlite3, zlib, ctypes, NumPy and arbitrary JS bridge absent. More complete trace and lesson UI are independent follow-ups.
+
+## Tests (isolated)
+
+```sh
+npm ci
+npm run test:policy  # pure host/ABI/memory/stream checks; direct smoke when exact artifact exists
+npm run build
+scratch=/tmp/active-md-python-wasi-official
+bash ../../docs/evidence/708-opaque-wasi/build-source.sh "$scratch"
+cmp "$scratch/artifact.json" artifact.json
+cp "$scratch/python.zip" .
+npm run test:policy
+npx playwright install chromium firefox
+NATIVE_PYTHON="$scratch/Python-3.14.11/cross-build/x86_64-unknown-linux-gnu/python" npm test
+BROWSER=firefox NATIVE_PYTHON="$scratch/Python-3.14.11/cross-build/x86_64-unknown-linux-gnu/python" npm test
+```
+
+For compatible Linux test environment only, `USE_SPARTICUZ=1` uses pinned alternate Chromium executable with normal Playwright flags, not its insecure web-security disabling flag list. WebKit test optional `BROWSER=webkit`, install separately. The separate CI workflow checks pure policy/build when this standalone module changes, no CPython binary publication or long toolchain downloads. Real browser tests must be run before any consumer activation; no automatic deployment or release from this package. See #708, course-platform#383. Root project license/redistribution and #712 toolchain provenance gates remain.
+
+### Verified implementation checkpoint
+
+The exact official CPython 3.14.11/SDK24 artifact was rebuilt after cloud reconnect, SHA-256 matched #712 and the manifest. Local Node 24.24.0 policy tests and actual guest smoke passed; complete loopback UI and protocol tests passed in both Chromium 158.0.8127.0 (normal web/site isolation, OS sandbox unavailable) and Firefox 162.0.1 (default Playwright configuration). No WebKit/mobile/production CSP test. The final tests covered finite stdin, optional trace line order, 64-event cap, disabled descriptor denial and oversized trace output, malformed pointers/offsets/lengths, cumulative copy quota, malformed/sparse trace arrays, 42 imports, actual engine memory ceiling and 8MiB allocations (5 succeeded then MemoryError, 974 pages), missing libraries, write/traversal/socket denial, fresh sessions, 4KiB stdout/stderr cap, descriptor cap, native CPython 3.14.11 synthetic trace reference, tampered frame and worker preflight, wrong-source/nonce delivery, opaque frame SOP and IndexedDB denial, timeout/Stop/abort/recovery, and no unexpected requests from tested guest. Production-intended worker has no diagnostic storage/fetch/script probes (the historical #712 research exercised those browser primitives explicitly); origin must be opaque or it refuses to run. Tests don't prove every possible WASI/browser exploit is blocked.
+
+Final local cold compile/unzip + run: Chromium 404ms +313ms; Firefox 457ms +71ms. Absolute inert-frame deadline 16.012s / 16.019s respectively. Built worker 46,389 bytes (16,414 gzip), frame 8,453, demo host 11,307; 5,049,569-byte archive fetched only on explicit Run. These are local observations and not portable hard resource guarantees. No actual Course Platform/TypeBridge integration, asset publishing, or permission to run arbitrary public content has been activated. Normal root CI remains separate; optional policy CI checks this isolated package only.

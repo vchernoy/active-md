@@ -743,7 +743,9 @@ See the [runtime README](packages/runtime/README.md).
 0.36.0, `{ kind: 'string', value }` for text; an array of strings has `element: 'string'`. Records and arrays are
 described above. To save a reader's inputs, use `session.allInputValues()`: `inputValues()` returns numeric inputs
 only and misses arrays, records and strings. `program.textInputs` lists the string inputs, and `compileDisplay`
-compiles an expression whose result may be text. See [the Calc package](packages/calc/README.md#session-compatibility-for-hosts-and-mocks)
+compiles an expression whose result may be text. For an all-or-nothing typed update use
+`session.setMany(new Map([...]))` (unreleased); `batch` coalesces evaluations but does not roll back earlier sets.
+See [the Calc package](packages/calc/README.md#session-compatibility-for-hosts-and-mocks)
 and the [0.36.0 migration notes](CHANGELOG.md#0360).
 
 ### Check a document locally

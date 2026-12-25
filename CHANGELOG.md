@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc host API: `Session.setMany(changes, validate?)` (#703) atomically validates typed whole-input values against current state and final array capacity, then commits the dirty union once or joins a batch. Rejected maps leave prior edits and cached results untouched; `batch` itself remains non-atomic. Mounted sessions preserve widget domains and protected quiz seeds. No CLI scenario files yet. Structural Session implementations/mocks need the new required method.
+
 ## 0.40.0
 
 - Optional static Python syntax coloring (#698) for trusted authored documents. `renderActive(markdown, { highlightCode: true })` and `remarkActive` mark small ordinary Python/py fences, without changing the synchronous plaintext renderer or executing/interpolating code. A separate lazy browser helper uses one local Lowlight worker with bounded input/token validation, deadline, cancellation and plaintext fallback. The Playground's **Highlight Python** opt-in works for local drafts/examples, not imported share links. Existing server rendering, exports and other hosts stay plain unless explicitly integrated; this is not a hard browser resource sandbox.

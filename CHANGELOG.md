@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Playground: diagnostic navigation uses the current source revision, clamps columns to the logical line, and reveals the caret even in long wrapped documents. Diagnostics without editable positions are plain text; warnings have their own color (#687).
+
 - Playground: Enter in the source editor preserves the current logical line's spaces and tabs (#688). Shift+Enter inserts a literal newline. The native undo history and draft saving still apply.
 
 - The `activemd check` command is on npm as `@vchernoy/activemd`: `npx @vchernoy/activemd check page.md` (#537). README and the agent skill now use it. The package's page on npm still says that it isn't there; its next version corrects that.

@@ -6,6 +6,7 @@ import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { setupAIInstructions } from './ai-instructions';
 import { enableAutoIndent } from './auto-indent';
+import { revealSourceOffset, sourceOffset } from './source-navigation';
 import { copyOrShow } from './clipboard';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
@@ -149,28 +150,30 @@ function forgetInputs(): void {
   try { localStorage.removeItem(INPUTS_KEY); } catch { /* storage may be blocked */ }
 }
 
-function showProblems(messages: RenderMessage[]): void {
+function showProblems(text: string, messages: RenderMessage[]): void {
   problems.replaceChildren(...messages.map(m => {
     const li = document.createElement('li');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = m.severity;
-    b.textContent = `${m.line ? `Line ${m.line}${m.column ? `:${m.column}` : ''} — ` : ''}${m.message}`;
-    b.addEventListener('click', () => goTo(m.line, m.column));
-    li.append(b);
+    const offset = sourceOffset(text, m.line, m.column);
+    const label = offset === undefined ? document.createElement('span') : document.createElement('button');
+    label.className = m.severity;
+    label.textContent = `${m.line ? `Line ${m.line}${m.column ? `:${m.column}` : ''} — ` : ''}${m.message}`;
+    if (label instanceof HTMLButtonElement) {
+      label.type = 'button';
+      label.setAttribute('aria-label', `${m.severity === 'warning' ? 'Warning' : 'Error'}: ${label.textContent}`);
+      label.addEventListener('click', () => {
+        // A delayed click or keyboard activation must not jump into a newer revision.
+        if (source.value === text && offset !== undefined) revealSourceOffset(source, offset);
+      });
+    } else {
+      const severity = document.createElement('span');
+      severity.className = 'visually-hidden';
+      severity.textContent = m.severity === 'warning' ? 'Warning: ' : 'Error: ';
+      li.append(severity);
+    }
+    li.append(label);
     return li;
   }));
   problemsTitle.textContent = messages.length === 0 ? 'No problems' : messages.length === 1 ? '1 problem' : `${messages.length} problems`;
-}
-
-/** Put the caret at a line and column of the source. */
-function goTo(line = 1, column = 1): void {
-  const lines = source.value.split('\n');
-  let at = 0;
-  for (let i = 0; i < Math.min(line - 1, lines.length); i++) at += lines[i]!.length + 1;
-  at += Math.max(0, column - 1);
-  source.focus();
-  source.setSelectionRange(at, at);
 }
 
 /** Include my quiz answers is offered only for documents with a quiz. */
@@ -180,8 +183,9 @@ function offerQuiz(quiz: { groups: readonly unknown[] } | undefined): void {
 }
 
 function check(): void {
-  const { messages, quiz } = renderActive(source.value, { locale, output, quizManifest: true });
-  showProblems(messages);
+  const text = source.value;
+  const { messages, quiz } = renderActive(text, { locale, output, quizManifest: true });
+  showProblems(text, messages);
   offerQuiz(quiz);
 }
 
@@ -249,6 +253,8 @@ enableAutoIndent(source, () => {
   dropShareHash();
   save();
   clearTimeout(pendingCheck);
+  problems.replaceChildren();
+  problemsTitle.textContent = 'Checking…';
   pendingCheck = window.setTimeout(check, 250);
 });
 

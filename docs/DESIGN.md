@@ -2833,6 +2833,10 @@ stay unset.
 
 `?example=queue-recovery` opens `examples/queue-recovery.md` with the same draft-safe behavior. Its backlog and spare-capacity equations always show; the recovery-time equation and output appear only for positive spare capacity. At zero or negative spare capacity, prose explains that the backlog stays flat or grows.
 
+### Playground diagnostic navigation (#687)
+
+Clicking a positioned diagnostic focuses the source textarea and uses the renderer’s 1-based logical line and UTF-16 column, defaulting to the beginning of a line and clamping a long column to its end. Invalid or missing line locations do not become buttons. Editing clears the previous diagnostic list during the 250 ms debounce; an event captured from an earlier source cannot navigate into changed text. A temporary hidden text mirror measures the actual wrapped caret with the textarea font, width and tab size, then scrolls the textarea/page only as needed. No source text or undo state changes. Gutter markers, line numbering and TypeBridge integration remain separate.
+
 ### Playground source indentation (#688)
 
 On an unmodified Enter in the source textarea, keep the current logical line's leading spaces

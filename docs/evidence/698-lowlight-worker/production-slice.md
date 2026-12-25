@@ -5,7 +5,7 @@ the accepted #698 scope. It is **not** a Python interpreter, reactive code
 interpolation, a hard resource sandbox, or a migration to ActivePress. The
 Playground offers the trusted local-author opt-in (off by default, not offered
 for imported share documents). Other hosts stay unchanged until they choose and
-verify the same opt-in and lifecycle. See the [runtime integration guide](../../../packages/runtime/README.md#optional-static-python-coloring-unreleased-698).
+verify the same opt-in and lifecycle. See the [runtime integration guide](../../../packages/runtime/README.md#optional-static-python-coloring-0400-698).
 
 ## Browser chunk measurements
 

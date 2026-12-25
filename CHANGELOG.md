@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+## 0.40.0
+
 - Optional static Python syntax coloring (#698) for trusted authored documents. `renderActive(markdown, { highlightCode: true })` and `remarkActive` mark small ordinary Python/py fences, without changing the synchronous plaintext renderer or executing/interpolating code. A separate lazy browser helper uses one local Lowlight worker with bounded input/token validation, deadline, cancellation and plaintext fallback. The Playground's **Highlight Python** opt-in works for local drafts/examples, not imported share links. Existing server rendering, exports and other hosts stay plain unless explicitly integrated; this is not a hard browser resource sandbox.
 
 ## 0.39.0

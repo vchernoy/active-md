@@ -2833,6 +2833,14 @@ stay unset.
 
 `?example=queue-recovery` opens `examples/queue-recovery.md` with the same draft-safe behavior. Its backlog and spare-capacity equations always show; the recovery-time equation and output appear only for positive spare capacity. At zero or negative spare capacity, prose explains that the backlog stays flat or grows.
 
+### Playground source indentation (#688)
+
+On an unmodified Enter in the source textarea, keep the current logical line's leading spaces
+and tabs before the selection. This also works outside Calc fences; the editor does not infer
+a new nesting level from a brace or insert Markdown list markers. Shift+Enter leaves insertion
+to the browser, as do IME confirmation and Enter without any indentation. A browser without the
+native undo-preserving text insertion command keeps its normal Enter behavior.
+
 ### Playground start page (#540)
 
 A visit that brings nothing with it opens a start page in place of the Playground: one live calculation, **Write your

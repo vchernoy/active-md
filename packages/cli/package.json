@@ -1,6 +1,6 @@
 {
   "name": "@vchernoy/activemd",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "description": "The activemd command: checks ActiveMD documents from the command line",
   "keywords": [
     "markdown",
@@ -38,6 +38,6 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@vchernoy/remark-active": "0.39.0"
+    "@vchernoy/remark-active": "0.40.0"
   }
 }

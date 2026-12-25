@@ -55,7 +55,7 @@ Raw HTML in the Markdown is dropped. Output goes through `rehype-sanitize` (GitH
 
 The document is wrapped in `<div class="active-doc" data-active-calc="[…calc sources…]" data-active-calc-lines="[…first lines…]">`; the lines let the runtime name the same document lines in errors inside functions. Controls carry `data-active-input`, views `data-active-value` (and `data-active-format`), and math `data-active-tex` with the `{{…}}` template. `@vchernoy/active-runtime` reads these to make the page live.
 
-## Optional static Python coloring (unreleased, #698)
+## Optional static Python coloring (0.40.0, #698)
 
 A trusted host may pass `highlightCode: true` to `renderActive`, `createProcessor` or
 `remarkActive` in its own compatible pipeline. This marks up to eight small nonempty ordinary
@@ -66,7 +66,7 @@ only on `code` with the fixed value `python`, and is not executable. The code st
 escaped text, and the renderer remains synchronous with the same diagnostics and calculations.
 Without the opt-in the output is unchanged. Nothing loads a grammar or tokenizes code on the server.
 
-See [optional browser enhancement](../runtime/README.md#optional-static-python-coloring-unreleased-698)
+See [optional browser enhancement](../runtime/README.md#optional-static-python-coloring-0400-698)
 for the trusted-host API, input limits, cancellation and its restricted resource model. Do not
 enable this solely because a document or shared link requests it.
 

@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.39.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.40.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://activemd.app/llms.txt). For one download, use the [full reference](https://activemd.app/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit. The Calc language itself is described in this README. Agents that load skills can copy [skills/activemd](skills/activemd/SKILL.md), a bundled skill for writing and checking ActiveMD documents.
 
@@ -29,13 +29,13 @@ flowchart TD
 
 `@vchernoy/remark-active` turns the Markdown document into sanitized HTML that already shows the starting results. `@vchernoy/active-runtime` then makes that HTML live in the browser: when a reader changes an input, the results that depend on it update. Both use `@vchernoy/calc`, which checks and calculates the formulas. See [Packages](#packages) for how to install and call them.
 
-## Optional static code coloring (unreleased, #698)
+## Optional static code coloring (0.40.0, #698)
 
 Ordinary `python` and `py` fences remain literal source text (no execution or Calc interpolation).
 A local author can tick **Highlight Python** in the Playground to color eligible fences in View.
 The optional browser worker and styles load only when needed; larger, unsupported or failed
 blocks stay plain. Imported shared links stay plain. Host integration and the resource limits
-are described in [the runtime guide](packages/runtime/README.md#optional-static-python-coloring-unreleased-698).
+are described in [the runtime guide](packages/runtime/README.md#optional-static-python-coloring-0400-698).
 
 ## Reusable calculators (0.37.0)
 

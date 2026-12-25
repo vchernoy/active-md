@@ -1,0 +1,9 @@
+{
+  "version": "3.14.11",
+  "sha256": "e16f8caf5e44037ee93b08da4a83a90543af9cc06f051315666f138b419fa813",
+  "archiveBytes": 5049569,
+  "unpackedBytes": 17956923,
+  "entries": 573,
+  "wasmBytes": 7303148,
+  "wasmSHA256": "a43a35eb8b0e2ad11d86d71394f9b7448e1f19037882c552296bbc9be5da1b11"
+}

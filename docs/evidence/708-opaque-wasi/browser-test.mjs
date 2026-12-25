@@ -3,6 +3,7 @@ import {chromium} from 'playwright';
 import {serve} from './server.mjs';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
+import {LIMITS,ARTIFACT} from './limits.mjs';
 import {gzipSync} from 'node:zlib';
 const server=await serve();const opts={headless:true,args:['--enable-automation']};
 if(process.env.USE_SPARTICUZ==='1'){const {default:c}=await import('@sparticuz/chromium');opts.executablePath=await c.executablePath()} // not insecure alternate args
@@ -17,9 +18,9 @@ try{
  await page.goto(server.origin);await page.waitForFunction(()=>!!window.research);
  assert.equal(server.requested.filter(x=>x.path==='/python.zip'||x.path==='/worker-bundle.js').length,0);
  const run=async(source,options={})=>page.evaluate(({source,options})=>window.research.run({source,n:4,fixture:'synthetic',...options.input},{probe:options.probe??false}),{source,options});
- const first=await run("print(sum(range(n)))\nprint(open('/lesson/input.txt').read())",{probe:true});
+ const first=await run("import sys\nprint(sys.version_info[:3])\nprint(sum(range(n)))\nprint(open('/lesson/input.txt').read())",{probe:true});
  console.log('first',JSON.stringify(first));console.log('requests',server.requested);
- assert.equal(first.status,'result');assert.equal(first.output,'6\nsynthetic\n');
+ assert.equal(first.status,'result');assert.equal(first.output,'(3, 14, 11)\n6\nsynthetic\n');
  assert.deepEqual(first.diagnostics,{opaque:true,storageBlocked:true,fetchBlocked:true,scriptBlocked:true});
 
  assert.equal(first.imports,42);assert.equal(first.finalPages,640);assert.equal(first.maxBlocked,true);
@@ -95,7 +96,9 @@ sys.settrace(tracer)
 exec(compile("total=0\\nfor i in range(4):\\n    total+=i\\nprint(total)","trace_fixture.py","exec"),{})
 sys.settrace(None)
 print(json.dumps(events,sort_keys=True))`;
- const reference=spawnSync('python',['-c',traceSource],{encoding:'utf8'});assert.equal(reference.status,0,reference.stderr);
+ const native=process.env.NATIVE_PYTHON;assert.ok(native,'Set NATIVE_PYTHON to the source-built native CPython helper');
+ const version=spawnSync(native,['--version'],{encoding:'utf8'});assert.equal(version.stdout.trim(),'Python '+ARTIFACT.version);
+ const reference=spawnSync(native,['-c',traceSource],{encoding:'utf8'});assert.equal(reference.status,0,reference.stderr);
  const trace=await run(traceSource);assert.equal(trace.exit,0);assert.equal(trace.output,reference.stdout);
  console.log('trace matches trusted native CPython reference',JSON.parse(trace.output.split('\n')[1]).length,'events');
  for(const n of [NaN,Infinity,-1,1.5,101]){
@@ -144,23 +147,23 @@ print(json.dumps(events,sort_keys=True))`;
  assert.equal(tamper.status,'error');assert.match(tamper.error,/digest mismatch/);assert.equal(await tamperPage.locator('iframe').count(),0);await tamperPage.close();
  // Independently verify the opaque frame refuses a transferred untrusted Blob source,
  // even with a direct trusted test-parent message and exact nonce.
- const frameReject=await page.evaluate(origin=>new Promise(resolve=>{
+ const frameReject=await page.evaluate(({origin,archiveBytes})=>new Promise(resolve=>{
    const id=crypto.randomUUID(),frame=document.createElement('iframe');
    frame.hidden=true;frame.sandbox='allow-scripts';frame.src=origin+'/frame.html#'+id;
    const handler=e=>{
      if(e.origin!=='null'||e.source!==frame.contentWindow||e.data?.id!==id)return;
      removeEventListener('message',handler);
      const channel=new MessageChannel();channel.port1.onmessage=ev=>{channel.port1.close();frame.remove();resolve(ev.data)};
-     const bytes=new ArrayBuffer(14108609);
+     const bytes=new ArrayBuffer(archiveBytes);
      frame.contentWindow.postMessage({id,code:'/* untrusted synthetic */',archive:bytes,input:{source:'print(1)',n:1,fixture:''},probe:false},'*',[bytes,channel.port2]);
    };
    addEventListener('message',handler);document.body.append(frame);
- }),server.origin);
+ }),{origin:server.origin,archiveBytes:LIMITS.archiveBytes});
  assert.equal(frameReject.status,'error');assert.match(frameReject.error,/bundle digest mismatch/);
  const inert=server.origin+'/frame.html';await page.route(inert,r=>r.fulfill({contentType:'text/html',body:'<!doctype html><p>inert synthetic frame</p>'}));
  const outerStart=performance.now(),outer=await run('print(1)');assert.equal(outer.status,'timeout');assert.equal(outer.phase,'absolute');assert.equal(await page.locator('iframe').count(),0);
  console.log('outer deadline ms',Math.round(performance.now()-outerStart));await page.unroute(inert);
  assert.deepEqual(server.requested.filter(x=>x.path.includes('probe')||x.query),[]);assert.deepEqual(external,[]);
  const worker=fs.readFileSync('dist/worker-bundle.js'),frameBundle=fs.readFileSync('dist/frame-bundle.js'),host=fs.readFileSync('dist/host-bundle.js');
- console.log(JSON.stringify({workerBytes:worker.length,workerGzip:gzipSync(worker).length,frameBytes:frameBundle.length,hostBytes:host.length,archiveBytes:14108609,compiledMs:first.compiledMs,runMs:first.runMs,originSpoofRejected:true,timeout:true,stop:true,hashDenied:true,opaque:first.diagnostics,traceEvents:JSON.parse(trace.output.split('\n')[1]).length},null,2));
+ console.log(JSON.stringify({workerBytes:worker.length,workerGzip:gzipSync(worker).length,frameBytes:frameBundle.length,hostBytes:host.length,archiveBytes:LIMITS.archiveBytes,compiledMs:first.compiledMs,runMs:first.runMs,originSpoofRejected:true,timeout:true,stop:true,hashDenied:true,opaque:first.diagnostics,traceEvents:JSON.parse(trace.output.split('\n')[1]).length},null,2));
 }finally{await browser?.close();server.close()}

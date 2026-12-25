@@ -1,4 +1,5 @@
 import {sha256} from '@noble/hashes/sha2.js';
+import {LIMITS} from './limits.mjs';
 // The local server injects fixed HOST and WORKER_SHA before hashing this entire script into CSP.
 const id=location.hash.slice(1);
 let used=false;
@@ -12,7 +13,7 @@ addEventListener('message',async e=>{
   };
   port.onmessage=ev=>{if(ev.data?.kind==='stop'&&ev.data.id===id)finish({status:'stopped'})};
   try{
-    if(Object.keys(e.data).length!==5||typeof probe!=='boolean'||!input||Object.keys(input).length!==3||!(archive instanceof ArrayBuffer)||archive.byteLength!==14108609||typeof code!=='string'||code.length>200000||
+    if(Object.keys(e.data).length!==5||typeof probe!=='boolean'||!input||Object.keys(input).length!==3||!(archive instanceof ArrayBuffer)||archive.byteLength!==LIMITS.archiveBytes||typeof code!=='string'||code.length>200000||
       typeof input?.source!=='string'||new TextEncoder().encode(input.source).length>8192||
       typeof input.fixture!=='string'||new TextEncoder().encode(input.fixture).length>2048||
       !Number.isSafeInteger(input.n)||input.n<0||input.n>100)throw Error('Invalid transfer');

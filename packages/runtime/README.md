@@ -50,6 +50,84 @@ closing and pass the result as `initialInputs`, as in [Restoring reader inputs](
 
 The optional stylesheet is scoped to `.active-doc`, sizes number/range controls, marks invalid inputs with the current text color, and honors KaTeX MathML column alignment. A number box is `--active-input-ch` characters wide (plus room for its arrows). `mount` sizes each number box and formatted `:edit{format=…}` box itself and sets `--active-input-ch` inline on the element: a box with both bounds takes the length of its longest bound or starting value plus one (3–12 characters; 3–14 for a formatted box, counted as shown, with separators); a box without both bounds takes 8, or more when the starting value needs it (up to 12, or 14 formatted). The stylesheet's default `8` applies only before `mount`. Because the value is inline, setting `--active-input-ch` on an ancestor has no effect; to size a box, override it on the element with `!important` (`.my-doc input[data-active-input="price"] { --active-input-ch: 10 !important; }` sizes every box of the input `price`), or set its `width` with a more specific selector than `.active-doc .active-input input[type="number"]`. Load this stylesheet with the renderer in lazy integrations; importing the runtime JavaScript does not load CSS automatically. It adds no fonts, requests or theme palette.
 
+### Optional static Python coloring (unreleased, #698)
+
+The synchronous renderer and `mount()` do **not** load a highlighter or execute code.
+For a trusted author's document, render with `highlightCode: true` and use the optional
+`@vchernoy/active-runtime/highlight` subpath only when the resulting DOM contains a marked
+ordinary Python/py fence. Other fences, metadata (e.g. `python active`), and unsupported
+or oversized code remain plain. Do not enable this for arbitrary shared links: the isolated
+worker has workload/response limits and a deadline, but browsers provide no hard worker heap
+ceiling and regex work can allocate before token validation.
+
+Example with a bundler that emits local module Worker assets. The worker entry is authored
+and chosen by the host, never a path selected by the document:
+
+```js
+// python-worker.js — a dedicated Worker entry point, not imported into the page
+import { pythonHighlightReply } from '@vchernoy/active-runtime/highlight/worker';
+self.onmessage = ({ data }) => {
+  const reply = pythonHighlightReply(data);
+  if (reply) self.postMessage(reply);
+};
+```
+
+```ts
+// In the browser, after installing the sanitized author document.
+// Abort on every revision (also on hiding/unmounting), including while imports load.
+let coloring: AbortController | undefined;
+function enhanceAuthorDocument(container: HTMLElement) {
+  coloring?.abort();
+  if (!container.querySelector('pre > code[data-active-highlight="python"]')) return;
+  const current = coloring = new AbortController();
+  void Promise.all([
+    import('@vchernoy/active-runtime/highlight'),
+    import('@vchernoy/active-runtime/highlight.css'),
+  ]).then(([{ highlightCode }]) => {
+    if (!current.signal.aborted) return highlightCode(container, {
+      signal: current.signal,
+      createWorker: () => new Worker(new URL('./python-worker.js', import.meta.url), { type: 'module' }),
+    });
+  }).catch(() => { /* no Worker/import/offline support: code stays plain */ });
+}
+function closeAuthorDocument() { coloring?.abort(); /* destroy the live mount too */ }
+```
+
+Use a container with the renderer's `.active-doc` wrapper for the palette. The optional CSS
+has light/dark and notebook/chalkboard colors (also works with `data-theme` overrides);
+hosts with a different background can override its `--active-code-*` variables.
+The same sanitized code text, whitespace, native selection and accessibility semantics stay
+in the DOM. Only fixed-role spans with text nodes are inserted; an ongoing selection, changed
+code node, replaced revision, malformed message or declined/failed task remains plain.
+One worker and one outstanding request per document, even when a new enhancement supersedes
+the old one. Terminate the worker after completion, cancellation or timeout.
+
+- Max 2,048 UTF-8 bytes including the rendered newline, 192 UTF-16 units per line, 80
+  newline-separated lines, eight candidates / 8,192 bytes in source order. Both renderer and
+  worker/client check their own limits. Empty or all-whitespace fences are skipped.
+- Token output validates exact text, an allowlist of nine roles, up to 512 traversed
+  nodes / segments and worker tree depth 24. No HTML, URLs or inline style from the worker.
+- 350 ms per block, including asynchronous worker startup, and 1,200 ms aggregate worker-stage
+  deadline from host timers. Tab scheduling and the ordinary Markdown parser can increase
+  elapsed time; this is not a real-time CPU, heap or process isolation guarantee.
+- No arbitrary grammar path, additional network calls from source, interpolation or execution.
+  The fixed Python grammar is bundled in the local worker; do not weaken the host CSP to
+  accommodate this enhancement. The worker code itself is trusted dependency code, not a
+  sandbox providing a general network/storage boundary against scripts.
+- SSR / hydration stay plain: only run the enhancement after hydration in a host-owned
+  subtree that will not be rewritten by a framework without cancellation. Existing export
+  paths do not call it. A host can serialize already-colored **static** HTML with the
+  optional CSS and notices, without including any worker; otherwise export plain code.
+  Actual Course Platform / TypeBridge integration and interactive single-HTML export remain
+  separate review/testing gates.
+- Lowlight (MIT), highlight.js (BSD-3-Clause) and transitive notices are included in
+  `highlight-notices.txt` in this package. Include the notices when redistributing the worker.
+  The Playground emits and links them.
+
+The current Playground uses a tab-local author **Highlight Python** checkbox (off by
+default and disabled for a document opened from a shared link), the fixed module Worker
+factory and cancellation above. No interpreter or reactive code block behavior is added.
+
 ### Optional document styles
 
 ```ts

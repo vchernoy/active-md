@@ -1,3 +1,4 @@
+import { CODE_HIGHLIGHT_LIMITS, highlightBytes } from './highlight.js';
 import { optionRows, type ChoiceOption } from './option-rows.js';
 import { normalizeSelection } from './selection.js';
 import { captureQuizManifest, type QuizManifest } from './quiz-manifest.js';
@@ -33,6 +34,8 @@ export type ActiveOptions = {
   quizManifest?: boolean;
   /** Locale for formatting values (default: the runtime's). */
   locale?: string;
+  /** Mark small ordinary Python fences for optional static browser highlighting by a trusted host. */
+  highlightCode?: boolean;
   /** Keep calc blocks in the output as code (an author's view). Default false: readers don't see them. */
   showCalc?: boolean;
   limits?: Limits;
@@ -104,6 +107,10 @@ function ignoreByteOrderMark(processor: Processor): void {
 
 function activeTransform(options: ActiveOptions) {
   return (tree: Root, file: VFile): void => {
+    // Mark original, ordinary Python fences before any directive transforms. The
+    // remark-rehype code handler carries hProperties to its <code>, so metadata
+    // stays attached to the originating node, not just a language CSS class.
+    if (options.highlightCode) markHighlightCode(tree);
     // Only a document with an escaped pipe can have one in a cell's directive label (#605).
     if (String(file.value).includes('\\|')) markCellDirectives(tree);
     const quiz = options.quizManifest ? captureQuizManifest(tree, node => labelSource(node as TextDirective, file)) : undefined;
@@ -3024,6 +3031,25 @@ function groupControls(parent: Parent): void {
       data: { hName: 'div', hProperties: { className: ['active-control-group'] } } } as unknown as RootContent;
     parent.children.splice(i, end - i, group as never);
   }
+}
+
+/** Bound the metadata to the same input budget that the browser checks independently. */
+function markHighlightCode(tree: Root): void {
+  let count = 0, total = 0;
+  walk(tree, node => {
+    if (node.type !== 'code' || count >= CODE_HIGHLIGHT_LIMITS.blocks ||
+      (node.lang !== 'python' && node.lang !== 'py') || node.meta || !node.position ||
+      !node.value || node.value.length >= CODE_HIGHLIGHT_LIMITS.bytes ||
+      node.data?.hName || node.data?.hChildren) return undefined;
+    // mdast-util-to-hast supplies exactly this final newline for a nonempty code block.
+    const bytes = highlightBytes(node.value + '\n');
+    if (bytes === undefined || total + bytes > CODE_HIGHLIGHT_LIMITS.aggregate) return undefined;
+    total += bytes;
+    count++;
+    const data = node.data ??= {};
+    data.hProperties = { ...data.hProperties, dataActiveHighlight: 'python' };
+    return undefined;
+  });
 }
 
 /** Depth-first walk over mdast parents; the visitor may splice and return the next index. */

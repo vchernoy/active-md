@@ -7,8 +7,11 @@ import { readFileSync } from 'node:fs';
 // Each package with the files it needs besides README.md and LICENSE.
 const PACKAGES = {
   'packages/calc': ['dist/index.js', 'dist/index.d.ts'],
-  'packages/remark': ['dist/index.js', 'dist/index.d.ts'],
-  'packages/runtime': ['dist/index.js', 'dist/index.d.ts', 'style.css', 'sketch.css', 'styles.css'],
+  'packages/remark': ['dist/index.js', 'dist/index.d.ts', 'dist/highlight.js', 'dist/highlight.d.ts'],
+  'packages/runtime': ['dist/index.js', 'dist/index.d.ts', 'style.css', 'sketch.css', 'styles.css',
+    'dist/highlight.js', 'dist/highlight.d.ts', 'dist/highlight-worker.js', 'dist/highlight-worker.d.ts',
+    'dist/highlight-protocol.js', 'dist/highlight-protocol.d.ts',
+    'highlight.css', 'highlight-notices.txt'],
   'packages/cli': ['dist/check.js', 'bin/activemd.js'],
 };
 const ALLOWED = [/^package\.json$/, /^README\.md$/, /^LICENSE$/, /^dist\//];

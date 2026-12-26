@@ -114,9 +114,13 @@ export function enableSourceGutter(source: HTMLTextAreaElement, wrapper: HTMLEle
     const topOf = (i: number) => {
       if (i === starts.length) return mirror!.getBoundingClientRect().bottom - origin - paddingBottom;
       if (i === 0) return paddingTop;
-      range.setStart(mirrorText!, starts[i]!);
-      range.collapse(true);
-      const rect = range.getBoundingClientRect();
+      const at = starts[i]!;
+      range.setStart(mirrorText!, at);
+      // A collapsed caret at a newline boundary can belong to the preceding line.
+      // Measure the first complete code point (including a newline or trailing sentinel).
+      const size = (mirrorText!.data.codePointAt(at) ?? 0) > 0xffff ? 2 : 1;
+      range.setEnd(mirrorText!, Math.min(at + size, mirrorText!.length));
+      const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
       return rect.top - origin + (rect.height - lineHeight) / 2;
     };
     const scroll = source.scrollTop;

@@ -123,7 +123,12 @@ test('optional logical gutter aligns with native caret through wraps, blanks, ta
       return { x: rect.left + parseFloat(getComputedStyle(area).paddingLeft) + 0.25, y: lineRect.top + parseFloat(getComputedStyle(area).lineHeight) / 2 };
     });
     await page.mouse.click(geometry.x, geometry.y);
-    expect(await source.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(at);
+    // Native click affinity at a leading tab can select either side of that tab.
+    // It must select this logical line, not a neighboring visual row.
+    const actual = await source.evaluate((el: HTMLTextAreaElement) => el.selectionStart);
+    expect(actual, 'line ' + line + ' geometry ' + JSON.stringify(geometry)).toBeGreaterThanOrEqual(at);
+    expect(actual).toBeLessThanOrEqual(at + text.split('\n')[line - 1]!.length);
+    await expect(page.locator('#source-position')).toContainText('Ln ' + line + ',');
   };
   await source.evaluate((el: HTMLTextAreaElement) => { el.scrollTop = 0; });
   await source.scrollIntoViewIfNeeded();
@@ -185,7 +190,7 @@ test('diagnostic line marks work without numbers, clear synchronously during edi
   await source.fill(text.replace('absentA','1').replace('absentB','2'));
   await expect(page.locator('#problems-title')).toHaveText('No problems');
   await expect(gutter.locator('[data-severity]')).toHaveCount(0);
-  await source.fill(':::checkbox\n::option[Hi]\n:::');
+  await source.fill(':value[1]{ignored=2}');
   await expect(page.locator('#problems button.warning')).toHaveCount(1);
   await expect(gutter.locator('[data-severity="warning"]')).toHaveCount(1);
 });

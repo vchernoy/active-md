@@ -16,6 +16,8 @@ export default defineConfig({
     alias: {
       '@vchernoy/calc': src('calc/src/index.ts'),
       '@vchernoy/remark-active/highlight': src('remark/src/highlight.ts'),
+      '@vchernoy/active-runtime/render/worker': src('runtime/src/render-worker.ts'),
+      '@vchernoy/active-runtime/render': src('runtime/src/render.ts'),
       '@vchernoy/active-runtime/highlight/worker': src('runtime/src/highlight-worker.ts'),
       '@vchernoy/active-runtime/highlight.css': src('runtime/highlight.css'),
       '@vchernoy/active-runtime/highlight': src('runtime/src/highlight.ts'),

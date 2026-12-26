@@ -50,6 +50,86 @@ closing and pass the result as `initialInputs`, as in [Restoring reader inputs](
 
 The optional stylesheet is scoped to `.active-doc`, sizes number/range controls, marks invalid inputs with the current text color, and honors KaTeX MathML column alignment. A number box is `--active-input-ch` characters wide (plus room for its arrows). `mount` sizes each number box and formatted `:edit{format=…}` box itself and sets `--active-input-ch` inline on the element: a box with both bounds takes the length of its longest bound or starting value plus one (3–12 characters; 3–14 for a formatted box, counted as shown, with separators); a box without both bounds takes 8, or more when the starting value needs it (up to 12, or 14 formatted). The stylesheet's default `8` applies only before `mount`. Because the value is inline, setting `--active-input-ch` on an ancestor has no effect; to size a box, override it on the element with `!important` (`.my-doc input[data-active-input="price"] { --active-input-ch: 10 !important; }` sizes every box of the input `price`), or set its `width` with a more specific selector than `.active-doc .active-input input[type="number"]`. Load this stylesheet with the renderer in lazy integrations; importing the runtime JavaScript does not load CSS automatically. It adds no fonts, requests or theme palette.
 
+### Rendering untrusted Markdown in a Worker (#702, unreleased)
+
+`renderActive` is synchronous, and some short inputs take the Markdown parser seconds or minutes
+([DESIGN §4.10](../../docs/DESIGN.md#410-limits)). A browser host that renders text it doesn't control can
+opt in to rendering in a Worker that it can terminate. Your Worker entry is two lines:
+
+```js
+// render-worker.js — a dedicated module Worker entry point, not imported into the page
+import { serveRender } from '@vchernoy/active-runtime/render/worker';
+serveRender(self);
+```
+
+```js
+import { createRenderClient } from '@vchernoy/active-runtime/render';
+import { mount } from '@vchernoy/active-runtime';
+
+const renderer = createRenderClient({
+  createWorker: () => new Worker(new URL('./render-worker.js', import.meta.url), { type: 'module' }),
+});
+let live;
+
+async function show(container, markdown) {
+  const result = await renderer.render(markdown, { locale: 'en-US' }); // the options of renderActive
+  if (result.kind === 'cancelled') return;        // a newer call owns the preview
+  if (result.kind !== 'ok') return result.kind;   // keep the last preview and say why
+  const { html, messages } = result.payload;      // add `quizManifest: true` to get `quiz` for mount
+  live?.destroy();
+  container.innerHTML = html;
+  live = mount(container, { locale: 'en-US' });
+  return messages;
+}
+// On unmount: renderer.close(); live?.destroy();
+```
+
+`import.meta.url` with `new URL(…)` is how Vite, webpack and Turbopack find a Worker entry and emit it from your site.
+
+**Bundler setting, required.** The Markdown parser's entity decoder has a DOM build that bundlers pick for the
+browser, and a Worker has no `document`. Without this setting every render returns `unavailable`:
+
+```js
+// Vite: vite.config.js
+import { defaultClientConditions, defineConfig } from 'vite';
+export default defineConfig({ resolve: { conditions: ['worker', ...defaultClientConditions] } });
+```
+
+```js
+// Next.js: next.config.mjs (Turbopack and webpack)
+const decoder = './node_modules/decode-named-character-reference/index.js'; // where your package manager put it
+export default {
+  turbopack: { resolveAlias: { 'decode-named-character-reference': { browser: decoder } } },
+  webpack: (config, { isServer, webpack }) => {
+    if (!isServer) config.plugins.push(new webpack.NormalModuleReplacementPlugin(
+      /^decode-named-character-reference$/, new URL(decoder, import.meta.url).pathname));
+    return config;
+  },
+};
+```
+
+A Content-Security-Policy must allow your own Worker (`worker-src 'self'`); check the built site under it.
+
+**Outcomes.** `render` never rejects and never renders on the page's thread:
+
+| `kind` | Meaning |
+| --- | --- |
+| `ok` | `payload`: sanitized `html`, `messages`, and `quiz` if you asked for it |
+| `cancelled` | a different request, `cancel()` or `close()` took over |
+| `source-size` / `result-size` | over a bound below |
+| `timeout` | the render passed its deadline; the Worker was terminated |
+| `unavailable` | no Worker: it failed to load, crashed, or the options can't be sent to it |
+| `render-error` | the renderer threw; no details, since they can contain the source |
+
+**Bounds** (`RENDER_WORKER_LIMITS`, each can be set in `createRenderClient`): `maxSourceBytes` 262,144 UTF-8 bytes,
+`maxResultBytes` 8 MiB and `maxMessages` 2,000 for the serialized reply, `startupMs` 10,000, `deadlineMs` 3,500.
+
+**What it does not do.** `renderActive` sanitizes inside the Worker, so `html` is what you would get on the page's
+thread; insert it unchanged, and don't take HTML from a Worker you didn't write. Only Markdown rendering moves:
+`mount` still parses and evaluates Calc and builds the DOM on the page's thread, under Calc's limits. It is not a
+memory ceiling or a sandbox. It does not cover server rendering: a server needs its own deadline, for example
+with `node:worker_threads`, and concurrency limits.
+
 ### Optional static Python coloring (0.40.0, #698)
 
 The synchronous renderer and `mount()` do **not** load a highlighter or execute code.

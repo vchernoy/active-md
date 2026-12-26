@@ -66,6 +66,40 @@ describe.skipIf(!built)('the installed command', () => {
     expect(activemd([...args,'loan.md','--json'])).toEqual({status:2,stdout:'{"error":"Scenario input is larger than 1 MiB."}\n',stderr:''});
   }, 30_000);
 
+  it('uses only a named inline module file with real executable scenarios and strict UTF-8', () => {
+    const markdown = '\x60\x60\x60calc\ninput amount = 4 in 0..10\nx = finance.scale(amount)\nlabel = data.label\n\x60\x60\x60\n:value[x]';
+    const registry = { version: 1, modules: [
+      { name: 'data', kind: 'value', value: { factor: 3, label: '\ufffd' } },
+      { name: 'finance', kind: 'calc', source: 'import data\nfn scale(x) x * data.factor\nexport {scale}' },
+    ] };
+    writeFileSync(join(dir, 'registry.json'), JSON.stringify(registry));
+    writeFileSync(join(dir, 'module.md'), markdown);
+    writeFileSync(join(dir, 'module.scenarios.json'), JSON.stringify({ version: 1, scenarios: [
+      { name: 'module result', set: { amount: 5 }, expect: { x: 15, label: '\ufffd' } },
+      { name: 'domain', set: { amount: 11 }, rejects: ['amount'] },
+      { name: 'default', set: {}, expect: { x: 12 } },
+    ] }));
+    const args = ['check', '--modules', 'registry.json'];
+    expect(activemd([...args, 'module.md', '--json'])).toEqual({ status: 0, stdout: '{"messages":[]}\n', stderr: '' });
+    const result = activemd([...args, '--scenarios', 'module.scenarios.json', '-', '--strict', '--json'], markdown);
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toEqual({ messages: [], scenarios: ['module result', 'domain', 'default'].map(name => (
+      { name, status: 'passed', problems: [] })) });
+    expect(activemd(['check', 'module.md']).status).toBe(1);
+    // A real invalid byte must not silently become a valid U+FFFD data value.
+    writeFileSync(join(dir, 'registry.json'), Buffer.concat([
+      Buffer.from('{"version":1,"modules":[{"name":"data","kind":"value","value":{"label":"'), Buffer.from([0xff]), Buffer.from('"}}]}'),
+    ]));
+    expect(activemd([...args, 'module.md', '--json'])).toEqual({ status: 2, stdout: '{"error":"Module input is not valid UTF-8."}\n', stderr: '' });
+    writeFileSync(join(dir, 'registry.json'), ' '.repeat(1024 * 1024 + 1));
+    expect(activemd([...args, 'module.md', '--json'])).toEqual({ status: 2, stdout: '{"error":"Module input is larger than 1 MiB."}\n', stderr: '' });
+    writeFileSync(join(dir, 'registry.json'), JSON.stringify({ version: 1, modules: [{ name: 'x', kind: 'calc', path: 'good.md' }] }));
+    const bad = activemd([...args, 'module.md', '--json']);
+    expect(bad.status).toBe(2);
+    expect(bad.stdout).not.toContain('good.md');
+  }, 30_000);
+
   it('refuses a folder on stdin instead of checking nothing', () => {
     const folder = openSync(dir, 'r');
     try {

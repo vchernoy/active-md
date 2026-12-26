@@ -17,6 +17,7 @@ To have `activemd` at hand, install it with `npm install --global @vchernoy/acti
 ```text
 activemd check [--json] [--strict] <file.md|-> ...
 activemd check [--json] [--strict] --scenarios <file.json> <file.md|->
+activemd check [--json] [--strict] --modules <file.json> [--scenarios <file.json>] <file.md|->
 ```
 
 ```sh
@@ -38,13 +39,14 @@ With several documents, every line starts with the file it is about: `loan.md: 8
 | `--json` | Print the result as JSON |
 | `--strict` | Exit with 1 on warnings too, for CI |
 | `--scenarios <file.json>` | Run named Calc tests for one document (unreleased) |
+| `--modules <file.json>` | Check one document with an explicit inline module snapshot (unreleased) |
 | `--help`, `--version` | Print the help or the version |
 
 | Exit code | Meaning |
 |---|---|
 | 0 | No errors. Warnings alone pass, unless you use `--strict`. |
 | 1 | A document or scenario fails |
-| 2 | Wrong usage, invalid scenario schema, or an unreadable/oversized file |
+| 2 | Wrong usage, invalid scenario/module schema, unpreparable module snapshot, or an unreadable/oversized file |
 
 A document close to 1 MiB can need more than 2 GB of memory. If Node runs out, it stops with an exit code of its own and
 no result for any of the files.
@@ -151,3 +153,84 @@ Scenarios check Calc's model results, not browser-only widget behavior, quiz act
 UI validation, display expressions or correctness for untested inputs. They complement,
 not replace, browser tests and authored Calc assertions. Use the same pinned version
 of all ActiveMD packages; the CLI declares matching direct renderer and Calc dependencies.
+
+## Module snapshots (unreleased)
+
+A document can use qualified Calc modules supplied by its host. For a
+local author check, supply the same **explicit inline snapshot**, with
+one named registry file and one Markdown document (or stdin). The CLI
+does not discover a host's manifest or any module paths.
+
+For example, save `registry.json`:
+
+```json
+{
+  "version": 1,
+  "modules": [
+    {"name": "data", "kind": "value", "value": {"factor": 3}},
+    {"name": "finance", "kind": "calc", "source": "import data\nfn scale(x) x * data.factor\nexport {scale}"}
+  ]
+}
+```
+
+And save `example.md`:
+
+````markdown
+```calc
+input amount = 4 in 0..10
+x = finance.scale(amount)
+```
+
+Result: :value[x]
+````
+
+```sh
+activemd check --modules registry.json example.md --strict
+activemd check --modules registry.json --scenarios example.scenarios.json example.md --json
+```
+
+For the second command, save `example.scenarios.json`:
+
+```json
+{
+  "version": 1,
+  "scenarios": [
+    {"name": "edited", "set": {"amount": 5}, "expect": {"x": 15}}
+  ]
+}
+```
+
+The scenario schema/results are the same as described above.
+A module-only check has the ordinary one-document output,
+`{"messages":[…]}`; no additional report is emitted.
+
+Registry v1 requires exactly `version` and `modules`, 1–64 ordered
+entries, each exactly `name`, `kind` and `source` (for a Calc body
+including its export list) or `value` (for a value record). Names are
+unique nonempty strings of at most 256 characters and must be legal
+Calc identifiers when prepared. Dependencies precede consumers.
+Kinds and nested data follow [the existing module adapter](../../docs/CALC-REGISTRY.md).
+The same strict JSON parsing as scenarios rejects duplicate decoded
+keys, malformed UTF-8, unsupported booleans/nonfinite numbers,
+depth over 32, over 100,000 value/key nodes and oversized strings.
+Each explicit input file is independently streamed and bounded to
+1 MiB. The existing Calc source/definition/depth/step limits still
+apply to all generated modules and the document combined. Module
+preparation, render and scenarios use one shared page work budget.
+
+Invalid or unreadable registry files and a snapshot that fails
+`prepareModules` return exit 2 with a bounded error (no source
+payload, module file path or raw module preparation diagnostic).
+Module-origin renderer diagnostics are summarized by severity; document
+diagnostics and scenario results retain their normal format. A valid
+snapshot with a failing document/scenario returns exit 1. No partial
+registry is accepted.
+
+The caller is responsible for selecting authorized modules, versions,
+data provenance and rights. The registry contains **inline data and
+Calc bodies, not file references or URLs**. There is no path resolver,
+manifest discovery, environment lookup, network access, telemetry,
+or upload. A string inside a value record is literal data and is
+never opened as a file or executed. This does not change any host
+authorization or publishing policy. It does not provide a new
+wall-clock sandbox or execution engine.

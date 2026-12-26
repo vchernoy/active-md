@@ -6,9 +6,11 @@
     "build": "node build.mjs",
     "test": "node browser-test.mjs",
     "demo": "node server.mjs",
-    "test:policy": "node host-test.mjs && node policy-test.mjs && node dedicated-server-test.mjs",
+    "demo:lesson": "node lesson-demo.mjs",
+    "test:policy": "node host-test.mjs && node policy-test.mjs && node dedicated-server-test.mjs && node lesson-test.mjs",
     "test:dedicated": "node dedicated-browser-test.mjs",
-    "test:pack": "node package-test.mjs"
+    "test:pack": "node package-test.mjs",
+    "test:lesson": "node lesson-browser-test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

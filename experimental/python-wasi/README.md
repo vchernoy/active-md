@@ -105,3 +105,79 @@ The pure route tests check exact URL/path/query/method, credentials, Origin, and
 Both actual dedicated packed-consumer browser runs passed: Chromium 158.0.8127.0 (CDP-confirmed normal web/site isolation; cloud OS sandbox unavailable) and Firefox 162.0.1 (default Playwright configuration). Cold local total 1039 ms / 1174 ms; reported compile+run 507+205 ms / 593+79 ms. The guest reported 42 allowed imports, 640 final linear-memory pages for the initial command, and the engine's maximum-growth denial. Every accepted asset request had cross-site fetch metadata, no cookie or Authorization header; the parent had its real synthetic HttpOnly cookie. Exact wrong-origin frame navigation reached the hash-pinned frame response and failed in each browser (Chromium ERR_BLOCKED_BY_RESPONSE, Firefox SEC_ERROR_UNKNOWN; no remote child navigation). Tampered bytes, wrong CORS, hidden encoding, gzip and inconsistent byte length were independently rejected before iframe creation. The opaque frame and Blob Worker negative probes issued no request to the asset site, and guest file modification/socket/JS bridge access, wrong-source/nonce/origin messages, stale state and unbounded worker loops were denied/stopped in the tested cases. Browser probes are explicit trusted test instrumentation, not capabilities available to Python. No WebKit/mobile, actual host/account integration, process-wide heap or hard realtime guarantees are asserted.
 
 Final additional browser probes passed in both engines: IndexedDB, local/session storage, opaque-frame cookie persistence, CacheStorage and OPFS unavailable or denied in the frame (and IndexedDB/CacheStorage/OPFS in its Worker), with no probe HTTP request. The pre-existing complete same-origin browser suite also passed in both engines using the rebuilt pinned native CPython reference: five 8 MiB allocations then MemoryError at 974 pages; 11 matching native trace events; raw/decoded output and descriptor caps; inert-frame absolute deadline 16.028 / 16.031 s; timeout/Stop/hash checks. These are observed synthetic cases, not exhaustive security/compatibility assurance.
+
+## Single-lesson line replay (local experiment, not published)
+
+This fixture adds one fixed authored four-line Python lesson, with a bounded
+integer input and explicit Run / Stop / Reset. It uses the **same actual packed
+distinct-site loopback runner** and unchanged immutable asset server, frame,
+Worker, transport, ABI policy and limits above. It does not interpret document
+markup, accept code from a public document or use a live Course Platform
+origin. It is never packed or deployed. Merely loading the page, editing an
+input, or stepping through recorded events does not load the Python package,
+start a guest or re-execute the program.
+
+Use the verified source-built local archive (not committed or published):
+
+```sh
+npm ci
+npm run build
+PYTHON_ARCHIVE=/tmp/active-md-python-wasi-official/python.zip npm run demo:lesson
+# Open the printed localhost URL only in a disposable local browser.
+# Both browser tests require the exact archive and an installed engine.
+PYTHON_ARCHIVE=/tmp/active-md-python-wasi-official/python.zip npm run test:lesson
+PYTHON_ARCHIVE=/tmp/active-md-python-wasi-official/python.zip BROWSER=firefox npm run test:lesson
+```
+
+The lesson computes the sum of the integers from 1 to n. Run captures only the
+existing bounded line-number trace (maximum 64 events). Previous, Next and First
+replay the recorded events **after execution**; they are not interactive debugger
+stepping, and there are no local-variable values or trustworthy grading events.
+The parent checks line references against the exact authored text before showing
+a replay. All output/error/line text uses text nodes, never HTML. For n=4, the
+result is 10 and native CPython 3.14.11 visits lines
+1,2,3,2,3,2,3,2,3,2,4; n=0 visits 1,2,4 and returns 0. For n=100, there
+are 203 native line events; the guest reports only a bounded prefix, while
+output remains 5050. Invalid input never calls the runner. Run is unavailable
+while a previous run is active. Input edits invalidate prior results without
+auto-running; Stop during loading cancels the request, and obsolete imports
+cannot create a guest; Reset and page teardown dispose the runner/cache.
+
+The policy test checks bounded source-line mapping and rejection of malformed
+or out-of-range traces without a guest artifact. The actual browser lesson
+test checks explicit lazy loading, no arbitrary source entry point in this
+fixture, Stop during module import and during archive preflight, exact
+native-oracle output/line replay, truncated trace, repeat runs, reset, tampered
+worker digest failure, no accepted credentials or external requests, and frame
+cleanup. The existing dedicated and same-origin tests independently exercise
+adversarial guest, storage/network, output/memory/descriptor/ABI bounds and
+timeout/kill; this lesson does not replace those tests or introduce a new
+security boundary.
+
+No additional trust config is authorized. The private package stays
+loopback-only, unpublished and excludes the lesson, source archive and Wasm.
+Before a real host pilot, review the actual dedicated immutable origin and
+strict headers, source- and licensing/provenance gates (including still-open
+source-level notice/attestation work), host authorization, cross-run clearing,
+mobile/WebKit/resource behavior, and independent security review. Never
+represent this as complete production isolation or a hard whole-process heap
+quota. Static code remains the normal public fallback; no current ActiveMD or
+ActivePress reader loads this fixture.
+
+**Observed local result:** rebuilt the pinned official CPython 3.14.11/
+WASI SDK 24 archive, verified its exact manifest and 5,049,569-byte SHA-256.
+The actual packed fixed-lesson suite passed in Chromium 158.0.8127.0
+(browser web/site isolation intact; OS sandbox unavailable in the local
+environment) and Firefox 162.0.1 (default Playwright flags). After an
+intentional canceled import, the first guest completed in 1,021/1,027 ms
+respectively, including cold archive preflight. Both engines produced exact
+native-reference outputs and bounded traces, recovered from Stop/reset, and
+rejected altered Worker bytes before frame creation. No external requests or
+accepted credential-bearing asset requests were observed. Both existing
+dedicated and same-origin adversarial suites passed on the exact rebuilt
+archive in both engines, including 42-import allowlist, denied JS/host
+files/socket/storage requests, origin spoof rejection, five successful 8 MiB
+allocations followed by allocation failure at 974 pages, output/trace caps,
+and the inert-frame absolute deadline (16.029/16.016 s on this device).
+These are synthetic local measurements, not exhaustive security evidence;
+no public-origin, WebKit, mobile-device, or process-wide quota proof.

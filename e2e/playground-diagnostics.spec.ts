@@ -100,3 +100,92 @@ test('caret status follows logical source lines and the active end of a selectio
   await expect(position).toHaveText('Ln 2, Col 1 · 2 lines');
   await expect(position).not.toHaveAttribute('aria-live');
 });
+
+test('optional logical gutter aligns with native caret through wraps, blanks, tabs, resize and scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url + '?playground=edit');
+  const source = page.locator('#source');
+  const toggle = page.locator('#line-numbers');
+  const gutter = page.locator('#source-decoration');
+  const row = (line: number) => gutter.locator('[data-line="' + line + '"]');
+  const text = '😀a\n\n\t' + 'long wrapped words '.repeat(18) + '\nEnd\n' +
+    ('next ' + 'wrap this '.repeat(24) + '\n\n').repeat(25) + 'Last\n';
+  await source.fill(text.replaceAll('\n', '\r\n'));
+  await expect(source).toHaveValue(text);
+  await expect(toggle).not.toBeChecked();
+  await expect(gutter.locator('.source-line-number')).toHaveCount(0);
+  await toggle.check();
+  const clickAtLine = async (line: number) => {
+    const at = text.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0);
+    const geometry = await row(line).evaluate(el => {
+      const area = document.querySelector<HTMLTextAreaElement>('#source')!;
+      const rect = area.getBoundingClientRect(), lineRect = el.getBoundingClientRect();
+      return { x: rect.left + parseFloat(getComputedStyle(area).paddingLeft) + 0.25, y: lineRect.top + parseFloat(getComputedStyle(area).lineHeight) / 2 };
+    });
+    await page.mouse.click(geometry.x, geometry.y);
+    expect(await source.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(at);
+  };
+  await source.evaluate((el: HTMLTextAreaElement) => { el.scrollTop = 0; });
+  await source.scrollIntoViewIfNeeded();
+  await expect(row(4)).toBeAttached();
+  await expect(row(1).locator('.source-line-number')).toHaveText('1');
+  await expect(row(2).locator('.source-line-number')).toHaveText('2');
+  const height = await row(3).evaluate(el => el.getBoundingClientRect().height);
+  expect(height).toBeGreaterThan(40);
+  await clickAtLine(1);
+  await clickAtLine(2);
+  await clickAtLine(3);
+  await clickAtLine(4);
+  await page.setViewportSize({ width: 950, height: 760 });
+  await expect.poll(() => row(3).evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(height);
+  await clickAtLine(4);
+  const lines = text.split('\n').length;
+  await source.evaluate((el: HTMLTextAreaElement) => { el.scrollTop = el.scrollHeight; });
+  await expect(row(lines).locator('.source-line-number')).toHaveText(String(lines));
+  await clickAtLine(lines);
+  await expect(source).toHaveValue(text);
+  await page.locator('#mode-view').click();
+  await expect(gutter).toBeHidden();
+  await expect(toggle).toBeHidden();
+  await page.locator('#mode-edit').click();
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(gutter.locator('.source-line-number')).toHaveCount(0);
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+});
+
+test('diagnostic line marks work without numbers, clear synchronously during edits and follow new positions', async ({ page }) => {
+  await page.setViewportSize({ width: 950, height: 760 });
+  await page.goto(url + '?playground=edit');
+  const source = page.locator('#source');
+  const gutter = page.locator('#source-decoration');
+  const error = (line: number) => gutter.locator('[data-line="' + line + '"][data-severity="error"]');
+  const text = '# Intro 😀\n\n\x60\x60\x60calc\na = absentA\n\x60\x60\x60\n\n\x60\x60\x60calc\nb = absentB\n\x60\x60\x60\n';
+  await source.fill(text);
+  await expect(page.locator('#line-numbers')).not.toBeChecked();
+  await expect(error(4)).toBeAttached();
+  await expect(error(8)).toBeAttached();
+  await expect(gutter.locator('.source-line-number')).toHaveCount(0);
+  await expect(gutter).toHaveAttribute('aria-hidden', 'true');
+  await page.locator('#line-numbers').check();
+  await expect(error(4).locator('.source-line-number')).toHaveText('4');
+  const immediate = await source.evaluate((el: HTMLTextAreaElement, next) => {
+    el.value = next;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return document.querySelectorAll('#source-decoration [data-severity]').length;
+  }, '\n\n' + text.replace('absentA','1'));
+  expect(immediate).toBe(0);
+  await expect(error(6)).toHaveCount(0);
+  await expect(error(10)).toBeAttached();
+  await expect(page.locator('#problems button').filter({ hasText: 'absentB' })).toHaveAccessibleName(/^Error: Line 10:/);
+  await page.locator('#problems button').filter({ hasText: 'absentB' }).click();
+  await expect(source).toBeFocused();
+  expect(await source.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(('\n\n' + text.replace('absentA','1')).indexOf('absentB'));
+  await source.fill(text.replace('absentA','1').replace('absentB','2'));
+  await expect(page.locator('#problems-title')).toHaveText('No problems');
+  await expect(gutter.locator('[data-severity]')).toHaveCount(0);
+  await source.fill(':::checkbox\n::option[Hi]\n:::');
+  await expect(page.locator('#problems button.warning')).toHaveCount(1);
+  await expect(gutter.locator('[data-severity="warning"]')).toHaveCount(1);
+});

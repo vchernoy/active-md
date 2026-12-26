@@ -54,10 +54,28 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 main { flex: 1; display: flex; }
 .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .pane[hidden] { display: none; }
+.source-editor {
+  --source-indent: 16px;
+  position: relative; flex: 1; display: flex; min-width: 0;
+  background: var(--bg); font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.source-editor[data-line-numbers] { --source-indent: calc(var(--line-digits, 2) * 1ch + 28px); }
+.source-decoration { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; }
+.source-line { position: absolute; left: 0; width: 100%; }
+.source-line-number {
+  display: block; width: calc(var(--source-indent) - 8px); text-align: right; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.source-line[data-severity="error"] { background: color-mix(in srgb, var(--error) 9%, transparent); box-shadow: inset 3px 0 var(--error); }
+.source-line[data-severity="warning"] { background: color-mix(in srgb, var(--warning) 9%, transparent); box-shadow: inset 3px 0 var(--warning); }
+.source-line[data-severity]::before { position: absolute; left: 5px; top: 0; font-weight: bold; color: var(--error); content: "!"; }
+.source-line[data-severity="warning"]::before { content: "△"; color: var(--warning); }
+.gutter-note { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
 #source {
+  position: relative;
   flex: 1; width: 100%; min-height: calc(100vh - 220px); resize: none; border: 0; padding: 16px;
-  background: var(--bg); color: var(--fg);
-  font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2;
+  min-width: 0; padding-left: var(--source-indent); background: transparent; color: var(--fg);
+  font: inherit; tab-size: 2;
 }
 .problems { border-top: 1px solid var(--line); background: var(--panel); padding: 8px 16px; position: sticky; bottom: 0; max-height: 30vh; overflow: auto; }
 .problems h2 { font-size: 14px; margin: 0; color: var(--muted); font-weight: 600; }

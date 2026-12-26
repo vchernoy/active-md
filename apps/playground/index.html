@@ -65,12 +65,17 @@
   <main>
     <section id="edit-pane" class="pane">
       <label for="source" class="visually-hidden">Document source (Markdown, LaTeX and calc)</label>
-      <textarea id="source" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+      <div id="source-editor" class="source-editor">
+        <div id="source-decoration" class="source-decoration" aria-hidden="true"></div>
+        <textarea id="source" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+      </div>
       <div class="problems">
         <div class="problems-heading">
           <h2 id="problems-title" aria-live="polite">No problems</h2>
+          <label class="share-values"><input type="checkbox" id="line-numbers" autocomplete="off"> Line numbers</label>
           <p id="source-position" title="Logical line and UTF-16 column, not visual wraps">Ln 1, Col 1 · 1 line</p>
         </div>
+        <p id="gutter-note" class="gutter-note" hidden>Line decorations are unavailable for this document or layout. Diagnostic links and caret position still work.</p>
         <ul id="problems" aria-labelledby="problems-title"></ul>
       </div>
     </section>

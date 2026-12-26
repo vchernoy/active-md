@@ -1,7 +1,8 @@
 import { createReadStream, fstatSync, readFileSync } from 'node:fs';
 import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
-import { withinPage } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, pageStepsUsed, prepareModules, withinPage, type ModuleEntry } from '@vchernoy/calc';
 import { parseScenarios, runScenarios, skippedScenarios, SCENARIO_LIMITS, type ScenarioResult } from './scenarios.js';
+import { parseModules } from './modules.js';
 
 /**
  * The renderer bounds the work of formulas, not the amount of Markdown: a megabyte can already take ten seconds or more
@@ -11,8 +12,10 @@ export const MAX_BYTES = 1024 * 1024;
 
 const USAGE = 'Usage: activemd check [--json] [--strict] <file.md|-> ...';
 const SCENARIO_USAGE = 'Usage: activemd check [--json] [--strict] --scenarios <file.json> <file.md|->';
+const MODULE_USAGE = 'Usage: activemd check [--json] [--strict] --modules <file.json> [--scenarios <file.json>] <file.md|->';
 const HELP = `${USAGE}
 ${SCENARIO_USAGE}
+${MODULE_USAGE}
 
 Checks ActiveMD documents: renders each one with its default values and prints the errors and warnings.
 Works offline. Use - to read a document from standard input, and ./-name.md for a file whose name starts with a dash.
@@ -21,10 +24,11 @@ Options:
   --json     Print the result as JSON
   --strict   Exit with 1 on warnings too
   --scenarios <file.json>  Check typed scenarios for one document
+  --modules <file.json>    Check one document with an explicit inline module snapshot
   --help     Print this help
   --version  Print the version
 
-Exit codes: 0 no errors, 1 document or scenario failure, 2 wrong usage, unreadable file or invalid scenario schema.`;
+Exit codes: 0 no errors, 1 document or scenario failure, 2 wrong usage, unreadable file or invalid scenario or module schema.`;
 
 const OPTIONS = ['--json', '--strict'];
 
@@ -51,12 +55,12 @@ async function readBytes(file: string): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-/** Preserve legacy Markdown decoding; the versioned scenario file must be valid UTF-8. */
+/** Preserve legacy Markdown decoding; versioned JSON files must be valid UTF-8. */
 export async function readInput(file: string): Promise<string> {
   return (await readBytes(file)).toString('utf8');
 }
 
-async function readScenarioInput(file: string): Promise<string> {
+async function readJsonInput(file: string): Promise<string> {
   const bytes = await readBytes(file);
   try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
   catch { throw new InvalidUtf8(); }
@@ -91,44 +95,102 @@ function lines(checked: Checked): string[] {
     [line, column, severity, message].filter(part => part != null).join(': '));
 }
 
-/** Scenario mode has its own argument/output contract; the unflagged path below stays unchanged. */
-async function checkScenarios(args: string[], read: Read, json: boolean): Promise<Result> {
+/** Explicit files opt into a single-document mode; the ordinary multi-file path below stays unchanged. */
+async function checkExplicitInputs(args: string[], read: Read, json: boolean): Promise<Result> {
   const fail = (error: string): Result => ({ code: 2, output: json ? printable(JSON.stringify({ error })) : printable(error) });
   const [command, ...rest] = args;
-  const index = rest.indexOf('--scenarios');
-  const scenarioFile = rest[index + 1];
-  if (command !== 'check' || index !== rest.lastIndexOf('--scenarios') || !scenarioFile || scenarioFile.startsWith('-'))
-    return fail(SCENARIO_USAGE);
-  const remaining = rest.filter((_, i) => i !== index && i !== index + 1);
+  const usage = rest.includes('--modules') ? MODULE_USAGE : SCENARIO_USAGE;
+  const files = new Map<string, string>();
+  const consumed = new Set<number>();
+  if (command !== 'check') return fail(usage);
+  for (const flag of ['--scenarios', '--modules']) {
+    const index = rest.indexOf(flag);
+    if (index < 0) continue;
+    const file = rest[index + 1];
+    if (index !== rest.lastIndexOf(flag) || !file || file.startsWith('-')) return fail(usage);
+    files.set(flag, file);
+    consumed.add(index);
+    consumed.add(index + 1);
+  }
+  const remaining = rest.filter((_, i) => !consumed.has(i));
   const options = remaining.filter(arg => arg.startsWith('-') && arg !== '-');
   const documents = remaining.filter(arg => !options.includes(arg));
   if (documents.length !== 1 || !documents[0] || options.some((option, i) => !OPTIONS.includes(option) || options.indexOf(option) !== i))
-    return fail(SCENARIO_USAGE);
-  let scenarioSource: string, source: string;
-  try { scenarioSource = await (read === readInput ? readScenarioInput(scenarioFile) : read(scenarioFile)); }
-  catch (error) { return fail(error instanceof TooLarge ? 'Scenario input is larger than 1 MiB.'
-    : error instanceof InvalidUtf8 ? 'Scenario input is not valid UTF-8.' : 'Cannot read scenario input.'); }
-  if (Buffer.byteLength(scenarioSource) > MAX_BYTES) return fail('Scenario input is larger than 1 MiB.');
-  const scenarios = parseScenarios(scenarioSource);
-  if (typeof scenarios === 'string') return fail(scenarios);
+    return fail(usage);
+
+  /** Explicit JSON files share the strict decoder and independent streamed byte limits. */
+  const readJson = async (file: string, kind: 'Scenario' | 'Module'): Promise<{ source: string } | { error: string }> => {
+    try {
+      const source = await (read === readInput ? readJsonInput(file) : read(file));
+      return Buffer.byteLength(source) > MAX_BYTES
+        ? { error: kind + ' input is larger than 1 MiB.' } : { source };
+    } catch (error) {
+      return { error: error instanceof TooLarge ? kind + ' input is larger than 1 MiB.'
+        : error instanceof InvalidUtf8 ? kind + ' input is not valid UTF-8.'
+        : 'Cannot read ' + kind.toLowerCase() + ' input.' };
+    }
+  };
+  let scenarios: Exclude<ReturnType<typeof parseScenarios>, string> | undefined, entries: ModuleEntry[] | undefined;
+  const scenarioFile = files.get('--scenarios'), moduleFile = files.get('--modules');
+  if (scenarioFile) {
+    const input = await readJson(scenarioFile, 'Scenario');
+    if ('error' in input) return fail(input.error);
+    const parsed = parseScenarios(input.source);
+    if (typeof parsed === 'string') return fail(parsed);
+    scenarios = parsed;
+  }
+  if (moduleFile) {
+    const input = await readJson(moduleFile, 'Module');
+    if ('error' in input) return fail(input.error);
+    const parsed = parseModules(input.source);
+    if (typeof parsed === 'string') return fail(parsed);
+    entries = parsed;
+  }
+  let source: string;
   try { source = await read(documents[0]); }
   catch (error) { return fail(error instanceof TooLarge ? 'Markdown input is larger than 1 MiB.' : 'Cannot read Markdown input.'); }
   if (Buffer.byteLength(source) > MAX_BYTES) return fail('Markdown input is larger than 1 MiB.');
 
-  let messages: RenderMessage[], results: ScenarioResult[];
+  let messages: RenderMessage[], results: ScenarioResult[] | undefined;
+  const limits = scenarios ? SCENARIO_LIMITS : DEFAULT_LIMITS;
   try {
-    ({ messages, results } = withinPage(SCENARIO_LIMITS, () => {
-      const { messages, program } = renderActive(source, { locale: 'en-US', output: 'htmlAndMathml', quizManifest: true, limits: SCENARIO_LIMITS });
+    const checked = withinPage(limits, (): { messages: RenderMessage[]; results?: ScenarioResult[] } | { error: string } => {
+      // Preparation, combined render and all scenarios belong to one bounded page.
+      let modules: Extract<ReturnType<typeof prepareModules>, { ok: true }> | undefined;
+      if (entries) {
+        try {
+          const prepared = prepareModules(entries, limits);
+          if (!prepared.ok || pageStepsUsed() >= 1) return { error: 'Cannot prepare module snapshot.' };
+          modules = prepared;
+        } catch { return { error: 'Cannot prepare module snapshot.' }; }
+      }
+      const { messages: rawMessages, program } = renderActive(source, {
+        locale: 'en-US', output: 'htmlAndMathml', quizManifest: true, limits,
+        ...(modules ? { modules } : {}),
+      });
+      // Even a diagnostic at an authored document position can quote a value
+      // resolved from the module snapshot (for example a choice domain).
+      // Module mode therefore withholds ALL renderer message text, not just
+      // diagnostics whose source is a module. Keep severity and available
+      // numeric document coordinates; no-module output is unchanged.
+      const messages = modules ? rawMessages.map(({ severity, line, column }): RenderMessage => ({
+        severity, message: 'Diagnostic details withheld for module-enabled check.',
+        ...(line != null ? { line } : {}), ...(column != null ? { column } : {}),
+      })) : rawMessages;
+      if (modules && pageStepsUsed() >= 1)
+        messages.push({ severity: 'error', message: 'Module check work limit exceeded.' });
       const blocked = messages.some(({ severity }) => severity === 'error' || options.includes('--strict'));
-      return { messages, results: blocked ? skippedScenarios(scenarios) : runScenarios(program, scenarios) };
-    }));
+      return { messages, ...(scenarios ? { results: blocked ? skippedScenarios(scenarios) : runScenarios(program, scenarios) } : {}) };
+    });
+    if ('error' in checked) return fail(checked.error);
+    ({ messages, results } = checked);
   } catch { return fail('Cannot render Markdown input.'); }
   const code = messages.some(({ severity }) => severity === 'error' || options.includes('--strict'))
-    || results.some(result => result.status !== 'passed') ? 1 : 0;
-  if (json) return { code, output: printable(JSON.stringify({ messages, scenarios: results })) };
+    || results?.some(result => result.status !== 'passed') ? 1 : 0;
+  if (json) return { code, output: printable(JSON.stringify({ messages, ...(results ? { scenarios: results } : {}) })) };
   return { code, output: [
     ...lines({ messages }).map(printable),
-    ...results.flatMap(({ name, status, problems }) => [
+    ...(results ?? []).flatMap(({ name, status, problems }) => [
       printable(`Scenario ${name}: ${status.toUpperCase()}`),
       ...problems.map(({ field, message }) => printable(field === undefined ? message : `  ${field}: ${message}`)),
     ]),
@@ -144,7 +206,7 @@ export async function run(args: string[], read: Read = readInput): Promise<Resul
   }
 
   const json = args.includes('--json');
-  if (args.includes('--scenarios')) return checkScenarios(args, read, json);
+  if (args.includes('--scenarios') || args.includes('--modules')) return checkExplicitInputs(args, read, json);
   const [command, ...rest] = args;
   const options = rest.filter(arg => arg.startsWith('-') && arg !== '-');
   const files = rest.filter(arg => !options.includes(arg));

@@ -1,80 +1,14 @@
 import {
   checkInputValue, createSession, inputMembers, pageStepsUsed, DEFAULT_LIMITS, MAX_ARRAY_INPUT_TOTAL,
-  MAX_HOST_ITEMS, MAX_STRING_RESULT_BYTES, utf8Bytes,
+  MAX_HOST_ITEMS,
   type InputValue, type Program, type Session,
 } from '@vchernoy/calc';
 
-type Json = null | number | string | Json[] | JsonMap;
-type JsonMap = { [name: string]: Json };
-const map = (v: Json | undefined): v is JsonMap => !!v && typeof v === 'object' && !Array.isArray(v);
-const own = (v: JsonMap, name: string) => Object.prototype.hasOwnProperty.call(v, name);
-const MAX_DEPTH = 32;
+import { invalid, map, own, parseJson, SchemaError, MAX_DEPTH, type Json, type JsonMap } from './bounded-json.js';
+
 const MAX_SCENARIOS = 32;
 const MAX_ENTRIES = 64;
 export const SCENARIO_LIMITS = { ...DEFAULT_LIMITS, maxPageSteps: 10_000_000 };
-
-class SchemaError extends Error {}
-const invalid = (message: string): never => { throw new SchemaError(message); };
-
-/** Strict JSON with bounded depth/work and duplicate decoded keys rejected at every level.
- * Use JSON.parse only for individual strings, never for objects that could conceal duplicate keys. */
-function parseJson(source: string): Json {
-  let i = 0, nodes = 0;
-  const whitespace = /[\x20\t\r\n]*/y;
-  const string = /"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
-  const number = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
-  const take = (pattern: RegExp): string | undefined => {
-    pattern.lastIndex = i;
-    const token = pattern.exec(source)?.[0];
-    if (token !== undefined) i += token.length;
-    return token;
-  };
-  const ws = () => { take(whitespace); };
-  const accept = (c: string) => { ws(); if (source[i] !== c) return false; i++; return true; };
-  const require = (c: string) => { if (!accept(c)) invalid('Malformed scenario JSON.'); };
-  const readString = (): string => {
-    const token = take(string);
-    if (token === undefined) return invalid('Malformed scenario JSON string.');
-    const value: string = JSON.parse(token);
-    if (/[\uD800-\uDFFF]/u.test(value) || utf8Bytes(value) > MAX_STRING_RESULT_BYTES)
-      return invalid('Scenario JSON string is invalid or too large.');
-    return value;
-  };
-  const read = (depth: number): Json => {
-    if (depth > MAX_DEPTH || ++nodes > MAX_HOST_ITEMS) return invalid('Scenario JSON exceeds the nesting or item limit.');
-    ws();
-    if (accept('{')) {
-      const out: JsonMap = Object.create(null);
-      if (accept('}')) return out;
-      do {
-        ws();
-        if (++nodes > MAX_HOST_ITEMS) return invalid('Scenario JSON exceeds the item limit.');
-        const key = readString();
-        if (own(out, key)) return invalid('Duplicate scenario JSON key.');
-        require(':');
-        out[key] = read(depth + 1);
-      } while (accept(','));
-      require('}');
-      return out;
-    }
-    if (accept('[')) {
-      const out: Json[] = [];
-      if (accept(']')) return out;
-      do { out.push(read(depth + 1)); } while (accept(','));
-      require(']');
-      return out;
-    }
-    if (source[i] === '"') return readString();
-    if (source.startsWith('null', i)) { i += 4; return null; }
-    const token = take(number);
-    if (token !== undefined && Number.isFinite(Number(token))) return Number(token);
-    return invalid('Scenario JSON needs finite numbers, strings, arrays, records or null; booleans are not supported.');
-  };
-  const value = read(0);
-  ws();
-  if (i !== source.length) return invalid('Malformed scenario JSON.');
-  return value;
-}
 
 type Scenario = { name: string; set: JsonMap; expect?: JsonMap; rejects?: string[]; tolerance: number };
 const validName = (v: Json | undefined): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= 256;

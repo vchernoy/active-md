@@ -12,7 +12,7 @@ const PACKAGES = {
     'dist/highlight.js', 'dist/highlight.d.ts', 'dist/highlight-worker.js', 'dist/highlight-worker.d.ts',
     'dist/highlight-protocol.js', 'dist/highlight-protocol.d.ts',
     'highlight.css', 'highlight-notices.txt'],
-  'packages/cli': ['dist/check.js', 'dist/scenarios.js', 'bin/activemd.js'],
+  'packages/cli': ['dist/check.js', 'dist/scenarios.js', 'dist/bounded-json.js', 'dist/modules.js', 'bin/activemd.js'],
 };
 const ALLOWED = [/^package\.json$/, /^README\.md$/, /^LICENSE$/, /^dist\//];
 

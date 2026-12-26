@@ -71,10 +71,15 @@ export function revealSourceOffset(source: HTMLTextAreaElement, offset: number):
 
 /** Index logical line starts once per source revision, not per caret move. Columns use the same
  * UTF-16 convention as renderer diagnostics, not screen widths or tab expansion. */
-export function sourcePositions(text: string): (offset: number) => { line: number; column: number; lines: number } {
+export function sourceLineStarts(text: string): number[] {
   const starts = [0];
   const ends = /\r\n?|\n/g;
   while (ends.exec(text)) starts.push(ends.lastIndex);
+  return starts;
+}
+
+export function sourcePositions(text: string): (offset: number) => { line: number; column: number; lines: number } {
+  const starts = sourceLineStarts(text);
   return offset => {
     let at = Math.max(0, Math.min(text.length, Number.isFinite(offset) ? Math.trunc(offset) : 0));
     // The two code units of CRLF belong to one logical line ending. A native textarea normalizes it to LF.

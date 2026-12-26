@@ -9,6 +9,7 @@ import 'katex/dist/katex.min.css';
 import { setupAIInstructions } from './ai-instructions';
 import { enableAutoIndent } from './auto-indent';
 import { enableSourcePosition, revealSourceOffset, sourceOffset } from './source-navigation';
+import { enableSourceGutter } from './source-gutter';
 import { copyOrShow } from './clipboard';
 import { watchMathScroll } from './math-scroll';
 import { defaultExample, EXAMPLES, findExample } from './examples';
@@ -47,6 +48,7 @@ const output = 'htmlAndMathml' as const;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const source = $<HTMLTextAreaElement>('source');
 const updateSourcePosition = enableSourcePosition(source, $('source-position'));
+const gutter = enableSourceGutter(source, $('source-editor'), $('source-decoration'), $<HTMLInputElement>('line-numbers'), $('gutter-note'));
 const editPane = $('edit-pane');
 const viewPane = $('view-pane');
 const doc = $('doc');
@@ -169,6 +171,7 @@ function forgetInputs(): void {
 }
 
 function showProblems(text: string, messages: RenderMessage[]): void {
+  gutter.messages(text, messages);
   problems.replaceChildren(...messages.map(m => {
     const li = document.createElement('li');
     const offset = sourceOffset(text, m.line, m.column);
@@ -212,6 +215,7 @@ async function check(): Promise<void> {
   const epoch = uiEpoch;
   problemsTitle.textContent = 'Checking…';
   problems.replaceChildren();
+  gutter.clear();
   const result = await render(text);
   if (epoch !== uiEpoch || mode !== 'edit' || source.value !== text || result.kind === 'cancelled') return;
   if (result.kind === 'ok') {
@@ -305,11 +309,13 @@ async function setMode(next: 'edit' | 'view', focus = true): Promise<void> {
   resetValues.hidden = next !== 'view';
   shareAI.hidden = next !== 'view';
   if (next === 'view') {
+    gutter.clear();
     await showView();
   } else {
     stopView();
     previewStatus('');
     updateSourcePosition();
+    gutter.refresh();
     if (focus) source.focus();
     await check();
   }
@@ -332,6 +338,7 @@ function dropShareHash(): void {
 
 enableAutoIndent(source, () => {
   updateSourcePosition();
+  gutter.clear();
   stopView(false);
   rememberInputs = true;
   forgetInputs();

@@ -150,14 +150,27 @@ test('optional logical gutter aligns with native caret through wraps, blanks, ta
   await expect(row(4)).toBeAttached();
   await expect(row(1).locator('.source-line-number')).toHaveText('1');
   await expect(row(2).locator('.source-line-number')).toHaveText('2');
-  const height = await row(3).evaluate(el => el.getBoundingClientRect().height);
-  expect(height).toBeGreaterThan(40);
+  // A scheduled paint can replace the row between handle lookup and measurement.
+  // Never let a detached/zero-height row count as evidence that wrapping changed.
+  const connectedHeight = () => page.evaluate(() => {
+    const current = document.querySelector<HTMLElement>('#source-decoration [data-line="3"]');
+    const height = current?.isConnected ? current.getBoundingClientRect().height : 0;
+    return height > 0 ? height : null;
+  });
+  let height = 0;
+  await expect.poll(async () => {
+    height = await connectedHeight() ?? 0;
+    return height > 40;
+  }).toBe(true);
   await clickAtLine(1);
   await clickAtLine(2);
   await clickAtLine(3);
   await clickAtLine(4);
   await page.setViewportSize({ width: 950, height: 760 });
-  await expect.poll(() => row(3).evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(height);
+  await expect.poll(async () => {
+    const resized = await connectedHeight();
+    return resized !== null && resized < height;
+  }).toBe(true);
   await clickAtLine(4);
   const lines = text.split('\n').length;
   await source.evaluate((el: HTMLTextAreaElement) => { el.scrollTop = el.scrollHeight; });

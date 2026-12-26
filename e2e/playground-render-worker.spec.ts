@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
+import { decodeShare, encodeDocument } from '../apps/playground/src/share';
 
 let server: Server;
 let directory: string;
@@ -181,4 +182,53 @@ test('Edit share validates current inputs through the worker and View AI copy us
   await expect.poll(async () => (await page.locator('#share-ai-fallback').isVisible()) ||
     (await page.locator('#status').textContent())?.includes('Copied')).toBe(true);
   expect((await audit(page)).sent).toBe(beforeCopy.sent);
+});
+
+test('failed first shared View never forwards unaccepted sender values or quiz answers from Edit', async ({ page }) => {
+  await observe(page, true);
+  const text = '# Shared quiz\n\n```calc\ninput x = 7 in 1..10\n```\n\n:edit{input=x} :value[x * 2]\n\n' +
+    ':::question{type=number}\nWhat is ten?\n\n:answer[10]\n:::\n\n::quiz-submit[Check]';
+  const rawQuiz = { groups: [{ id: 'unrelated', fingerprint: 'unrelated', status: 'checked', responses: ['other response'] }] };
+  const hash = await encodeDocument(text, new Map([['x', 99], ['unrelated', 42]]), rawQuiz);
+  await page.goto(url + hash);
+  await expect(page.locator('#render-state')).toContainText('worker could not start', { timeout: 15000 });
+  await page.locator('#mode-edit').click();
+  await expect(page.locator('#problems-title')).toHaveText('No problems');
+  await expect(page.locator('#share-quiz-label')).toBeVisible();
+
+  // Each opt-in is independently refused. The unchanged incoming hash is not a newly made link.
+  await page.locator('#share-values').check();
+  await page.locator('#share').click();
+  await expect(page.locator('#status')).toContainText('Open View successfully');
+  expect(new URL(page.url()).hash).toBe(hash);
+  await page.locator('#share-values').uncheck();
+  await page.locator('#share-quiz').check();
+  await page.locator('#share').click();
+  await expect(page.locator('#status')).toContainText('Open View successfully');
+  expect(new URL(page.url()).hash).toBe(hash);
+
+  // Source-only is still available and carries neither raw snapshot.
+  await page.locator('#share-quiz').uncheck();
+  await page.locator('#share').click();
+  await expect(page).not.toHaveURL(/&in=|&s=|&quiz=/);
+  const sourceOnly = await decodeShare(new URL(page.url()).hash);
+  expect(sourceOnly).toEqual({ text });
+
+  // Recovering View validates both candidates. Only the accepted input is shared;
+  // the unrelated quiz group is discarded, even after returning to Edit.
+  await page.locator('#mode-view').click();
+  await ready(page);
+  await expect(page.locator('[data-active-input="x"]')).toHaveValue('7');
+  await expect(page.locator('#doc output')).toHaveText('14');
+  await expect(page.locator('#doc').getByRole('button', { name: 'Start' })).toBeVisible();
+  await page.locator('#mode-edit').click();
+  await expect(page.locator('#problems-title')).toHaveText('No problems');
+  await page.locator('#share-values').check();
+  await page.locator('#share-quiz').check();
+  await page.locator('#share').click();
+  await expect(page).toHaveURL(/&in=/);
+  const accepted = await decodeShare(new URL(page.url()).hash);
+  expect(accepted?.text).toBe(text);
+  expect([...accepted!.inputs!]).toEqual([['x', 7]]);
+  expect(accepted?.quiz).toBeUndefined();
 });

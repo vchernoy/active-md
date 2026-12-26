@@ -73,6 +73,9 @@ let stopMathScroll: (() => void) | undefined;
 let readerInputs: ReadonlyMap<string, InputValue> | undefined;
 /** Quiz progress (#318) kept across Edit/View like reader values: the runtime's QuizState, or a shared link's (untrusted). */
 let readerQuiz: unknown;
+// A shared link's decoded snapshots are candidates until mount accepts them.
+// A failed initial View must not turn the sender's unvalidated data into "my" values/answers.
+let pendingSenderSnapshot = false;
 let mode: 'edit' | 'view' = 'edit';
 
 function say(text: string): void {
@@ -231,7 +234,7 @@ function stopView(preserve = true): void {
   liveManifest = undefined;
   doc.inert = true;
   resetValues.disabled = shareAI.disabled = true;
-  if (!preserve) { readerInputs = undefined; readerQuiz = undefined; }
+  if (!preserve) { readerInputs = undefined; readerQuiz = undefined; pendingSenderSnapshot = false; }
 }
 
 function previewStatus(message: string): void {
@@ -272,6 +275,7 @@ async function showView(): Promise<void> {
   doc.replaceChildren(...staging.childNodes);
   live = mounted;
   liveManifest = quiz;
+  pendingSenderSnapshot = false;
   doc.inert = false;
   resetValues.disabled = shareAI.disabled = false;
   previewStatus('');
@@ -435,12 +439,13 @@ function mountedInputs(): ReadonlyMap<string, InputValue> | undefined {
 }
 
 async function currentInputs(text: string, expectedRevision: number): Promise<ReadonlyMap<string, InputValue> | undefined> {
+  if (pendingSenderSnapshot) return undefined;
   const before = mountedInputs();
   if (before) return before;
   // Sharing directly from Edit validates saved values with the same renderer
   // and control domains as View, without parsing Markdown on the UI thread.
   const result = await render(text, mode === 'view' && highlightOption.checked && !highlightOption.disabled);
-  if (revision !== expectedRevision || source.value !== text || result.kind !== 'ok') return undefined;
+  if (revision !== expectedRevision || source.value !== text || result.kind !== 'ok' || pendingSenderSnapshot) return undefined;
   const after = mountedInputs();
   if (after) return after;
   const { html, quiz } = result.payload;
@@ -474,6 +479,7 @@ $('share-ai').addEventListener('click', () => {
 
 /** Quiz progress to share: the live page's, else the one kept for the next View; none while every quiz is Not started. */
 function currentQuiz(): unknown {
+  if (pendingSenderSnapshot) return undefined;
   const state = live?.quizState() ?? readerQuiz;
   const groups = (state as { groups?: unknown } | undefined)?.groups;
   return Array.isArray(groups) && groups.some(group => (group as { status?: unknown }).status !== 'idle') ? state : undefined;
@@ -491,6 +497,10 @@ $('share').addEventListener('click', async () => {
     const selectedRevision = revision;
     const withValues = shareValues.checked;
     const withQuiz = shareQuiz.checked && !shareQuizLabel.hidden;
+    if (pendingSenderSnapshot && (withValues || withQuiz)) {
+      say('Open View successfully before including the sender’s values or quiz answers. Untick the sharing options to share the source only.');
+      return;
+    }
     const quiz = withQuiz ? currentQuiz() : undefined;
     const inputs = withValues ? await currentInputs(text, selectedRevision) : undefined;
     // Consent and the source must stay the same across the worker/encoding awaits.
@@ -573,6 +583,7 @@ async function start(): Promise<void> {
     // The runtime's initialInputs validation drops values that don't fit this document.
     readerInputs = sharedInputs;
     readerQuiz = sharedQuiz;
+    pendingSenderSnapshot = sharedInputs !== undefined || sharedQuiz !== undefined;
   }
   // A shared link and a first visit (the example) open as a page, so newcomers see the
   // document working before its source; a document you saved in this browser opens for editing.

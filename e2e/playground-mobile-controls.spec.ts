@@ -24,6 +24,7 @@ test('legacy visible labels, units, inputs and slider values stay together on ph
   await page.locator('#source').fill(compound.replace(controlsLine,
     ':input[principal]{label="Deposit"} :input[rate]{label="Rate (%/year)" widget=slider step=0.5}\n:input[years]{label="Term (years)" step=1}'));
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   const controls = page.locator('#doc p:not(.active-control) > .active-input').filter({ has: page.locator('.active-input-label') });
   await expect(controls).toHaveCount(3);
   await expect(page.locator('[data-active-input="principal"]')).toHaveAccessibleName('Deposit');

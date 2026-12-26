@@ -4,8 +4,10 @@ import { readFileSync } from 'node:fs';
 import { Blob as NodeBlob } from 'node:buffer';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { loan, loanText } from './loan-fixture';
+import { installRenderWorker, waitForRender } from './render-fixture';
 
 beforeEach(() => {
+  installRenderWorker();
   vi.resetModules();
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   // jsdom's Blob has no stream(); share links compress through it.
@@ -20,12 +22,13 @@ it('preserves accepted inputs across mode switches, with explicit reset and sour
   localStorage.setItem('active-md.playground.source.v1', text);
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  await waitForRender();
   const click = (id: string) => document.getElementById(id)!.click();
   const control = () => document.querySelector<HTMLInputElement>('[data-active-input="x"]')!;
-  click('mode-view');
+  click('mode-view'); await waitForRender();
   control().value = '5'; control().dispatchEvent(new Event('input'));
   expect(document.querySelector('output')!.textContent).toBe('8');
-  click('mode-edit'); click('mode-view');
+  click('mode-edit'); click('mode-view'); await waitForRender();
   expect(control().value).toBe('5');
   expect(document.querySelector('output')!.textContent).toBe('8');
   expect(localStorage.getItem('active-md.playground.source.v1')).toBe(text);
@@ -36,7 +39,7 @@ it('preserves accepted inputs across mode switches, with explicit reset and sour
   click('mode-edit');
   const source = document.getElementById('source') as HTMLTextAreaElement;
   source.value = text + '\n\nEdited'; source.dispatchEvent(new Event('input'));
-  click('mode-view');
+  click('mode-view'); await waitForRender();
   expect(control().value).toBe('2');
   expect(document.getElementById('reader-state-help')!.textContent).toContain('authored defaults');
 });
@@ -48,9 +51,10 @@ it('shares current values only when Include my values is ticked; it starts untic
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t); } } });
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  await waitForRender();
   const box = document.getElementById('share-values') as HTMLInputElement;
   expect(box.checked).toBe(false);
-  document.getElementById('mode-view')!.click();
+  document.getElementById('mode-view')!.click(); await waitForRender();
   const control = document.querySelector<HTMLInputElement>('[data-active-input="x"]')!;
   control.value = '7'; control.dispatchEvent(new Event('input'));
   const { decodeShare } = await import('../src/share');
@@ -74,6 +78,7 @@ it('opens a link with the sender\'s values without touching values saved here (#
   history.replaceState(null, '', '/' + await encodeDocument(text, new Map([['x', 9], ['z', 99]])));
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  await waitForRender();
   expect(document.querySelector<HTMLInputElement>('[data-active-input="x"]')!.value).toBe('9');
   expect(document.querySelector('output')!.textContent).toBe('91');
   expect(document.getElementById('status')!.textContent).toContain('sender\'s values');
@@ -91,6 +96,7 @@ it('opens a link with damaged values using authored defaults, and says so (#293)
   history.replaceState(null, '', '/' + await encodeDocument(text) + '&in=!!!');
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  await waitForRender();
   expect(document.querySelector<HTMLInputElement>('[data-active-input="x"]')!.value).toBe('2');
   expect(document.getElementById('status')!.textContent).toContain('values are damaged');
 });
@@ -102,7 +108,8 @@ it('refuses to share values that would not fit, and says how to share anyway (#2
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t); } } });
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
-  document.getElementById('mode-view')!.click();
+  await waitForRender();
+  document.getElementById('mode-view')!.click(); await waitForRender();
   (document.getElementById('share-values') as HTMLInputElement).checked = true;
   document.getElementById('share')!.click();
   await vi.waitFor(() => expect(document.getElementById('status')!.textContent).toContain('too many values'));
@@ -118,7 +125,8 @@ it('leaves quiz seeds out of shared values: each visit draws its own variant (#2
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t); } } });
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
-  document.getElementById('mode-view')!.click();
+  await waitForRender();
+  document.getElementById('mode-view')!.click(); await waitForRender();
   const control = document.querySelector<HTMLInputElement>('[data-active-input="x"]')!;
   control.value = '6'; control.dispatchEvent(new Event('input'));
   (document.getElementById('share-values') as HTMLInputElement).checked = true;
@@ -136,6 +144,7 @@ it('shares quiz questions and answers only when asked; the recipient sees them, 
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { writes.push(t); } } });
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  await waitForRender();
   const label = document.getElementById('share-quiz-label')!;
   const box = document.getElementById('share-quiz') as HTMLInputElement;
   expect(label.hidden).toBe(false);
@@ -148,7 +157,7 @@ it('shares quiz questions and answers only when asked; the recipient sees them, 
   const answer = () => document.querySelector<HTMLInputElement>('input[data-active-answer]')!;
   const quizStatus = () => document.querySelector('.active-quiz-status')!.textContent;
 
-  click('mode-view');
+  click('mode-view'); await waitForRender();
   // Ticked before Start: nothing to include yet.
   box.checked = true;
   expect((await share())?.quiz).toBeUndefined();
@@ -160,7 +169,7 @@ it('shares quiz questions and answers only when asked; the recipient sees them, 
   expect(quizStatus()).toBe('Score: 1 of 1');
   const question = outputs();
   // Progress survives Edit and View.
-  click('mode-edit'); click('mode-view');
+  click('mode-edit'); click('mode-view'); await waitForRender();
   expect(quizStatus()).toBe('Score: 1 of 1');
   expect(outputs()).toEqual(question);
   // Unticked: no quiz state in the link.
@@ -179,6 +188,7 @@ it('shares quiz questions and answers only when asked; the recipient sees them, 
   history.replaceState(null, '', '/' + link);
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  await waitForRender();
   expect(outputs()).toEqual(question);
   expect(answer().value).toBe(String(a! * b!));
   expect(quizStatus()).toBe('Score: 1 of 1');
@@ -191,6 +201,7 @@ it('hides Include my quiz answers for documents without a quiz, and starts quizz
   localStorage.setItem('active-md.playground.source.v1', '```calc\ninput x = 2\n```\n\n:input[x]');
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  await waitForRender();
   expect(document.getElementById('share-quiz-label')!.hidden).toBe(true);
   vi.resetModules();
   document.documentElement.innerHTML = readFileSync(new NodeURL('../index.html', import.meta.url), 'utf8');
@@ -200,6 +211,7 @@ it('hides Include my quiz answers for documents without a quiz, and starts quizz
   history.replaceState(null, '', '/' + await encodeDocument(text, undefined, { version: 1, groups: [{ group: 'x', fingerprint: 'v3-0', status: 'checked', inputs: [], responses: [] }] }));
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  await waitForRender();
   expect(document.querySelector('button.active-quiz-check')!.textContent).toBe('Start');
   expect(document.getElementById('status')!.textContent).toContain('quiz answers could not be restored');
 });
@@ -212,12 +224,13 @@ it('keeps Include my values across Edit/View on unchanged source, and clears it 
   vi.stubGlobal('confirm', () => true);
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  await waitForRender();
   const click = (id: string) => document.getElementById(id)!.click();
   const box = document.getElementById('share-values') as HTMLInputElement;
   const control = () => document.querySelector<HTMLInputElement>('[data-active-input="x"]')!;
-  click('mode-view');
+  click('mode-view'); await waitForRender();
   box.checked = true;
-  click('mode-edit'); click('mode-view');
+  click('mode-edit'); click('mode-view'); await waitForRender();
   expect(box.checked).toBe(true);
 
   // Typing new source clears the box: a link from it carries no values until it is ticked again.
@@ -225,7 +238,7 @@ it('keeps Include my values across Edit/View on unchanged source, and clears it 
   const source = document.getElementById('source') as HTMLTextAreaElement;
   source.value = text + '\n\nAnother document'; source.dispatchEvent(new Event('input'));
   expect(box.checked).toBe(false);
-  click('mode-view');
+  click('mode-view'); await waitForRender();
   control().value = '7'; control().dispatchEvent(new Event('input'));
   const { decodeShare } = await import('../src/share');
   click('share');
@@ -260,15 +273,16 @@ it('round-trips sequences, selections and records through remount, reload, Edit 
     history.replaceState(null, '', '/' + hash);
     await import('../src/main');
     await vi.waitFor(() => expect(document.body.dataset.mode).toBe(hash ? 'view' : 'edit'));
+    await waitForRender();
   };
   await reload();
-  click('mode-view');
+  click('mode-view'); await waitForRender();
   document.querySelector<HTMLButtonElement>('button.active-apply')!.click();
   expect(outputs()).toEqual(['7', '5', '6', '0']);
-  click('mode-edit'); click('mode-view');
+  click('mode-edit'); click('mode-view'); await waitForRender();
   expect(outputs()).toEqual(['7', '5', '6', '0']);
   await reload();
-  click('mode-view');
+  click('mode-view'); await waitForRender();
   expect(outputs()).toEqual(['7', '5', '6', '0']);
   await reload();
   (document.getElementById('share-values') as HTMLInputElement).checked = true;
@@ -298,6 +312,7 @@ it('restores valid peers when a shared selection has lost an option or a record 
   history.replaceState(null, '', '/' + await encodeDocument(text, values));
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  await waitForRender();
   expect([...document.querySelectorAll('output')].map(o => o.textContent)).toEqual(['1', '1', '3', '3']);
   expect(document.getElementById('status')!.textContent).toContain('picks, p');
 });
@@ -315,6 +330,7 @@ it('restores repeated lots with nested arrays and skips only values outside decl
   history.replaceState(null, '', '/' + await encodeDocument(text, values));
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('view'));
+  await waitForRender();
   const outputs = () => Array.from(document.querySelectorAll('output'), el => el.textContent);
   expect(outputs()).toEqual(['2', '16', '0']);
   expect(document.getElementById('status')!.textContent).toContain('matrix');
@@ -328,9 +344,10 @@ it('Share with your AI copies the page the reader sees, in View only, and never 
   localStorage.setItem('active-md.playground.source.v1', loan);
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  await waitForRender();
   const button = document.getElementById('share-ai')!;
   expect(button.hidden).toBe(true);
-  document.getElementById('mode-view')!.click();
+  document.getElementById('mode-view')!.click(); await waitForRender();
   expect(button.hidden).toBe(false);
   const years = document.querySelector<HTMLInputElement>('[data-active-input="years"]')!;
   years.value = '20'; years.dispatchEvent(new Event('input'));

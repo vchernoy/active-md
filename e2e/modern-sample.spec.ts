@@ -10,6 +10,7 @@ test('default example opens with readable controls; the trip example has live tr
   const home = server.resolvedUrls!.local[0]!;
   await page.goto(home + '?playground');
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(page.locator('#doc h1')).toHaveText('Compound interest');
   await expect(page.locator('[data-active-input="principal"]')).toHaveValue('10,000');
   const rate = page.getByRole('slider', { name: 'Rate (%/year)', exact: true });

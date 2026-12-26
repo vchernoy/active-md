@@ -52,6 +52,7 @@ async function view(page: Page, markdown: string) {
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(markdown);
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
 }
 async function observeWorkers(page: Page, stallFirst = false) {
   await page.addInitScript(stall => {
@@ -61,11 +62,14 @@ async function observeWorkers(page: Page, stallFirst = false) {
     Object.assign(window, { highlightTrace: trace, highlightReadiness: readiness });
     window.Worker = class Observed extends Original {
       private readonly stall: boolean;
+      private readonly highlighting: boolean;
       private waiting: number | undefined;
       constructor(path: string | URL, options?: WorkerOptions) {
         super(path, options);
-        trace.created.push(String(path));
-        this.stall = stall && trace.created.length === 1;
+        this.highlighting = String(path).includes('python-highlight-worker');
+        if (this.highlighting) trace.created.push(String(path));
+        this.stall = this.highlighting && stall && trace.created.length === 1;
+        if (!this.highlighting) return;
         this.addEventListener('message', event => {
           if (event.data?.id === 0 && event.data?.ready === true && this.waiting !== undefined) {
             readiness.received++; readiness.elapsedMs.push(performance.now() - this.waiting); this.waiting = undefined;
@@ -73,6 +77,11 @@ async function observeWorkers(page: Page, stallFirst = false) {
         });
       }
       override postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions) {
+        if (!this.highlighting) {
+          if (transfer === undefined) super.postMessage(message);
+          else super.postMessage(message, transfer as Transferable[]);
+          return;
+        }
         const control = message as { id?: unknown; ready?: unknown } | null;
         if (control?.id === 0 && control.ready === true) {
           readiness.sent++; this.waiting = performance.now();
@@ -88,7 +97,7 @@ async function observeWorkers(page: Page, stallFirst = false) {
           else super.postMessage(message, transfer as Transferable[]);
         }
       }
-      override terminate() { trace.terminated++; super.terminate(); }
+      override terminate() { if (this.highlighting) trace.terminated++; super.terminate(); }
     };
   }, stallFirst);
 }
@@ -209,6 +218,7 @@ test('stale worker terminates on switching to Edit, and a new view colors only n
   await expect.poll(async () => (await trace(page)).terminated).toBe(1);
   await page.locator('#source').fill(fence('def fresh():\n    return 123'));
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(page.locator('#doc .active-code-keyword').first()).toBeVisible();
   await expect(page.locator(code)).toHaveText('def fresh():\n    return 123');
   await expect.poll(async () => (await trace(page)).terminated).toBe(2);
@@ -318,6 +328,7 @@ test('canceling a view while its lazy client chunk is still loading never starts
   // snapshot creates a worker. The aborted old callback stays inert.
   await page.locator('#source').fill(fence('def next_view():\n    return 7'));
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(page.locator(colors).first()).toBeVisible();
   expect((await trace(page)).created).toHaveLength(1);
   await expect(page.locator(code)).toHaveText('def next_view():\n    return 7');
@@ -417,6 +428,7 @@ test('long-view active worker is canceled when scrolling away; stale revision ca
   await expect.poll(async () => { const t = await trace(page); return t.created.length - t.terminated; }).toBe(0);
   await page.locator('#source').fill(fence('def fresh():\n    return 7'));
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(page.locator(marker + ' .active-code-keyword').first()).toBeVisible();
   await expect(page.locator(code)).toHaveText('def fresh():\n    return 7');
 });

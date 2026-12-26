@@ -32,6 +32,7 @@ test('without a clipboard the same text is selected in a dialog', async ({ page 
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await page.goto(url + '?example=queue-recovery');
   const button = page.getByRole('button', { name: 'Share with your AI' });
+  await expect(button).toBeEnabled();
   await button.press('Enter');
   const text = page.getByRole('dialog', { name: 'Share with your AI' }).getByRole('textbox');
   await expect(text).toBeFocused();

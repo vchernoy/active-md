@@ -5,12 +5,14 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { renderActive } from '@vchernoy/remark-active';
 import { EXAMPLES, findExample } from '../src/examples';
 import { FEATURED, LIVE_SOURCE } from '../src/home';
+import { installRenderWorker, waitForRender } from './render-fixture';
 
 const html = readFileSync(new NodeURL('../index.html', import.meta.url), 'utf8');
 const DRAFT = 'active-md.playground.source.v1';
 const INPUTS = 'active-md.playground.inputs.v1:draft';
 
 beforeEach(() => {
+  installRenderWorker();
   localStorage.clear();
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 });
@@ -22,6 +24,7 @@ async function open(url: string): Promise<'home' | 'edit' | 'view'> {
   document.documentElement.innerHTML = html;
   await import('../src/main');
   await vi.waitFor(() => expect(document.body.dataset.mode ?? document.querySelector('main.home')).toBeTruthy());
+  if (document.body.dataset.mode) await waitForRender();
   expect(document.body.classList.contains('starting')).toBe(false);
   return document.querySelector('main.home') ? 'home' : document.body.dataset.mode as 'edit' | 'view';
 }

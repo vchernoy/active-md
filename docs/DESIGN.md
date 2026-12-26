@@ -1040,8 +1040,9 @@ documents also stops a render that takes too long, for example by running it in 
 own entry point starts with `serveRender(self)` (`/render/worker`); the Playground uses it. The client never renders on
 the page's thread and terminates the Worker at a deadline, on a newer request and on failure. It bounds the source
 (256 KiB by default) and the serialized reply (8 MiB, 2,000 messages); only sanitized HTML, messages and the quiz manifest
-cross back. `renderActive` is unchanged, `mount` still runs on the page's thread, and server rendering is not covered.
-Bundler settings are in the [runtime README](../packages/runtime/README.md#rendering-untrusted-markdown-in-a-worker-702-unreleased).
+cross back. The Worker subpath is published as one self-contained file, so hosts need no bundler settings, with the
+bundled licenses in `render/worker-notices.txt`. `renderActive` is unchanged, `mount` still runs on the page's thread, and server rendering is not covered.
+Usage is in the [runtime README](../packages/runtime/README.md#rendering-untrusted-markdown-in-a-worker-702-unreleased).
 
 **Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. If the JS stack runs out before the nesting limit (a small stack, or a host that raises `maxDepth`), evaluation returns the same error value, `the calculation is nested too deeply (limit N)`, instead of throwing a `RangeError` ([CALC-RECURSION](CALC-RECURSION.md#the-stack)). User functions are in 0.20.0.
 

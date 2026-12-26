@@ -13,6 +13,7 @@ const PACKAGES = {
     'dist/highlight-protocol.js', 'dist/highlight-protocol.d.ts',
     'dist/render.js', 'dist/render.d.ts', 'dist/render-worker.js', 'dist/render-worker.d.ts',
     'dist/render-protocol.js', 'dist/render-protocol.d.ts',
+    'dist/render-worker-notices.txt',
     'highlight.css', 'highlight-notices.txt'],
   'packages/cli': ['dist/check.js', 'dist/scenarios.js', 'dist/bounded-json.js', 'dist/modules.js', 'bin/activemd.js'],
 };
@@ -44,6 +45,11 @@ for (const { dir, needed, pkg } of manifests) {
   if (files.some(f => /\.test\.|\/test\//.test(f))) problems.push(`${pkg.name} would publish tests`);
   console.log(`${pkg.name}@${pkg.version}: ${files.length} files, ${(packed.size / 1024).toFixed(1)} kB packed`);
 }
+
+// The render Worker ships prebuilt (the bundle step refuses leftover imports): that step ran, and its size is in check.
+const worker = readFileSync('packages/runtime/dist/render-worker.js', 'utf8');
+if (!worker.startsWith('/*! Includes third-party code')) problems.push('dist/render-worker.js is not the self-contained bundle (did the bundle step run?)');
+if (Buffer.byteLength(worker) > 1_100_000) problems.push(`dist/render-worker.js is ${Buffer.byteLength(worker)} bytes (limit 1,100,000)`);
 
 if (problems.length) {
   console.error(`\nNot ready to publish:\n- ${problems.join('\n- ')}`);

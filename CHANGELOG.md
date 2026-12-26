@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+## 0.42.1
+
 - Playground editor (#687): optional locally remembered logical line numbers (default off), and severity-marked diagnostic line backgrounds in Edit. The bounded native-textarea overlay follows wraps and scroll, clears stale marks as source changes, and preserves the existing keyboard-accessible diagnostic links and caret status. Very large sources fall back to links/status without decoration. Reader/export and CLI contracts remain unchanged.
 
 - A page with very many headings underlined with `=` or `-` no longer takes the Markdown parser time that grows with the square of its length (#678): 64 KB of them parsed in over 20 seconds, and now in about 1. The output is the same. Nested emphasis, strikethrough and images are still slow; hosts still need a size and time limit (DESIGN §4.10).

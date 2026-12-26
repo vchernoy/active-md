@@ -15,6 +15,9 @@ const core = setextUnderline as unknown as { resolveTo: Resolve };
  * The parser turns the paragraph into a heading by rebuilding the list of everything read so far, so a page of such
  * headings took time that grew with the square of its length. Its resolver reads and changes nothing before the
  * paragraph, so it is given only the events from there on. The tree is the same.
+ *
+ * The package is asked for by a range, not a pin, so that an install gives this the copy that micromark itself uses,
+ * and its headings are never replaced by those of another version.
  */
 const construct = {
   ...setextUnderline,
@@ -26,8 +29,11 @@ const construct = {
   }) satisfies Resolve,
 };
 
-/** Tried before the parser's own construct, which it replaces wherever a heading is found. */
+/**
+ * Tried before the parser's own construct, which it replaces wherever a heading is found. A later extension's
+ * constructs are tried first, so this one goes first in the list: those of other plugins keep their precedence.
+ */
 export function fasterSetextHeadings(processor: Processor): void {
   const data = processor.data() as { micromarkExtensions?: unknown[] };
-  data.micromarkExtensions = [...(data.micromarkExtensions ?? []), { flow: { [DASH]: construct, [EQUALS]: construct } }];
+  data.micromarkExtensions = [{ flow: { [DASH]: construct, [EQUALS]: construct } }, ...(data.micromarkExtensions ?? [])];
 }

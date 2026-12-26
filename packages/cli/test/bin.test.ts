@@ -32,6 +32,40 @@ describe.skipIf(!built)('the installed command', () => {
     expect(activemd([])).toEqual({ status: 2, stdout: expect.stringMatching(/^Usage: /), stderr: '' });
   }, 30_000);
 
+  it('runs typed scenarios via the installed command on a named file and stdin', () => {
+    const source = '\x60\x60\x60calc\ninput rate = 5 in 0..30\ninput principal = 12000\ninput label = "a"\nr = rate / 1200\npayment = if r == 0 then principal/12 else principal*r/(1-(1+r)^(-12))\n\x60\x60\x60';
+    writeFileSync(join(dir, 'loan.md'), source);
+    const scenarios = [
+      {name:'zero rate',set:{rate:0},expect:{payment:1000}},
+      {name:'rate limit',set:{rate:31},rejects:['rate']},
+      {name:'reference',set:{rate:12},expect:{payment:1066.18546},tolerance:0.0001},
+    ];
+    writeFileSync(join(dir,'loan.scenarios.json'),JSON.stringify({version:1,scenarios}));
+    const args = ['check','--scenarios','loan.scenarios.json'];
+    expect(activemd([...args,'loan.md'])).toEqual({ status:0,stdout:'OK\nScenario zero rate: PASSED\nScenario rate limit: PASSED\nScenario reference: PASSED\n',stderr:'' });
+    const json = activemd([...args,'-','--json'],source);
+    expect(json.status).toBe(0);
+    expect(json.stderr).toBe('');
+    expect(JSON.parse(json.stdout)).toEqual({messages:[],scenarios:scenarios.map(({name})=>({name,status:'passed',problems:[]}))});
+    writeFileSync(join(dir,'loan.scenarios.json'),JSON.stringify({version:1,scenarios:[{name:'wrong type',set:{rate:'31'},rejects:['rate']}]}));
+    const fail = activemd([...args,'loan.md','--json']);
+    expect(fail.status).toBe(1);
+    expect(fail.stdout).not.toContain('31');
+    expect(JSON.parse(fail.stdout).scenarios[0].status).toBe('failed');
+    // A lossy decoder would silently substitute U+FFFD and the typed case would pass.
+    writeFileSync(join(dir,'loan.scenarios.json'),Buffer.concat([
+      Buffer.from('{"version":1,"scenarios":[{"name":"bad encoding","set":{"label":"'),
+      Buffer.from([0xff]),
+      Buffer.from('"},"expect":{"label":"\ufffd"}}]}'),
+    ]));
+    expect(activemd([...args,'loan.md','--json'])).toEqual({status:2,stdout:'{"error":"Scenario input is not valid UTF-8."}\n',stderr:''});
+    // Legacy Markdown input retains its existing replacement-decoding behavior.
+    writeFileSync(join(dir,'bad-byte.md'), Buffer.from([0xff]));
+    expect(activemd(['check','bad-byte.md'])).toEqual({status:0,stdout:'OK\n',stderr:''});
+    writeFileSync(join(dir,'loan.scenarios.json'),' '.repeat(1024*1024+1));
+    expect(activemd([...args,'loan.md','--json'])).toEqual({status:2,stdout:'{"error":"Scenario input is larger than 1 MiB."}\n',stderr:''});
+  }, 30_000);
+
   it('refuses a folder on stdin instead of checking nothing', () => {
     const folder = openSync(dir, 'r');
     try {

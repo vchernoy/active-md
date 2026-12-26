@@ -4,6 +4,7 @@ import { createRenderClient, RENDER_WORKER_LIMITS, type RenderClientOptions } fr
 import { renderJob, serveRender } from '../src/render-worker.js';
 import { resultFits, sourceFits, type RenderRequest } from '../src/render-protocol.js';
 import { renderActive } from '@vchernoy/remark-active';
+import { DEFAULT_LIMITS } from '@vchernoy/calc';
 
 const { maxSourceBytes, maxResultBytes, maxMessages, deadlineMs, startupMs } = RENDER_WORKER_LIMITS;
 class FakeWorker {
@@ -166,6 +167,25 @@ it('close terminates an idle worker and drops the cache; a later render starts a
   expect(workers[0]!.terminate).toHaveBeenCalledOnce();
   void client.render('one');
   expect(workers).toHaveLength(2);
+  client.close();
+});
+
+it('renders and caches the options as they were at the call, however the caller changes them later', async () => {
+  const { client, workers } = setup();
+  const options = { locale: 'en-US', limits: { ...DEFAULT_LIMITS } };
+  const first = client.render('one', options);
+  options.locale = 'de-DE';
+  options.limits.maxSteps = 1;
+  const worker = workers[0]!;
+  worker.emit({ kind: 'ready' });
+  const sent = worker.postMessage.mock.calls[0]![0];
+  expect(sent.options).toEqual({ locale: 'en-US', limits: DEFAULT_LIMITS });
+  worker.emit({ id: sent.id, kind: 'ok', payload });
+  await first;
+  await client.render('one', { locale: 'en-US', limits: { ...DEFAULT_LIMITS } });
+  expect(worker.postMessage).toHaveBeenCalledOnce();
+  void client.render('one', options);
+  expect(worker.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ options }));
   client.close();
 });
 

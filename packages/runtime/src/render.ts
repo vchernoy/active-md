@@ -121,8 +121,13 @@ export function createRenderClient({ createWorker, ...overrides }: RenderClientO
 
   return {
     render(markdown, options = {}) {
-      let key: string;
-      try { key = JSON.stringify(options); }
+      // Copy now: the caller may change its object while the Worker is still starting, and the
+      // cache key must describe exactly what the Worker receives.
+      let snapshot: RenderOptions, key: string;
+      try {
+        snapshot = structuredClone(options);
+        key = JSON.stringify(snapshot);
+      }
       catch { cancel(); return Promise.resolve({ kind: 'unavailable' }); }
       if (pending && pending.key === key && pending.markdown === markdown) return pending.result;
       cancel();
@@ -132,7 +137,7 @@ export function createRenderClient({ createWorker, ...overrides }: RenderClientO
 
       let resolve!: Pending['resolve'];
       const result = new Promise<RenderOutcome>(done => { resolve = done; });
-      const job: Pending = pending = { key, markdown, request: { id: ++nextId, markdown, options, bounds }, result, resolve };
+      const job: Pending = pending = { key, markdown, request: { id: ++nextId, markdown, options: snapshot, bounds }, result, resolve };
       try {
         if (!worker) start();
         if (ready) post(job);

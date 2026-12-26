@@ -14,6 +14,7 @@ async function preview(page: Page, calc: string, controls: string) {
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill('```calc\n' + calc + '\n```\n\n' + controls);
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   return page.locator('#doc');
 }
 
@@ -56,6 +57,7 @@ test('string checkbox group and multi-select share an array across apply, reload
   await list.selectOption({ label: 'SPY' });
   await page.reload();
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(spy).toBeChecked();
   await expect(voo).not.toBeChecked();
   await page.locator('#reset-values').click();

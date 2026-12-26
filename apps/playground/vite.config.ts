@@ -1,7 +1,7 @@
 import { fullReference } from './llms-full';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig } from 'vite';
 
 const src = (p: string) => fileURLToPath(new URL(`../../packages/${p}`, import.meta.url));
 
@@ -9,6 +9,10 @@ export default defineConfig({
   // The Pages workflow supplies the published path through BASE.
   base: process.env.BASE ?? '/',
   resolve: {
+    // micromark's decoder provides an explicit worker-safe export. Vite's
+    // browser condition otherwise selects a DOM-based decoder (document.createElement
+    // at import time). Dev optimizer and production Worker must use the same pure table.
+    conditions: ['worker', ...defaultClientConditions],
     alias: {
       '@vchernoy/calc': src('calc/src/index.ts'),
       '@vchernoy/remark-active/highlight': src('remark/src/highlight.ts'),

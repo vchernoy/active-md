@@ -26,6 +26,7 @@ test('quiz grouping diagnostics precede hidden pruning and navigate to the origi
   await page.locator('#source').fill(':::::when[0]\n' + question + '\n\n::quiz-submit[Check]\n:::::');
   await expect(page.locator('#problems-title')).toHaveText('No problems');
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(page.locator('#doc input')).toHaveCount(0);
 });
 
@@ -45,6 +46,7 @@ test('hidden question control diagnostics keep source positions and disappear af
   await page.locator('#source').fill(invalid.replace('Missing answer', 'Answer: :answer[10]'));
   await expect(page.locator('#problems-title')).toHaveText('No problems');
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(page.locator('#doc input')).toHaveCount(0);
 });
 

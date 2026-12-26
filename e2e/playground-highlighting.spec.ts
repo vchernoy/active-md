@@ -52,20 +52,25 @@ async function view(page: Page, markdown: string) {
   await page.locator('#mode-edit').click();
   await page.locator('#source').fill(markdown);
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
 }
-async function observeWorkers(page: Page, stallFirst = false) {
-  await page.addInitScript(stall => {
+async function observeWorkers(page: Page, stallFirst = false, scrollOnFirstStall = false) {
+  await page.addInitScript(({ stall, scroll }) => {
     const Original = Worker;
     const trace = { created: [] as string[], terminated: 0, sent: 0 };
     const readiness = { sent: 0, received: 0, prematureSource: 0, elapsedMs: [] as number[] };
-    Object.assign(window, { highlightTrace: trace, highlightReadiness: readiness });
+    const scrollTrace = { stalledSource: '', destination: '' };
+    Object.assign(window, { highlightTrace: trace, highlightReadiness: readiness, highlightScroll: scrollTrace });
     window.Worker = class Observed extends Original {
       private readonly stall: boolean;
+      private readonly highlighting: boolean;
       private waiting: number | undefined;
       constructor(path: string | URL, options?: WorkerOptions) {
         super(path, options);
-        trace.created.push(String(path));
-        this.stall = stall && trace.created.length === 1;
+        this.highlighting = String(path).includes('python-highlight-worker');
+        if (this.highlighting) trace.created.push(String(path));
+        this.stall = this.highlighting && stall && trace.created.length === 1;
+        if (!this.highlighting) return;
         this.addEventListener('message', event => {
           if (event.data?.id === 0 && event.data?.ready === true && this.waiting !== undefined) {
             readiness.received++; readiness.elapsedMs.push(performance.now() - this.waiting); this.waiting = undefined;
@@ -73,6 +78,11 @@ async function observeWorkers(page: Page, stallFirst = false) {
         });
       }
       override postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions) {
+        if (!this.highlighting) {
+          if (transfer === undefined) super.postMessage(message);
+          else super.postMessage(message, transfer as Transferable[]);
+          return;
+        }
         const control = message as { id?: unknown; ready?: unknown } | null;
         if (control?.id === 0 && control.ready === true) {
           readiness.sent++; this.waiting = performance.now();
@@ -86,11 +96,20 @@ async function observeWorkers(page: Page, stallFirst = false) {
         if (!this.stall) {
           if (transfer === undefined) super.postMessage(message);
           else super.postMessage(message, transfer as Transferable[]);
+        } else if (scroll && trace.sent === 1) {
+          // Scroll in the browser task that actually starts the withheld source request,
+          // not after a test-driver round trip (which can outlast the real 350 ms deadline).
+          // The normal IntersectionObserver still observes the actual scroll and cancels it.
+          const candidates = document.querySelectorAll('#doc pre > code[data-active-highlight="python"]');
+          const last = candidates[candidates.length - 1]!;
+          scrollTrace.stalledSource = (message as { source: string }).source;
+          scrollTrace.destination = last.textContent!;
+          last.scrollIntoView({ block: 'center', behavior: 'auto' });
         }
       }
-      override terminate() { trace.terminated++; super.terminate(); }
+      override terminate() { if (this.highlighting) trace.terminated++; super.terminate(); }
     };
-  }, stallFirst);
+  }, { stall: stallFirst, scroll: scrollOnFirstStall });
 }
 const trace = (page: Page) => page.evaluate(() => (window as unknown as {
   highlightTrace: { created: string[]; terminated: number; sent: number };
@@ -209,6 +228,7 @@ test('stale worker terminates on switching to Edit, and a new view colors only n
   await expect.poll(async () => (await trace(page)).terminated).toBe(1);
   await page.locator('#source').fill(fence('def fresh():\n    return 123'));
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(page.locator('#doc .active-code-keyword').first()).toBeVisible();
   await expect(page.locator(code)).toHaveText('def fresh():\n    return 123');
   await expect.poll(async () => (await trace(page)).terminated).toBe(2);
@@ -318,6 +338,7 @@ test('canceling a view while its lazy client chunk is still loading never starts
   // snapshot creates a worker. The aborted old callback stays inert.
   await page.locator('#source').fill(fence('def next_view():\n    return 7'));
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(page.locator(colors).first()).toBeVisible();
   expect((await trace(page)).created).toHaveLength(1);
   await expect(page.locator(code)).toHaveText('def next_view():\n    return 7');
@@ -400,23 +421,30 @@ test('long authored chapters color late visible Python blocks, preserve text, an
 });
 
 test('long-view active worker is canceled when scrolling away; stale revision cannot color later source', async ({ page }) => {
-  await observeWorkers(page, true);
+  await observeWorkers(page, true, true);
   await page.setViewportSize({ width: 390, height: 600 });
   await author(page);
   await page.locator('#highlight-code').check();
   await view(page, spacedChapter(140));
   const blocks = page.locator(marker);
   await expect(blocks).toHaveCount(140);
-  await blocks.first().evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'auto' }));
-  await expect.poll(async () => (await trace(page)).sent, { intervals: [20] }).toBe(1);
-  await blocks.last().evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'auto' }));
+  await expect.poll(() => page.evaluate(() => (window as unknown as {
+    highlightScroll: { stalledSource: string; destination: string };
+  }).highlightScroll)).toEqual({
+    stalledSource: await blocks.first().textContent(),
+    destination: await blocks.last().textContent(),
+  });
   await expect.poll(async () => (await trace(page)).terminated).toBeGreaterThanOrEqual(1);
   await expect(blocks.last().locator('.active-code-keyword').first()).toBeVisible();
+  const scrolled = await trace(page);
+  expect(scrolled.created.length).toBeGreaterThanOrEqual(2);
+  expect(scrolled.sent).toBeGreaterThanOrEqual(2);
   expect(await blocks.first().locator('span').count()).toBe(0);
   await page.locator('#mode-edit').click();
   await expect.poll(async () => { const t = await trace(page); return t.created.length - t.terminated; }).toBe(0);
   await page.locator('#source').fill(fence('def fresh():\n    return 7'));
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(page.locator(marker + ' .active-code-keyword').first()).toBeVisible();
   await expect(page.locator(code)).toHaveText('def fresh():\n    return 7');
 });

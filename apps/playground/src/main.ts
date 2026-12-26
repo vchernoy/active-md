@@ -1,7 +1,9 @@
 import { withinPage, type InputValue } from '@vchernoy/calc';
 import { readSnapshot, snapshot } from './snapshot';
 import { ACTIVE_STYLES, activeStyle, mount, type ActiveStyle, type Mounted } from '@vchernoy/active-runtime';
-import { renderActive, type RenderMessage } from '@vchernoy/remark-active';
+import type { QuizManifest, RenderMessage } from '@vchernoy/remark-active';
+import { RenderClient } from './render-client';
+import { renderFailureText } from './render-protocol';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { setupAIInstructions } from './ai-instructions';
@@ -51,6 +53,12 @@ const doc = $('doc');
 const problems = $<HTMLUListElement>('problems');
 const problemsTitle = $('problems-title');
 const status = $('status');
+const renderState = $('render-state');
+const renderer = new RenderClient();
+const resetValues = $<HTMLButtonElement>('reset-values');
+const shareAI = $<HTMLButtonElement>('share-ai');
+let uiEpoch = 0;
+let liveManifest: QuizManifest | undefined;
 const editButton = $<HTMLButtonElement>('mode-edit');
 const viewButton = $<HTMLButtonElement>('mode-view');
 const highlightOption = $<HTMLInputElement>('highlight-code');
@@ -65,6 +73,9 @@ let stopMathScroll: (() => void) | undefined;
 let readerInputs: ReadonlyMap<string, InputValue> | undefined;
 /** Quiz progress (#318) kept across Edit/View like reader values: the runtime's QuizState, or a shared link's (untrusted). */
 let readerQuiz: unknown;
+// A shared link's decoded snapshots are candidates until mount accepts them.
+// A failed initial View must not turn the sender's unvalidated data into "my" values/answers.
+let pendingSenderSnapshot = false;
 let mode: 'edit' | 'view' = 'edit';
 
 function say(text: string): void {
@@ -192,11 +203,24 @@ function offerQuiz(quiz: { groups: readonly unknown[] } | undefined): void {
   shareQuizLabel.hidden = !quiz?.groups.length;
 }
 
-function check(): void {
+function render(text: string, colorCode = false) {
+  return renderer.render({ text, locale, colorCode });
+}
+
+async function check(): Promise<void> {
   const text = source.value;
-  const { messages, quiz } = renderActive(text, { locale, output, quizManifest: true });
-  showProblems(text, messages);
-  offerQuiz(quiz);
+  const epoch = uiEpoch;
+  problemsTitle.textContent = 'Checking…';
+  problems.replaceChildren();
+  const result = await render(text);
+  if (epoch !== uiEpoch || mode !== 'edit' || source.value !== text || result.kind === 'cancelled') return;
+  if (result.kind === 'ok') {
+    showProblems(text, result.payload.messages);
+    offerQuiz(result.payload.quiz);
+  } else {
+    problemsTitle.textContent = renderFailureText(result.kind);
+    offerQuiz(undefined);
+  }
 }
 
 function stopView(preserve = true): void {
@@ -207,23 +231,55 @@ function stopView(preserve = true): void {
   if (live && preserve) { readerInputs = live.session.allInputValues(); readerQuiz = live.quizState(); }
   live?.destroy();
   live = undefined;
-  if (!preserve) { readerInputs = undefined; readerQuiz = undefined; }
+  liveManifest = undefined;
+  doc.inert = true;
+  resetValues.disabled = shareAI.disabled = true;
+  if (!preserve) { readerInputs = undefined; readerQuiz = undefined; pendingSenderSnapshot = false; }
 }
 
-function showView(): void {
+function previewStatus(message: string): void {
+  // Leave the last completed page visible but noninteractive. It belongs to an
+  // earlier snapshot, so never let it masquerade as the current source or values.
+  renderState.textContent = message && doc.childNodes.length
+    ? message + ' Showing the last completed preview (inactive).' : message;
+}
+
+async function showView(): Promise<void> {
   stopView();
-  // Quizzes (#48): the manifest goes to the runtime directly; answers never enter the HTML.
+  const epoch = ++uiEpoch;
   const text = source.value;
   const colorCode = highlightOption.checked && !highlightOption.disabled;
-  const { html, quiz } = renderActive(text, { locale, output, quizManifest: true, highlightCode: colorCode ? 'viewport' : false });
-  doc.innerHTML = html; // sanitized by the renderer: raw HTML dropped, rehype-sanitize, KaTeX with trust: false
-  offerQuiz(quiz);
-  // Values from this tab win; otherwise values saved in this browser for this exact source (#203).
-  // The runtime validates them against the current schema and controls, ignoring stale ones; it
-  // also validates quiz state (#318), dropping groups whose questions changed.
+  previewStatus('Rendering…');
+  const result = await render(text, colorCode);
+  if (epoch !== uiEpoch || mode !== 'view' || source.value !== text || result.kind === 'cancelled') return;
+  if (result.kind !== 'ok') {
+    previewStatus(renderFailureText(result.kind));
+    offerQuiz(undefined);
+    return;
+  }
+  // The Worker returns sanitized HTML and the quiz manifest, never the internal Program.
+  const { html, quiz } = result.payload;
+  // Values from this tab win; otherwise use accepted values saved for this exact source.
   const initialInputs = readerInputs ?? savedInputs(text);
   const quizState = quiz && readerQuiz !== undefined ? { quizState: readerQuiz } : {};
-  const mounted = live = mount(doc, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}), ...quizState, loadKatex: async () => katex });
+  const staging = document.createElement('div');
+  let mounted: Mounted;
+  try {
+    staging.innerHTML = html;
+    mounted = mount(staging, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}), ...quizState, loadKatex: async () => katex });
+  } catch {
+    previewStatus(renderFailureText('render-error'));
+    offerQuiz(undefined);
+    return;
+  }
+  doc.replaceChildren(...staging.childNodes);
+  live = mounted;
+  liveManifest = quiz;
+  pendingSenderSnapshot = false;
+  doc.inert = false;
+  resetValues.disabled = shareAI.disabled = false;
+  previewStatus('');
+  offerQuiz(quiz);
   // Remember accepted reader values only; the source keeps authored defaults.
   mounted.session.subscribe(() => saveInputs(text, withoutSeeds(mounted.session.allInputValues(), quiz)));
   stopMathScroll = watchMathScroll(doc, $('math-scroll-hint'));
@@ -237,22 +293,25 @@ function showView(): void {
   }
 }
 
-function setMode(next: 'edit' | 'view', focus = true): void {
+async function setMode(next: 'edit' | 'view', focus = true): Promise<void> {
+  clearTimeout(pendingCheck);
+  uiEpoch++;
   mode = next;
   editButton.setAttribute('aria-pressed', String(next === 'edit'));
   viewButton.setAttribute('aria-pressed', String(next === 'view'));
   editPane.hidden = next !== 'edit';
   viewPane.hidden = next !== 'view';
   document.body.dataset.mode = next;
-  $('reset-values').hidden = next !== 'view';
-  $('share-ai').hidden = next !== 'view';
+  resetValues.hidden = next !== 'view';
+  shareAI.hidden = next !== 'view';
   if (next === 'view') {
-    showView();
+    await showView();
   } else {
     stopView();
+    previewStatus('');
     updateSourcePosition();
-    check();
     if (focus) source.focus();
+    await check();
   }
 }
 
@@ -265,6 +324,9 @@ function dropShareHash(): void {
   shareValues.checked = false;
   shareQuiz.checked = false;
   revision++;
+  uiEpoch++;
+  renderer.cancel();
+  offerQuiz(undefined);
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 }
 
@@ -278,19 +340,19 @@ enableAutoIndent(source, () => {
   clearTimeout(pendingCheck);
   problems.replaceChildren();
   problemsTitle.textContent = 'Checking…';
-  pendingCheck = window.setTimeout(check, 250);
+  pendingCheck = window.setTimeout(() => { void check(); }, 250);
 });
 
-editButton.addEventListener('click', () => setMode('edit'));
-viewButton.addEventListener('click', () => setMode('view'));
+editButton.addEventListener('click', () => { void setMode('edit'); });
+viewButton.addEventListener('click', () => { void setMode('view'); });
 highlightOption.addEventListener('change', () => {
-  if (mode === 'view') showView();
+  if (mode === 'view') void showView();
 });
 document.addEventListener('keydown', e => {
   if (atHome) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'e') {
     e.preventDefault();
-    setMode(mode === 'edit' ? 'view' : 'edit');
+    void setMode(mode === 'edit' ? 'view' : 'edit');
   }
 });
 
@@ -351,7 +413,7 @@ picker.addEventListener('change', () => {
   highlightOption.disabled = false;
   dropShareHash();
   save();
-  setMode(mode, false);
+  void setMode(mode, false);
   say('Example loaded.');
 });
 
@@ -372,20 +434,33 @@ function withoutSeeds(values: ReadonlyMap<string, InputValue>, quiz: Seeded) {
   return new Map([...values].filter(([name]) => !seeds.has(name)));
 }
 
-function currentInputs(): ReadonlyMap<string, InputValue> {
-  const { html, quiz } = renderActive(source.value, { locale, output, quizManifest: true });
-  if (live) return withoutSeeds(live.session.allInputValues(), quiz);
+function mountedInputs(): ReadonlyMap<string, InputValue> | undefined {
+  return live ? withoutSeeds(live.session.allInputValues(), liveManifest) : undefined;
+}
+
+async function currentInputs(text: string, expectedRevision: number): Promise<ReadonlyMap<string, InputValue> | undefined> {
+  if (pendingSenderSnapshot) return undefined;
+  const before = mountedInputs();
+  if (before) return before;
+  // Sharing directly from Edit validates saved values with the same renderer
+  // and control domains as View, without parsing Markdown on the UI thread.
+  const result = await render(text, mode === 'view' && highlightOption.checked && !highlightOption.disabled);
+  if (revision !== expectedRevision || source.value !== text || result.kind !== 'ok' || pendingSenderSnapshot) return undefined;
+  const after = mountedInputs();
+  if (after) return after;
+  const { html, quiz } = result.payload;
   if (readerInputs) return withoutSeeds(readerInputs, quiz);
-  // Share directly from Edit before the first View. Validate any saved values
-  // with the same control domains and include the authored defaults.
   const draft = document.createElement('template');
   draft.innerHTML = html;
-  const initialInputs = savedInputs(source.value);
+  const initialInputs = savedInputs(text);
   const root = draft.content.querySelector<HTMLElement>('.active-doc');
-  if (!root) return new Map();
-  const preview = mount(root, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}) });
-  try { return withoutSeeds(preview.session.allInputValues(), quiz); }
-  finally { preview.destroy(); }
+  if (!root) return undefined;
+  let preview: Mounted | undefined;
+  try {
+    preview = mount(root, { locale, output, ...(initialInputs ? { initialInputs } : {}), ...(quiz ? { quiz } : {}) });
+    return withoutSeeds(preview.session.allInputValues(), quiz);
+  } catch { return undefined; }
+  finally { preview?.destroy(); }
 }
 
 // Share with your AI (#639): offered in View only, since it describes the page the reader sees. The text is ready before
@@ -394,7 +469,7 @@ const shareAIFallback = $<HTMLDialogElement>('share-ai-fallback');
 $('share-ai-close').addEventListener('click', () => shareAIFallback.close());
 $('share-ai').addEventListener('click', () => {
   if (!live) return;
-  const { quiz } = renderActive(source.value, { locale, output, quizManifest: true });
+  const quiz = liveManifest;
   const page = live;
   // It evaluates the formulas again, within one step limit (#661).
   const text = withinPage(undefined, () => readerText(doc, page, { locale, hidden: seedNames(quiz) }));
@@ -404,6 +479,7 @@ $('share-ai').addEventListener('click', () => {
 
 /** Quiz progress to share: the live page's, else the one kept for the next View; none while every quiz is Not started. */
 function currentQuiz(): unknown {
+  if (pendingSenderSnapshot) return undefined;
   const state = live?.quizState() ?? readerQuiz;
   const groups = (state as { groups?: unknown } | undefined)?.groups;
   return Array.isArray(groups) && groups.some(group => (group as { status?: unknown }).status !== 'idle') ? state : undefined;
@@ -417,12 +493,30 @@ shareQuiz.checked = false;
 
 $('share').addEventListener('click', async () => {
   try {
-    const inputs = shareValues.checked ? currentInputs() : undefined;
+    const text = source.value;
+    const selectedRevision = revision;
+    const withValues = shareValues.checked;
     const withQuiz = shareQuiz.checked && !shareQuizLabel.hidden;
+    if (pendingSenderSnapshot && (withValues || withQuiz)) {
+      say('Open View successfully before including the sender’s values or quiz answers. Untick the sharing options to share the source only.');
+      return;
+    }
     const quiz = withQuiz ? currentQuiz() : undefined;
-    const hash = await shareLink(source.value, () => revision, text => encodeDocument(text, inputs, quiz));
-    if (hash === undefined) {
-      say('The text changed while making the link; press Share link again.');
+    const inputs = withValues ? await currentInputs(text, selectedRevision) : undefined;
+    // Consent and the source must stay the same across the worker/encoding awaits.
+    const stillCurrent = () => selectedRevision === revision && text === source.value &&
+      withValues === shareValues.checked && withQuiz === (shareQuiz.checked && !shareQuizLabel.hidden);
+    if (!stillCurrent()) {
+      say('The text or sharing options changed while making the link; press Share link again.');
+      return;
+    }
+    if (withValues && !inputs) {
+      say('Could not render current values for this link. Try again, or untick Include my values to share the source.');
+      return;
+    }
+    const hash = await shareLink(text, () => revision, value => encodeDocument(value, inputs, quiz));
+    if (hash === undefined || !stillCurrent()) {
+      say('The text or sharing options changed while making the link; press Share link again.');
       return;
     }
     // A link carries its document, so ?playground has nothing to add; a named example keeps its address.
@@ -489,12 +583,15 @@ async function start(): Promise<void> {
     // The runtime's initialInputs validation drops values that don't fit this document.
     readerInputs = sharedInputs;
     readerQuiz = sharedQuiz;
+    pendingSenderSnapshot = sharedInputs !== undefined || sharedQuiz !== undefined;
   }
   // A shared link and a first visit (the example) open as a page, so newcomers see the
   // document working before its source; a document you saved in this browser opens for editing.
   // "Write your own" on the start page (?playground=edit) asks for the source.
   const writing = !isDemo && params.get('playground') === 'edit';
-  setMode(fromLink !== undefined || (saved === null && !writing) ? 'view' : 'edit', false);
+  const openingMode = fromLink !== undefined || (saved === null && !writing) ? 'view' : 'edit';
+  await setMode(openingMode, false);
+  if (revision !== before || mode !== openingMode) return;
   // The runtime drops quiz state that doesn't fit the document; then every quiz is still Not started.
   const quizRestored = sharedQuiz !== undefined && currentQuiz() !== undefined;
   if (sharedInputs && live) {
@@ -504,7 +601,7 @@ async function start(): Promise<void> {
     }
   }
   const names = skipped.slice(0, 5).map(name => name.slice(0, 48)).join(', ');
-  const values = (skipped.length ? ` Skipped or normalized the sender's values for ${names}${skipped.length > 5 ? '…' : ''}.`
+  const values = openingMode === 'view' && !live ? '' : (skipped.length ? ` Skipped or normalized the sender's values for ${names}${skipped.length > 5 ? '…' : ''}.`
     : sharedInputs?.size ? ' It opened with the sender\'s values; Reset values restores the authored defaults.'
     : damagedInputs ? ' Its values are damaged, so it shows the authored defaults.' : '')
     + (quizRestored ? ' It shows the sender\'s quiz questions and answers; Reset values starts the quizzes fresh.'

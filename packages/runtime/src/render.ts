@@ -19,7 +19,8 @@ export type RenderClientOptions = Partial<RenderWorkerLimits> & {
 export type RenderClient = {
   /**
    * Render in the Worker. One render at a time: a different request terminates the running one,
-   * which resolves as `cancelled`. It never rejects and never renders on this thread.
+   * which resolves as `cancelled`. It never throws or rejects and never renders on this thread.
+   * `markdown` that isn't a string gives `render-error` and leaves a running render alone.
    */
   render(markdown: string, options?: RenderOptions): Promise<RenderOutcome>;
   /** Terminate the running render, if any. */
@@ -121,6 +122,7 @@ export function createRenderClient({ createWorker, ...overrides }: RenderClientO
 
   return {
     render(markdown, options = {}) {
+      if (typeof markdown !== 'string') return Promise.resolve({ kind: 'render-error' });
       // Copy now: the caller may change its object while the Worker is still starting, and the
       // cache key must describe exactly what the Worker receives.
       let snapshot: RenderOptions, key: string;

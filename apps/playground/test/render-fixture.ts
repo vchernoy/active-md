@@ -1,16 +1,19 @@
-// jsdom has no Web Worker. These UI tests use the same renderer job and an
+// jsdom has no Web Worker. These UI tests use the same worker entry and an
 // asynchronous message boundary; browser tests exercise the actual Worker.
 import { expect, vi } from 'vitest';
-import { renderJob } from '@vchernoy/active-runtime/render/worker';
+import { serveRender } from '@vchernoy/active-runtime/render/worker';
 
 export function installRenderWorker(): void {
   vi.stubGlobal('Worker', class {
     onmessage?: (event: { data: unknown }) => void;
     private stopped = false;
-    constructor() { queueMicrotask(() => this.deliver({ kind: 'ready' })); }
-    private deliver(data: unknown) { if (!this.stopped) this.onmessage?.({ data }); }
-    postMessage(request: Parameters<typeof renderJob>[0] & { id: number }) {
-      queueMicrotask(() => { if (!this.stopped) this.deliver({ id: request.id, ...renderJob(request) }); });
+    private readonly scope = {
+      onmessage: null as ((event: { data: unknown }) => void) | null,
+      postMessage: (data: unknown) => queueMicrotask(() => { if (!this.stopped) this.onmessage?.({ data }); }),
+    };
+    constructor() { serveRender(this.scope); }
+    postMessage(data: unknown) {
+      queueMicrotask(() => { if (!this.stopped) this.scope.onmessage?.({ data }); });
     }
     terminate() { this.stopped = true; }
   });

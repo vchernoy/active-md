@@ -39,6 +39,14 @@
       "import": "./dist/highlight-worker.js"
     },
     "./highlight.css": "./highlight.css",
+    "./render": {
+      "types": "./dist/render.d.ts",
+      "import": "./dist/render.js"
+    },
+    "./render/worker": {
+      "types": "./dist/render-worker.d.ts",
+      "import": "./dist/render-worker.js"
+    },
     "./highlight-notices.txt": "./highlight-notices.txt"
   },
   "files": [

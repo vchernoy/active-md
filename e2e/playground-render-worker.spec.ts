@@ -57,8 +57,8 @@ async function observe(page: Page, failFirst = false) {
       override postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions): void {
         if (this.rendering) {
           state.sent++;
-          const request = message as { text?: string };
-          if (request.text?.startsWith('![')) {
+          const request = message as { markdown?: string };
+          if (request.markdown?.startsWith('![')) {
             const start = performance.now();
             setTimeout(() => {
               // Exercise a host DOM change during parser work, not just receipt of a timeout.

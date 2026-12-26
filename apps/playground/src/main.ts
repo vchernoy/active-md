@@ -2,8 +2,7 @@ import { withinPage, type InputValue } from '@vchernoy/calc';
 import { readSnapshot, snapshot } from './snapshot';
 import { ACTIVE_STYLES, activeStyle, mount, type ActiveStyle, type Mounted } from '@vchernoy/active-runtime';
 import type { QuizManifest, RenderMessage } from '@vchernoy/remark-active';
-import { RenderClient } from './render-client';
-import { renderFailureText } from './render-protocol';
+import { createPlaygroundRenderer, renderFailureText, renderOptions } from './render';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { setupAIInstructions } from './ai-instructions';
@@ -56,7 +55,7 @@ const problems = $<HTMLUListElement>('problems');
 const problemsTitle = $('problems-title');
 const status = $('status');
 const renderState = $('render-state');
-const renderer = new RenderClient();
+const renderer = createPlaygroundRenderer();
 const resetValues = $<HTMLButtonElement>('reset-values');
 const shareAI = $<HTMLButtonElement>('share-ai');
 let uiEpoch = 0;
@@ -207,7 +206,7 @@ function offerQuiz(quiz: { groups: readonly unknown[] } | undefined): void {
 }
 
 function render(text: string, colorCode = false) {
-  return renderer.render({ text, locale, colorCode });
+  return renderer.render(text, renderOptions(locale, colorCode));
 }
 
 async function check(): Promise<void> {

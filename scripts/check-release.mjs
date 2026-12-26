@@ -11,6 +11,8 @@ const PACKAGES = {
   'packages/runtime': ['dist/index.js', 'dist/index.d.ts', 'style.css', 'sketch.css', 'styles.css',
     'dist/highlight.js', 'dist/highlight.d.ts', 'dist/highlight-worker.js', 'dist/highlight-worker.d.ts',
     'dist/highlight-protocol.js', 'dist/highlight-protocol.d.ts',
+    'dist/render.js', 'dist/render.d.ts', 'dist/render-worker.js', 'dist/render-worker.d.ts',
+    'dist/render-protocol.js', 'dist/render-protocol.d.ts',
     'highlight.css', 'highlight-notices.txt'],
   'packages/cli': ['dist/check.js', 'dist/scenarios.js', 'dist/bounded-json.js', 'dist/modules.js', 'bin/activemd.js'],
 };

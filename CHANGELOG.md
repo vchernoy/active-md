@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Browser hosts can opt in to the Playground's bounded rendering (#702): `createRenderClient` from `@vchernoy/active-runtime/render` and `serveRender(self)` from `@vchernoy/active-runtime/render/worker` render Markdown in the host's own module Worker, with a deadline, source and result bounds, cancellation and no synchronous fallback. Vite and Next.js need one resolver setting, in the runtime README. The synchronous `renderActive` and server rendering are unchanged.
+
 ## 0.42.1
 
 - Playground editor (#687): optional locally remembered logical line numbers (default off), and severity-marked diagnostic line backgrounds in Edit. The bounded native-textarea overlay follows wraps and scroll, clears stale marks as source changes, and preserves the existing keyboard-accessible diagnostic links and caret status. Very large sources fall back to links/status without decoration. Reader/export and CLI contracts remain unchanged.

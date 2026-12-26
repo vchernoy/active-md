@@ -10,7 +10,8 @@ export interface PythonInput {
   source: string;
   fixture: string;
   n: number;
-  trace?: boolean;
+  /** Value recording is restricted to the exact fixed authored local lesson. */
+  trace?: boolean | 'lesson-values-v1';
 }
 export interface PythonResult {
   status: 'result';
@@ -21,6 +22,8 @@ export interface PythonResult {
   truncated: boolean;
   trace: number[];
   traceTruncated: boolean;
+  /** Only for lesson-values-v1: line, n, total, value before the line. */
+  lessonValues?: Array<[number, number, number | null, number | null]>;
   hostCalls: number;
   denials: number;
   compiledMs: number;

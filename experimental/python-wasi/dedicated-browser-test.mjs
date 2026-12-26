@@ -5,6 +5,7 @@ import {gzipSync} from 'node:zlib';
 import {chromium,firefox,webkit} from 'playwright';
 import {serveDedicated} from './dedicated-server.mjs';
 import {LIMITS} from './limits.mjs';
+import {LESSON_SOURCE,LESSON_VALUES_MODE} from './lesson-values.mjs';
 const server=await serveDedicated({archivePath:process.env.PYTHON_ARCHIVE});
 const engine=process.env.BROWSER??'chromium',launcher={chromium,firefox,webkit}[engine];assert.ok(launcher);
 const opts={headless:true};
@@ -36,6 +37,32 @@ try{
  assert.ok(cookies.some(c=>c.name==='synthetic_parent'&&c.value==='present'&&c.httpOnly));
  assert.equal((await context.cookies(server.assetOrigin)).length,0);
  const run=(source,input={})=>page.evaluate(({source,input})=>window.research.run({source,n:4,fixture:'synthetic',...input}),{source,input});
+ // Even the generic local diagnostic host cannot request value capture
+ // on arbitrary code, a nonempty fixture, or caller-selected variable names.
+ for(const input of [
+  {source:'print(1)',fixture:'',n:4,trace:LESSON_VALUES_MODE},
+  {source:LESSON_SOURCE,fixture:'synthetic',n:4,trace:LESSON_VALUES_MODE},
+  {source:LESSON_SOURCE,fixture:'',n:4,trace:LESSON_VALUES_MODE,names:['total']},
+ ]){
+  assert.deepEqual(await page.evaluate(input=>window.research.run(input),input),{status:'invalid'});
+ }
+ const exotic=await page.evaluate(async({source,trace})=>{
+  const input={source,fixture:'',n:4,trace};let reads=0;
+  const revoked=Proxy.revocable(input,{});revoked.revoke();
+  const bad=[Object.defineProperty({...input,names:['total']},'trace',{enumerable:false}),
+   Object.defineProperty({...input},'names',{value:['total']}),{...input,[Symbol()]:true},
+   Object.create(input),Object.assign(Object.create({names:['total']}),input),
+   ...['source','fixture','n','trace'].map(key=>Object.defineProperty({...input},key,{get(){reads++;return input[key]}})),
+   revoked.proxy,new Proxy(input,{ownKeys(){throw Error('keys')}}),
+   new Proxy(input,{getOwnPropertyDescriptor(){throw Error('descriptor')}}),
+   new Proxy(input,{getPrototypeOf(){throw Error('prototype')}})];
+  const results=[];for(const value of bad)results.push(await window.research.run(value));
+  return {statuses:results.map(x=>x.status),reads};
+ },{source:LESSON_SOURCE,trace:LESSON_VALUES_MODE});
+ assert.equal(exotic.reads,0);
+ assert.deepEqual(exotic.statuses,Array(13).fill('invalid'));
+ assert.equal(server.assetRequests.length,0,'value mode refusal before asset fetch');
+
  const start=performance.now(),first=await run("import sys\nprint(sys.version_info[:3])\nprint(sum(range(n)))\nprint(open('/lesson/input.txt').read())");
  console.log('first',JSON.stringify(first),'total ms',Math.round(performance.now()-start),server.assetRequests);
  assert.equal(first.status,'result');assert.equal(first.output,'(3, 14, 11)\n6\nsynthetic\n');assert.equal(first.imports,42);assert.ok(first.maxBlocked);

@@ -1,5 +1,6 @@
 // Local-only authored lesson. No document-provided configuration or executable
 // JavaScript. The installed package enforces the actual runtime boundary.
+import {LESSON_SOURCE,LESSON_VALUES_MODE,LESSON_VALUES_LIMIT,validLessonValues} from './lesson-values.mjs';
 export function replayEvents(source, result) {
   if (typeof source !== 'string' || source.length > 8192 ||
       result?.status !== 'result' || typeof result.traceTruncated !== 'boolean' ||
@@ -8,6 +9,20 @@ export function replayEvents(source, result) {
   const events = Array.from(result.trace);
   if (!events.length || events.some(line => !Number.isSafeInteger(line) || line < 1 || line > lines.length)) return null;
   return events.map(line => ({ line, text: lines[line - 1] }));
+}
+
+export function replayLessonValues(source,n,result){
+  if(source!==LESSON_SOURCE||result?.exit!==0||result.error||
+     !validLessonValues(result.lessonValues,n))return null;
+  const events=replayEvents(source,result);
+  if(!events||events.length!==result.lessonValues.length||
+     (result.traceTruncated&&events.length!==LESSON_VALUES_LIMIT))return null;
+  for(let i=0;i<events.length;i++){
+    const [line,initial,total,value]=result.lessonValues[i];
+    if(line!==events[i].line)return null;
+    events[i].values={n:initial,total,value};
+  }
+  return events;
 }
 
 function mountLesson(document, window) {
@@ -40,6 +55,10 @@ function mountLesson(document, window) {
     const event = trace[position];
     $('position').textContent = event ? `Event ${position + 1} of ${trace.length} · line ${event.line}` : '';
     $('line').textContent = event?.text ?? '';
+    for(const name of ['n','total','value']){
+      const value=event?.values?.[name];
+      $('var-'+name).textContent = value==null?'—':String(value);
+    }
     $('previous').disabled = !event || position === 0;
     $('first').disabled = !event || position === 0;
     $('next').disabled = !event || position === trace.length - 1;
@@ -60,6 +79,7 @@ function mountLesson(document, window) {
   }
   $('run').addEventListener('click', async () => {
     if (active) return;
+    if(source!==LESSON_SOURCE){clearResult();message('Runner unavailable');return}
     const n = $('n').valueAsNumber;
     if (!Number.isSafeInteger(n) || n < 0 || n > 100) {
       clearResult();
@@ -75,7 +95,7 @@ function mountLesson(document, window) {
     try {
       const runtime = await getRunner();
       if (ticket !== generation) return;
-      const result = await runtime.run({source, n, fixture:'', trace:true}, {
+      const result = await runtime.run({source, n, fixture:'', trace:LESSON_VALUES_MODE}, {
         signal:controller.signal,
         onRunning:() => { if (ticket === generation && !controller.signal.aborted) message('Executing'); },
       });
@@ -83,12 +103,12 @@ function mountLesson(document, window) {
       if (controller.signal.aborted || result.status === 'stopped') {
         message('Stopped');
       } else if (result.status === 'result') {
-        message(result.exit === 0 && !result.error ? 'Complete' : 'Program did not complete normally');
+        trace=replayLessonValues(source,n,result);
+        if(!trace){clearResult('No usable value replay was returned.');message('Runner unavailable');return}
+        message('Complete');
         $('output').textContent = result.output;
         $('errors').textContent = [result.stderr, result.error, result.truncated ? 'Output truncated at the runner limit.' : ''].filter(Boolean).join('\n');
-        trace = replayEvents(source, result) ?? [];
-        $('trace-note').textContent = !trace.length ? 'No usable line replay was returned.' :
-          result.traceTruncated ? 'Trace is incomplete (at most 64 line events); later events are omitted.' : 'Step through the recorded line events.';
+        $('trace-note').textContent = result.traceTruncated ? 'Trace is incomplete (at most 32 value events); later events are omitted.' : 'Step through the recorded line events and values.';
         showReplay();
       } else {
         // Do not display internal details or untrusted payloads on failures.

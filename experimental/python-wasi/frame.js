@@ -1,5 +1,7 @@
 import {sha256} from '@noble/hashes/sha2.js';
 import {LIMITS,validInput,validGuestResult} from './limits.mjs';
+import {LESSON_VALUES_MODE} from './lesson-values.mjs';
+import {isDedicatedLoopback} from './dedicated-loopback.mjs';
 // The local server injects fixed HOST and WORKER_SHA before hashing this entire script into CSP.
 const id=location.hash.slice(1);
 if(origin!=='null'||! /^[0-9a-f-]{36}$/.test(id))throw Error('Invalid opaque frame');
@@ -18,6 +20,7 @@ addEventListener('message',async e=>{
       typeof input?.source!=='string'||new TextEncoder().encode(input.source).length>8192||
       typeof input.fixture!=='string'||new TextEncoder().encode(input.fixture).length>2048||
       !Number.isSafeInteger(input.n)||input.n<0||input.n>100)throw Error('Invalid transfer');
+    if(input.trace===LESSON_VALUES_MODE&&!isDedicatedLoopback(HOST,new URL('.',location.href).href))throw Error('Value trace requires dedicated lesson origin');
     const digest=Array.from(sha256(new TextEncoder().encode(code)),n=>n.toString(16).padStart(2,'0')).join('');
     if(digest!==WORKER_SHA)throw Error('Trusted Worker bundle digest mismatch');
     const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
@@ -34,7 +37,7 @@ addEventListener('message',async e=>{
       }
       if(x.kind==='failure'){finish({status:'error',error:'Guest execution failed'});return}
       const r=x.result;
-      if(phase!=='executing'||x.kind!=='result'||!validGuestResult(r)) {
+      if(phase!=='executing'||x.kind!=='result'||!validGuestResult(r,input)) {
         finish({status:'error',error:'Invalid Worker result'});return;
       }
       finish({status:'result',result:r});

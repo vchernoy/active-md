@@ -4,6 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
+- Playground editor (#687): optional locally remembered logical line numbers (default off), and severity-marked diagnostic line backgrounds in Edit. The bounded native-textarea overlay follows wraps and scroll, clears stale marks as source changes, and preserves the existing keyboard-accessible diagnostic links and caret status. Very large sources fall back to links/status without decoration. Reader/export and CLI contracts remain unchanged.
 - Playground: render arbitrary Markdown for Edit diagnostics, View and values-sharing validation in a cancellable Worker (#702), with a 3.5 s work deadline and bounded source/result. The editor remains responsive to pathological parsing, and a failed render retains the last completed preview as inactive. No fallback to synchronous Markdown rendering. The public renderer package and other hosts are unchanged.
 
 ## 0.42.0

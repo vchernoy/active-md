@@ -194,3 +194,28 @@ test('diagnostic line marks work without numbers, clear synchronously during edi
   await expect(page.locator('#problems button.warning')).toHaveCount(1);
   await expect(gutter.locator('[data-severity="warning"]')).toHaveCount(1);
 });
+
+
+test('line-number preference is independent of content; oversized decoration degrades without losing text', async ({ page }) => {
+  await page.goto(url + '?playground=edit');
+  const source = page.locator('#source');
+  const toggle = page.locator('#line-numbers');
+  const layer = page.locator('#source-decoration');
+  await source.fill('first\nsecond');
+  await source.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 4));
+  await toggle.check();
+  await expect(layer.locator('.source-line-number')).toHaveCount(2);
+  expect(await source.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([2, 4]);
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await expect(layer.locator('.source-line-number')).toHaveCount(2);
+  const large = 'x'.repeat(200_001);
+  await source.fill(large);
+  await expect(page.locator('#gutter-note')).toBeVisible();
+  await expect(layer.locator('.source-line')).toHaveCount(0);
+  await expect(source).toHaveValue(large);
+  await expect(page.locator('#source-position')).toHaveText('Ln 1, Col 200002 · 1 line');
+  await source.fill('small\n');
+  await expect(page.locator('#gutter-note')).toBeHidden();
+  await expect(layer.locator('.source-line-number')).toHaveCount(2);
+});

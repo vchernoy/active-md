@@ -57,7 +57,9 @@ main { flex: 1; display: flex; }
 .source-editor {
   --source-indent: 16px;
   position: relative; flex: 1; display: flex; min-width: 0;
-  background: var(--bg); font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* An integral CSS-pixel line box avoids per-row rounding differences between
+     native textarea layout and its mirror accumulating over thousands of wraps. */
+  background: var(--bg); font: 14px/22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .source-editor[data-line-numbers] { --source-indent: calc(var(--line-digits, 2) * 1ch + 28px); }
 .source-decoration { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; }

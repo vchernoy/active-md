@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { ViteDevServer } from 'vite';
 import { createPlaygroundServer } from './playground-server';
 
@@ -101,6 +101,23 @@ test('caret status follows logical source lines and the active end of a selectio
   await expect(position).not.toHaveAttribute('aria-live');
 });
 
+async function currentLineGeometry(page: Page, line: number): Promise<{ x: number; y: number }> {
+  let geometry: { x: number; y: number } | null = null;
+  await expect.poll(async () => {
+    geometry = await page.evaluate(number => {
+      const area = document.querySelector<HTMLTextAreaElement>('#source')!;
+      const row = document.querySelector<HTMLElement>('#source-decoration [data-line="' + number + '"]');
+      if (!row?.isConnected) return null;
+      const style = getComputedStyle(area), sourceRect = area.getBoundingClientRect(), rect = row.getBoundingClientRect();
+      const y = rect.top + parseFloat(style.lineHeight) / 2;
+      if (rect.height <= 0 || y < sourceRect.top || y >= sourceRect.bottom || y < 0 || y >= innerHeight) return null;
+      return { x: sourceRect.left + parseFloat(style.paddingLeft) + 0.25, y };
+    }, line);
+    return geometry !== null;
+  }).toBe(true);
+  return geometry!;
+}
+
 test('optional logical gutter aligns with native caret through wraps, blanks, tabs, resize and scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(url + '?playground=edit');
@@ -117,11 +134,9 @@ test('optional logical gutter aligns with native caret through wraps, blanks, ta
   await toggle.check();
   const clickAtLine = async (line: number) => {
     const at = text.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0);
-    const geometry = await row(line).evaluate(el => {
-      const area = document.querySelector<HTMLTextAreaElement>('#source')!;
-      const rect = area.getBoundingClientRect(), lineRect = el.getBoundingClientRect();
-      return { x: rect.left + parseFloat(getComputedStyle(area).paddingLeft) + 0.25, y: lineRect.top + parseFloat(getComputedStyle(area).lineHeight) / 2 };
-    });
+    // A ResizeObserver/scroll paint may replace the decorative row between calls.
+    // Query its connected, visible geometry in a single browser task.
+    const geometry = await currentLineGeometry(page, line);
     await page.mouse.click(geometry.x, geometry.y);
     // Native click affinity at a leading tab can select either side of that tab.
     // It must select this logical line, not a neighboring visual row.
@@ -218,4 +233,45 @@ test('line-number preference is independent of content; oversized decoration deg
   await source.fill('small\n');
   await expect(page.locator('#gutter-note')).toBeHidden();
   await expect(layer.locator('.source-line-number')).toHaveCount(2);
+});
+
+for (const count of [3001, 20000]) test('logical gutter remains aligned through ' + count + ' supported lines', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url + '?playground=edit');
+  const source = page.locator('#source');
+  const toggle = page.locator('#line-numbers');
+  const lines = count === 3001 ? [...Array<string>(3000).fill('a'), ''] :
+    Array.from({ length: count }, (_, i) => i === count - 1 ? '' : i % 4096 === 0 ? '\t😀 ' + 'wrapped '.repeat(24) : i % 7 === 0 ? '' : 'x');
+  const text = lines.join('\n');
+  // Install the deterministic long source in the actual textarea, just as opening
+  // a draft does; the input event exercises the normal editor/revision lifecycle.
+  await source.evaluate((el: HTMLTextAreaElement, content) => {
+    el.value = content;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }, text.replaceAll('\n', '\r\n'));
+  expect(await source.evaluate((el: HTMLTextAreaElement, expected) => el.value === expected, text)).toBe(true);
+  await toggle.check();
+  const checkLine = async (line: number) => {
+    const start = lines.slice(0, line - 1).reduce((n, content) => n + content.length + 1, 0);
+    const at = await currentLineGeometry(page, line);
+    await page.mouse.click(at.x, at.y);
+    const caret = await source.evaluate((el: HTMLTextAreaElement) => el.selectionStart);
+    expect(caret, 'gutter logical line ' + line).toBeGreaterThanOrEqual(start);
+    expect(caret).toBeLessThanOrEqual(start + lines[line - 1]!.length);
+    await expect(page.locator('#source-position')).toContainText('Ln ' + line + ',');
+  };
+  await source.scrollIntoViewIfNeeded();
+  await source.evaluate((el: HTMLTextAreaElement) => { el.scrollTop = el.scrollHeight / 2; });
+  const half = Math.floor(count / 2);
+  await expect.poll(async () => {
+    const first = await page.locator('#source-decoration .source-line').first().getAttribute('data-line');
+    return Number(first);
+  }).toBeGreaterThan(half - 100);
+  const midpoint = await page.locator('#source-decoration .source-line').nth(5).getAttribute('data-line');
+  await checkLine(Number(midpoint));
+  await source.evaluate((el: HTMLTextAreaElement) => { el.scrollTop = el.scrollHeight; });
+  await expect(page.locator('#source-decoration [data-line="' + count + '"] .source-line-number')).toHaveText(String(count));
+  await checkLine(count);
+  expect(await source.evaluate((el: HTMLTextAreaElement, expected) => el.value === expected, text)).toBe(true);
+  await expect(page.locator('#gutter-note')).toBeHidden();
 });

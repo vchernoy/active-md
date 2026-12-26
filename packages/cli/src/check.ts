@@ -168,10 +168,15 @@ async function checkExplicitInputs(args: string[], read: Read, json: boolean): P
         locale: 'en-US', output: 'htmlAndMathml', quizManifest: true, limits,
         ...(modules ? { modules } : {}),
       });
-      // The renderer prefixes module-origin diagnostics with a logical module ID.
-      // Do not emit quoted module source/name or payload in these diagnostics.
-      const messages = modules ? rawMessages.map(m => m.line == null && m.message.startsWith('module:')
-        ? { severity: m.severity, message: 'Module calculation diagnostic.' } : m) : rawMessages;
+      // Even a diagnostic at an authored document position can quote a value
+      // resolved from the module snapshot (for example a choice domain).
+      // Module mode therefore withholds ALL renderer message text, not just
+      // diagnostics whose source is a module. Keep severity and available
+      // numeric document coordinates; no-module output is unchanged.
+      const messages = modules ? rawMessages.map(({ severity, line, column }): RenderMessage => ({
+        severity, message: 'Diagnostic details withheld for module-enabled check.',
+        ...(line != null ? { line } : {}), ...(column != null ? { column } : {}),
+      })) : rawMessages;
       if (modules && pageStepsUsed() >= 1)
         messages.push({ severity: 'error', message: 'Module check work limit exceeded.' });
       const blocked = messages.some(({ severity }) => severity === 'error' || options.includes('--strict'));

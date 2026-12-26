@@ -100,6 +100,71 @@ describe.skipIf(!built)('the installed command', () => {
     expect(bad.stdout).not.toContain('good.md');
   }, 30_000);
 
+  it('withholds all module-enabled renderer diagnostic text, even at document call sites', () => {
+    const canary = 987654321.12345;
+    writeFileSync(join(dir, 'private-registry.json'), JSON.stringify({ version: 1, modules: [
+      { name: 'data', kind: 'value', value: { factor: canary } },
+    ] }));
+    const warning = [
+      '```calc', 'input amount = 1 in [1, data.factor]', '```', '',
+      ':::radio[Choice]{input=amount}', '::option[One]{value=1}', ':::',
+    ].join('\n');
+    const error = [
+      '```calc', 'input amount = 1 in [1,2]', '```', '',
+      ':::radio[Choice]{input=amount}', '::option[One]{value=1}', '::option[Extra]{value=data.factor}', ':::',
+    ].join('\n');
+    const args = ['check', '--modules', 'private-registry.json', '-'];
+    const diagnostic = (severity: string) => ({
+      severity, message: 'Diagnostic details withheld for module-enabled check.', line: 5, column: 1,
+    });
+    for (const [text, severity, code] of [[warning, 'warning', 0], [error, 'error', 1]] as const) {
+      expect(text).not.toContain(String(canary));
+      const actual = activemd([...args, '--json'], text);
+      expect(actual.status).toBe(code);
+      expect(actual.stderr).toBe('');
+      expect(JSON.parse(actual.stdout)).toEqual({ messages: [diagnostic(severity)] });
+      expect(actual.stdout).not.toContain(String(canary));
+      const plain = activemd(args, text);
+      expect(plain.status).toBe(code);
+      expect(plain.stderr).toBe('');
+      expect(plain.stdout).toBe('5: 1: ' + severity + ': Diagnostic details withheld for module-enabled check.\n');
+      const strict = activemd([...args, '--strict', '--json'], text);
+      expect(strict.status).toBe(1);
+      expect(strict.stdout).toBe(actual.stdout);
+      expect(strict.stderr).toBe('');
+    }
+    writeFileSync(join(dir, 'private.scenarios.json'), JSON.stringify({ version: 1, scenarios: [
+      { name: 'default', set: {}, expect: { amount: 1 } },
+    ] }));
+    const withScenarios = [...args, '--scenarios', 'private.scenarios.json', '--json'];
+    const nonStrict = activemd(withScenarios, warning);
+    expect(nonStrict.status).toBe(0);
+    expect(nonStrict.stderr).toBe('');
+    expect(JSON.parse(nonStrict.stdout)).toEqual({ messages: [diagnostic('warning')], scenarios: [
+      { name: 'default', status: 'passed', problems: [] },
+    ] });
+    const skipped = activemd([...withScenarios, '--strict'], warning);
+    expect(skipped.status).toBe(1);
+    expect(skipped.stderr).toBe('');
+    expect(JSON.parse(skipped.stdout)).toEqual({ messages: [diagnostic('warning')], scenarios: [
+      { name: 'default', status: 'skipped', problems: [] },
+    ] });
+    const invalid = activemd(withScenarios, error);
+    expect(invalid.status).toBe(1);
+    expect(invalid.stderr).toBe('');
+    expect(JSON.parse(invalid.stdout)).toEqual({ messages: [diagnostic('error')], scenarios: [
+      { name: 'default', status: 'skipped', problems: [] },
+    ] });
+    // With no module file the original author-facing diagnostics are retained.
+    const ordinary = warning.replace('data.factor', String(canary));
+    const legacy = activemd(['check', '-', '--json'], ordinary);
+    expect(legacy.status).toBe(0);
+    expect(legacy.stdout).toContain(String(canary));
+    const oldScenario = activemd(['check', '--scenarios', 'private.scenarios.json', '-', '--json'], ordinary);
+    expect(oldScenario.status).toBe(0);
+    expect(oldScenario.stdout).toContain(String(canary));
+  }, 30_000);
+
   it('refuses a folder on stdin instead of checking nothing', () => {
     const folder = openSync(dir, 'r');
     try {

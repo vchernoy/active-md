@@ -1211,8 +1211,10 @@ document-controlled I/O. The caller selects and authorizes the snapshot. Strict 
 file byte/type/depth/node/duplicate-key limits precede `prepareModules`; preparation,
 combined rendering and scenarios use the same page budget and ordinary Calc source/
 definition limits. Invalid registry schema or preparation fails the entire command
-with exit 2 and a generic diagnostic, never a partial registry. Module-origin
-renderer diagnostics are summarized; the ordinary document/typed scenario result
+with exit 2 and a generic diagnostic, never a partial registry. Module-enabled
+checks withhold all renderer diagnostic message text (even document-position
+diagnostics may quote a module-derived value), preserving severity and available
+source coordinates. No-module document diagnostics and typed scenario result
 contracts remain unchanged. See [CLI module snapshots](../packages/cli/README.md#module-snapshots-unreleased).
 
 ```ts

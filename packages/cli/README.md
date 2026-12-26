@@ -221,8 +221,13 @@ preparation, render and scenarios use one shared page work budget.
 Invalid or unreadable registry files and a snapshot that fails
 `prepareModules` return exit 2 with a bounded error (no source
 payload, module file path or raw module preparation diagnostic).
-Module-origin renderer diagnostics are summarized by severity; document
-diagnostics and scenario results retain their normal format. A valid
+In module mode **all renderer diagnostic text is withheld**, because even a
+document-position diagnostic can include a module-derived value. The result
+retains severity and available source line/column with a generic message;
+strict warning handling, exit codes and scenario results keep their normal
+format. This deliberately trades detailed author diagnostics for keeping module
+values out of shared CLI logs. Ordinary and scenario-only checks without
+`--modules` retain their existing diagnostic text. A valid
 snapshot with a failing document/scenario returns exit 1. No partial
 registry is accepted.
 

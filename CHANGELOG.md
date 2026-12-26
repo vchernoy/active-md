@@ -4,7 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
-- CLI `activemd check --modules registry.json page.md` (#723) checks one document against an explicit versioned inline snapshot of Calc and data modules, optionally with typed scenarios. Bounded strict JSON, existing module validation and one shared Calc work budget; no implicit resolution or network. Existing check contracts unchanged.
+- CLI `activemd check --modules registry.json page.md` (#723) checks one document against an explicit versioned inline snapshot of Calc and data modules, optionally with typed scenarios. Bounded strict JSON, existing module validation and one shared Calc work budget; no implicit resolution or network. Module-mode renderer diagnostics retain severity/position but withhold message text. Existing no-module check contracts unchanged.
 
 - CLI `activemd check --scenarios file.json page.md` (#703) checks named typed Calc cases against fresh defaults using atomic input edits, exact/tolerant structured expectations or independent domain rejections, with bounded JSON/work and deterministic CI exit codes. Unflagged checks are unchanged.
 

@@ -1030,8 +1030,9 @@ rest renders, and every position stays the same. Fifty levels need about a tenth
 **The size of the Markdown is the host's to limit.** Nothing here bounds it: `renderActive` renders what it is given. A
 sensible limit for a server is 256 KB of text. An ordinary page of that size (this document is one) takes about half a
 second and 160 MB; one long list or table of that size takes 10 to 50 seconds and about 1 GB. Time in the Markdown parser
-can grow with the square of the size, so text written to be slow needs far less: 16 KB of nested emphasis or of
-headings underlined with `=` takes 2 to 9 seconds, and 64 KB takes minutes. A server that renders other people's
+can grow with the square of the size, so text written to be slow needs far less: 16 KB of nested emphasis, strikethrough
+or images takes seconds, and 64 KB of them takes minutes. Headings underlined with `=` or `-` did too until
+`setext-headings.ts` (#678); 64 KB of them now parses in about a second. A server that renders other people's
 documents also stops a render that takes too long, for example by running it in a worker. The `check` command stops at
 1 MiB.
 

@@ -7,7 +7,7 @@
     "test": "node browser-test.mjs",
     "demo": "node server.mjs",
     "demo:lesson": "node lesson-demo.mjs",
-    "test:policy": "node host-test.mjs && node policy-test.mjs && node dedicated-server-test.mjs && node lesson-test.mjs",
+    "test:policy": "node host-test.mjs && node policy-test.mjs && node dedicated-server-test.mjs && node lesson-test.mjs && node fixed-lesson-policy-test.mjs",
     "test:dedicated": "node dedicated-browser-test.mjs",
     "test:pack": "node package-test.mjs",
     "test:lesson": "node lesson-browser-test.mjs"

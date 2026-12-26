@@ -49,6 +49,7 @@ export async function serveDedicated({archivePath,lesson=false}){
  // request value becomes an asset path or authorizes execution.
  const page=lesson?readFileSync(new URL('lesson.html',import.meta.url),'utf8'):demoPage;
  const client=lesson?readFileSync(new URL('lesson-client.mjs',import.meta.url),'utf8'):demoClient;
+ const lessonContract=lesson?readFileSync(new URL('lesson-values.mjs',import.meta.url),'utf8'):null;
  if(!archivePath)throw Error('Set the exact local official source-built archive');
  const scratch=mkdtempSync(join(tmpdir(),'python-dedicated-consumer-'));
  const hostRequests=[],assetRequests=[];let parentOrigin,assetOrigin,assets,runner,hostServer,assetServer;
@@ -73,6 +74,7 @@ export async function serveDedicated({archivePath,lesson=false}){
     return send(res,'text/html; charset=utf-8',page);
    }
    if(req.url==='/client.mjs')return send(res,'text/javascript',client);
+   if(req.url==='/lesson-values.mjs'&&lessonContract!==null)return send(res,'text/javascript',lessonContract);
    if(req.url==='/runner.mjs')return send(res,'text/javascript',runner);
    if(req.url==='/config.mjs')return send(res,'text/javascript','export default '+JSON.stringify(assets.config)+';\n');
    return deny(res);

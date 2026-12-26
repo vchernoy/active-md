@@ -16,9 +16,9 @@ const result = await runner.run({ source: codeText, fixture: '4\\n', n: 4, trace
 
 No registry, dynamic arbitrary code URLs, external scripts, remote package install or arbitrary JS bridge. Fixed asset routes `python.zip`, `worker.js`, `frame.html`. The internal source research helper `preparePythonAssets` (not a packed export) is a Node-only trusted build/startup function: use the reviewed built frame/worker and exact archive. It returns data for serving the immutable frame body with a hash-only CSP and response sandbox. It defaults to disabled config; a host must explicitly enable it. A production host must use an approved immutable manifest, no redirect/middleware substitution, no dynamic user endpoint, correct content type, CSP and response headers, identity Content-Encoding (compressed transfer rejected because Content-Length could otherwise describe encoded rather than decoded bytes), and no secrets/application state in the guest. The parent preflights all three digests with bounded streamed fetches, credentials omitted and redirects rejected. The frame URL must remain immutable between preflight and navigation; a compromised/tricky same-origin server/XSS is not protected by this design (TOCTOU between preflight and frame navigation is a trusted-server contract). The parent CSP must permit these exact trusted routes. Local demo server shows the contract, not a production server. No absolute process isolation guarantee.
 
-Each explicit run creates an opaque sandboxed iframe with source-window/nonce/origin handshake, transferred one-use MessagePort, verified fixed Blob Worker, strict result phases and shape, independent parent absolute 16s deadline, 12s startup/3s executing deadlines, explicit abort/Stop/cleanup. No arbitrary JS from the Python guest; readonly virtual stdlib and source/input files, fixture also supplies finite stdin, no persistent FS or network capabilities. Runtime core only 42 enumerated preview1 imports; other imports denied. Linear memory 64 MiB linker cap, 8KiB source, 2KiB fixture, 4KiB output, 64 trace lines and 1KiB trace channel, 50k host calls, 512 descriptor slots, 1MiB per I/O call, 16MiB cumulative I/O/host-copy allowance. Invalid ranges, vectors, huge offsets rejected before calling shim. Raw stdout/stderr shares the 4KiB cap; decoded UTF-8 text also shares a 4KiB cap (stdout then stderr), invalid bytes become replacement characters, output truncation preserves complete-codepoint prefixes and sets the truncation flag. No binary output API. Bounded streaming reads count identity response bytes and recheck fixed digests. Trusted archive parsing/compile and worker copies, structured clone and browser JS overhead are outside the linear cap; browser throttling affects deadlines. No hard portable process memory/time limit.
+Each explicit run creates an opaque sandboxed iframe with source-window/nonce/origin handshake, transferred one-use MessagePort, verified fixed Blob Worker, strict result phases and shape, independent parent absolute 16s deadline, 12s startup/3s executing deadlines, explicit abort/Stop/cleanup. No arbitrary JS from the Python guest; readonly virtual stdlib and source/input files, fixture also supplies finite stdin, no persistent FS or network capabilities. Runtime core only 42 enumerated preview1 imports; other imports denied. Linear memory 64 MiB linker cap, 8KiB source, 2KiB fixture, 4KiB output, 64 line-only events or 32 fixed-lesson value events and the same 1KiB trace channel, 50k host calls, 512 descriptor slots, 1MiB per I/O call, 16MiB cumulative I/O/host-copy allowance. Invalid ranges, vectors, huge offsets rejected before calling shim. Raw stdout/stderr shares the 4KiB cap; decoded UTF-8 text also shares a 4KiB cap (stdout then stderr), invalid bytes become replacement characters, output truncation preserves complete-codepoint prefixes and sets the truncation flag. No binary output API. Bounded streaming reads count identity response bytes and recheck fixed digests. Trusted archive parsing/compile and worker copies, structured clone and browser JS overhead are outside the linear cap; browser throttling affects deadlines. No hard portable process memory/time limit.
 
-Optional trace is a **best-effort instructional line-number sequence only**, with a distinct bounded output channel; no arbitrary object serialization/locals, no grading/security assurances (Python can disable or forge its own trace). User-supplied snippet itself may throw; report bounded stdout/stderr as plain text, not HTML. No persistent modules/wheels or desktop full stdlib: ssl, sqlite3, zlib, ctypes, NumPy and arbitrary JS bridge absent. More complete trace and lesson UI are independent follow-ups.
+Optional general trace is a **best-effort instructional line-number sequence**, with a distinct bounded output channel; no arbitrary object serialization/locals, no grading/security assurances (Python can disable or forge its own trace). The separate fixed-source-only lesson experiment below may opt into three bounded integer values; it does not make general value recording available. User-supplied snippet itself may throw; report bounded stdout/stderr as plain text, not HTML. No persistent modules/wheels or desktop full stdlib: ssl, sqlite3, zlib, ctypes, NumPy and arbitrary JS bridge absent. Generalized trace and lesson UI remain independent follow-ups.
 
 ## Tests (isolated)
 
@@ -106,16 +106,20 @@ Both actual dedicated packed-consumer browser runs passed: Chromium 158.0.8127.0
 
 Final additional browser probes passed in both engines: IndexedDB, local/session storage, opaque-frame cookie persistence, CacheStorage and OPFS unavailable or denied in the frame (and IndexedDB/CacheStorage/OPFS in its Worker), with no probe HTTP request. The pre-existing complete same-origin browser suite also passed in both engines using the rebuilt pinned native CPython reference: five 8 MiB allocations then MemoryError at 974 pages; 11 matching native trace events; raw/decoded output and descriptor caps; inert-frame absolute deadline 16.028 / 16.031 s; timeout/Stop/hash checks. These are observed synthetic cases, not exhaustive security/compatibility assurance.
 
-## Single-lesson line replay (local experiment, not published)
+## Single-lesson replay with bounded values (local experiment, not published)
 
 This fixture adds one fixed authored four-line Python lesson, with a bounded
 integer input and explicit Run / Stop / Reset. It uses the **same actual packed
-distinct-site loopback runner** and unchanged immutable asset server, frame,
-Worker, transport, ABI policy and limits above. It does not interpret document
+distinct-site loopback runner** and the same immutable asset server, opaque
+frame/Worker, transport and ABI policy above. The only protocol addition is the
+fixed-source value mode with stricter result validation; no enlarged guest
+capability, new channel, or relaxed timeout/memory/host limits. It does not interpret document
 markup, accept code from a public document or use a live Course Platform
-origin. It is never packed or deployed. Merely loading the page, editing an
-input, or stepping through recorded events does not load the Python package,
-start a guest or re-execute the program.
+origin. The lesson HTML, UI and tests are never packed or deployed. Merely
+loading the page (including the small literal lesson contract), editing an
+input, or stepping through recorded events does not request the packed
+runner, config, Worker or Python archive, start a guest or re-execute the
+program.
 
 Use the verified source-built local archive (not committed or published):
 
@@ -125,31 +129,67 @@ npm run build
 PYTHON_ARCHIVE=/tmp/active-md-python-wasi-official/python.zip npm run demo:lesson
 # Open the printed localhost URL only in a disposable local browser.
 # Both browser tests require the exact archive and an installed engine.
+# Supply the source-built native reference to also compare native CPython.
+export NATIVE_PYTHON=/tmp/active-md-python-wasi-official/Python-3.14.11/cross-build/x86_64-unknown-linux-gnu/python
 PYTHON_ARCHIVE=/tmp/active-md-python-wasi-official/python.zip npm run test:lesson
 PYTHON_ARCHIVE=/tmp/active-md-python-wasi-official/python.zip BROWSER=firefox npm run test:lesson
 ```
 
-The lesson computes the sum of the integers from 1 to n. Run captures only the
-existing bounded line-number trace (maximum 64 events). Previous, Next and First
-replay the recorded events **after execution**; they are not interactive debugger
-stepping, and there are no local-variable values or trustworthy grading events.
-The parent checks line references against the exact authored text before showing
-a replay. All output/error/line text uses text nodes, never HTML. For n=4, the
-result is 10 and native CPython 3.14.11 visits lines
-1,2,3,2,3,2,3,2,3,2,4; n=0 visits 1,2,4 and returns 0. For n=100, there
-are 203 native line events; the guest reports only a bounded prefix, while
-output remains 5050. Invalid input never calls the runner. Run is unavailable
-while a previous run is active. Input edits invalidate prior results without
-auto-running; Stop during loading cancels the request, and obsolete imports
-cannot create a guest; Reset and page teardown dispose the runner/cache.
+The lesson computes the sum of the integers from 1 to n. Run explicitly requests
+`trace: 'lesson-values-v1'` only for the exact fixed four-line source, empty
+fixture and n in 0..100. The host validates the exact own-key set (including
+non-enumerable keys and symbols), copies only own enumerable data descriptors,
+and never re-reads caller getters or properties after validation. Invalid shapes
+and throwing reflection traps are refused before any asset fetch. Host, frame
+and guest each check this input; the host and frame additionally
+require the exact distinct-site loopback pair (the same-origin fixture must
+refuse value mode). The separate Python wrapper also checks the exact source
+before executing.
+Existing boolean line-only trace requests and their result shape remain
+unchanged (maximum 64 line events). No arbitrary-code request or document can
+choose names, source, objects or authorize value recording.
 
-The policy test checks bounded source-line mapping and rejection of malformed
-or out-of-range traces without a guest artifact. The actual browser lesson
+Previous, Next and First replay the recorded **before-line** events after
+execution; they are not live debugger steps. The wrapper reads only the
+fixed names `n`, `total`, `value`, using exact Python integer type and
+ranges 0..100, 0..n(n+1)/2 (maximum 5050) and 1..n respectively. A missing variable is null,
+shown as a dash; a present unsupported type or value causes the capture to
+fail, not a call to repr, conversion hooks or recursive/object serialization.
+The fixed lesson cannot mutate the tracer by its authored code. Nonetheless,
+the trace remains educational only, not grading or security evidence.
+
+The compact packet has at most 32 tuples `[line,n,total,value]` and the same
+one-bit truncation flag, using the existing fd5/1KiB raw trace cap. Invalid
+UTF-8, framing, tuple shape/type/range, oversize data, extra or sparse
+fields, mismatched n, inconsistent line list or wrong mode/phase/origin
+fail closed. The result retains a numeric line list and adds only the
+optional mode-specific `lessonValues` field, checked separately in the
+parent and opaque frame. No arbitrary new WASI capability. The UI validates
+against the fixed source and displays output/line/values as text only.
+
+For n=4 the result is 10 and native CPython 3.14.11 visits lines
+1,2,3,2,3,2,3,2,3,2,4. Event 3 (line 3) shows n=4, total=0 and value=1,
+before executing the addition; the next event (line 2) shows total=1.
+The final print event shows total=10. n=0 visits 1,2,4 and returns 0. For
+n=100, there are 203 native events; value mode returns only the first 32,
+with explicit incomplete-trace notice, while output remains 5050. The
+test oracle independently expands the arithmetic sequence and, if the
+native executable is supplied, compares actual native line events before
+verifying the WASI result and rendered replay. Invalid inputs never call
+the runner. Run is unavailable while a previous run is active. Input edits
+invalidate prior results without auto-running; Stop during loading cancels
+the request, and obsolete imports cannot create a guest; Reset and page
+teardown dispose the runner/cache.
+
+The policy test checks the source-locked value mode, bounded mapping, malformed
+packets and tuples, unsupported/out-of-range values, frame result mode/phase
+and the unchanged fd5 quota without a guest artifact. The actual browser lesson
 test checks explicit lazy loading, no arbitrary source entry point in this
 fixture, Stop during module import and during archive preflight, exact
-native-oracle output/line replay, truncated trace, repeat runs, reset, tampered
-worker digest failure, no accepted credentials or external requests, and frame
-cleanup. The existing dedicated and same-origin tests independently exercise
+native/arithmetic-oracle output and values, truncated trace, repeat runs, reset,
+tampered Worker digest failure, malformed Worker/frame-result rejection using
+trusted browser-only diagnostic instrumentation, no accepted credentials or
+external requests, and frame cleanup. The existing dedicated and same-origin tests independently exercise
 adversarial guest, storage/network, output/memory/descriptor/ABI bounds and
 timeout/kill; this lesson does not replace those tests or introduce a new
 security boundary.
@@ -164,7 +204,7 @@ represent this as complete production isolation or a hard whole-process heap
 quota. Static code remains the normal public fallback; no current ActiveMD or
 ActivePress reader loads this fixture.
 
-**Observed local result:** rebuilt the pinned official CPython 3.14.11/
+**Prior line-only checkpoint (#724):** rebuilt the pinned official CPython 3.14.11/
 WASI SDK 24 archive, verified its exact manifest and 5,049,569-byte SHA-256.
 The actual packed fixed-lesson suite passed in Chromium 158.0.8127.0
 (browser web/site isolation intact; OS sandbox unavailable in the local
@@ -181,3 +221,33 @@ allocations followed by allocation failure at 974 pages, output/trace caps,
 and the inert-frame absolute deadline (16.029/16.016 s on this device).
 These are synthetic local measurements, not exhaustive security evidence;
 no public-origin, WebKit, mobile-device, or process-wide quota proof.
+
+**Value-mode local checkpoint:** exact fixed-source mode was tested against
+the freshly rebuilt, SHA-256-verified official CPython 3.14.11/WASI SDK 24
+archive. Node guest results matched independent native CPython and arithmetic
+oracles for n=0/4/100: 0/10/5050, 3/11/32 events (native n=100 has 203),
+and compact packets including the flag of 45/124/434 bytes, respectively.
+Both actual Chromium 158.0.8127.0 (normal browser web/site isolation; local
+OS sandbox unavailable) and Firefox 162.0.1 (default Playwright flags)
+passed the fixed-lesson and distinct-site adversarial suites after the
+final inherited-trace-key rejection. First lesson completion after a
+canceled import measured 1,055/1,046 ms respectively. Trusted browser-only
+diagnostic injection of an unsupported tuple at the frame receiver and an
+out-of-range tuple at the parent receiver was rejected with no replay and
+no leftover iframe. The actual generic dedicated test host also rejected
+arbitrary code, nonempty fixture, and selected names before asset fetch.
+
+Both full pre-existing same-origin adversarial suites passed on the
+immediately preceding candidate (including the new explicit same-origin
+host and direct frame value-mode refusal). The final repeat after the
+inherited-key hardening/rebase was interrupted by a cloud reset, so the
+full final same-origin run is not claimed; the final Chromium repeat had
+already reached correct file/IO and bounded-memory cases. The final
+root typecheck/build passed, but the root test repeat was also interrupted
+when scratch files disappeared. Full root tests passed before the
+independent CLI changes were merged; fresh exact CI/review is required.
+The rebuilt runtime notice/source verification and byte-identical linked
+inventory check again confirmed 137 source digests, 14 archives, 211 direct
+objects, 573 ZIP entries and 16 notices. No public distribution or
+activation, no complete source-level license/attestation clearance, no
+hard whole-process heap or real-device guarantee.

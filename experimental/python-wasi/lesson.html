@@ -21,13 +21,18 @@ print(total)</code></pre>
   <h2>Errors / standard error</h2>
   <pre id="errors"></pre>
   <h2>Recorded line replay</h2>
-  <p>This is a bounded replay of line events after the program finishes, not a live debugger. It shows neither variable values nor trusted grading evidence.</p>
+  <p>This is a bounded replay after the program finishes, not a live debugger. Values below show the state just before the current line executes. Only n, total and value are recorded; a dash means not yet available. This is not trusted grading evidence.</p>
   <p id="trace-note" aria-live="polite">Run the lesson to record line events.</p>
   <button id="previous" type="button" disabled>Previous event</button>
   <button id="next" type="button" disabled>Next event</button>
   <button id="first" type="button" disabled>First event</button>
   <p id="position" aria-live="polite"></p>
   <pre id="line"></pre>
+  <dl id="values" aria-label="Values before this line">
+    <dt>n</dt><dd id="var-n">—</dd>
+    <dt>total</dt><dd id="var-total">—</dd>
+    <dt>value</dt><dd id="var-value">—</dd>
+  </dl>
 </main>
 <script type="module" src="/client.mjs"></script>
 </body>

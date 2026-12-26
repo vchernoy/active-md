@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createPythonRunner,validateConfig,readBounded,validFrameMessage} from './host.mjs';
+import {LESSON_SOURCE,LESSON_VALUES_MODE} from './lesson-values.mjs';
 import {DEDICATED_PATH,isDedicatedLoopback} from './dedicated-loopback.mjs';
 const location={href:'https://example.test/page',origin:'https://example.test'};
 const config={enabled:true,assetBase:'/python-assets/',workerSHA:'a'.repeat(64),frameSHA:'b'.repeat(64)};
@@ -34,4 +35,25 @@ assert.equal(validFrameMessage({id:'x',status:'error',error:'x'.repeat(513)},'x'
 assert.ok(validFrameMessage({id:'x',status:'timeout',phase:'worker'},'x','executing'));
 assert.equal(validFrameMessage({id:'x',status:'timeout',phase:'other'},'x','executing'),false);
 assert.equal(validFrameMessage({id:'x',status:'timeout',phase:'worker'},'x','startup'),false);
+// Host boundary: invalid JS shapes must return invalid before any asset fetch.
+const oldLocation=Object.getOwnPropertyDescriptor(globalThis,'location'),oldFetch=globalThis.fetch;
+let fetched=0,read=0;
+try{
+ Object.defineProperty(globalThis,'location',{configurable:true,value:local});
+ globalThis.fetch=()=>{fetched++;throw Error('unexpected fetch')};
+ const runner=createPythonRunner({...config,assetBase:asset,dedicatedLoopback:true});
+ const input={source:LESSON_SOURCE,fixture:'',n:4,trace:LESSON_VALUES_MODE};
+ for(const bad of [Object.defineProperty({...input,names:['total']},'trace',{enumerable:false}),
+  Object.defineProperty({...input},'names',{value:['total']}),{...input,[Symbol()]:true},
+  Object.assign(Object.create({names:['total']}),input),
+  Object.defineProperty({...input},'trace',{get(){read++;return LESSON_VALUES_MODE}}),
+  new Proxy(input,{ownKeys(){throw Error('keys')}}),
+  new Proxy(input,{getOwnPropertyDescriptor(){throw Error('descriptor')}})]){
+  assert.deepEqual(await runner.run(bad),{status:'invalid'});
+ }
+ assert.equal(fetched,0);assert.equal(read,0);
+}finally{
+ globalThis.fetch=oldFetch;
+ if(oldLocation)Object.defineProperty(globalThis,'location',oldLocation);else delete globalThis.location;
+}
 console.log('Default disabled, trusted config, bounded reads and phase/ID/shape checks PASS');

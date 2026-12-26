@@ -2,6 +2,7 @@ import {WASI, File, Directory, OpenFile, PreopenDirectory, ConsoleStdout, wasi} 
 import {unzipSync} from 'fflate';
 
 import {ARCHIVE_SHA,ARTIFACT,LIMITS,validInput,sha} from './limits.mjs';
+import {LESSON_SOURCE,LESSON_VALUES_MODE,LESSON_VALUES_LIMIT,TRACE_BYTES_LIMIT,parseLessonValuesTrace} from './lesson-values.mjs';
 export {ARCHIVE_SHA,LIMITS,validInput};
 const enc=new TextEncoder(),dec=new TextDecoder();
 const concat=arrays=>{const result=new Uint8Array(arrays.reduce((n,a)=>n+a.length,0));let i=0;for(const a of arrays){result.set(a,i);i+=a.length}return result};
@@ -92,6 +93,51 @@ if sys.argv[2]=='1':
 else:
     exec(compile(source,'lesson.py','exec'), {'__name__':'__main__','n':n})
 `;
+// The value tracer is a separate, fixed-source-only experimental wrapper.
+// No user-selected names, repr(), object serialization or arbitrary-code
+// value tracing. Python line events occur before executing the line.
+const lessonValuesWrapper=`import sys, os, json
+n=int(sys.argv[1])
+with open('/lesson/source.py', encoding='utf-8') as f: source=f.read()
+if source!=${JSON.stringify(LESSON_SOURCE)}:
+    raise ValueError('Unexpected lesson')
+events=[]
+overflow=False
+capture_failed=False
+def observed(local,name,lo,hi):
+    if name not in local:
+        return None
+    value=local[name]
+    if type(value) is not int or not lo<=value<=hi:
+        raise ValueError('Unsupported lesson value')
+    return value
+def tracer(frame,event,arg):
+    global overflow,capture_failed
+    if event=='line' and frame.f_code.co_filename=='lesson.py':
+        if len(events)<${LESSON_VALUES_LIMIT}:
+            try:
+                local=frame.f_locals
+                initial=observed(local,'n',0,100)
+                if initial!=n:
+                    raise ValueError('Unexpected lesson input')
+                events.append([frame.f_lineno,initial,observed(local,'total',0,n*(n+1)//2),observed(local,'value',1,n)])
+            except Exception:
+                capture_failed=True
+                raise
+        else:
+            overflow=True
+    return tracer
+sys.settrace(tracer)
+try:
+    exec(compile(source,'lesson.py','exec'), {'__name__':'__main__','n':n})
+finally:
+    sys.settrace(None)
+    if not capture_failed:
+        try:
+            os.write(5, (json.dumps(events,separators=(',',':'))+'\\n'+str(int(overflow))).encode('ascii'))
+        except OSError:
+            pass
+`;
 // Strictly mediated imports for this exact preview1 command; no forwarded unknown functions.
 export function createImportPolicy(host,names,{outputBytes,onTruncated,traceBytes=()=>0,traceEnabled=false,onTraceTruncated=()=>{}}) {
   const imports=Object.create(null),state={hostCalls:0,denials:0};
@@ -146,7 +192,7 @@ export function createImportPolicy(host,names,{outputBytes,onTruncated,traceByte
         const size=vectorBytes(args[1],args[2]),resultPtr=name==='fd_pread'?args[4]:args[3];
         if(size===null||!ptr4(resultPtr)||(name==='fd_pread'&&!offset(args[3]))||!reserve(size))return deny();
         if(name==='fd_write'){
-          if(args[0]===5&&traceEnabled){if(traceBytes()+size>1024){onTraceTruncated();return wasi.ERRNO_NOSPC}}
+          if(args[0]===5&&traceEnabled){if(traceBytes()+size>TRACE_BYTES_LIMIT){onTraceTruncated();return wasi.ERRNO_NOSPC}}
           else {if(args[0]!==1&&args[0]!==2)return deny();if(outputBytes()+size>LIMITS.outputBytes){onTruncated();return wasi.ERRNO_NOSPC}}
         }
       }
@@ -168,12 +214,13 @@ export async function runGuest(archive,input,onCompiled=()=>{}){
   const names=knownImports(module),lib=makeLib(entries);
   const stdout=[],stderr=[],traceChunks=[];let outputBytes=0,truncated=false,traceBytes=0,traceTruncated=false;
   const capture=target=>data=>{if(outputBytes+data.length>LIMITS.outputBytes){truncated=true;throw Error('Output quota exceeded')};outputBytes+=data.length;target.push(data.slice())};
-  const host=new WASI(['python','-B','-S','-c',wrapper,String(input.n),input.trace?'1':'0'],['PYTHONHOME=/','PYTHONPATH=/lib'],[
+  const valuesMode=input.trace===LESSON_VALUES_MODE;
+  const host=new WASI(['python','-B','-S','-c',valuesMode?lessonValuesWrapper:wrapper,String(input.n),input.trace?'1':'0'],['PYTHONHOME=/','PYTHONPATH=/lib'],[
     new OpenFile(new File(enc.encode(input.fixture),{readonly:true})),new ConsoleStdout(capture(stdout)),new ConsoleStdout(capture(stderr)),
     new PreopenDirectory('/lib',lib),new PreopenDirectory('/lesson',new Map([
       ['source.py',new File(enc.encode(input.source),{readonly:true})],['input.txt',new File(enc.encode(input.fixture),{readonly:true})]
-    ])),new ConsoleStdout(data=>{if(traceBytes+data.length>1024){traceTruncated=true;throw Error('Trace quota exceeded')}traceBytes+=data.length;traceChunks.push(data.slice())})],{debug:false});
-  const {imports,state}=createImportPolicy(host,names,{outputBytes:()=>outputBytes,onTruncated:()=>{truncated=true},traceBytes:()=>traceBytes,traceEnabled:input.trace===true,onTraceTruncated:()=>{traceTruncated=true}});
+    ])),new ConsoleStdout(data=>{if(traceBytes+data.length>TRACE_BYTES_LIMIT){traceTruncated=true;throw Error('Trace quota exceeded')}traceBytes+=data.length;traceChunks.push(data.slice())})],{debug:false});
+  const {imports,state}=createImportPolicy(host,names,{outputBytes:()=>outputBytes,onTruncated:()=>{truncated=true},traceBytes:()=>traceBytes,traceEnabled:input.trace===true||valuesMode,onTraceTruncated:()=>{traceTruncated=true}});
   let inst,exit=null,error='',maxBlocked=false;
   const compiledMs=performance.now()-begin;onCompiled();
   const start=performance.now();
@@ -187,7 +234,13 @@ export async function runGuest(archive,input,onCompiled=()=>{}){
     // Engine check, no allocation: ask for one page beyond the declared cap.
     try{inst.exports.memory.grow(LIMITS.maxPages-finalPages+1)}catch{maxBlocked=true}
   }
-  let trace=[];
-  if(input.trace){try{const [lines,flag,...extra]=dec.decode(concat(traceChunks)).split('\n');const parsed=JSON.parse(lines);if(extra.length||!['0','1'].includes(flag)||!Array.isArray(parsed)||parsed.length>64||parsed.some(x=>!Number.isSafeInteger(x)||x<1||x>8193))throw Error('Invalid trace');trace=parsed;traceTruncated ||= flag==='1'}catch{traceTruncated=true}}
-  return {trace,traceTruncated,exit,error,...boundedOutput(stdout,stderr,truncated),...state,compiledMs,runMs:performance.now()-start,finalPages,maxBlocked,imports:names.length};
+  let trace=[],lessonValues;
+  if(valuesMode){
+    if(exit!==0||error||traceTruncated)throw Error('Lesson value capture failed');
+    const parsed=parseLessonValuesTrace(concat(traceChunks),input.n);
+    lessonValues=parsed.events;
+    trace=lessonValues.map(event=>event[0]);
+    traceTruncated=parsed.truncated;
+  }else if(input.trace){try{const [lines,flag,...extra]=dec.decode(concat(traceChunks)).split('\n');const parsed=JSON.parse(lines);if(extra.length||!['0','1'].includes(flag)||!Array.isArray(parsed)||parsed.length>64||parsed.some(x=>!Number.isSafeInteger(x)||x<1||x>8193))throw Error('Invalid trace');trace=parsed;traceTruncated ||= flag==='1'}catch{traceTruncated=true}}
+  return {trace,traceTruncated,...(valuesMode?{lessonValues}:{}),exit,error,...boundedOutput(stdout,stderr,truncated),...state,compiledMs,runMs:performance.now()-start,finalPages,maxBlocked,imports:names.length};
 }

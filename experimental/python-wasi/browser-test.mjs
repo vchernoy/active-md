@@ -4,6 +4,7 @@ import {serve} from './server.mjs';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import {LIMITS,ARTIFACT} from './limits.mjs';
+import {LESSON_SOURCE,LESSON_VALUES_MODE} from './lesson-values.mjs';
 import {gzipSync} from 'node:zlib';
 const server=await serve(),engine=process.env.BROWSER??'chromium',launcher={chromium,firefox,webkit}[engine];
 assert.ok(launcher);
@@ -21,6 +22,9 @@ try{
  await context.route('**/*',r=>r.request().url().startsWith(server.origin+'/')?r.continue():(external.push(r.request().url()),r.abort()));
  const page=await context.newPage();page.on('console',m=>{if(m.type()==='error') console.log('browser:',m.text().slice(0,250))});page.on('pageerror',e=>console.log('page error',String(e)));
  await page.goto(server.origin);await page.waitForFunction(()=>!!window.research);
+ assert.equal(server.requested.filter(x=>x.path==='/python.zip'||x.path==='/worker.js').length,0);
+ const deniedValues=await page.evaluate(input=>window.research.run(input),{source:LESSON_SOURCE,n:4,fixture:'',trace:LESSON_VALUES_MODE});
+ assert.deepEqual(deniedValues,{status:'invalid'});
  assert.equal(server.requested.filter(x=>x.path==='/python.zip'||x.path==='/worker.js').length,0);
  const run=async(source,options={})=>page.evaluate(({source,options})=>window.research.run({source,n:4,fixture:'synthetic',...options.input},{probe:options.probe??false}),{source,options});
  const first=await run("import sys\nprint(sys.version_info[:3])\nprint(sum(range(n)))\nprint(open('/lesson/input.txt').read())",{probe:true});
@@ -182,6 +186,22 @@ print(json.dumps(events,sort_keys=True))`;
    addEventListener('message',handler);document.body.append(frame);
  }),{origin:server.origin,archiveBytes:LIMITS.archiveBytes});
  assert.equal(frameReject.status,'error');assert.match(frameReject.error,/bundle digest mismatch/);
+ // A direct trusted test-parent transfer cannot bypass the separate
+ // distinct-site value-mode gate, even with the exact source and shaped bytes.
+ const rejectedValuesFrame=await page.evaluate(({origin,archiveBytes,input})=>new Promise(resolve=>{
+   const id=crypto.randomUUID(),frame=document.createElement('iframe');
+   frame.hidden=true;frame.sandbox='allow-scripts';frame.src=origin+'/frame.html#'+id;
+   const handler=e=>{
+     if(e.origin!=='null'||e.source!==frame.contentWindow||e.data?.id!==id)return;
+     removeEventListener('message',handler);
+     const channel=new MessageChannel();channel.port1.onmessage=ev=>{channel.port1.close();frame.remove();resolve(ev.data)};
+     const bytes=new ArrayBuffer(archiveBytes);
+     frame.contentWindow.postMessage({id,code:'',archive:bytes,input},'*',[bytes,channel.port2]);
+   };
+   addEventListener('message',handler);document.body.append(frame);
+ }),{origin:server.origin,archiveBytes:LIMITS.archiveBytes,input:{source:LESSON_SOURCE,n:4,fixture:'',trace:LESSON_VALUES_MODE}});
+ assert.equal(rejectedValuesFrame.status,'error');assert.match(rejectedValuesFrame.error,/Value trace requires dedicated lesson origin/);
+
  const aborted=await page.evaluate(async()=>{const a=new AbortController();const p=window.research.run({source:'while True: pass',n:1,fixture:''},{signal:a.signal});a.abort();return p});assert.equal(aborted.status,'stopped');
  const inert=server.origin+'/frame.html';await page.route(inert,r=>r.fulfill({contentType:'text/html',body:'<!doctype html><p>inert synthetic frame</p>'}));
  const outerStart=performance.now(),outer=await run('print(1)');assert.equal(outer.status,'timeout');assert.equal(outer.phase,'absolute');assert.equal(await page.locator('iframe').count(),0);

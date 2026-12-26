@@ -1,5 +1,6 @@
-import {LIMITS,ARCHIVE_SHA,validInput,validGuestResult,sha} from './limits.mjs';
+import {LIMITS,ARCHIVE_SHA,snapshotInput,validGuestResult,sha} from './limits.mjs';
 import {isDedicatedLoopback} from './dedicated-loopback.mjs';
+import {LESSON_VALUES_MODE} from './lesson-values.mjs';
 const failure=()=>({status:'error',error:'Python runner unavailable or invalid'});
 const digest=/^[0-9a-f]{64}$/;
 // Assets are trusted application configuration, never document-controlled.
@@ -33,10 +34,10 @@ export async function readBounded(response,max,exact,{dedicated=false,contentTyp
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
 const own=(r,keys)=>r&&typeof r==='object'&&!Array.isArray(r)&&Object.keys(r).length===keys.length&&keys.every(k=>Object.hasOwn(r,k));
-export function validFrameMessage(r,id,phase){
+export function validFrameMessage(r,id,phase,input){
   if(r?.id!==id)return false;
   if(r.status==='running')return phase==='startup'&&own(r,['id','status']);
-  if(r.status==='result')return phase==='executing'&&own(r,['id','status','result'])&&validGuestResult(r.result);
+  if(r.status==='result')return phase==='executing'&&own(r,['id','status','result'])&&validGuestResult(r.result,input);
   if(r.status==='timeout')return own(r,['id','status','phase'])&&r.phase===(phase==='startup'?'startup':'worker');
   if(r.status==='stopped')return own(r,['id','status']);
   return r.status==='error'&&own(r,['id','status','error'])&&typeof r.error==='string'&&r.error.length<=512;
@@ -47,9 +48,10 @@ export function createPythonRunner(config={}){
   let cache,active;
   async function run(input,{signal,onRunning}={}){
     if(!trusted)return {status:'disabled'};
-    if(current||!validInput(input))return {status:'invalid'};
+    if(current)return {status:'invalid'};
+    const fixedInput=snapshotInput(input);
+    if(current||!fixedInput||(fixedInput.trace===LESSON_VALUES_MODE&&!trusted.dedicated))return {status:'invalid'};
     if(signal?.aborted)return {status:'stopped'};
-    const fixedInput={source:input.source,fixture:input.fixture,n:input.n,trace:input.trace===true};
     const id=crypto.randomUUID();
     return new Promise(resolve=>{
       let frame,port,deadline,stopTimer,phase='startup',messages=0,settled=false,stopping=false;
@@ -65,7 +67,7 @@ export function createPythonRunner(config={}){
           const channel=new MessageChannel();port=channel.port1;
           port.onmessageerror=()=>finish(failure());
           port.onmessage=ev=>{
-            const r=ev.data;if(++messages>2||!validFrameMessage(r,id,phase)){finish(failure());return}
+            const r=ev.data;if(++messages>2||!validFrameMessage(r,id,phase,fixedInput)){finish(failure());return}
             if(stopping){if(r.status==='stopped')finish({status:'stopped'});return}
             if(r.status==='running'){phase='executing';try{onRunning?.()}catch{finish(failure())};return}
             if(r.status==='result'){if(!fixedInput.trace&&(r.result.trace.length||r.result.traceTruncated)){finish(failure());return}finish({status:'result',...r.result});return}

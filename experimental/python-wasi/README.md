@@ -251,3 +251,48 @@ inventory check again confirmed 137 source digests, 14 archives, 211 direct
 objects, 573 ZIP entries and 16 notices. No public distribution or
 activation, no complete source-level license/attestation clearance, no
 hard whole-process heap or real-device guarantee.
+
+## Fixed-lesson release policy prototype (no runtime integration)
+
+A separate Node-only policy fixture in `fixed-lesson-policy.mjs` addresses a
+narrow follow-up to #708. The current packed generic research API and
+archive-digest-keyed routes remain unchanged. The new file is deliberately
+not a package export, not included in the package contents and not loaded by
+the UI, host, frame or Worker. It does not run Python. Run the synthetic
+policy checks directly with `node fixed-lesson-policy-test.mjs` (included in
+`test:policy`); no guest build, asset retrieval or browser service is needed.
+
+- A disabled or absent enable flag returns no policy before reading the
+  manifest. Enabled configuration must be trusted host data, not a document
+  or request field; the only reader-facing planning argument is an integer
+  from 0 to 100. The plan uses the existing exact four-line lesson, empty
+  fixture and fixed lesson-value mode, with no source or trace controls.
+- The exact manifest schema binds policy version and SHA-256 of the fixed
+  lesson source, canonical distinct HTTP loopback origins, exact pinned
+  archive size/digest, bounded exact frame and Worker size/digests, and
+  exact frame CSP derived from the inline script hash and parent origin.
+  Own data fields are copied, extras/accessors rejected, snapshots frozen.
+  The manifest identity is SHA-256 of its canonical fixed-order compact JSON
+  encoding. The proposed immutable namespace
+  `/immutable/fixed-python/<release-id>/` is derived only afterward, so
+  hashing the manifest has no self-reference. A separate trusted digest pin
+  and matching actual host origin are needed to create a plan. The current
+  archive-keyed runner cannot consume this proposed namespace.
+- Tests use fabricated frame/Worker descriptor hashes and byte counts, not
+  actual reviewed artifacts. This is a schema/identity/input contract, not
+  a build-time asset verifier, signature verification or a security boundary
+  on its own. A correct manifest hash does not establish SDK provenance,
+  actual runtime contents or response headers.
+
+This prototype intentionally provides no run, stop, reset or transport;
+`planLesson(n)` returns data only. A later separately reviewed dedicated
+fixed-only candidate must validate the same fixed input at **each** parent,
+frame and Worker boundary, enforce exact byte counts/digests and the actual
+exposed frame CSP at preflight, preserve the existing cancellation/deadline
+and opaque-frame/Worker policy, and verify navigation response headers plus
+immutable serving. The frame body must embed the exact parent origin and
+Worker digest without embedding its own derived manifest release ID. No
+public origin, arbitrary-code request path, active runtime, deployment,
+binary or release is added. SDK attestation/linked-source notice, actual
+host authorization, constrained-device/browser checks and independent
+security review remain gates before the pilot in course-platform#415.

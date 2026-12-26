@@ -21,6 +21,7 @@ import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 import { limitNesting } from './nesting.js';
+import { fasterSetextHeadings } from './setext-headings.js';
 import { numericBinding } from './numeric-binding.js';
 import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, barsLabelCells, barsMissingCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, cellText, cellUnits, toneCells, unitFits, unitText, type BarsTemplate, type CellTone, type CellUnits, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
 
@@ -81,6 +82,7 @@ const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'labe
 export function remarkActive(this: Processor | void, options: ActiveOptions = {}) {
   if (this) {
     limitNesting(this);
+    fasterSetextHeadings(this);
     ignoreByteOrderMark(this);
   }
   const transform = activeTransform(options);

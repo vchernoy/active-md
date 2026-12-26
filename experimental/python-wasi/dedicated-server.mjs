@@ -13,8 +13,8 @@ const npm=(args,cwd=root)=>execFileSync('npm',args,{cwd,encoding:'utf8',stdio:['
 const listen=server=>new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
 const close=server=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});
 const cspBase="default-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; ";
-const page=readFileSync(new URL('index.html',import.meta.url),'utf8').replace('src="/host.mjs"','src="/client.mjs"');
-const client=readFileSync(new URL('dedicated-client.mjs',import.meta.url),'utf8');
+const demoPage=readFileSync(new URL('index.html',import.meta.url),'utf8').replace('src="/host.mjs"','src="/client.mjs"');
+const demoClient=readFileSync(new URL('dedicated-client.mjs',import.meta.url),'utf8');
 const responseHeaders=(res)=>{
  res.setHeader('Cache-Control','no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
@@ -44,7 +44,11 @@ export function dedicatedRequest(req,{assetHost,parentOrigin}){
  return null;
 }
 
-export async function serveDedicated({archivePath}){
+export async function serveDedicated({archivePath,lesson=false}){
+ // A fixed synthetic lesson, chosen by the local caller only. No document or
+ // request value becomes an asset path or authorizes execution.
+ const page=lesson?readFileSync(new URL('lesson.html',import.meta.url),'utf8'):demoPage;
+ const client=lesson?readFileSync(new URL('lesson-client.mjs',import.meta.url),'utf8'):demoClient;
  if(!archivePath)throw Error('Set the exact local official source-built archive');
  const scratch=mkdtempSync(join(tmpdir(),'python-dedicated-consumer-'));
  const hostRequests=[],assetRequests=[];let parentOrigin,assetOrigin,assets,runner,hostServer,assetServer;

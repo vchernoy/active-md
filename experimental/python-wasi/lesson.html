@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trace a Python loop — local experiment</title>
+<body>
+<main>
+  <h1>Trace a Python loop</h1>
+  <p>Local research fixture, not a published lesson. The loop adds the integers from 1 through n. Predict the total, then explicitly run this fixed example.</p>
+  <pre><code id="source">total = 0
+for value in range(1, n + 1):
+    total += value
+print(total)</code></pre>
+  <label>n (0–100) <input id="n" type="number" min="0" max="100" step="1" value="4" required></label>
+  <button id="run" type="button">Run Python</button>
+  <button id="stop" type="button" disabled>Stop</button>
+  <button id="reset" type="button">Reset lesson</button>
+  <p>Status: <output id="status" aria-live="polite">Idle</output></p>
+  <h2>Standard output</h2>
+  <pre id="output"></pre>
+  <h2>Errors / standard error</h2>
+  <pre id="errors"></pre>
+  <h2>Recorded line replay</h2>
+  <p>This is a bounded replay of line events after the program finishes, not a live debugger. It shows neither variable values nor trusted grading evidence.</p>
+  <p id="trace-note" aria-live="polite">Run the lesson to record line events.</p>
+  <button id="previous" type="button" disabled>Previous event</button>
+  <button id="next" type="button" disabled>Next event</button>
+  <button id="first" type="button" disabled>First event</button>
+  <p id="position" aria-live="polite"></p>
+  <pre id="line"></pre>
+</main>
+<script type="module" src="/client.mjs"></script>
+</body>
+</html>

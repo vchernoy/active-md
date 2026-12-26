@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- A page with very many headings underlined with `=` or `-` no longer takes the Markdown parser time that grows with the square of its length (#678): 64 KB of them parsed in over 20 seconds, and now in about 1. The output is the same. Nested emphasis, strikethrough and images are still slow; hosts still need a size and time limit (DESIGN §4.10).
+
 ## 0.42.0
 
 - CLI `activemd check --modules registry.json page.md` (#723) checks one document against an explicit versioned inline snapshot of Calc and data modules, optionally with typed scenarios. Bounded strict JSON, existing module validation and one shared Calc work budget; no implicit resolution or network. Module-mode renderer diagnostics retain severity/position but withhold message text. Existing no-module check contracts unchanged.

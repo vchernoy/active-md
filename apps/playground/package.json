@@ -9,8 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@vchernoy/active-runtime": "0.41.0",
-    "@vchernoy/remark-active": "0.41.0",
+    "@vchernoy/active-runtime": "0.42.0",
+    "@vchernoy/remark-active": "0.42.0",
     "katex": "0.19.1"
   },
   "devDependencies": {

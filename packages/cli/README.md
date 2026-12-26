@@ -38,8 +38,8 @@ With several documents, every line starts with the file it is about: `loan.md: 8
 |---|---|
 | `--json` | Print the result as JSON |
 | `--strict` | Exit with 1 on warnings too, for CI |
-| `--scenarios <file.json>` | Run named Calc tests for one document (unreleased) |
-| `--modules <file.json>` | Check one document with an explicit inline module snapshot (unreleased) |
+| `--scenarios <file.json>` | Run named Calc tests for one document (since 0.42.0) |
+| `--modules <file.json>` | Check one document with an explicit inline module snapshot (since 0.42.0) |
 | `--help`, `--version` | Print the help or the version |
 
 | Exit code | Meaning |
@@ -71,7 +71,7 @@ pieces that a message quotes. Control characters in those and in file names are 
 A new version of the renderer can report more than an old one. Use the version of `@vchernoy/activemd` that matches the
 ActiveMD version of the site that shows your page; all ActiveMD packages share one version.
 
-## Scenario files (unreleased)
+## Scenario files
 
 Use an explicit JSON file next to one Markdown document (or pipe the Markdown on stdin).
 The scenario file itself must be a named file, not stdin. No implicit discovery, configuration,
@@ -154,7 +154,7 @@ UI validation, display expressions or correctness for untested inputs. They comp
 not replace, browser tests and authored Calc assertions. Use the same pinned version
 of all ActiveMD packages; the CLI declares matching direct renderer and Calc dependencies.
 
-## Module snapshots (unreleased)
+## Module snapshots
 
 A document can use qualified Calc modules supplied by its host. For a
 local author check, supply the same **explicit inline snapshot**, with

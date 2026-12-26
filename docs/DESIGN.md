@@ -1193,9 +1193,9 @@ session validates canonical values against existing widget choice domains and di
 protected quiz seeds, with no cascade into widget actions. Structural host mocks need the
 new required method; they cannot implement it by repeatedly calling `set` in `batch`.
 
-The CLI scenario flag (#703, unreleased) uses one prepared Markdown program and
+The CLI scenario flag (#703, since 0.42.0) uses one prepared Markdown program and
 a fresh session per case. It accepts only the versioned JSON v1 schema described
-in the [CLI README](../packages/cli/README.md#scenario-files-unreleased), never
+in the [CLI README](../packages/cli/README.md#scenario-files), never
 source expressions from JSON. Shape/resource validation is the same Calc input
 validator with domain rules removed for classification; actual domain validation
 is separate and a successful patch uses `setMany`. Independent rejection cases
@@ -1204,7 +1204,7 @@ offending key from the combined capacity cap. A shared ten-million-step page
 budget includes the default render and all scenarios, with independent JSON,
 entry, and comparison limits. No browser controls or arbitrary code execution.
 
-The explicit CLI module snapshot option (#723, unreleased) adds one named versioned
+The explicit CLI module snapshot option (#723, since 0.42.0) adds one named versioned
 JSON registry for one document, with or without scenarios. Entries are ordered inline
 Calc bodies or value records; no path resolver, network access, implicit discovery or
 document-controlled I/O. The caller selects and authorizes the snapshot. Strict JSON
@@ -1215,7 +1215,7 @@ with exit 2 and a generic diagnostic, never a partial registry. Module-enabled
 checks withhold all renderer diagnostic message text (even document-position
 diagnostics may quote a module-derived value), preserving severity and available
 source coordinates. No-module document diagnostics and typed scenario result
-contracts remain unchanged. See [CLI module snapshots](../packages/cli/README.md#module-snapshots-unreleased).
+contracts remain unchanged. See [CLI module snapshots](../packages/cli/README.md#module-snapshots).
 
 ```ts
 

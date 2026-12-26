@@ -128,9 +128,9 @@ transitive revision, content checks and deployment support for the source files.
 The renderer does not grant any filesystem or network access. This adapter does
 not introduce top-level `import` syntax or change persisted reader state.
 
-## Offline author CLI (unreleased)
+## Offline author CLI
 
-For one document the optional [CLI module snapshot](../packages/cli/README.md#module-snapshots-unreleased)
+For one document the optional [CLI module snapshot](../packages/cli/README.md#module-snapshots)
 flag can read an explicitly supplied inline JSON registry, also with scenario tests.
 The same `prepareModules` adapter validates the entries; this is not a manifest
 resolver or an authorization system. Keep host grants, source revisions and data

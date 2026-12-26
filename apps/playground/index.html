@@ -68,13 +68,14 @@
       <textarea id="source" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
       <div class="problems">
         <div class="problems-heading">
-          <h2 id="problems-title">No problems</h2>
+          <h2 id="problems-title" aria-live="polite">No problems</h2>
           <p id="source-position" title="Logical line and UTF-16 column, not visual wraps">Ln 1, Col 1 · 1 line</p>
         </div>
         <ul id="problems" aria-labelledby="problems-title"></ul>
       </div>
     </section>
     <section id="view-pane" class="pane" hidden>
+      <p id="render-state" class="status" role="status" aria-live="polite"></p>
       <p id="math-scroll-hint" class="math-scroll-hint" hidden>Wide formulas scroll horizontally. Swipe, or focus a formula and use Left/Right arrow keys.</p>
       <article id="doc" class="doc"></article>
     </section>

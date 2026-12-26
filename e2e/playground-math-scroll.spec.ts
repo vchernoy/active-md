@@ -19,6 +19,7 @@ test('wide display formulas advertise scrolling at 390px and support keyboard ac
   const text = '$$a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t=u$$';
   await page.locator('#source').fill(text);
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   const formula = page.locator('.active-math-display');
   const hint = page.locator('#math-scroll-hint');
   await expect(hint).toBeVisible();
@@ -35,6 +36,7 @@ test('wide display formulas advertise scrolling at 390px and support keyboard ac
   await page.locator('#source').fill('$$x=1$$');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   await expect(hint).toBeHidden();
   await expect(formula).not.toHaveAttribute('tabindex');
 });

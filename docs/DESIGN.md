@@ -2508,6 +2508,47 @@ Runtime control validation shows a polite live message associated through
 explicitly says results use the last accepted value. Correction, accepted peer updates
 and reset clear the message. Destroy removes runtime-owned messages and descriptions.
 
+### Playground cancellable rendering (#702)
+
+The Playground's live Edit diagnostics, View and values-sharing validation render arbitrary
+source using one dedicated same-origin module Worker. The fixed bundled home-page demonstration
+is still a controlled synchronous caller. The worker invokes the unchanged `renderActive`
+pipeline, with the existing locale, KaTeX HTML/MathML and quiz manifest options, and returns
+only sanitized HTML, positioned diagnostics and the bounded quiz manifest (not the internal
+Calc program). The Worker condition on the dependency resolver selects the parser's DOM-free
+character-reference decoder, compatible with a Worker in dev and in the static build.
+
+The host refuses Markdown over 1,000,000 UTF-8 bytes (the same limit as shared source), before
+sending it; the source is still editable and saved as before. A worker's combined JSON result
+must fit 8 MiB with at most 2,000 diagnostics, checked before posting it. No partial/truncated
+render is mounted. These are Playground host resource limits, not changes to the syntax or
+renderer package. The independently scheduled startup deadline is 10 seconds (includes module
+transfer and development server optimization). Once the Worker is ready, the host allows 3.5
+seconds for the entire render request and response. This work deadline follows the bounded
+parser evidence in [#678](evidence/678-markdown-parser.md): ordinary 8 KiB input took
+about 128 ms, while a 16 KiB nested-image fixture exceeded 3.5 seconds. It is a responsiveness
+policy, not a guarantee that every large valid document fits or that a suspended/background tab
+runs timers precisely. A timed-out, failed or superseded Worker is terminated; the next valid
+render starts a new one. There is at most one outstanding job and one identical completed
+result cached. Editing immediately cancels obsolete work before the debounced next check; the
+source revision and mode also gate every UI update.
+
+Pending and refused View requests leave the last completed preview visible but inert, with
+explicit status; Reset values and Share with your AI are disabled until the current source
+mounts. Source, selection, undo and local autosave are not changed on failure. Diagnostics from
+a prior revision are not navigable. A source-only share link remains available; a link including
+values must successfully validate the current source, or it is refused rather than sending stale
+values. The async share path checks source and consent before and after encoding; Share with
+your AI uses the current mounted manifest and keeps its synchronous clipboard preparation.
+There is no synchronous Markdown fallback when Worker loading is blocked.
+
+**Scope:** these limits do not make browser process memory or main-thread DOM mounting
+hard-bounded. Mounted Calc sessions still use the existing Calc budgets and execute on the
+UI thread. The synchronous renderer API, other hosts (TypeBridge, Course Platform, CLI,
+static export) and their resource policies are unchanged; each needs its own reviewed
+isolation design. The worker does not execute document code, relax rendering sanitization or
+send document text to a server, and the production CSP is unchanged.
+
 ### Playground reader state (#8)
 
 Accepted inputs, including ordered arrays, whole records and model-only inputs, stay in memory across Edit/View

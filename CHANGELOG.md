@@ -6,6 +6,8 @@ All packages share one version.
 
 - A page with very many headings underlined with `=` or `-` no longer takes the Markdown parser time that grows with the square of its length (#678): 64 KB of them parsed in over 20 seconds, and now in about 1. The output is the same. Nested emphasis, strikethrough and images are still slow; hosts still need a size and time limit (DESIGN §4.10).
 
+- Playground: render arbitrary Markdown for Edit diagnostics, View and values-sharing validation in a cancellable Worker (#702), with a 3.5 s work deadline and bounded source/result. The editor remains responsive to pathological parsing, and a failed render retains the last completed preview as inactive. No fallback to synchronous Markdown rendering. The public renderer package and other hosts are unchanged.
+
 ## 0.42.0
 
 - CLI `activemd check --modules registry.json page.md` (#723) checks one document against an explicit versioned inline snapshot of Calc and data modules, optionally with typed scenarios. Bounded strict JSON, existing module validation and one shared Calc work budget; no implicit resolution or network. Module-mode renderer diagnostics retain severity/position but withhold message text. Existing no-module check contracts unchanged.

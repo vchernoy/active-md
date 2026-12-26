@@ -147,6 +147,7 @@ test.describe('playground', () => {
     await page.locator('#source').fill('```calc\ninput a = 1000\ninput b = 1000\ninput c = 1000 in 0..10000\ninput d = 1000 in 0..10000\n```\n\n'
       + ':edit{input=a}\n:edit{input=b format=int}\n\n:edit{input=c}\n:edit{input=d format=int}');
     await page.locator('#mode-view').click();
+    await expect(page.locator('#share-ai')).toBeEnabled();
     const width = (name: string) => page.locator(`#doc input[data-active-input="${name}"]`).evaluate(el => Math.round(el.getBoundingClientRect().width * 10) / 10);
     expect(await width('b')).toBe(await width('a'));
     // With a range both fit the widest bound; the formatted one also counts its separators ("10,000").
@@ -159,6 +160,7 @@ test.describe('playground', () => {
     await page.locator('#source').fill('```calc\ninput x = 10000 in 0..10000\n```\n\n'
       + '- :slider{input=x}% printed by the slider\n- :slider{input=x output=none} :value[x]% printed by value\n');
     await page.locator('#mode-view').click();
+    await expect(page.locator('#share-ai')).toBeEnabled();
     // Top of the readout's text against the top of the words after it, and the slider's middle against theirs.
     const offsets = (item: number) => page.locator('#doc li').nth(item).evaluate(li => {
       const box = (node: Node) => {

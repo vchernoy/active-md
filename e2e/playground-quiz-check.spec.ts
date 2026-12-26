@@ -25,6 +25,7 @@ test('a reader starts and checks a quiz, sees the score and per-question feedbac
   await expect(page.locator('#share-quiz-label')).toBeVisible();
   await expect(page.locator('#problems-title')).toHaveText('No problems');
   await page.locator('#mode-view').click();
+  await expect(page.locator('#share-ai')).toBeEnabled();
   const doc = page.locator('#doc');
   // The answer is not in the page before checking.
   expect(await doc.innerHTML()).not.toContain('4 * a');

@@ -96,6 +96,11 @@ installed package graph may not report them. Upgrade this package to get fixes t
 
 A Content-Security-Policy must allow your own Worker (`worker-src 'self'`); check the built site under it.
 
+CI builds consumers of the compiled public exports with Vite's defaults and Next 16.5.3 in both Turbopack and
+webpack modes, then renders through the generated same-origin Worker in Chromium and Firefox under
+`worker-src 'self'`. The Next fixture uses static export and a CPU budget, with no resolver aliases, loader
+rules or extra Worker conditions. These checks cover the tested versions, not every host configuration.
+
 **Outcomes.** `render` never throws or rejects and never renders on the page's thread:
 
 | `kind` | Meaning |

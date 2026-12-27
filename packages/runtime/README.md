@@ -89,7 +89,10 @@ async function show(container, markdown) {
 **No bundler settings.** `./render/worker` is published as one self-contained file with its dependencies inside
 (about 940 KB minified, 290 KB gzipped), so your bundler only has to emit it. Your page does not load it until the first
 render. The licenses of the bundled code are in `@vchernoy/active-runtime/render/worker-notices.txt`; publish that file
-with your site. It carries its own copy of the renderer and Calc, so upgrade this package to get their fixes.
+with your site; it includes ActiveMD’s own MIT notice as well as the third-party notices. The Worker carries its own
+copy of the renderer, Calc and their bundled dependencies, including KaTeX, micromark and hast-util-sanitize. Host
+dependency overrides cannot patch those embedded copies, and dependency scanners that inspect only your host’s
+installed package graph may not report them. Upgrade this package to get fixes to the bundled code.
 
 A Content-Security-Policy must allow your own Worker (`worker-src 'self'`); check the built site under it.
 

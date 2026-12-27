@@ -59,7 +59,7 @@ for (const [file, { bytesInOutput }] of Object.entries(output.inputs)) {
   if (!bytesInOutput) continue;
   const dir = packageDir(file);
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  // This repository's own packages are covered by the package's LICENSE.
+  // This repository's packages share the ActiveMD notice included below.
   if (pkg.name.startsWith('@vchernoy/')) continue;
   const texts = readdirSync(dir).filter(name => /^(licen[cs]e|copying|notice)/i.test(name)).sort()
     .map(name => readFileSync(join(dir, name), 'utf8').trim());
@@ -71,5 +71,6 @@ for (const [file, { bytesInOutput }] of Object.entries(output.inputs)) {
   packages.set(`${pkg.name} ${pkg.version}`, texts.join('\n\n'));
 }
 writeFileSync(join(root, 'dist/render-worker-notices.txt'),
-  'Third-party code bundled in dist/render-worker.js.\n\n' +
+  'ActiveMD and third-party code bundled in dist/render-worker.js.\n\n' +
+  'ActiveMD\n\n' + readFileSync(join(root, 'LICENSE'), 'utf8').trim() + '\n\n' + '-'.repeat(72) + '\n\n' +
   [...packages].sort(([a], [b]) => a < b ? -1 : 1).map(([name, text]) => `${name}\n\n${text}\n`).join('\n' + '-'.repeat(72) + '\n\n'));

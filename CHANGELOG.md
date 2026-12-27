@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- CI exercises the self-contained render Worker in production Next 16.5.3 consumers with Turbopack and webpack, using the compiled public exports, a same-origin Worker CSP and Chromium/Firefox (#736). No renderer or runtime API changes.
+
 - The self-contained render Worker’s notices include ActiveMD’s own MIT license alongside the third-party licenses. Runtime integration docs clarify that bundled dependency fixes require upgrading the runtime package, rather than host overrides (#736).
 
 - Browser hosts can opt in to the Playground's bounded rendering (#702): `createRenderClient` from `@vchernoy/active-runtime/render` and `serveRender(self)` from `@vchernoy/active-runtime/render/worker` render Markdown in the host's own module Worker, with a deadline, source and result bounds, cancellation and no synchronous fallback. The published Worker is self-contained (about 940 KB minified, 290 KB gzipped), so Vite and Next.js need no settings; publish its `render/worker-notices.txt` with your site. The synchronous `renderActive` and server rendering are unchanged.

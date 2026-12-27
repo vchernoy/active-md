@@ -1,33 +1,18 @@
-import { renderActive } from '@vchernoy/remark-active';
-import { resultFits, sourceFits, type RenderJobOutcome, type RenderRequest } from './render-protocol.js';
-
-/** Only the sanitized public result crosses the boundary; never the executable/internal Program. */
-export function renderJob(request: Omit<RenderRequest, 'id'>): RenderJobOutcome {
-  const { markdown, options, bounds } = request;
-  if (!sourceFits(markdown, bounds.maxSourceBytes)) return { kind: 'source-size' };
-  try {
-    const { html, messages, quiz } = renderActive(markdown, options);
-    const payload = { html, messages, ...(quiz ? { quiz } : {}) };
-    return resultFits(payload, bounds.maxResultBytes, bounds.maxMessages) ? { kind: 'ok', payload } : { kind: 'result-size' };
-  } catch {
-    // Errors can contain document source. Do not log or relay exception details.
-    return { kind: 'render-error' };
-  }
-}
-
-/** The part of a dedicated Worker's global scope that `serveRender` uses. */
-export type RenderWorkerScope = {
-  onmessage: ((event: MessageEvent) => unknown) | null;
-  postMessage(message: unknown): void;
-};
+// The Worker side of bounded rendering. The published dist/render-worker.js is this file bundled with
+// its dependencies (scripts/bundle-render-worker.mjs); `serveRender` is its only export.
+import { renderJob } from './render-job.js';
+import type { RenderRequest } from './render-protocol.js';
 
 /**
  * Answer render requests from `createRenderClient`. Call it only inside the host's own dedicated
- * Worker entry point: `serveRender(self)`. It reports readiness once its imports have loaded.
+ * Worker entry point: `serveRender(self)`. It reports readiness once it has loaded.
  */
 export function serveRender(scope: unknown): void {
-  const port = scope as RenderWorkerScope;
-  port.onmessage = ({ data }: MessageEvent<RenderRequest>) => {
+  const port = scope as {
+    onmessage: ((event: MessageEvent<RenderRequest>) => void) | null;
+    postMessage(message: unknown): void;
+  };
+  port.onmessage = ({ data }) => {
     if (!data || typeof data !== 'object' || typeof data.id !== 'number') return;
     port.postMessage({ id: data.id, ...renderJob(data) });
   };

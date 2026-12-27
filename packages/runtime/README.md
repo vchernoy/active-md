@@ -54,7 +54,7 @@ The optional stylesheet is scoped to `.active-doc`, sizes number/range controls,
 
 `renderActive` is synchronous, and some short inputs take the Markdown parser seconds or minutes
 ([DESIGN §4.10](../../docs/DESIGN.md#410-limits)). A browser host that renders text it doesn't control can
-opt in to rendering in a Worker that it can terminate. Your Worker entry is two lines:
+opt in to rendering in a Worker that it can terminate. Your Worker entry is two lines (`serveRender` is that subpath's only export):
 
 ```js
 // render-worker.js — a dedicated module Worker entry point, not imported into the page
@@ -86,31 +86,14 @@ async function show(container, markdown) {
 
 `import.meta.url` with `new URL(…)` is how Vite, webpack and Turbopack find a Worker entry and emit it from your site.
 
-**Bundler setting, required.** The Markdown parser's entity decoder has a DOM build that bundlers pick for the
-browser, and a Worker has no `document`. Without this setting every render returns `unavailable`:
-
-```js
-// Vite: vite.config.js
-import { defaultClientConditions, defineConfig } from 'vite';
-export default defineConfig({ resolve: { conditions: ['worker', ...defaultClientConditions] } });
-```
-
-```js
-// Next.js: next.config.mjs (Turbopack and webpack)
-const decoder = './node_modules/decode-named-character-reference/index.js'; // where your package manager put it
-export default {
-  turbopack: { resolveAlias: { 'decode-named-character-reference': { browser: decoder } } },
-  webpack: (config, { isServer, webpack }) => {
-    if (!isServer) config.plugins.push(new webpack.NormalModuleReplacementPlugin(
-      /^decode-named-character-reference$/, new URL(decoder, import.meta.url).pathname));
-    return config;
-  },
-};
-```
+**No bundler settings.** `./render/worker` is published as one self-contained file with its dependencies inside
+(about 940 KB minified, 290 KB gzipped), so your bundler only has to emit it. Your page does not load it until the first
+render. The licenses of the bundled code are in `@vchernoy/active-runtime/render/worker-notices.txt`; publish that file
+with your site. It carries its own copy of the renderer and Calc, so upgrade this package to get their fixes.
 
 A Content-Security-Policy must allow your own Worker (`worker-src 'self'`); check the built site under it.
 
-**Outcomes.** `render` never rejects and never renders on the page's thread:
+**Outcomes.** `render` never throws or rejects and never renders on the page's thread:
 
 | `kind` | Meaning |
 | --- | --- |
@@ -119,7 +102,7 @@ A Content-Security-Policy must allow your own Worker (`worker-src 'self'`); chec
 | `source-size` / `result-size` | over a bound below |
 | `timeout` | the render passed its deadline; the Worker was terminated |
 | `unavailable` | no Worker: it failed to load, crashed, or the options can't be sent to it |
-| `render-error` | the renderer threw; no details, since they can contain the source |
+| `render-error` | the renderer threw, or `markdown` wasn't a string; no details, since they can contain the source |
 
 **Bounds** (`RENDER_WORKER_LIMITS`, each can be set in `createRenderClient`): `maxSourceBytes` 262,144 UTF-8 bytes,
 `maxResultBytes` 8 MiB and `maxMessages` 2,000 for the serialized reply, `startupMs` 10,000, `deadlineMs` 3,500.

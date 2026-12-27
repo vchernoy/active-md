@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRenderClient, RENDER_WORKER_LIMITS, type RenderClientOptions } from '../src/render.js';
-import { renderJob, serveRender } from '../src/render-worker.js';
+import { renderJob } from '../src/render-job.js';
+import { serveRender } from '../src/render-worker.js';
 import { resultFits, sourceFits, type RenderRequest } from '../src/render-protocol.js';
 import { renderActive } from '@vchernoy/remark-active';
 import { DEFAULT_LIMITS } from '@vchernoy/calc';
@@ -187,6 +188,17 @@ it('renders and caches the options as they were at the call, however the caller 
   void client.render('one', options);
   expect(worker.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ options }));
   client.close();
+});
+
+it('answers a non-string source without throwing or disturbing the running render', async () => {
+  const { client, workers } = setup();
+  const running = client.render('one');
+  for (const bad of [undefined, null, 5]) {
+    await expect(client.render(bad as unknown as string)).resolves.toEqual({ kind: 'render-error' });
+  }
+  workers[0]!.emit({ kind: 'ready' });
+  workers[0]!.emit({ id: workers[0]!.postMessage.mock.calls[0]![0].id, kind: 'ok', payload });
+  await expect(running).resolves.toEqual({ kind: 'ok', payload });
 });
 
 it('never imports the renderer on the page side', () => {

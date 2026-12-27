@@ -4,11 +4,12 @@ All packages share one version.
 
 ## Unreleased
 
-- CI exercises the self-contained render Worker in production Next 16.5.3 consumers with Turbopack and webpack, using the compiled public exports, a same-origin Worker CSP and Chromium/Firefox (#736). No renderer or runtime API changes.
+## 0.43.0
 
-- The self-contained render Worker’s notices include ActiveMD’s own MIT license alongside the third-party licenses. Runtime integration docs clarify that bundled dependency fixes require upgrading the runtime package, rather than host overrides (#736).
-
-- Browser hosts can opt in to the Playground's bounded rendering (#702): `createRenderClient` from `@vchernoy/active-runtime/render` and `serveRender(self)` from `@vchernoy/active-runtime/render/worker` render Markdown in the host's own module Worker, with a deadline, source and result bounds, cancellation and no synchronous fallback. The published Worker is self-contained (about 940 KB minified, 290 KB gzipped), so Vite and Next.js need no settings; publish its `render/worker-notices.txt` with your site. The synchronous `renderActive` and server rendering are unchanged.
+- Browser hosts can opt in to bounded rendering (#702). `createRenderClient` from `@vchernoy/active-runtime/render` and `serveRender(self)` from `@vchernoy/active-runtime/render/worker` render Markdown in the host's own module Worker, with a 3.5 s deadline, source and result bounds, cancellation and no synchronous fallback. A 32 KB document of nested images that kept a page busy for about a minute now ends as `timeout` while the page stays responsive. The published Worker is self-contained (about 940 KB minified, 290 KB gzipped), so Vite and Next.js need no settings.
+- For hosts that use the Worker: publish `@vchernoy/active-runtime/render/worker-notices.txt` with your site; it holds ActiveMD's own MIT license and the third-party ones (#736). The Worker carries its own copy of the renderer and its dependencies, so fixes to them come only with an upgrade of the runtime package, not with host overrides.
+- Nothing changes until a host opts in: `renderActive`, `mount`, the Calc language and the `activemd` command are as in 0.42.1. Server rendering is not covered and still needs a time limit of its own.
+- CI builds production consumers of the published Worker with Vite and with Next 16.5.3 (Turbopack and webpack), in Chromium and Firefox under `worker-src 'self'` (#736).
 
 ## 0.42.1
 

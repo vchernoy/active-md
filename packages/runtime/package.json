@@ -1,6 +1,6 @@
 {
   "name": "@vchernoy/active-runtime",
-  "version": "0.42.1",
+  "version": "0.43.0",
   "description": "The browser runtime for active-md: makes rendered documents live",
   "keywords": [
     "markdown",
@@ -75,8 +75,8 @@
     "build": "tsc -p tsconfig.build.json && node scripts/bundle-render-worker.mjs"
   },
   "dependencies": {
-    "@vchernoy/calc": "0.42.1",
-    "@vchernoy/remark-active": "0.42.1",
+    "@vchernoy/calc": "0.43.0",
+    "@vchernoy/remark-active": "0.43.0",
     "highlight.js": "11.11.2",
     "katex": "0.19.1",
     "lowlight": "3.3.0"

@@ -13,6 +13,7 @@ test('the published render Worker works with default bundler settings', async ({
     const path = new URL(request.url!, 'http://x').pathname;
     try {
       const content = await readFile(join(root, 'dist', path === '/' ? 'index.html' : path));
+      response.setHeader('Content-Security-Policy', "worker-src 'self'");
       response.setHeader('Content-Type', extname(path) === '.js' ? 'text/javascript' : 'text/html');
       response.end(content);
     } catch { response.writeHead(404); response.end(); }

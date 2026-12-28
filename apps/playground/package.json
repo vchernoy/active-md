@@ -11,9 +11,9 @@
   "dependencies": {
     "@vchernoy/active-runtime": "0.43.0",
     "@vchernoy/remark-active": "0.43.0",
-    "katex": "0.19.1"
+    "katex": "0.19.2"
   },
   "devDependencies": {
-    "vite": "8.4.4"
+    "vite": "8.4.6"
   }
 }

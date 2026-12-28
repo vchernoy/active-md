@@ -77,7 +77,7 @@
     "@vchernoy/calc": "0.43.0",
     "github-slugger": "2.0.0",
     "hast-util-to-string": "3.0.1",
-    "katex": "0.19.1",
+    "katex": "0.19.2",
     "mdast-util-to-string": "4.0.0",
     "micromark-core-commonmark": "^2.0.0",
     "rehype-sanitize": "6.0.0",

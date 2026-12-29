@@ -296,9 +296,10 @@ paid = sum(for m in range(1, 12) do 100)    // 1200
   and generated row sequences), a session also keeps plain (record-free) computed document arrays up
   to 50,000 elements until the next accepted input change, charging each reader the recorded step,
   page, and nesting costs so limits and errors match uncached evaluation regardless of cell order
-  (#481). Arrays containing lazy records are not cached across evaluations, and generated arrays are
-  still computed strictly in full, without a lazy prefix. An error in an array is an error in every
-  reader ("depends on an error in xs").
+  (#481). Inside `batch()`, the store is cleared on change and disabled until settled; each string
+  counts as one element. Arrays containing lazy records are not cached across evaluations, and
+  generated arrays are still computed strictly in full, without a lazy prefix. An error in an array
+  is an error in every reader ("depends on an error in xs").
 - **Hosts:** `names` lists an array name with kind `'array'` and `Program.arrays` holds its
   expression. Since phase 2a, `session.get` returns its elements (below). Since #413 a computed array
   is in a session's change set when its value changed (or, if no host has read it, when a name it

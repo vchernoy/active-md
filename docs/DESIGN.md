@@ -1042,6 +1042,10 @@ the page's thread and terminates the Worker at a deadline, on a newer request an
 (256 KiB by default) and the serialized reply (8 MiB, 2,000 messages); only sanitized HTML, messages and the quiz manifest
 cross back. The Worker subpath is published as one self-contained file, so hosts need no bundler settings, with the
 bundled licenses in `render/worker-notices.txt`. `renderActive` is unchanged, `mount` still runs on the page's thread, and server rendering is not covered.
+An optional third render argument `{ diagnosticsOnly: true }` (unreleased, #750) keeps `html: ''` in the reply
+and retains messages/quiz metadata. It omits HTML only from reply bounds/JSON/cloning: the renderer still builds
+and sanitizes the HTML internally, under the same deadline. Other bounds remain. Cache/pending identity includes
+the mode, so a diagnostics reply cannot satisfy a full render.
 Usage is in the [runtime README](../packages/runtime/README.md#rendering-untrusted-markdown-in-a-worker-0430-702).
 
 **Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. If the JS stack runs out before the nesting limit (a small stack, or a host that raises `maxDepth`), evaluation returns the same error value, `the calculation is nested too deeply (limit N)`, instead of throwing a `RangeError` ([CALC-RECURSION](CALC-RECURSION.md#the-stack)). User functions are in 0.20.0.

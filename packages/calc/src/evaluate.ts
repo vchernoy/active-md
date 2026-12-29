@@ -56,6 +56,7 @@ export class DocumentArrayStore {
 
   get(name: string): DocumentArrayEntry | undefined { return this.entries.get(name); }
   has(name: string): boolean { return this.entries.has(name); }
+  remaining(): number { return this.maxElements - this.elements; }
 
   set(name: string, entry: DocumentArrayEntry): boolean {
     if (this.entries.has(name)) return true;
@@ -400,20 +401,23 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
   } finally { budget.leave(); }
 }
 
-/** Counts elements in a plain (record-free) array iteratively; returns -1 if any record is present (#481). */
-function plainArrayElements(v: Value): number {
+/** Counts unique elements in a plain (record-free) array DAG iteratively; returns -1 if any record is present or `limit` is exceeded (#481). */
+function plainArrayElements(v: Value, limit: number): number {
   if (!isArray(v)) return -1;
   let total = 0;
-  const pending: Value[] = [v];
+  const seen = new Set<ArrayValue>([v]);
+  const pending: ArrayValue[] = [v];
   while (pending.length) {
     const cur = pending.pop()!;
-    if (typeof cur !== 'object' || cur === null) continue;
-    if (!isArray(cur)) return -1;
     total += cur.items.length;
+    if (total > limit) return -1;
     for (const item of cur.items) {
       if (item !== null && typeof item === 'object') {
         if (!isArray(item)) return -1;
-        pending.push(item);
+        if (!seen.has(item)) {
+          seen.add(item);
+          pending.push(item);
+        }
       }
     }
   }
@@ -456,7 +460,8 @@ function evalArrayRef(expr: Node<'arrayRef'>, lookup: Lookup, budget: Budget): V
   }
   const built = budget.endArrayBuild(start, true);
   if (built && !entry && !built.tainted && built.deps.every(d => store.has(d))) {
-    const elements = plainArrayElements(value);
+    const remaining = store.remaining();
+    const elements = remaining >= 0 ? plainArrayElements(value, remaining) : -1;
     if (elements >= 0) {
       store.set(expr.name, { value, steps: built.steps, work: built.work, peakDepth: built.peakDepth, deps: built.deps, elements });
     }

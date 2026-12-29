@@ -246,3 +246,127 @@ it('serves 200 separate session cells reading a large computed array and refresh
   check(17);
 });
 
+it('handles deeply shared nested array DAGs in linear time without exponential traversal (#481)', () => {
+  const dag5 = parse([{
+    id: 'dag5',
+    text: [
+      'input k = 1 in 1..2',
+      'e0 = {',
+      '  a = for i in range(0, 49) do i + k',
+      '  b = for i in range(0, 49) do a',
+      '  c = for i in range(0, 49) do b',
+      '  d = for i in range(0, 49) do c',
+      '  for i in range(0, 49) do d',
+      '}',
+    ].join('\n'),
+  }]);
+  expect(dag5.diagnostics).toEqual([]);
+  const s5 = createSession(dag5);
+  const t0 = performance.now();
+  expect(s5.compile('e0[0][0][0][0][0]').evaluate()).toEqual({ kind: 'value', value: 1 });
+  expect(s5.compile('e0[1][2][3][4][5]').evaluate()).toEqual({ kind: 'value', value: 6 });
+  expect(performance.now() - t0).toBeLessThan(1000);
+
+  const doubling = parse([{
+    id: 'dag-double',
+    text: [
+      'input k = 1 in 1..2',
+      'a0 = [k, k + 1]',
+      ...Array.from({ length: 40 }, (_, i) => `a${i + 1} = [a${i}, a${i}]`),
+    ].join('\n'),
+  }]);
+  expect(doubling.diagnostics).toEqual([]);
+  const sDouble = createSession(doubling);
+  const idx = '[0]'.repeat(41);
+  const t1 = performance.now();
+  expect(sDouble.compile(`a40${idx}`).evaluate()).toEqual({ kind: 'value', value: 1 });
+  expect(sDouble.compile(`a40${idx}`).evaluate()).toEqual({ kind: 'value', value: 1 });
+  expect(performance.now() - t1).toBeLessThan(1000);
+});
+
+it('invalidates the session array store on reset(), apply(), and setMany() (#481)', () => {
+  const program = parse([{
+    id: 'invalidations',
+    text: 'input k = 1 in 1..10\nbig = for i in range(0, 20) do i + k',
+  }]);
+  expect(program.diagnostics).toEqual([]);
+  const session = createSession(program);
+  const c0 = session.compile('big[0]');
+  const c5 = session.compile('big[5]');
+
+  expect(c0.evaluate()).toEqual({ kind: 'value', value: 1 });
+  expect(session.set('k', 3)).toBeUndefined();
+  expect(c0.evaluate()).toEqual({ kind: 'value', value: 3 });
+
+  session.reset();
+  expect(c0.evaluate()).toEqual({ kind: 'value', value: 1 });
+
+  expect(session.apply('{ k: 6 }')).toBeUndefined();
+  expect(c5.evaluate()).toEqual({ kind: 'value', value: 11 });
+
+  expect(session.setMany(new Map([['k', 9]]))).toBeUndefined();
+  expect(c0.evaluate()).toEqual({ kind: 'value', value: 9 });
+  expect(c5.evaluate()).toEqual({ kind: 'value', value: 14 });
+});
+
+it('does not cache a plain array that depends on an uncached record array (#481)', () => {
+  const program = parse([{
+    id: 'plain-over-rec',
+    text: [
+      'input k = 1 in 1..5',
+      'recs = for i in [1, 2] do { a: i + k, b: sum(for j in range(0, 10) do j + i) }',
+      'outer = for r in recs do r.b',
+      'v = outer[0]',
+    ].join('\n'),
+  }]);
+  expect(program.diagnostics).toEqual([]);
+  const store = new DocumentArrayStore();
+  const lookup = (name: string): Result | undefined => (name === 'k' ? { kind: 'value', value: 1 } : undefined);
+  const b1 = new Budget(500, DEFAULT_LIMITS.maxDepth * 5, false, false, store);
+  const b2 = new Budget(500, DEFAULT_LIMITS.maxDepth * 5, false, false, store);
+  const r1 = evaluateExpr(expression(program, 'v'), lookup, b1);
+  const r2 = evaluateExpr(expression(program, 'v'), lookup, b2);
+  expect(store.has('recs')).toBe(false);
+  expect(store.has('outer')).toBe(false);
+  expect(r2).toEqual(r1);
+  expect(b2.own()).toBe(b1.own());
+});
+
+it('matches uncached step and page limits when outer reads an inner array already in documentArrays or includedArrays (#481)', () => {
+  const program = parse([{
+    id: 'prewarmed',
+    text: [
+      'input k = 2 in 1..5',
+      'inner = for i in range(0, 6) do i + k',
+      'outer = for i in range(0, 6) do inner[i] * 2',
+      'innerOnly = inner[0]',
+      'outerOnly = outer[0]',
+      'innerThenOuter = inner[0] + outer[0]',
+      'outerThenInner = outer[0] + inner[0]',
+    ].join('\n'),
+  }]);
+  expect(program.diagnostics).toEqual([]);
+  const lookup = (name: string): Result | undefined => (name === 'k' ? { kind: 'value', value: 2 } : undefined);
+
+  const run = (names: readonly string[], maxSteps: number, maxPageSteps: number, withStore: boolean) =>
+    withinPage({ ...DEFAULT_LIMITS, maxSteps, maxPageSteps }, () => {
+      const store = withStore ? new DocumentArrayStore() : undefined;
+      return names.map(name => {
+        const b = new Budget(maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, store);
+        return { result: evaluateExpr(expression(program, name), lookup, b), own: b.own(), pageSpent: b.pageSpent() };
+      });
+    });
+
+  for (const seq of [
+    ['outerOnly', 'innerOnly', 'innerThenOuter'],
+    ['innerOnly', 'outerOnly', 'outerThenInner'],
+    ['outerOnly', 'outerThenInner', 'innerThenOuter'],
+  ] as const) {
+    for (const maxSteps of [40, 80, 120, 300]) {
+      for (const maxPageSteps of [60, 120, 240, 600]) {
+        expect(run(seq, maxSteps, maxPageSteps, true)).toEqual(run(seq, maxSteps, maxPageSteps, false));
+      }
+    }
+  }
+});
+

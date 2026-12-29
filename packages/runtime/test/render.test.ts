@@ -134,6 +134,7 @@ it('bounds source and result in the worker, and reports a renderer throw without
 
 it('omits HTML in diagnosticsOnly mode and caches it separately from full renders (#750)', async () => {
   const md = '# Title\n\n```calc\nx = missingName\n```';
+  expect(renderJob(job(md, { maxResultBytes: 256 }))).toEqual({ kind: 'result-size' });
   const diag = renderJob({ ...job(md, { maxResultBytes: 256 }), diagnosticsOnly: true });
   expect(diag).toMatchObject({
     kind: 'ok',
@@ -146,12 +147,29 @@ it('omits HTML in diagnosticsOnly mode and caches it separately from full render
   workers[0]!.emit({ id: workers[0]!.postMessage.mock.calls[0]![0].id, kind: 'ok', payload: { html: '', messages: [] } });
   await expect(diagCall).resolves.toEqual({ kind: 'ok', payload: { html: '', messages: [] } });
 
+  await expect(client.render(md, { locale: 'en-US' }, { diagnosticsOnly: true })).resolves.toEqual({ kind: 'ok', payload: { html: '', messages: [] } });
+  expect(workers[0]!.postMessage).toHaveBeenCalledOnce();
+
   const fullCall = client.render(md, { locale: 'en-US' });
   expect(workers[0]!.postMessage).toHaveBeenCalledTimes(2);
   expect(workers[0]!.postMessage.mock.calls[1]![0].diagnosticsOnly).toBeUndefined();
   workers[0]!.emit({ id: workers[0]!.postMessage.mock.calls[1]![0].id, kind: 'ok', payload });
   await expect(fullCall).resolves.toEqual({ kind: 'ok', payload });
   client.close();
+});
+
+it('retains quiz metadata and enforces non-HTML bounds in diagnostics-only replies (#750)', () => {
+  const md = ':::question{type=number}\nHow much?\n\n:answer[2]\n:::\n\n::quiz-submit[Check]';
+  const rendered = renderActive(md, { locale: 'en-US', quizManifest: true });
+  expect(rendered.quiz?.groups).toHaveLength(1);
+  const request = { ...job(md), diagnosticsOnly: true as const };
+  expect(renderJob(request)).toEqual({ kind: 'ok', payload: { html: '', messages: rendered.messages, quiz: rendered.quiz } });
+  const bytes = new TextEncoder().encode(JSON.stringify({ html: '', messages: rendered.messages, quiz: rendered.quiz })).length;
+  expect(renderJob({ ...request, bounds: { ...request.bounds, maxResultBytes: bytes } }).kind).toBe('ok');
+  expect(renderJob({ ...request, bounds: { ...request.bounds, maxResultBytes: bytes - 1 } })).toEqual({ kind: 'result-size' });
+  expect(renderJob({ ...request, bounds: { ...request.bounds, maxSourceBytes: 1 } })).toEqual({ kind: 'source-size' });
+  const errors = '```calc\nx = missingOne\ny = missingTwo\n```';
+  expect(renderJob({ ...job(errors, { maxMessages: 1 }), diagnosticsOnly: true })).toEqual({ kind: 'result-size' });
 });
 
 it('serves requests from a worker scope after announcing readiness', () => {

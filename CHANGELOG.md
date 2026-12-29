@@ -4,10 +4,9 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc session array store (#481): share plain (record-free) computed document arrays across settled read evaluations (`session.get`, compiled expressions, and row generators) up to 50,000 elements until the next accepted input change, charging each reader the recorded step, page, and nesting costs so limits and errors remain independent of evaluation order.
 - Render Worker (#750): add optional `{ diagnosticsOnly: true }` mode to `createRenderClient().render(markdown, options, mode)` and `RenderRequest.diagnosticsOnly` so hosts needing only diagnostics and quiz metadata omit HTML from reply JSON bounds/serialization and cross-thread cloning; `renderActive` still constructs the full HTML internally.
-
 - Remark placeholder scanner (#748): align `recordOpen` in `tex.ts` with the Calc lexer (#742) by excluding non-letter Cyrillic code points `U+0482`–`U+0489`.
-
 - Runtime (#746): add `inspectInputs(root, options?)` to `@vchernoy/active-runtime` so hosts can read authored defaults and validate `initialInputs` snapshots against both the Calc model and rendered control domains without cloning the DOM, calling `mount()`, attaching listeners, or loading KaTeX.
 - Render client (#743): canonicalize plain-object key order in the `options` cache key and isolate cached `RenderOutcome` payloads via `structuredClone` so caller mutations cannot corrupt subsequent cache hits.
 - Calc lexer (#742): exclude non-letter code points `U+0482`–`U+0489` (Cyrillic thousands sign and combining marks) from identifier character classes so only Latin and Cyrillic letters, digits and `_` are accepted.

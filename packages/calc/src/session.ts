@@ -1,7 +1,7 @@
 import { inputMembers, sameInput, writeFields } from './record-input.js';
 import { constant } from './builtins.js';
 import { suggestion } from './suggest.js';
-import { Budget, canonicalStructuredInput, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateDisplay, evaluateExpr, evaluateRows, evaluationProgram, withArrays, type RowsResult } from './evaluate.js';
+import { Budget, DocumentArrayStore, canonicalStructuredInput, checkInputValue, evaluate, evaluateArray, evaluateChanges, evaluateDefinition, evaluateDisplay, evaluateExpr, evaluateRows, evaluationProgram, withArrays, type RowsResult } from './evaluate.js';
 import { formatDomain } from './input-constraints.js';
 import { parseExpression, parseRowExpression } from './parser.js';
 import { lengthOf, possibleLength, type LengthRange } from './lengths.js';
@@ -308,9 +308,13 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
     sets = 0;
     try { recompute(names, passes); } finally { held = new Set(); }
   };
+  /** Cross-cell cache of plain computed document arrays for the current settled input state (#481). */
+  const sessionArrayStore = new DocumentArrayStore();
+  const readBudget = (): Budget => new Budget(limits.maxSteps, limits.maxDepth * 5, false, false, held ? undefined : sessionArrayStore);
   // `passes`: a batch has at least the steps its `set` calls would have had one by one, up to a limit. Twice the
   // calls, because a budget ends at the definition that doesn't fit in it.
   const recompute = (dirty: ReadonlySet<string>, passes = 1): void => {
+    sessionArrayStore.clear();
     if (held) { for (const name of dirty) held.add(name); sets++; return; }
     const changed = new Set<string>();
     let budget = new Budget(limits.maxSteps, limits.maxDepth * 5, true);
@@ -406,7 +410,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
       if (arrays.has(name)) return evaluateArrayName(name, expr);
       const cached = arrayCache.get(name);
       if (cached) return cached;
-      const budget = new Budget(limits.maxSteps, limits.maxDepth * 5);
+      const budget = readBudget();
       const result = evaluateArrayName(name, expr, budget);
       // An error of the page's limit (#661) is not the array's own: the next page's work evaluates it again.
       if (!budget.pageSpent()) arrayCache.set(name, result);
@@ -712,7 +716,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
           if (!display && result?.kind === 'string') return { kind: 'error', message: 'this is a string, not a number', span: original.span };
           return result ? present(result) : { kind: 'error', message: `unknown name "${original.name}"` };
         }
-        return present((display ? evaluateDisplay : evaluateExpr)(c.expr, read, new Budget(limits.maxSteps, limits.maxDepth * 5)));
+        return present((display ? evaluateDisplay : evaluateExpr)(c.expr, read, readBudget()));
       },
     };
   }
@@ -794,7 +798,7 @@ export function createSession(program: Program, limits: Limits = DEFAULT_LIMITS)
           return { count: 0, shown: [], cells: [], end: { kind: 'error', part: (chain?.part ?? (next || !list ? (from ? 'next' : 'from') : 'rows')) as 'from' | 'next' | 'rows' | 'until', row: 0, message: d?.message ?? (!from && !list ? 'a generator needs from and next, or rows' : 'invalid expression'), ...(d ? { span: d.span } : {}) } };
         }
         return evaluateRows({ name: ROW, displayColumns, ...(mayMiss ? { missing: mayMiss } : {}), ...(from?.expr ? { from: from.expr } : {}), ...step, ...(until?.expr ? { until: until.expr } : {}), cells: cells.map(c => c.expr ?? { kind: 'error', message: c.diagnostics[0]?.message ?? 'invalid expression', ...(c.diagnostics[0] ? { span: c.diagnostics[0].span } : {}) }) },
-          read, max, every, new Budget(limits.maxSteps, limits.maxDepth * 5));
+          read, max, every, readBudget());
       },
     };
   }

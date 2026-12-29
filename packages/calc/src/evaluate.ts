@@ -34,11 +34,63 @@ export function withinPage<T>(limits: Limits | undefined, run: () => T): T {
 /** The part of the page's steps that its work under way has used, for a host about to start more of it: 1 or more when they are used up, 0 outside `withinPage`. */
 export function pageStepsUsed(): number { return page ? page.used / page.max : 0; }
 
+/** A cached plain document array with the exact limits it consumed when evaluated (#481). */
+export interface DocumentArrayEntry {
+  readonly value: Value;
+  readonly steps: number;
+  readonly work: number;
+  readonly peakDepth: number;
+  readonly deps: readonly string[];
+  readonly elements: number;
+}
+
+/** Default cap on elements held in one session's cross-cell document array store (#481). */
+export const MAX_STORED_ARRAY_ELEMENTS = 50_000;
+
+/** Session-level store for computed document arrays shared across settled read evaluations (#481). */
+export class DocumentArrayStore {
+  private readonly entries = new Map<string, DocumentArrayEntry>();
+  private elements = 0;
+
+  constructor(private readonly maxElements = MAX_STORED_ARRAY_ELEMENTS) {}
+
+  get(name: string): DocumentArrayEntry | undefined { return this.entries.get(name); }
+  has(name: string): boolean { return this.entries.has(name); }
+  remaining(): number { return this.maxElements - this.elements; }
+
+  set(name: string, entry: DocumentArrayEntry): boolean {
+    if (this.entries.has(name)) return true;
+    if (this.elements + entry.elements > this.maxElements) return false;
+    this.entries.set(name, entry);
+    this.elements += entry.elements;
+    return true;
+  }
+
+  clear(): void {
+    this.entries.clear();
+    this.elements = 0;
+  }
+}
+
+interface ArrayBuildFrame {
+  readonly name: string;
+  readonly startDepth: number;
+  readonly startUsed: number;
+  readonly startWork: number;
+  readonly savedPeak: number;
+  readonly seen: Set<string>;
+  readonly deps: Set<string>;
+  tainted: boolean;
+}
+
 /** A step budget shared by one evaluation pass. */
 export class Budget {
   private used = 0;
+  private workUsed = 0;
   /** Current evaluation nesting. The parser bounds one expression's height, but a chain of block locals is resolved recursively (#217). */
   private depth = 0;
+  /** Peak nesting reached during the current pass or array build (tracked only when `arrayStore` is set). */
+  private peakDepth = 0;
   /**
    * Calls already evaluated at document level in this pass (#351). The live fields of one
    * record-valued definition share one prepared call node, so the call runs once and its lazy
@@ -51,6 +103,10 @@ export class Budget {
   readonly documentArrays = new Map<string, Value>();
   /** Remembers a document array evaluated in this pass, and gives it back. */
   documentArray(name: string, value: Value): Value { this.documentArrays.set(name, value); return value; }
+  /** Dependencies already paid for by a cached array hit in this pass (#481). */
+  private includedArrays?: Set<string>;
+  /** Active fresh document-array builds being measured for `arrayStore` (#481). */
+  private arrayBuilds?: ArrayBuildFrame[];
   /** Record-valued folds in document scope (#482), computed once per pass: a document record's fields each read the same fold. */
   readonly sharedLoops = new WeakMap<object, Value>();
   private readonly page = page;
@@ -58,7 +114,7 @@ export class Budget {
    * `whole` is for a pass over a document's definitions. It counts for the page but the page's limit doesn't stop it:
    * it is one budget for all of them, and its results are kept, so a later update must not find them failed.
    */
-  constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5, private readonly whole = false, readonly metadata = false) {
+  constructor(private readonly max: number, private readonly maxNesting = DEFAULT_LIMITS.maxDepth * 5, private readonly whole = false, readonly metadata = false, private readonly arrayStore?: DocumentArrayStore) {
     if (metadata) this.failedArrays = new Map();
   }
   /**
@@ -74,7 +130,86 @@ export class Budget {
    * Many inputs can read one array, and a long chain of arrays past the nesting limit takes hundreds of steps to fail.
    */
   readonly failedArrays?: Map<string, { error: EvalError; depth: number }>;
-  enter(): void { if (++this.depth > this.maxNesting) { this.depth--; throw this.tooDeep(); } }
+  /** Cross-cell session array store for this budget, if enabled and safe for read-only evaluation (#481). */
+  store(): DocumentArrayStore | undefined { return this.whole || this.metadata ? undefined : this.arrayStore; }
+  hasIncludedArray(name: string): boolean { return !!this.includedArrays?.has(name); }
+  fitsNesting(relativePeak: number): boolean { return this.depth + relativePeak <= this.maxNesting; }
+  canUseStoredArray(entry: DocumentArrayEntry): boolean {
+    if (entry.deps.some(d => this.documentArrays.has(d) || this.includedArrays?.has(d))) return false;
+    if (this.own() < entry.steps) return false;
+    if (this.page && this.page.used + entry.work > this.page.max) return false;
+    return this.depth + entry.peakDepth <= this.maxNesting;
+  }
+  applyStoredArray(name: string, entry: DocumentArrayEntry): void {
+    this.step(entry.steps, entry.work);
+    const reached = this.depth + entry.peakDepth;
+    if (reached > this.peakDepth) this.peakDepth = reached;
+    if (entry.deps.length) {
+      this.includedArrays ??= new Set();
+      for (const dep of entry.deps) this.includedArrays.add(dep);
+    }
+    const build = this.arrayBuilds?.at(-1);
+    if (build) {
+      build.seen.add(name);
+      build.deps.add(name);
+      for (const dep of entry.deps) { build.seen.add(dep); build.deps.add(dep); }
+    }
+  }
+  recordArrayHit(name: string): void {
+    const build = this.arrayBuilds?.at(-1);
+    if (build && !build.seen.has(name)) build.tainted = true;
+  }
+  recordIncludedRead(name: string, relativePeak: number): void {
+    const reached = this.depth + relativePeak;
+    if (reached > this.peakDepth) this.peakDepth = reached;
+    const build = this.arrayBuilds?.at(-1);
+    if (build && !build.seen.has(name)) build.tainted = true;
+  }
+  beginArrayBuild(name: string): ArrayBuildFrame {
+    const frame: ArrayBuildFrame = {
+      name,
+      startDepth: this.depth,
+      startUsed: this.used,
+      startWork: this.workUsed,
+      savedPeak: this.peakDepth,
+      seen: new Set(),
+      deps: new Set(),
+      tainted: false,
+    };
+    this.peakDepth = this.depth;
+    (this.arrayBuilds ??= []).push(frame);
+    return frame;
+  }
+  endArrayBuild(frame: ArrayBuildFrame, succeeded: boolean): { steps: number; work: number; peakDepth: number; deps: readonly string[]; tainted: boolean } | undefined {
+    this.arrayBuilds?.pop();
+    const peakDepth = this.peakDepth - frame.startDepth;
+    this.peakDepth = Math.max(frame.savedPeak, this.peakDepth);
+    const parent = this.arrayBuilds?.at(-1);
+    if (!succeeded) {
+      if (parent) parent.tainted = true;
+      return undefined;
+    }
+    if (parent) {
+      if (frame.tainted) parent.tainted = true;
+      else {
+        parent.seen.add(frame.name);
+        parent.deps.add(frame.name);
+        for (const s of frame.seen) parent.seen.add(s);
+        for (const d of frame.deps) parent.deps.add(d);
+      }
+    }
+    return {
+      steps: this.used - frame.startUsed,
+      work: this.workUsed - frame.startWork,
+      peakDepth,
+      deps: [...frame.deps],
+      tainted: frame.tainted,
+    };
+  }
+  enter(): void {
+    if (++this.depth > this.maxNesting) { this.depth--; throw this.tooDeep(); }
+    if (this.arrayStore && this.depth > this.peakDepth) this.peakDepth = this.depth;
+  }
   leave(): void { if (this.depth > 0) this.depth--; }
   /** The current nesting, for `overflowed`. */
   nesting(): number { return this.depth; }
@@ -102,6 +237,7 @@ export class Budget {
       if (page.used > page.max && !refused && !this.whole) throw new EvalError({ kind: 'error', message: `the page took too many steps (limit ${page.max})` });
     }
     this.spend(count);
+    this.workUsed += work;
   }
   /** Take steps from this budget alone: a trial's, which the page has counted. */
   spend(count: number): void { if ((this.used += count) > this.max) throw new EvalError({ kind: 'error', message: `the calculation took too many steps (limit ${this.max})` }); }
@@ -255,11 +391,7 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       case 'record': return recordOf(expr, frame);
       case 'skip': return SKIPPED;
       case 'index': return evalIndex(expr, lookup, budget, frame);
-      case 'arrayRef':
-        if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
-        // A document array is evaluated in document scope, never in the frame of the code reading it.
-        if (budget.failedArrays) return metadataArray(expr.name, expr.cell.expr, lookup, budget, budget.failedArrays);
-        return budget.documentArrays.get(expr.name) ?? budget.documentArray(expr.name, evalExpr(expr.cell.expr, lookup, budget));
+      case 'arrayRef': return evalArrayRef(expr, lookup, budget);
       case 'array': return evalArray(expr, lookup, budget, frame);
       case 'for': return evalFor(expr, lookup, budget, frame);
       case 'loop': return evalLoop(expr, lookup, budget, frame);
@@ -267,6 +399,74 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
       case 'field': return evalField(expr, lookup, budget, frame);
     }
   } finally { budget.leave(); }
+}
+
+/** Counts unique elements in a plain (record-free) array DAG iteratively; returns -1 if any record is present or `limit` is exceeded (#481). */
+function plainArrayElements(v: Value, limit: number): number {
+  if (!isArray(v)) return -1;
+  let total = 0;
+  const seen = new Set<ArrayValue>([v]);
+  const pending: ArrayValue[] = [v];
+  while (pending.length) {
+    const cur = pending.pop()!;
+    total += cur.items.length;
+    if (total > limit) return -1;
+    for (const item of cur.items) {
+      if (item !== null && typeof item === 'object') {
+        if (!isArray(item)) return -1;
+        if (!seen.has(item)) {
+          seen.add(item);
+          pending.push(item);
+        }
+      }
+    }
+  }
+  return total;
+}
+
+/** Evaluates a named document array using the per-pass cache and optional session-level store (#481). */
+function evalArrayRef(expr: Node<'arrayRef'>, lookup: Lookup, budget: Budget): Value {
+  if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
+  // A document array is evaluated in document scope, never in the frame of the code reading it.
+  if (budget.failedArrays) return metadataArray(expr.name, expr.cell.expr, lookup, budget, budget.failedArrays);
+  const done = budget.documentArrays.get(expr.name);
+  if (done !== undefined) {
+    budget.recordArrayHit(expr.name);
+    return done;
+  }
+  const store = budget.store();
+  if (!store) return budget.documentArray(expr.name, evalExpr(expr.cell.expr, lookup, budget));
+
+  // If an enclosing cached array already paid for this dependency, reuse its value at zero extra steps
+  // (when it still fits the caller's remaining nesting room).
+  const entry = store.get(expr.name);
+  if (entry && budget.hasIncludedArray(expr.name) && budget.fitsNesting(entry.peakDepth)) {
+    budget.recordIncludedRead(expr.name, entry.peakDepth);
+    return budget.documentArray(expr.name, entry.value);
+  }
+  // Serve from the session store only when no dependency is already cached in this pass and all limits fit.
+  if (entry && budget.canUseStoredArray(entry)) {
+    budget.applyStoredArray(expr.name, entry);
+    return budget.documentArray(expr.name, entry.value);
+  }
+
+  const start = budget.beginArrayBuild(expr.name);
+  let value: Value;
+  try {
+    value = evalExpr(expr.cell.expr, lookup, budget);
+  } catch (error) {
+    budget.endArrayBuild(start, false);
+    throw error;
+  }
+  const built = budget.endArrayBuild(start, true);
+  if (built && !entry && !built.tainted && built.deps.every(d => store.has(d))) {
+    const remaining = store.remaining();
+    const elements = remaining >= 0 ? plainArrayElements(value, remaining) : -1;
+    if (elements >= 0) {
+      store.set(expr.name, { value, steps: built.steps, work: built.work, peakDepth: built.peakDepth, deps: built.deps, elements });
+    }
+  }
+  return budget.documentArray(expr.name, value);
 }
 
 /**

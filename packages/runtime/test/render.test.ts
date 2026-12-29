@@ -190,6 +190,40 @@ it('renders and caches the options as they were at the call, however the caller 
   client.close();
 });
 
+it('canonicalizes option key order for caching and isolates cached payloads from caller mutation', async () => {
+  const { client, workers } = setup();
+  const first = client.render('doc', {
+    locale: 'en-US',
+    highlightCode: false,
+    limits: { maxSourceLength: 100, maxDefinitions: 10, maxSteps: 1000, maxDepth: 20 },
+  });
+  const worker = workers[0]!;
+  worker.emit({ kind: 'ready' });
+  const id = worker.postMessage.mock.calls[0]![0].id;
+  worker.emit({ id, kind: 'ok', payload: { html: '<p>ok</p>', messages: [{ severity: 'warning', message: 'note' }] } });
+  const out1 = await first;
+  expect(out1.kind).toBe('ok');
+  if (out1.kind === 'ok') out1.payload.messages.push({ severity: 'error', message: 'mutated' });
+
+  const out2 = await client.render('doc', {
+    limits: { maxDepth: 20, maxSteps: 1000, maxDefinitions: 10, maxSourceLength: 100 },
+    highlightCode: false,
+    locale: 'en-US',
+  });
+  expect(worker.postMessage).toHaveBeenCalledOnce();
+  expect(out2).toEqual({ kind: 'ok', payload: { html: '<p>ok</p>', messages: [{ severity: 'warning', message: 'note' }] } });
+  if (out2.kind === 'ok') out2.payload.messages.length = 0;
+
+  const out3 = await client.render('doc', {
+    highlightCode: false,
+    locale: 'en-US',
+    limits: { maxSourceLength: 100, maxDepth: 20, maxDefinitions: 10, maxSteps: 1000 },
+  });
+  expect(worker.postMessage).toHaveBeenCalledOnce();
+  expect(out3).toEqual({ kind: 'ok', payload: { html: '<p>ok</p>', messages: [{ severity: 'warning', message: 'note' }] } });
+  client.close();
+});
+
 it('answers a non-string source without throwing or disturbing the running render', async () => {
   const { client, workers } = setup();
   const running = client.render('one');

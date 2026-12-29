@@ -42,6 +42,24 @@ type Pending = {
 /** The largest delay a timer takes; a larger one would fire at once. */
 const MAX_TIMER_MS = 2_147_483_647;
 
+/** Sort plain-object keys recursively so equal option objects produce the same cache key. */
+function canonicalizeForKey(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  if (seen.has(value)) throw new TypeError('circular option value');
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) return value.map(item => canonicalizeForKey(item, seen));
+    if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      sorted[key] = canonicalizeForKey((value as Record<string, unknown>)[key], seen);
+    }
+    return sorted;
+  } finally {
+    seen.delete(value);
+  }
+}
+
 export function createRenderClient({ createWorker, ...overrides }: RenderClientOptions): RenderClient {
   const limits: RenderWorkerLimits = { ...RENDER_WORKER_LIMITS };
   for (const name of Object.keys(RENDER_WORKER_LIMITS) as (keyof RenderWorkerLimits)[]) {
@@ -72,7 +90,7 @@ export function createRenderClient({ createWorker, ...overrides }: RenderClientO
     if (terminate) stop();
     if (!job) return;
     clearTimeout(job.timer);
-    if (result.kind === 'ok') cached = { key: job.key, markdown: job.markdown, result };
+    if (result.kind === 'ok') cached = { key: job.key, markdown: job.markdown, result: structuredClone(result) };
     job.resolve(result);
   };
 
@@ -128,12 +146,12 @@ export function createRenderClient({ createWorker, ...overrides }: RenderClientO
       let snapshot: RenderOptions, key: string;
       try {
         snapshot = structuredClone(options);
-        key = JSON.stringify(snapshot);
+        key = JSON.stringify(canonicalizeForKey(snapshot));
       }
       catch { cancel(); return Promise.resolve({ kind: 'unavailable' }); }
       if (pending && pending.key === key && pending.markdown === markdown) return pending.result;
       cancel();
-      if (cached && cached.key === key && cached.markdown === markdown) return Promise.resolve(cached.result);
+      if (cached && cached.key === key && cached.markdown === markdown) return Promise.resolve(structuredClone(cached.result));
       cached = undefined;
       if (!sourceFits(markdown, limits.maxSourceBytes)) return Promise.resolve({ kind: 'source-size' });
 

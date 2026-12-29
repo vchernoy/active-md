@@ -34,8 +34,22 @@ describe('parse and evaluate', () => {
     expect(val(r.get('growth'))).toBeCloseTo(1.08);
   });
 
-  it('accepts Cyrillic names', () => {
+  it('accepts Cyrillic names and rejects non-letter Cyrillic symbols', () => {
     expect(val(run('input цена = 3\nитого = цена * 2').get('итого'))).toBe(6);
+    for (const ch of ['\u0482', '\u0483', '\u0488', '\u0489']) {
+      const start = prog(`${ch} = 1`).diagnostics[0];
+      expect(start).toMatchObject({ severity: 'error', span: { line: 1, column: 1 } });
+      expect(prog(`x = ${ch}`).diagnostics[0]).toMatchObject({
+        severity: 'error',
+        message: `unexpected character "${ch}"`,
+        span: { line: 1, column: 5 },
+      });
+      expect(prog(`x = а${ch}`).diagnostics[0]).toMatchObject({
+        severity: 'error',
+        message: `unexpected character "${ch}"`,
+        span: { line: 1, column: 6 },
+      });
+    }
   });
 });
 

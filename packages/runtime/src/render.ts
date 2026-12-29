@@ -49,8 +49,9 @@ function canonicalizeForKey(value: unknown, seen = new WeakSet<object>()): unkno
   seen.add(value);
   try {
     if (Array.isArray(value)) return value.map(item => canonicalizeForKey(item, seen));
-    if (Object.getPrototypeOf(value) !== Object.prototype) return value;
-    const sorted: Record<string, unknown> = {};
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const sorted = Object.create(null) as Record<string, unknown>;
     for (const key of Object.keys(value as Record<string, unknown>).sort()) {
       sorted[key] = canonicalizeForKey((value as Record<string, unknown>)[key], seen);
     }
@@ -90,7 +91,10 @@ export function createRenderClient({ createWorker, ...overrides }: RenderClientO
     if (terminate) stop();
     if (!job) return;
     clearTimeout(job.timer);
-    if (result.kind === 'ok') cached = { key: job.key, markdown: job.markdown, result: structuredClone(result) };
+    if (result.kind === 'ok') {
+      try { cached = { key: job.key, markdown: job.markdown, result: structuredClone(result) }; }
+      catch { cached = undefined; }
+    }
     job.resolve(result);
   };
 

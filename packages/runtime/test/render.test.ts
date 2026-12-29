@@ -221,6 +221,30 @@ it('canonicalizes option key order for caching and isolates cached payloads from
   });
   expect(worker.postMessage).toHaveBeenCalledOnce();
   expect(out3).toEqual({ kind: 'ok', payload: { html: '<p>ok</p>', messages: [{ severity: 'warning', message: 'note' }] } });
+  if (out3.kind === 'ok') out3.payload.messages[0]!.message = 'mutated-nested';
+
+  const nullProto = Object.create(null) as Record<string, unknown>;
+  nullProto.limits = { maxSteps: 1000, maxDepth: 20, maxSourceLength: 100, maxDefinitions: 10 };
+  nullProto.highlightCode = false;
+  nullProto.locale = 'en-US';
+  const out4 = await client.render('doc', nullProto as Parameters<typeof client.render>[1]);
+  expect(worker.postMessage).toHaveBeenCalledOnce();
+  expect(out4).toEqual({ kind: 'ok', payload: { html: '<p>ok</p>', messages: [{ severity: 'warning', message: 'note' }] } });
+
+  // Own "__proto__" key must not collide with an empty option object.
+  const protoOpts = JSON.parse('{"__proto__":{"a":1}}') as Parameters<typeof client.render>[1];
+  const emptyCall = client.render('proto', {});
+  workers[0]!.emit({ id: worker.postMessage.mock.calls[1]![0].id, kind: 'ok', payload });
+  await emptyCall;
+  const protoCall = client.render('proto', protoOpts);
+  expect(worker.postMessage).toHaveBeenCalledTimes(3);
+  workers[0]!.emit({ id: worker.postMessage.mock.calls[2]![0].id, kind: 'ok', payload });
+  await protoCall;
+
+  // Circular options return unavailable without crashing.
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  await expect(client.render('doc', circular as Parameters<typeof client.render>[1])).resolves.toEqual({ kind: 'unavailable' });
   client.close();
 });
 

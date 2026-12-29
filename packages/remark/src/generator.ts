@@ -706,7 +706,7 @@ export function generatedLine(t: LineTemplate, result: RowsResult<NumberResult>,
     }
     return { text: r.kind === 'none' ? MISSING_TEXT : formatNumber(r.value, o.xformat, o.locale) };
   });
-  const values = t.series.map((series, s) => result.cells.map((cells, i) => {
+  const values = t.series.map((_series, s) => result.cells.map((cells, i) => {
     if (!shown[s]) return undefined;
     const r = cells[first + s]!;
     if (r.kind === 'none') return undefined;

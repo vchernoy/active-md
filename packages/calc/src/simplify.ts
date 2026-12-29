@@ -263,32 +263,6 @@ function live(e: Expr, bound: ReadonlySet<string> = new Set()): boolean {
   return children(e).some(c => live(c, bound));
 }
 
-/**
- * The free names of `e`, cached per node: expression nodes are never changed once built, and the
- * simplifier asks again at every level of a tree it rebuilds, which was quadratic (#351).
- */
-const freeNames = new WeakMap<Expr, ReadonlySet<string>>();
-function free(e: Expr): ReadonlySet<string> {
-  const cached = freeNames.get(e);
-  if (cached) return cached;
-  const out = new Set<string>();
-  if (e.kind === 'ref') out.add(e.name);
-  else if (e.kind === 'arrayRef') { if (e.cell.expr) for (const n of byArray(e.cell.expr, freeNames, free)) out.add(n); }
-  else if (e.kind === 'block') {
-    const bound = new Set<string>();
-    for (const d of e.defs) { for (const n of free(d.expr)) if (!bound.has(n)) out.add(n); bound.add(d.name); }
-    for (const n of free(e.result)) if (!bound.has(n)) out.add(n);
-  } else {
-    if (e.kind === 'call') {
-      if (e.target) for (const name of e.target.free) out.add(name);
-      else if (!builtin(e.fn) && !arrayFunction(e.fn)) out.add(e.fn); // an array function (#376) reads no name
-    }
-    for (const c of children(e)) for (const n of free(c)) out.add(n);
-  }
-  freeNames.set(e, out);
-  return out;
-}
-
 /** Locals of `e` that its result needs, directly or through other locals (#217 D2). */
 function neededLocals(e: Extract<Expr, { kind: 'block' }>): Set<string> {
   const locals = new Set(e.defs.map(d => d.name));

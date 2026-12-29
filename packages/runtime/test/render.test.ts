@@ -132,6 +132,28 @@ it('bounds source and result in the worker, and reports a renderer throw without
   expect(renderJob({ ...job('secret'), options: { get locale(): string { throw new Error('secret'); } } })).toEqual({ kind: 'render-error' });
 });
 
+it('omits HTML in diagnosticsOnly mode and caches it separately from full renders (#750)', async () => {
+  const md = '# Title\n\n```calc\nx = missingName\n```';
+  const diag = renderJob({ ...job(md, { maxResultBytes: 256 }), diagnosticsOnly: true });
+  expect(diag).toMatchObject({
+    kind: 'ok',
+    payload: { html: '', messages: [{ severity: 'error', message: expect.stringContaining('missingName') }] },
+  });
+  const { client, workers } = setup();
+  const diagCall = client.render(md, { locale: 'en-US' }, { diagnosticsOnly: true });
+  workers[0]!.emit({ kind: 'ready' });
+  expect(workers[0]!.postMessage.mock.calls[0]![0]).toMatchObject({ diagnosticsOnly: true });
+  workers[0]!.emit({ id: workers[0]!.postMessage.mock.calls[0]![0].id, kind: 'ok', payload: { html: '', messages: [] } });
+  await expect(diagCall).resolves.toEqual({ kind: 'ok', payload: { html: '', messages: [] } });
+
+  const fullCall = client.render(md, { locale: 'en-US' });
+  expect(workers[0]!.postMessage).toHaveBeenCalledTimes(2);
+  expect(workers[0]!.postMessage.mock.calls[1]![0].diagnosticsOnly).toBeUndefined();
+  workers[0]!.emit({ id: workers[0]!.postMessage.mock.calls[1]![0].id, kind: 'ok', payload });
+  await expect(fullCall).resolves.toEqual({ kind: 'ok', payload });
+  client.close();
+});
+
 it('serves requests from a worker scope after announcing readiness', () => {
   const scope = { onmessage: null as ((event: { data: unknown }) => void) | null, postMessage: vi.fn() };
   serveRender(scope);

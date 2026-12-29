@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Render Worker (#750): add optional `{ diagnosticsOnly: true }` mode to `createRenderClient().render(markdown, options, mode)` and `RenderRequest.diagnosticsOnly` so hosts needing only diagnostics and quiz metadata skip serializing, bounding, and cloning HTML across the Worker boundary.
+
 - Remark placeholder scanner (#748): align `recordOpen` in `tex.ts` with the Calc lexer (#742) by excluding non-letter Cyrillic code points `U+0482`–`U+0489`.
 
 - Runtime (#746): add `inspectInputs(root, options?)` to `@vchernoy/active-runtime` so hosts can read authored defaults and validate `initialInputs` snapshots against both the Calc model and rendered control domains without cloning the DOM, calling `mount()`, attaching listeners, or loading KaTeX.

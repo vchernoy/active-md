@@ -54,8 +54,8 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
   }
   // Prefix counts and the next non-space offset keep the block-shape test O(1) per candidate.
   const braces = new Int32Array(text.length + 1), semicolons = new Int32Array(text.length + 1), records = new Int32Array(text.length + 1);
-  // `{ name :` opens a record literal (#298). The name part is scanned once per `{`, so this stays linear.
-  const recordOpen = /\{\s*[A-Za-z_\u0400-\u04FF][A-Za-z0-9_\u0400-\u04FF]*\s*:/y;
+  // `{ name :` opens a record literal (#298). Exclude Cyrillic non-letters U+0482–U+0489 to match lexer.ts (#742, #748).
+  const recordOpen = /\{\s*[A-Za-z_\u0400-\u0481\u048A-\u04FF][A-Za-z0-9_\u0400-\u0481\u048A-\u04FF]*\s*:/y;
   for (let i = 0; i < text.length; i++) {
     braces[i + 1] = braces[i]! + (text[i] === '{' ? 1 : 0);
     semicolons[i + 1] = semicolons[i]! + (text[i] === ';' ? 1 : 0);

@@ -26,7 +26,7 @@ Read [docs/DESIGN.md](docs/DESIGN.md) before making changes. Treat it as design 
 
 Syntax is described in several places. When you add or change a directive, attribute or Calc feature, check each one:
 
-- `README.md` and `docs/CONTROLS.md` (syntax), `docs/DESIGN.md` (rules and limits).
+- `README.md`, `docs/CALC.md` and `docs/CONTROLS.md` (syntax), `docs/DESIGN.md` (rules and limits).
 - `CHANGELOG.md`: an entry under "Unreleased".
 - `examples/`: a new example must be listed in `examples/README.md` and render with no errors or warnings (`packages/remark/test/examples.test.ts`).
 - `apps/playground/public/llms.txt` and `skills/activemd/SKILL.md`. The examples listed in llms.txt are inlined into llms-full.txt, which must stay under 96 KiB (`apps/playground/test/llms-full.test.ts`).

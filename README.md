@@ -6,7 +6,7 @@ It's built for authors writing prose. Many interactive-document tools run the do
 
 **Status:** 0.43.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
-For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://activemd.app/llms.txt). For one download, use the [full reference](https://activemd.app/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit. The Calc language itself is described in this README. Agents that load skills can copy [skills/activemd](skills/activemd/SKILL.md), a bundled skill for writing and checking ActiveMD documents.
+For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://activemd.app/llms.txt). For one download, use the [full reference](https://activemd.app/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit. The Calc language and directive walkthrough is in [docs/CALC.md](docs/CALC.md). Agents that load skills can copy [skills/activemd](skills/activemd/SKILL.md), a bundled skill for writing and checking ActiveMD documents.
 
 **[Try it live: How long will it take to fetch 1 million records?](https://activemd.app/?example=api-rate-limit)** · **[View source](examples/api-throughput.md)**
 
@@ -112,8 +112,8 @@ See the [runtime README](packages/runtime/README.md).
 ### Read and save state
 
 `mount` returns the Calc `session` and `program`. `session.get(name)` returns `{ kind: 'value', value }` for a number and, since
-0.36.0, `{ kind: 'string', value }` for text; an array of strings has `element: 'string'`. Records and arrays are
-described above. To save a reader's inputs, use `session.allInputValues()`: `inputValues()` returns numeric inputs
+0.36.0, `{ kind: 'string', value }` for text; an array of strings has `element: 'string'`. [Records](docs/CALC.md#records-0220) and [arrays](docs/CALC.md#arrays-0230) are
+described in `docs/CALC.md`. To save a reader's inputs, use `session.allInputValues()`: `inputValues()` returns numeric inputs
 only and misses arrays, records and strings. `program.textInputs` lists the string inputs, and `compileDisplay`
 compiles an expression whose result may be text. For an all-or-nothing typed update use
 `session.setMany(new Map([...]))` (0.41.0); `batch` coalesces evaluations but does not roll back earlier sets.

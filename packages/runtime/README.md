@@ -101,6 +101,17 @@ webpack modes, then renders through the generated same-origin Worker in Chromium
 `worker-src 'self'`. The Next fixture uses static export and a CPU budget, with no resolver aliases, loader
 rules or extra Worker conditions. These checks cover the tested versions, not every host configuration.
 
+**Diagnostics-only replies (unreleased, #750).** A host needing messages and quiz metadata can call
+`renderer.render(markdown, options, { diagnosticsOnly: true })`. An `ok` reply keeps the same payload shape,
+with `html: ''`, all messages, and `quiz` when requested and valid. Full rendering remains the default;
+results and pending requests are keyed separately by mode.
+
+The Worker still calls `renderActive`: it builds and sanitizes the full HTML internally before discarding it.
+This mode avoids counting/JSON-serializing the HTML in the reply bound and cloning it to the page; it does not
+reduce the renderer's HTML construction cost or provide a memory ceiling. Source limits, message count,
+remaining reply bytes (including quiz metadata), startup/render deadlines and cancellation still apply.
+A host must not replace its preview DOM with the empty HTML from this mode. This API is not in published 0.43.0.
+
 **Outcomes.** `render` never throws or rejects and never renders on the page's thread:
 
 | `kind` | Meaning |

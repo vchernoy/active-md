@@ -26,7 +26,7 @@ export type RenderRequest = {
   markdown: string;
   options: RenderOptions;
   bounds: Pick<RenderWorkerLimits, 'maxSourceBytes' | 'maxResultBytes' | 'maxMessages'>;
-  /** When true, omit HTML from the reply payload so hosts needing only diagnostics skip HTML serialization and cloning. */
+  /** When true, omit HTML from the reply payload so hosts needing only diagnostics skip HTML in reply JSON and cross-thread cloning; rendering still constructs it. */
   diagnosticsOnly?: true;
 };
 export type RenderReply = { kind: 'ready' } | ({ id: number } & RenderJobOutcome);

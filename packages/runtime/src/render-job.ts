@@ -7,7 +7,7 @@ export function renderJob(request: Omit<RenderRequest, 'id'>): RenderJobOutcome 
   if (!sourceFits(markdown, bounds.maxSourceBytes)) return { kind: 'source-size' };
   try {
     const { html, messages, quiz } = renderActive(markdown, options);
-    const payload = { html, messages, ...(quiz ? { quiz } : {}) };
+    const payload = { html: request.diagnosticsOnly === true ? '' : html, messages, ...(quiz ? { quiz } : {}) };
     return resultFits(payload, bounds.maxResultBytes, bounds.maxMessages) ? { kind: 'ok', payload } : { kind: 'result-size' };
   } catch {
     // Errors can contain document source. Do not log or relay exception details.

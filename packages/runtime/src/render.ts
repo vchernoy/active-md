@@ -16,13 +16,18 @@ export type RenderClientOptions = Partial<RenderWorkerLimits> & {
   createWorker: () => Worker;
 };
 
+export type RenderMode = {
+  /** Omit HTML from the Worker reply payload when the caller only needs messages and quiz metadata. */
+  diagnosticsOnly?: boolean;
+};
+
 export type RenderClient = {
   /**
    * Render in the Worker. One render at a time: a different request terminates the running one,
    * which resolves as `cancelled`. It never throws or rejects and never renders on this thread.
    * `markdown` that isn't a string gives `render-error` and leaves a running render alone.
    */
-  render(markdown: string, options?: RenderOptions): Promise<RenderOutcome>;
+  render(markdown: string, options?: RenderOptions, mode?: RenderMode): Promise<RenderOutcome>;
   /** Terminate the running render, if any. */
   cancel(): void;
   /** Cancel, terminate an idle Worker and forget the cached result, e.g. on unmount. A later render starts a new Worker. */
@@ -143,14 +148,15 @@ export function createRenderClient({ createWorker, ...overrides }: RenderClientO
   const cancel = () => { if (pending) finish({ kind: 'cancelled' }, true); };
 
   return {
-    render(markdown, options = {}) {
+    render(markdown, options = {}, mode) {
       if (typeof markdown !== 'string') return Promise.resolve({ kind: 'render-error' });
+      const diagnosticsOnly = mode?.diagnosticsOnly === true;
       // Copy now: the caller may change its object while the Worker is still starting, and the
       // cache key must describe exactly what the Worker receives.
       let snapshot: RenderOptions, key: string;
       try {
         snapshot = structuredClone(options);
-        key = JSON.stringify(canonicalizeForKey(snapshot));
+        key = `${diagnosticsOnly ? 'd:' : 'f:'}${JSON.stringify(canonicalizeForKey(snapshot))}`;
       }
       catch { cancel(); return Promise.resolve({ kind: 'unavailable' }); }
       if (pending && pending.key === key && pending.markdown === markdown) return pending.result;
@@ -161,7 +167,13 @@ export function createRenderClient({ createWorker, ...overrides }: RenderClientO
 
       let resolve!: Pending['resolve'];
       const result = new Promise<RenderOutcome>(done => { resolve = done; });
-      const job: Pending = pending = { key, markdown, request: { id: ++nextId, markdown, options: snapshot, bounds }, result, resolve };
+      const job: Pending = pending = {
+        key,
+        markdown,
+        request: { id: ++nextId, markdown, options: snapshot, bounds, ...(diagnosticsOnly ? { diagnosticsOnly: true as const } : {}) },
+        result,
+        resolve,
+      };
       try {
         if (!worker) start();
         if (ready) post(job);

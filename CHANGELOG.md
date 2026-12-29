@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark placeholder scanner (#748): align `recordOpen` in `tex.ts` with the Calc lexer (#742) by excluding non-letter Cyrillic code points `U+0482`–`U+0489`.
+
 - Runtime (#746): add `inspectInputs(root, options?)` to `@vchernoy/active-runtime` so hosts can read authored defaults and validate `initialInputs` snapshots against both the Calc model and rendered control domains without cloning the DOM, calling `mount()`, attaching listeners, or loading KaTeX.
 - Render client (#743): canonicalize plain-object key order in the `options` cache key and isolate cached `RenderOutcome` payloads via `structuredClone` so caller mutations cannot corrupt subsequent cache hits.
 - Calc lexer (#742): exclude non-letter code points `U+0482`–`U+0489` (Cyrillic thousands sign and combining marks) from identifier character classes so only Latin and Cyrillic letters, digits and `_` are accepted.

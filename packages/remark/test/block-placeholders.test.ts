@@ -140,6 +140,11 @@ describe('TeX groups inside double braces stay TeX', () => {
     ['\\sqrt{{n}}', ['n']],
     // A result-only block that is not first has no block shape; it means the same as 2 * n.
     ['{{ 2 * {n} }}', []],
+    // Cyrillic record fields match lexer.ts: letters count as recordOpen, non-letters U+0482–U+0489 do not (#748).
+    ['{{ {а: 1} }}', [' {а: 1} ']],
+    ['{{ 2 * {а: 1} }}', [' 2 * {а: 1} ']],
+    ['{{ 2 * {\u0482: 1} }}', []],
+    ['{{ 2 * {а\u0483: 1} }}', []],
   ])('reads %s by its shape', (tex, expected) => {
     expect(sources(tex)).toEqual(expected);
   });

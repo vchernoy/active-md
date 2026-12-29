@@ -2,7 +2,7 @@ import { checkConstraint, formatDomain } from './input-constraints.js';
 import { checkedValue, inputMembers, writeFields, sameInput, validText } from './record-input.js';
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { numberText, TEXT_STEPS } from './text.js';
-import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, MAX_STRING_BYTES, MAX_STRING_RESULT_BYTES, utf8Bytes, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type RecordInput, type InputRecord, type InputArray, type InputValue, type Limits, type NameResult, type NoneResult, type Program, type Result, type ResultArray, type ResultRecord, type ScalarResult, type DisplayResult, type Span, type UserFunction } from './types.js';
+import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, MAX_STRING_BYTES, MAX_STRING_RESULT_BYTES, utf8Bytes, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type RecordInput, type InputRecord, type InputArray, type InputValue, type Limits, type NameResult, type NoneResult, type Program, type Result, type ResultArray, type ResultRecord, type ScalarResult, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }

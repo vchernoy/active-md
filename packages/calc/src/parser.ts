@@ -4,7 +4,7 @@ import { inputTemplate, type InputTemplate } from './input-template.js';
 import { growingProgram, MAX_NESTING, nesting, simplifyExpression, simplifyProgram } from './simplify.js';
 import { checkIndexes, checkLengths } from './lengths.js';
 import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr } from './evaluate.js';
-import { allowsModuleName, ARRAY_FUNCTIONS, arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, readsNoArray, RESERVED, takes, wrongCount } from './builtins.js';
+import { allowsModuleName, ARRAY_FUNCTIONS, arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, RESERVED, takes, wrongCount } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_CONSTRAINT_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_STRING_BYTES, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type Range, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
 import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Resolved, type Type } from './records.js';

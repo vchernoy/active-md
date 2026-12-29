@@ -70,6 +70,23 @@ export type Mounted = {
   destroy(): void;
 };
 
+export type InspectInputsOptions = {
+  /** Locale for parsing and formatting defaults; should match the one used to render. */
+  locale?: string;
+  limits?: Limits;
+  /** Candidate reader values validated against both the Calc model and rendered control domains. */
+  initialInputs?: ReadonlyMap<string, InputValue>;
+};
+
+export type InspectedInputs = {
+  /** Authored default values from the Calc program (numeric, text, array and record inputs). */
+  defaults: ReadonlyMap<string, InputValue>;
+  /** Values accepted by both the Calc model and rendered control domains after applying initialInputs. */
+  values: ReadonlyMap<string, InputValue>;
+  /** True when initialInputs was omitted, or when every entry matched an accepted value with no missing or extra keys. */
+  accepted: boolean;
+};
+
 type Control = HTMLInputElement | HTMLSelectElement | HTMLFieldSetElement;
 
 const isSelect = (input: Control): input is HTMLSelectElement => input.tagName === 'SELECT';
@@ -195,6 +212,168 @@ function blockLines(doc: HTMLElement): unknown[] {
   }
 }
 
+function findDoc(root: HTMLElement): HTMLElement {
+  const doc = root.matches('.active-doc') ? root : root.querySelector<HTMLElement>('.active-doc');
+  if (!doc) throw new Error('active-md: no .active-doc element to mount');
+  return doc;
+}
+
+function readDocumentProgram(doc: HTMLElement, options: { locale?: string; limits?: Limits }) {
+  const blocks = readBlocks(doc);
+  const bindings = new Map<string, typeof normalizeSelection>();
+  for (const name of doc.dataset.activeSelections?.split(' ') ?? []) bindings.set(name, normalizeSelection);
+  // Also support markup rendered before the root carried selection names.
+  for (const el of doc.querySelectorAll<HTMLElement>('fieldset.active-input-checkbox[data-active-input], select[multiple][data-active-input]')) {
+    bindings.set(el.dataset.activeInput!, normalizeSelection);
+  }
+  return { blocks, program: parse(blocks, options.limits, bindings, options.locale) };
+}
+
+function collectDocumentControls(doc: HTMLElement, program: Program, assignRadioNames: boolean) {
+  // HTML exposes every option as text. Only the Calc declaration decides how to decode it.
+  const textNames = new Set((program.textInputs ?? []).map(input => input.name));
+  const inputNames = new Set([...program.inputs.map(input => input.name), ...textNames]);
+  const textArrays = new Set((program.arrayInputs ?? []).filter(input => input.type === 'strings').map(input => input.name));
+  const selectionInputs = new Map((program.arrayInputs ?? [])
+    .filter(input => !input.type || input.type === 'array' || input.type === 'strings')
+    .map(input => [input.name, input]));
+  const controls = new Map<string, Control[]>();
+  /** Checkbox groups and multiple selects sharing an array input stay in sync. */
+  const arrayControls = new Map<string, ArrayControl[]>();
+  for (const input of doc.querySelectorAll<Control>('input[data-active-input], select[data-active-input], fieldset[data-active-input]')) {
+    const name = input.dataset.activeInput ?? '';
+    if (isCheckboxGroup(input) || (isSelect(input) && input.multiple)) {
+      if (selectionInputs.has(name)) arrayControls.set(name, [...(arrayControls.get(name) ?? []), input]);
+      continue;
+    }
+    if (!inputNames.has(name)) continue;
+    if (assignRadioNames && isRadioGroup(input)) {
+      // Names are assigned per instance so separately mounted copies never uncheck one another.
+      let groupName: string;
+      do { groupName = `active-radio-${++nextRadioGroupId}`; }
+      while (input.ownerDocument.getElementsByName(groupName).length);
+      for (const option of radioOptions(input)) option.name = groupName;
+    }
+    controls.set(name, [...(controls.get(name) ?? []), input]);
+  }
+  return { controls, arrayControls, textNames, textArrays, selectionInputs };
+}
+
+function checkDomainProblem(
+  name: string,
+  value: InputValue,
+  controls: ReadonlyMap<string, Control[]>,
+  arrayControls: ReadonlyMap<string, ArrayControl[]>,
+  textArrays: ReadonlySet<string>,
+  checkBounds = false,
+): string | undefined {
+  // Checkbox options are the domain of an array input in this mounted session (#86).
+  for (const group of arrayControls.get(name) ?? []) {
+    const problem = outsideOptions(group, value, textArrays.has(name));
+    if (problem) return problem;
+  }
+  if (typeof value === 'number' || typeof value === 'string') for (const input of controls.get(name) ?? []) {
+    if (checkBounds || typeof value === 'string' || isSelect(input) || isRadioGroup(input) || input.type === 'checkbox') {
+      const problem = outsideControl(input, value);
+      if (problem) return problem;
+    }
+  }
+}
+
+function applyInitialInputs(
+  session: Session,
+  program: Program,
+  controls: ReadonlyMap<string, Control[]>,
+  arrayControls: ReadonlyMap<string, ArrayControl[]>,
+  textArrays: ReadonlySet<string>,
+  initialInputs: ReadonlyMap<string, InputValue> | undefined,
+  excludedSeeds?: ReadonlySet<string>,
+): Set<string> {
+  // Initialize before exposing the session or refreshing views. Iterate declared inputs,
+  // not an unbounded host snapshot; include inputs that have no rendered controls.
+  const initialAccepted = new Set<string>();
+  session.batch(() => {
+    for (const { name } of program.inputs) {
+      // A mounted group's seed lives only in its snapshot; the document keeps the authored default.
+      if (excludedSeeds?.has(name)) continue;
+      const value = initialInputs?.get(name);
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      if ((controls.get(name) ?? []).some(input => outsideControl(input, value))) continue;
+      if (!session.set(name, value)) initialAccepted.add(name);
+    }
+    for (const { name } of program.textInputs ?? []) {
+      const value = initialInputs?.get(name);
+      if (typeof value === 'string' && !session.set(name, value)) initialAccepted.add(name);
+    }
+    // Validate all structured overrides against their final shared member budget. Apply
+    // shrinking values first, including arrays nested inside records, to avoid transient overflow.
+    if (initialInputs && (program.arrayInputs?.length || program.recordInputs?.length)) {
+      const accepted = canonicalStructuredInputs(program, initialInputs, (name, value) =>
+        !(arrayControls.get(name) ?? []).some(group => outsideOptions(group, value, textArrays.has(name))));
+      const defaults = session.allInputValues();
+      const order = [...accepted].map(([name, value]) => ({
+        name, value, delta: inputMembers(value) - inputMembers(defaults.get(name)!),
+      })).sort((a, b) => a.delta - b.delta);
+      for (const { name, value } of order) if (!session.set(name, value)) initialAccepted.add(name);
+    }
+  });
+  return initialAccepted;
+}
+
+function sameInputValue(a: InputValue | undefined, b: InputValue | undefined): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
+  // Match the own data descriptors Calc validated; never invoke host getters or proxy get traps.
+  try {
+    const sameProperty = (key: string): boolean => {
+      const left = Object.getOwnPropertyDescriptor(a, key), right = Object.getOwnPropertyDescriptor(b, key);
+      return !!left && !!right && 'value' in left && 'value' in right
+        && sameInputValue(left.value as InputValue, right.value as InputValue);
+    };
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b)) return false;
+      const left = Object.getOwnPropertyDescriptor(a, 'length'), right = Object.getOwnPropertyDescriptor(b, 'length');
+      if (!left || !right || !('value' in left) || !('value' in right) || left.value !== right.value) return false;
+      for (let i = 0; i < left.value; i++) if (!sameProperty(String(i))) return false;
+      return true;
+    }
+    const keys = Object.keys(a);
+    return keys.length === Reflect.ownKeys(b).length && keys.every(sameProperty);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Inspect a rendered document's authored input defaults and optionally validate an `initialInputs`
+ * snapshot against both the Calc model and rendered control domains.
+ * Does not mutate the DOM, attach listeners, evaluate views, or load KaTeX.
+ */
+export function inspectInputs(root: HTMLElement, options: InspectInputsOptions = {}): InspectedInputs {
+  return withinPage(options.limits, () => {
+    const doc = findDoc(root);
+    const { program } = readDocumentProgram(doc, options);
+    const session = createSession(program, options.limits);
+    const { controls, arrayControls, textArrays, selectionInputs } = collectDocumentControls(doc, program, false);
+    const defaults = session.allInputValues();
+    if (!options.initialInputs) return { defaults, values: new Map(defaults), accepted: true };
+    const setInput = session.set.bind(session);
+    session.set = (name, value) => {
+      if (arrayControls.has(name)) {
+        const snapshot = canonicalStructuredInput(selectionInputs.get(name)!, value);
+        if (typeof snapshot === 'string') return snapshot;
+        value = snapshot;
+      }
+      return checkDomainProblem(name, value, controls, arrayControls, textArrays) ?? setInput(name, value);
+    };
+    const initialAccepted = applyInitialInputs(session, program, controls, arrayControls, textArrays, options.initialInputs);
+    const values = session.allInputValues();
+    const accepted = options.initialInputs.size === defaults.size
+      && [...options.initialInputs].every(([name, expected]) => initialAccepted.has(name) && sameInputValue(values.get(name), expected));
+    return { defaults, values, accepted };
+  });
+}
+
 /**
  * Make a document rendered by @vchernoy/remark-active live. `root` is the `.active-doc` element or
  * contains it. Controls update the session; only views and formulas whose inputs changed are redrawn.
@@ -210,18 +389,10 @@ export function mount(root: HTMLElement, options: MountOptions = {}): Mounted {
 }
 
 function mountPage(root: HTMLElement, options: MountOptions): { mounted: Mounted; settleRestored: () => void; addQuizzes: () => void } {
-  const doc = root.matches('.active-doc') ? root : root.querySelector<HTMLElement>('.active-doc');
-  if (!doc) throw new Error('active-md: no .active-doc element to mount');
-  const blocks = readBlocks(doc);
-  const bindings = new Map<string, typeof normalizeSelection>();
-  for (const name of doc.dataset.activeSelections?.split(' ') ?? []) bindings.set(name, normalizeSelection);
-  // Also support markup rendered before the root carried selection names.
-  for (const el of doc.querySelectorAll<HTMLElement>('fieldset.active-input-checkbox[data-active-input], select[multiple][data-active-input]')) {
-    bindings.set(el.dataset.activeInput!, normalizeSelection);
-  }
-  const program = parse(blocks, options.limits, bindings, options.locale);
+  const doc = findDoc(root);
+  const { blocks, program } = readDocumentProgram(doc, options);
   const session = createSession(program, options.limits);
-  const controls = new Map<string, Control[]>();
+  const { controls, arrayControls, textNames, textArrays, selectionInputs } = collectDocumentControls(doc, program, true);
   const problems = new Map<Control, HTMLElement>();
   const clearProblem = (input: Control): void => {
     input.setCustomValidity('');
@@ -231,47 +402,11 @@ function mountPage(root: HTMLElement, options: MountOptions): { mounted: Mounted
     if (message) message.textContent = '';
   };
 
-  // HTML exposes every option as text. Only the Calc declaration decides how to decode it.
-  const textNames = new Set((program.textInputs ?? []).map(input => input.name));
-  const inputNames = new Set([...program.inputs.map(input => input.name), ...textNames]);
-  const textArrays = new Set((program.arrayInputs ?? []).filter(input => input.type === 'strings').map(input => input.name));
-  const selectionInputs = new Map((program.arrayInputs ?? [])
-    .filter(input => !input.type || input.type === 'array' || input.type === 'strings')
-    .map(input => [input.name, input]));
-  /** Checkbox groups and multiple selects sharing an array input stay in sync. */
-  const arrayControls = new Map<string, ArrayControl[]>();
-  for (const input of doc.querySelectorAll<Control>('input[data-active-input], select[data-active-input], fieldset[data-active-input]')) {
-    const name = input.dataset.activeInput ?? '';
-    if (isCheckboxGroup(input) || (isSelect(input) && input.multiple)) {
-      if (selectionInputs.has(name)) arrayControls.set(name, [...(arrayControls.get(name) ?? []), input]);
-      continue;
-    }
-    if (!inputNames.has(name)) continue;
-    if (isRadioGroup(input)) {
-      // Names are assigned per instance so separately mounted copies never uncheck one another.
-      let groupName: string;
-      do { groupName = `active-radio-${++nextRadioGroupId}`; }
-      while (input.ownerDocument.getElementsByName(groupName).length);
-      for (const option of radioOptions(input)) option.name = groupName;
-    }
-    controls.set(name, [...(controls.get(name) ?? []), input]);
-  }
   // Choice domains constrain this mounted session, including host setters and scalar peers.
   // Pure calc sessions retain their model range; widgets do not alter compiler proofs.
   const setInput = session.set.bind(session);
-  const domainProblem = (name: string, value: InputValue, checkBounds = false): string | undefined => {
-    // Checkbox options are the domain of an array input in this mounted session (#86).
-    for (const group of arrayControls.get(name) ?? []) {
-      const problem = outsideOptions(group, value, textArrays.has(name));
-      if (problem) return problem;
-    }
-    if (typeof value === 'number' || typeof value === 'string') for (const input of controls.get(name) ?? []) {
-      if (checkBounds || typeof value === 'string' || isSelect(input) || isRadioGroup(input) || input.type === 'checkbox') {
-        const problem = outsideControl(input, value);
-        if (problem) return problem;
-      }
-    }
-  };
+  const domainProblem = (name: string, value: InputValue, checkBounds = false): string | undefined =>
+    checkDomainProblem(name, value, controls, arrayControls, textArrays, checkBounds);
   session.set = (name, value) => {
     // Like apply and restoration, compare the exact snapshot that will be committed.
     // A host proxy can report different values through indexing and property descriptors.
@@ -315,36 +450,9 @@ function mountPage(root: HTMLElement, options: MountOptions): { mounted: Mounted
     const question = el.closest<HTMLElement>('[data-active-question]');
     return !question || !claimed.has(question);
   };
-  // Initialize before exposing the session or refreshing views. Iterate declared inputs,
-  // not an unbounded host snapshot; include inputs that have no rendered controls.
-  const initialAccepted = new Set<string>();
   const initialChanges = new Set<string>();
   const stopInitialCollection = session.subscribe(changed => { for (const name of changed) initialChanges.add(name); });
-  session.batch(() => {
-    for (const { name } of program.inputs) {
-      // A mounted group's seed lives only in its snapshot; the document keeps the authored default.
-      if (plan?.seeds.has(name)) continue;
-      const value = options.initialInputs?.get(name);
-      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-      if ((controls.get(name) ?? []).some(input => outsideControl(input, value))) continue;
-      if (!session.set(name, value)) initialAccepted.add(name);
-    }
-    for (const { name } of program.textInputs ?? []) {
-      const value = options.initialInputs?.get(name);
-      if (typeof value === 'string' && !session.set(name, value)) initialAccepted.add(name);
-    }
-    // Validate all structured overrides against their final shared member budget. Apply
-    // shrinking values first, including arrays nested inside records, to avoid transient overflow.
-    if (options.initialInputs && (program.arrayInputs?.length || program.recordInputs?.length)) {
-      const accepted = canonicalStructuredInputs(program, options.initialInputs, (name, value) =>
-        !(arrayControls.get(name) ?? []).some(group => outsideOptions(group, value, textArrays.has(name))));
-      const defaults = session.allInputValues();
-      const order = [...accepted].map(([name, value]) => ({
-        name, value, delta: inputMembers(value) - inputMembers(defaults.get(name)!),
-      })).sort((a, b) => a.delta - b.delta);
-      for (const { name, value } of order) if (!session.set(name, value)) initialAccepted.add(name);
-    }
-  });
+  const initialAccepted = applyInitialInputs(session, program, controls, arrayControls, textArrays, options.initialInputs, plan?.seeds);
   stopInitialCollection();
   const initialValues = session.allInputValues();
   const cleanups: (() => void)[] = [];

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderActive } from '@vchernoy/remark-active';
 import type { InputValue } from '@vchernoy/calc';
-import { inspectInputs } from '../src/index.js';
+import { inspectInputs, mount } from '../src/index.js';
 
 function render(md: string): HTMLElement {
   const root = document.createElement('div');
@@ -125,6 +125,36 @@ describe('inspectInputs (#746)', () => {
         ['unknown', 1],
       ]),
     }).accepted).toBe(false);
+  });
+
+  it.each([
+    ['record', 'input pair = {a: 2, b: 3}', 'pair', { a: 4, b: 5 }],
+    ['array', 'input items = ["a"] in array[..3] of ["a", "b", "c"]', 'items', ['b', 'c']],
+  ] as const)('matches mount for descriptor-safe %s snapshots without invoking getters', (_kind, declaration, name, value) => {
+    const rendered = renderActive('```calc\n' + declaration + '\n```', { locale: 'en-US' });
+    expect(rendered.messages).toEqual([]);
+    const root = document.createElement('div');
+    root.innerHTML = rendered.html;
+    const before = root.innerHTML;
+    const get = vi.fn(() => { throw new Error('snapshot getter must not run'); });
+    const candidate = new Proxy(value, { get(target, key, receiver) {
+      // Calc reads array length, then validates string-array members through descriptors.
+      if (Array.isArray(target) && key === 'length') return Reflect.get(target, key, receiver);
+      return get();
+    } });
+    const initialInputs = new Map<string, InputValue>([[name, candidate as InputValue]]);
+    const copy = root.cloneNode(true) as HTMLElement;
+    const live = mount(copy, { initialInputs });
+    const mountedValues = live.session.allInputValues();
+    live.destroy();
+
+    const inspected = inspectInputs(root, { initialInputs });
+    expect(inspected.accepted).toBe(true);
+    expect(inspected.values).toEqual(mountedValues);
+    expect(inspected.values.get(name)).toEqual(value);
+    expect(inspected.defaults.get(name)).not.toEqual(value);
+    expect(root.innerHTML).toBe(before);
+    expect(get).not.toHaveBeenCalled();
   });
 
   it('throws when no .active-doc element exists', () => {

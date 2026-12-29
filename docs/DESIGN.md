@@ -2096,6 +2096,24 @@ implemented; any future initializer contract must preserve accepted restored inp
 The initial input map accepts numbers, arrays and whole records (#86, #580).
 Invalid entries keep their authored defaults. See the host contract in §4.8.
 
+Runtime input inspection (#746, unreleased): `inspectInputs(root, { locale, limits,
+initialInputs }?)` reads the same `.active-doc` program and discovers the same control domains
+as `mount`, without changing the DOM, assigning radio names, attaching listeners, restoring
+browser control values, evaluating views or loading KaTeX. Calc parsing, session creation and
+candidate validation still run under the supplied limits. `locale` and `limits` should match
+the renderer. No quiz attempt is initialized; this inspects document inputs, not quiz state.
+
+The result contains `defaults` (all authored numeric, text, array and record inputs), `values`
+(the inputs after accepting compatible candidate entries) and `accepted`. Omitted
+`initialInputs` means `accepted: true` and default values. With a map, `accepted` is true only
+for a complete snapshot with exactly the declared keys, where every entry is accepted and
+equals its final value. Missing/extra keys, incompatible values, and selection normalization
+that changes an entry make it false. Rejected entries keep authored defaults; valid entries
+can still apply, so `accepted: false` does not mean that `values` equals `defaults`. Structured
+values are compared through guarded own data descriptors, without invoking host getters or
+proxy get traps; inaccessible descriptors fail the exact-value comparison. A root without
+`.active-doc` throws the same missing-document error as `mount`.
+
 **Rendering details:**
 
 - **KaTeX:**

@@ -323,11 +323,25 @@ function applyInitialInputs(
 function sameInputValue(a: InputValue | undefined, b: InputValue | undefined): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameInputValue(v, b[i]));
+  // Match the own data descriptors Calc validated; never invoke host getters or proxy get traps.
+  try {
+    const sameProperty = (key: string): boolean => {
+      const left = Object.getOwnPropertyDescriptor(a, key), right = Object.getOwnPropertyDescriptor(b, key);
+      return !!left && !!right && 'value' in left && 'value' in right
+        && sameInputValue(left.value as InputValue, right.value as InputValue);
+    };
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b)) return false;
+      const left = Object.getOwnPropertyDescriptor(a, 'length'), right = Object.getOwnPropertyDescriptor(b, 'length');
+      if (!left || !right || !('value' in left) || !('value' in right) || left.value !== right.value) return false;
+      for (let i = 0; i < left.value; i++) if (!sameProperty(String(i))) return false;
+      return true;
+    }
+    const keys = Object.keys(a);
+    return keys.length === Reflect.ownKeys(b).length && keys.every(sameProperty);
+  } catch {
+    return false;
   }
-  const ak = Object.keys(a), bk = Object.keys(b);
-  return ak.length === bk.length && ak.every(k => Object.hasOwn(b, k) && sameInputValue((a as Record<string, InputValue>)[k], (b as Record<string, InputValue>)[k]));
 }
 
 /**

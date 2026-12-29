@@ -247,6 +247,35 @@ container.dataset.activeStyle = activeStyle(choice); // 'plain' | 'sketch' | 'br
 
 Change or remove the attribute at any time; `plain` and unknown values render the plain look, so hosts may store the id as is (`activeStyle()` normalizes it). It is CSS only: controls stay native, so keyboard, focus and assistive technology work as without it. Sketch and brutal follow the text color in light and dark themes; notebook and chalkboard set their own paper and text colors (and the callout palette that suits them). Under forced colors, radios, checkboxes and sliders fall back to native drawing; tilts are off under `prefers-reduced-motion`. No fonts or requests: font stacks only name fonts already on the device. Customize with `--active-style-ink`, `--active-style-paper`, `--active-style-accent` and `--active-style-font`. `sketch.css` (0.12) still works and now loads every style.
 
+## Inspecting authored defaults and candidate inputs (unreleased, #746)
+
+```ts
+import { inspectInputs } from '@vchernoy/active-runtime';
+
+const { defaults, values, accepted } = inspectInputs(container, {
+  locale: 'en-US',
+  initialInputs: savedInputs, // omit to read authored defaults
+});
+```
+
+`root` may be `.active-doc` or contain it. Match the renderer's `locale` and optional
+`limits`. `defaults` and `values` are readonly maps of all declared numeric, text, array
+and record inputs, including inputs without a control. `values` applies compatible
+candidate entries using the same model and rendered-control validation as `mount`.
+Rejected entries keep their authored defaults; other valid entries can still apply.
+
+Without `initialInputs`, `accepted` is true. With it, `accepted` is true only for a
+complete snapshot with exactly the declared keys and an exact accepted value for every
+entry. Missing/extra keys, rejected values or selection normalization (such as reordering
+a checkbox array) make it false. Structured comparisons use guarded own data descriptors;
+they do not invoke host getters or proxy get traps. Inaccessible descriptors make the
+comparison fail. This lets a host distinguish an unchanged snapshot from a partial repair.
+
+Inspection does not change the DOM, assign radio names, attach listeners, adopt browser
+control values, evaluate views or load KaTeX. It still parses Calc and validates inputs
+under the supplied limits. It does not initialize quiz attempts or inspect quiz state.
+A root without `.active-doc` throws the same missing-document error as `mount`.
+
 ## Restoring reader inputs (0.5.0)
 
 Pass `initialInputs: new Map([['x', 5]])` to `mount`. The runtime iterates declared

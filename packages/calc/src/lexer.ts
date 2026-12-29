@@ -10,8 +10,9 @@ export type Token =
   | { t: 'bad'; message: string; span: Span }
   | { t: 'eof'; span: Span };
 
-const NAME_START = /[A-Za-z_Ѐ-ӿ]/;
-const NAME_PART = /[A-Za-z0-9_Ѐ-ӿ]/;
+// Letters only: exclude U+0482 (symbol) and U+0483..U+0489 (combining marks) from U+0400..U+04FF (#742).
+const NAME_START = /[A-Za-z_\u0400-\u0481\u048A-\u04FF]/;
+const NAME_PART = /[A-Za-z0-9_\u0400-\u0481\u048A-\u04FF]/;
 /** Characters that look like an operator or a quote, and what to write instead. */
 const LOOKALIKES: Record<string, string> = {
   '≤': '"<="', '≥': '">="', '≠': '"!="', '−': '"-" (a plain hyphen-minus)', '–': '"-" (a plain hyphen-minus)',

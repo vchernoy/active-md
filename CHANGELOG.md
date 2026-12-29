@@ -5,6 +5,7 @@ All packages share one version.
 ## Unreleased
 
 - Render client (#743): canonicalize plain-object key order in the `options` cache key and isolate cached `RenderOutcome` payloads via `structuredClone` so caller mutations cannot corrupt subsequent cache hits.
+- Calc lexer (#742): exclude non-letter code points `U+0482`–`U+0489` (Cyrillic thousands sign and combining marks) from identifier character classes so only Latin and Cyrillic letters, digits and `_` are accepted.
 
 ## 0.43.0
 

@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Runtime (#746): add `inspectInputs(root, options?)` to `@vchernoy/active-runtime` so hosts can read authored defaults and validate `initialInputs` snapshots against both the Calc model and rendered control domains without cloning the DOM, calling `mount()`, attaching listeners, or loading KaTeX.
+
 ## 0.43.0
 
 - Browser hosts can opt in to bounded rendering (#702). `createRenderClient` from `@vchernoy/active-runtime/render` and `serveRender(self)` from `@vchernoy/active-runtime/render/worker` render Markdown in the host's own module Worker, with a 3.5 s deadline, source and result bounds, cancellation and no synchronous fallback. A 32 KB document of nested images that kept a page busy for about a minute now ends as `timeout` while the page stays responsive. The published Worker is self-contained (about 940 KB minified, 290 KB gzipped), so Vite and Next.js need no settings.

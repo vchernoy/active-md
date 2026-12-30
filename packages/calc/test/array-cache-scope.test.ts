@@ -370,3 +370,33 @@ it('matches uncached step and page limits when outer reads an inner array alread
   }
 });
 
+it('caps cached string bytes in DocumentArrayStore while keeping results identical (#481)', () => {
+  const program = parse([{
+    id: 'str-bytes',
+    text: [
+      'input k = 1 in 1..2',
+      'small = if k == 1 then ["ab", "cd"] else ["ef", "gh"]',
+      'big = if k == 1 then ["abcdefghij", "klmnopqrst"] else ["uvwxyz0123", "456789abcd"]',
+      'rSmall = if small[0] == "ab" then 1 else 0',
+      'rBig = if big[0] == "abcdefghij" then 1 else 0',
+    ].join('\n'),
+  }]);
+  expect(program.diagnostics).toEqual([]);
+  const lookup = (name: string): Result | undefined => (name === 'k' ? { kind: 'value', value: 1 } : undefined);
+  // 4 UTF-16 code units = 8 bytes for small; 20 code units = 40 bytes for big.
+  const store = new DocumentArrayStore(50_000, 16);
+
+  const b1 = new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, store);
+  expect(evaluateExpr(expression(program, 'rSmall'), lookup, b1)).toEqual({ kind: 'value', value: 1 });
+  expect(store.has('small')).toBe(true);
+  expect(store.remainingBytes()).toBe(8);
+
+  const b2 = new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, store);
+  expect(evaluateExpr(expression(program, 'rBig'), lookup, b2)).toEqual({ kind: 'value', value: 1 });
+  expect(store.has('big')).toBe(false);
+  expect(store.remainingBytes()).toBe(8);
+
+  store.clear();
+  expect(store.remainingBytes()).toBe(16);
+});
+

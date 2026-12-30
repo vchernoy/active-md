@@ -188,14 +188,16 @@ const SHOWS_MISSING = { missing: true } as const;
 const intersects = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some(x => b.has(x));
 
 /** Read the calc sources the renderer left on the document root. Anything malformed means "no calc". */
-function readBlocks(doc: HTMLElement): { id: string; text: string; line?: number }[] {
+function readBlocks(doc: HTMLElement): { id: string; text: string; line?: number; module?: string }[] {
   try {
     const raw: unknown = JSON.parse(doc.dataset.activeCalc ?? '[]');
     if (!Array.isArray(raw)) return [];
     const lines = blockLines(doc);
     return raw.filter((t): t is string => typeof t === 'string').map((text, i) => {
       const line = lines[i];
-      return { id: `calc-${i + 1}`, text, ...(Number.isSafeInteger(line) && (line as number) >= 1 ? { line: line as number } : {}) };
+      // Only a host's module has line 1: a block of the document starts below its opening fence. Its errors name the module (#783).
+      const module = line === 1 ? /^module ([^\s{]+) \{\n/.exec(text)?.[1] : undefined;
+      return { id: `calc-${i + 1}`, text, ...(Number.isSafeInteger(line) && (line as number) >= 1 ? { line: line as number } : {}), ...(module ? { module } : {}) };
     });
   } catch {
     return [];

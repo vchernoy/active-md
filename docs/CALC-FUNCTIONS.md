@@ -226,7 +226,8 @@ All positioned:
 - Warnings: unused parameter; unused local. A warning for a function that is never called was
   optional and is not implemented.
 - Runtime errors inside a body keep the body position and name the call: `(in f, called on line 4)`
-  for a call in a calc block (its document line when the host gives block lines), `(in f)` in a binding (#286).
+  for a call in a calc block (its document line when the host gives block lines), `(in f)` in a binding (#286)
+  and `(in f, called in module rates)` for a call inside a host's module (#783).
 
 ## Decisions
 

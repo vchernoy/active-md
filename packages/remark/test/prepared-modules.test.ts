@@ -87,3 +87,24 @@ it('keeps the module own line number for errors inside the module itself (#783)'
   ]);
 });
 
+
+it('names the module of a call that failed inside it, and the line of a call in the document (#783)', () => {
+  const rates = prepare(
+    { name: 'base', kind: 'calc', source: 'fn inv(x) 1 / x\nexport { inv }' },
+    { name: 'rates', kind: 'calc', source: 'import base\nfn half(x) base.inv(x) / 2\nbad = base.inv(0)\nexport { half, bad }' },
+    { name: 'plan', kind: 'calc', source: 'import base\ninput n = 0\nq = base.inv(n)\nexport { q }' },
+  );
+  const messages = renderActive('```calc\nzero = 0\na = rates.half(zero)\nb = base.inv(zero)\nc = plan().q\n```\n\n:value[a] :value[b] :value[c] :value[rates.half(0)]', { modules: rates }).messages.map(m => m.message);
+  expect(messages).toEqual([
+    'division by zero (in base.inv, called in module rates)',
+    'division by zero (in base.inv, called on line 4)',
+    'division by zero (in base.inv, called in module plan)',
+    'division by zero (in base.inv, called in module rates)',
+  ]);
+});
+
+it('still names the block of a local of the document when a module has a local of the same name (#783)', () => {
+  const rates = prepare({ name: 'rates', kind: 'calc', source: 'w = {\n  inner = 3\n  inner\n}\nexport { w }' });
+  const { messages } = renderActive('Intro\n\n```calc\nx = {\n  inner = 2\n  inner\n}\ny = inner\n```', { modules: rates });
+  expect(messages.map(m => [m.line, m.message])).toEqual([[8, 'unknown name "inner"; "inner" is local to the block on line 5']]);
+});

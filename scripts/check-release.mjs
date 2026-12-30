@@ -15,7 +15,7 @@ const PACKAGES = {
     'dist/render-protocol.js', 'dist/render-protocol.d.ts',
     'dist/render-worker-notices.txt',
     'highlight.css', 'highlight-notices.txt'],
-  'packages/cli': ['dist/check.js', 'dist/scenarios.js', 'dist/bounded-json.js', 'dist/modules.js', 'bin/activemd.js'],
+  'packages/cli': ['dist/check.js', 'dist/evaluate.js', 'dist/worker.js', 'dist/scenarios.js', 'dist/bounded-json.js', 'dist/modules.js', 'bin/activemd.js'],
 };
 const ALLOWED = [/^package\.json$/, /^README\.md$/, /^LICENSE$/, /^dist\//];
 

@@ -14,7 +14,7 @@ const markdown = [
   ':::question{type=multiple}', 'Pick', '', '::choice[C]{correct}', '::choice[D]', ':::', '',
   '::quiz-submit[Check]',
 ].join('\n');
-const STYLES = ['sketch', 'brutal', 'notebook', 'chalkboard'];
+const STYLES = ['sketch', 'brutal', 'notebook', 'chalkboard', 'paper', 'technical', 'contrast'];
 
 async function load(page: Page, wrapper: string): Promise<void> {
   await page.setContent(`${wrapper.replace('%', renderActive(markdown, { quizManifest: true }).html)}`);
@@ -132,7 +132,7 @@ test.describe('playground', () => {
       const s = getComputedStyle(el);
       return [s.borderTopWidth, s.borderTopStyle, s.borderTopColor, s.borderBottomWidth, s.borderTopLeftRadius, s.backgroundColor, s.color, s.paddingTop, s.paddingInlineStart, s.fontFamily, Math.round(el.getBoundingClientRect().height * 10) / 10].join(' | ');
     });
-    for (const style of ['plain', 'sketch', 'brutal', 'notebook', 'chalkboard']) {
+    for (const style of ['plain', 'sketch', 'brutal', 'notebook', 'chalkboard', 'paper', 'technical', 'contrast']) {
       await page.getByRole('combobox', { name: 'Style' }).selectOption(style);
       expect(await look(formatted), style).toBe(await look(plain));
       // The text stops before the arrows: the end padding is at least as wide as the stepper.
@@ -174,7 +174,7 @@ test.describe('playground', () => {
       const r = (n: number) => Math.round(n * 10) / 10;
       return [r(out.top - text.top), r((slider.top + slider.bottom - text.top - text.bottom) / 2)];
     });
-    for (const style of ['plain', 'sketch', 'brutal', 'notebook', 'chalkboard']) {
+    for (const style of ['plain', 'sketch', 'brutal', 'notebook', 'chalkboard', 'paper', 'technical', 'contrast']) {
       await page.getByRole('combobox', { name: 'Style' }).selectOption(style);
       const [own, value] = [await offsets(0), await offsets(1)];
       expect(Math.abs(own[0]!), style).toBeLessThanOrEqual(0.5);
@@ -188,7 +188,7 @@ test.describe('playground', () => {
     await page.goto(url + '?playground');
     const select = page.getByRole('combobox', { name: 'Style' });
     const doc = page.locator('#doc');
-    await expect(select.locator('option')).toHaveText(['Plain', 'Hand-drawn', 'Bold (neo-brutalism)', 'Notebook', 'Chalkboard']);
+    await expect(select.locator('option')).toHaveText(['Plain', 'Hand-drawn', 'Bold (neo-brutalism)', 'Notebook', 'Chalkboard', 'Paper', 'Technical', 'High Contrast']);
     await expect(select).toHaveValue('plain');
     await expect(doc).not.toHaveAttribute('data-active-style');
     await select.selectOption('brutal');
@@ -200,6 +200,61 @@ test.describe('playground', () => {
     await expect(select).toHaveCSS("border-top-width", "3px");
     await page.getByRole('combobox', { name: 'Style' }).selectOption('plain');
     await expect(doc).not.toHaveAttribute('data-active-style');
+  });
+
+  test('a trip calculator keeps its drawing after switching styles', async ({ page, browserName }, info) => {
+    test.skip(browserName !== 'chromium', 'Compare raster output within a single engine.');
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 900, height: 1100 });
+    await page.goto(url + '?playground');
+    await page.locator('#mode-edit').click();
+    await page.locator('#source').fill([
+      '## Trip time comparison', '',
+      '```calc', 'input a = 100 in 1..200', 'input b = 120 in 1..200', 'input show = 0',
+      'first = 6000 / a', 'second = 6000 / b', '```', '',
+      '::button[City 50 vs 60]{apply="{a: 50, b: 60}"}',
+      '::button[Highway 100 vs 120]{apply="{a: 100, b: 120}"}',
+      '::button[Swap cars]{apply="{a: b, b: a}"}', '',
+      '| Car 1 | Car 2 |', '| --- | --- |',
+      '| :edit{input=a} km/h | :edit{input=b} km/h |', '',
+      ':::bars[Trip time in minutes]{format=fixed:1}', '::bar[Car 1]{value=first}',
+      '::bar[Car 2]{value=second}', ':::', '',
+      '::checkbox[Show detailed results]{input=show}', '',
+      ':::details[Model assumptions]', 'Each car travels 100 km at constant speed.', ':::',
+    ].join('\n'));
+    await page.locator('#mode-view').click();
+    const fixture = page.locator('#doc .active-doc').first();
+    await expect(fixture.locator('table input')).toHaveCount(2);
+    await expect(fixture.locator('.active-apply')).toHaveCount(3);
+    await fixture.locator('summary').click();
+    await page.mouse.move(0, 0);
+    const style = page.locator('#doc-style');
+    const frames = new Map<string, Buffer>();
+    for (const id of ['plain', ...STYLES, 'sketch']) {
+      await style.selectOption(id);
+      await fixture.evaluate(async el => { el.getBoundingClientRect(); await document.fonts.ready; });
+      const frame = await fixture.screenshot({ animations: 'disabled' });
+      if (frames.has(id)) {
+        expect(frame.equals(frames.get(id)!)).toBe(true);
+      } else {
+        expect([...frames.values()].some(previous => previous.equals(frame)), id).toBe(false);
+        frames.set(id, frame);
+        await info.attach(id, { body: frame, contentType: 'image/png' });
+      }
+    }
+  });
+
+  test('appearance, density and style are restored independently', async ({ page }) => {
+    await page.goto(url + '?playground');
+    await page.locator('#doc-style').selectOption('technical');
+    await page.locator('#density').selectOption('compact');
+    await page.locator('#appearance').selectOption('dark');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
+    await expect(page.locator('#doc')).toHaveAttribute('data-active-style', 'technical');
+    await page.locator('#appearance').selectOption('system');
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme');
   });
 
   test('a 0.12 Hand-drawn choice becomes the sketch style', async ({ page }) => {
@@ -255,7 +310,7 @@ test('plain group corners yield to ancestor styles and legacy sketch', async ({ 
   if (smooth) await expect(question).not.toHaveCSS('corner-top-left-shape', 'superellipse(1.5)');
 });
 
-test('actions and groups follow the same five profiles as quiz controls', async ({ page }) => {
+test('actions and groups follow the same eight profiles as quiz controls', async ({ page }) => {
   await load(page, '<div id="wrap">%</div>');
   await page.locator('.active-doc').first().evaluate(el => {
     el.insertAdjacentHTML('beforeend', '<fieldset class="active-controls"><button disabled class="active-apply">Apply</button></fieldset>');
@@ -268,5 +323,28 @@ test('actions and groups follow the same five profiles as quiz controls', async 
     await setStyle(page, style);
     expect(await profile('.active-apply')).toEqual(await profile('.active-quiz-check'));
     if (style) expect(await profile('.active-controls')).toEqual(await profile('.active-question'));
+  }
+});
+
+test('standalone labels, tables and disclosures retain their roles in every style', async ({ page }) => {
+  await load(page, '<div id="wrap">%</div>');
+  await page.locator('.active-doc').first().evaluate(el => {
+    el.insertAdjacentHTML('beforeend', `<label class="active-toggle"><input type="checkbox">Show details</label>
+      <details><summary>Notes</summary>Assumptions</details>
+      <table><thead><tr><th>Car</th></tr></thead><tbody><tr><td>100</td></tr></tbody></table>`);
+  });
+  for (const style of ['plain', ...STYLES]) {
+    await setStyle(page, style);
+    await expect(page.locator('.active-toggle')).toHaveCSS('column-gap', '8px');
+    await page.locator('.active-toggle').click();
+    await page.locator('summary').click();
+    await expect(page.locator('details')).toHaveJSProperty('open', true);
+    if (style !== 'plain') {
+      await expect(page.locator('th')).toHaveCSS('border-bottom-style', 'solid');
+      await expect(page.locator('details')).toHaveCSS('border-top-style', 'solid');
+      const font = await page.locator('summary').evaluate(el => getComputedStyle(el).fontFamily);
+      await expect(page.locator('th')).toHaveCSS('font-family', font);
+    }
+    await page.locator('summary').click();
   }
 });

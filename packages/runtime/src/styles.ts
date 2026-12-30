@@ -9,6 +9,9 @@ export const ACTIVE_STYLES = [
   { id: 'brutal', label: 'Bold (neo-brutalism)' },
   { id: 'notebook', label: 'Notebook' },
   { id: 'chalkboard', label: 'Chalkboard' },
+  { id: 'paper', label: 'Paper' },
+  { id: 'technical', label: 'Technical' },
+  { id: 'contrast', label: 'High Contrast' },
 ] as const;
 
 export type ActiveStyle = (typeof ACTIVE_STYLES)[number]['id'];

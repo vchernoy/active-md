@@ -262,3 +262,50 @@ body[data-active-style] .mode button:focus-visible { outline-offset: -4px; outli
     border-radius: 11px;
   }
 }
+
+/* Caveat 600, @fontsource/caveat 6.0.1 (SIL OFL 1.1, /fonts/Caveat-OFL.txt). */
+@font-face {
+  font-family: "Caveat";
+  font-weight: 600;
+  font-display: swap;
+  src: url("./caveat/latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2010-205E, U+20AC;
+}
+
+/* Caveat 600, @fontsource/caveat 6.0.1 (SIL OFL 1.1, /fonts/Caveat-OFL.txt). */
+@font-face {
+  font-family: "Caveat";
+  font-weight: 600;
+  font-display: swap;
+  src: url("./caveat/cyrillic.woff2") format("woff2");
+  unicode-range: U+0400-045F, U+0490-0491, U+2116;
+}
+
+:root[data-theme="dark"] {
+    --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --panel: #151b23;
+    --accent: #4c8dff; --accent-fg: #0d1117; --error: #ff8a80; --error-bg: #3a1d1d; --warning: #ffc766;
+    --art-1: #56b4e9; --art-2: #2fbf95; --art-3: #e6b84a; --demo: #17283e;
+    color-scheme: dark;
+  }
+body:is([data-active-style="paper"], [data-active-style="technical"], [data-active-style="contrast"]) {
+  --bg: var(--theme-surface);
+  --panel: var(--theme-bg);
+  --fg: var(--theme-text);
+  --muted: color-mix(in srgb, var(--fg) 82%, var(--bg));
+  --line: color-mix(in srgb, var(--fg) 56%, var(--bg));
+  --accent: var(--theme-action);
+  --accent-fg: var(--theme-on-action);
+  --error: light-dark(#9a1520, #ffb8b8);
+  --error-bg: light-dark(#ffecec, #451219);
+  --warning: light-dark(#783e00, #ffd599);
+}
+body[data-active-style="contrast"] { --line: var(--fg); --muted: var(--fg); }
+body[data-active-style="sketch"] .actions button { position: relative; }
+body[data-active-style="sketch"] .actions button::after {
+  content: ""; position: absolute; inset: -3px; pointer-events: none;
+  background: currentColor; mask: var(--sketch-stroke) center / 100% 100% no-repeat;
+}
+body[data-active-style="sketch"] .actions button:nth-child(even)::after { transform: scaleX(-1); }
+[data-density="compact"] .bar { gap: 6px; padding-block: 5px; }
+[data-density="compact"] .actions { gap: 6px; }
+[data-density="compact"] .doc { padding-block: 12px; }

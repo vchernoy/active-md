@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): move value directive rendering into its own module; preserve shared text/evaluation budgets, missing/error displays, tone, units and source diagnostics.
+
 - Remark internal (#775): move choice-option validation into its own module, preserving literal string warnings, scoped label values, source positions and shared generated-option/label quotas.
 
 - Remark internal (#775): move scalar and array choice rendering into its own module, retaining shared domains, toggle compatibility, option validation and source positions.

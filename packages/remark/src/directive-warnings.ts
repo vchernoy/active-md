@@ -61,6 +61,7 @@ export function warnUnknownDirective(node: Directive, file: VFile, report: Repor
 
   const known = node.type === 'textDirective' ? TEXT_NAMES
     : node.type === 'leafDirective' ? LEAF_NAMES : CONTAINER_NAMES;
+  if (known.has(node.name)) return;
   const hint = node.name.length >= 3 ? suggestion(node.name, known) : '';
   if (!hint && !knownAttr) return;
 

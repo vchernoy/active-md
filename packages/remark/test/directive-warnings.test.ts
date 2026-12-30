@@ -56,6 +56,9 @@ describe('diagnostic accuracy for failing :value and misspelled/misplaced direct
       'Formula: $y = {{x}}$',
     ].join('\n');
     expect(renderActive(safe).messages).toEqual([]);
+
+    const quizDoc = [':::question{type=number}', 'What is 2+2?', '', ':answer[4]', ':::', '', '::quiz-submit[Check]'].join('\n');
+    expect(renderActive(quizDoc).messages).toEqual([]);
   });
 
   it('warns inside prose containers, after inline formatting, and caps prose warnings at 50', () => {

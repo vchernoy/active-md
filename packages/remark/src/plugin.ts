@@ -13,7 +13,7 @@ import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
 import { renderGeneratedBars, type GeneratedBarsContext } from './generated-bar-directives.js';
 import { renderLine, type LineContext } from './line-directives.js';
 import { renderBars, type BarsContext } from './bar-directives.js';
-import { NOTHING_SHOWN, MISSING_TEXT, barTextHidden, shownBy, type NumberResult, type StackLabels } from './chart.js';
+import { NOTHING_SHOWN, MISSING_TEXT, barTextHidden, shownBy, type StackLabels } from './chart.js';
 import { withinPage, pageStepsUsed, DEFAULT_LIMITS, ROW, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, suggestion, type CompiledMissingExpression, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec, type ScalarResult } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
@@ -22,7 +22,7 @@ import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-uti
 import type { InlineMath, Math } from 'mdast-util-math';
 import type { Processor } from 'unified';
 import type { VFile } from 'vfile';
-import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
+import { blockSpaceHint, scanPlaceholders } from './tex.js';
 import { renderPie, type PieContext } from './pie-directives.js';
 import { renderFlow, type FlowContext } from './flow-directives.js';
 import { renderTable, type TableContext } from './table-directives.js';
@@ -30,6 +30,7 @@ import { renderControlGroup, type ControlGroupContext } from './control-group-di
 import { createChoiceRenderers } from './choice-directives.js';
 import { createChoiceOptions } from './choice-options.js';
 import { renderValue, type ValueContext } from './value-directives.js';
+import { renderMath, type MathContext } from './math-directives.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -587,6 +588,7 @@ function activeTransform(options: ActiveOptions) {
       file, session, textOutput, showsMissing: SHOWS_MISSING, showError, liveAttribute, show,
       at, report, isVisible,
     };
+    const mathCtx: MathContext = { file, session, locale: options.locale, showsMissing: SHOWS_MISSING, at, report, isVisible };
     const controlGroupCtx: ControlGroupContext = { showError, controlLabel };
     const choiceOptions = createChoiceOptions({
       program, session, file, textInputs, controlLabel, constantControlValue, showChoice,
@@ -601,7 +603,7 @@ function activeTransform(options: ActiveOptions) {
       if (node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective') {
         return directive(node as Directive, parent, index);
       }
-      if (node.type === 'math' || node.type === 'inlineMath') math(node as Math | InlineMath);
+      if (node.type === 'math' || node.type === 'inlineMath') renderMath(node as Math | InlineMath, mathCtx);
       return undefined;
     });
 
@@ -1430,42 +1432,6 @@ function activeTransform(options: ActiveOptions) {
       }
       node.children.unshift({ type: 'paragraph', data: { hProperties: { className: ['callout-title'] } }, children: title ?? [{ type: 'text', value: CALLOUTS[node.name]! }] });
       node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${node.name}`], role: 'note' } };
-    }
-
-    function math(node: Math | InlineMath): void {
-      // `$$…$$` written inside a line is inline math to remark-math, but authors mean display math.
-      const start = node.position?.start.offset;
-      const display = node.type === 'math' || (start !== undefined && String(file.value).startsWith('$$', start));
-      const scan = scanPlaceholders(node.value);
-      if (scan.unclosed !== undefined && isVisible(node)) report({ message: `unclosed {{ in math (at character ${scan.unclosed + 1} of the formula)`, severity: 'error' }, at(node));
-      const exprs = scan.matches.map(m => m.source.trim());
-      const results: NumberResult[] = exprs.map((e, index) => {
-        const binding = numericBinding(e);
-        const c = session.compile(binding.expression, 'math', undefined, SHOWS_MISSING);
-        const r: NumberResult = isVisible(node) ? c.evaluate() : { kind: 'value', value: 0 };
-        // The formula only shows a red "?", so the author needs the reason: a compile or an evaluation error.
-        const problem = binding.problem ?? c.diagnostics[0]?.message ?? (r.kind === 'error' ? r.message : undefined);
-        if (problem && isVisible(node)) report({ message: `in {{${e}}}: ${problem}${c.diagnostics.length ? blockSpaceHint(node.value, scan.matches[index]!) : ''}`, severity: 'error' }, at(node));
-        return r;
-      });
-      const tex = substitute(node.value, results, options.locale);
-      // KaTeX shows only a red formula; the author also gets the reason and the place (#243). A value
-      // can add a few levels (a negative number before ^ is wrapped in \left(…\right)), so also warn
-      // when the formula fits now but would not for the deepest substitution.
-      // A macro could build nesting or work the source doesn't show, so it is refused (#250).
-      const macro = texMacro(tex);
-      const logging = texLogging(tex);
-      if (isVisible(node) && macro !== undefined) report({ message: texMacroMessage(macro), severity: 'error' }, at(node));
-      else if (isVisible(node) && logging !== undefined) report({ message: texLoggingMessage(logging), severity: 'error' }, at(node));
-      else if (isVisible(node) && texDepth(tex) > MAX_TEX_DEPTH) report({ message: TEX_TOO_DEEP, severity: 'error' }, at(node));
-      else if (isVisible(node) && results.length && texDepth(substitute(node.value, results.map(() => ({ kind: 'value', value: DEEPEST_TEX_VALUE })), options.locale)) > MAX_TEX_DEPTH) {
-        report({ message: TEX_MAY_BE_TOO_DEEP, severity: 'warning' }, at(node));
-      }
-      node.data = {
-        hName: node.type === 'math' ? 'div' : 'span',
-        hProperties: { className: ['active-math', display ? 'active-math-display' : 'active-math-inline'], dataActiveTex: node.value, ...(display ? { dataActiveDisplay: 'true' } : {}) },
-        hChildren: [{ type: 'text', value: tex }],
-      };
     }
   };
 }

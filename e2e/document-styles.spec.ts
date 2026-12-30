@@ -243,8 +243,12 @@ test('plain group corners yield to ancestor styles and legacy sketch', async ({ 
     await setStyle(page, style);
     if (smooth) await expect(question).not.toHaveCSS('corner-top-left-shape', 'superellipse(1.5)');
   }
-  await setStyle(page, null);
-  await expect(question).toHaveCSS('border-top-left-radius', smooth ? '11px' : '8px');
+  for (const value of ['plain', 'unknown-style', null]) {
+    await setStyle(page, value);
+    await expect(question).toHaveCSS('border-top-left-radius', smooth ? '11px' : '8px');
+    await expect(page.locator('.active-controls')).toHaveCSS('border-top-left-radius', smooth ? '13.5px' : '10px');
+    if (smooth) await expect(question).toHaveCSS('corner-top-left-shape', 'superellipse(1.5)');
+  }
   await page.locator('#wrap').evaluate(el => el.classList.add('active-sketch'));
   if (smooth) await expect(question).not.toHaveCSS('corner-top-left-shape', 'superellipse(1.5)');
 });

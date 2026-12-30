@@ -769,11 +769,11 @@
 /* Lengthen the curve to keep the circular fallback's approximate diagonal inset.
    Hosts can put a document style on any ancestor, including a nested wrapper. */
 @supports (corner-shape: superellipse(1.5)) {
-  .active-doc:where(:not([data-active-style] *, .active-sketch *)) .active-question {
+  .active-doc:where(:not(:is([data-active-style="sketch"], [data-active-style="brutal"], [data-active-style="notebook"], [data-active-style="chalkboard"]) *, .active-sketch *)) .active-question {
     corner-shape: superellipse(1.5);
     border-radius: 11px;
   }
-  .active-doc:where(:not([data-active-style] *, .active-sketch *)) .active-controls {
+  .active-doc:where(:not(:is([data-active-style="sketch"], [data-active-style="brutal"], [data-active-style="notebook"], [data-active-style="chalkboard"]) *, .active-sketch *)) .active-controls {
     corner-shape: superellipse(1.5);
     border-radius: 0.675em;
   }

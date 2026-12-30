@@ -13,9 +13,11 @@ addEventListener('message',async e=>{
   };
   port.onmessage=ev=>{if(ev.data?.kind==='stop'&&ev.data.id===id)finish({status:'stopped'})};
   try{
-    if(Object.keys(e.data).length!==5||typeof probe!=='boolean'||!input||Object.keys(input).length!==3||!(archive instanceof ArrayBuffer)||archive.byteLength!==LIMITS.archiveBytes||typeof code!=='string'||code.length>200000||
-      typeof input?.source!=='string'||new TextEncoder().encode(input.source).length>8192||
-      typeof input.fixture!=='string'||new TextEncoder().encode(input.fixture).length>2048||
+    if(!e.data||typeof e.data!=='object'||Array.isArray(e.data)||Object.keys(e.data).length!==5||!['id','archive','code','input','probe'].every(k=>Object.hasOwn(e.data,k))||
+      typeof probe!=='boolean'||!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==3||!['source','fixture','n'].every(k=>Object.hasOwn(input,k))||
+      !(archive instanceof ArrayBuffer)||archive.byteLength!==LIMITS.archiveBytes||typeof code!=='string'||code.length>200000||
+      typeof input.source!=='string'||new TextEncoder().encode(input.source).length>LIMITS.sourceBytes||
+      typeof input.fixture!=='string'||new TextEncoder().encode(input.fixture).length>LIMITS.fixtureBytes||
       !Number.isSafeInteger(input.n)||input.n<0||input.n>100)throw Error('Invalid transfer');
     const digest=Array.from(sha256(new TextEncoder().encode(code)),n=>n.toString(16).padStart(2,'0')).join('');
     if(digest!==WORKER_SHA)throw Error('Trusted Worker bundle digest mismatch');

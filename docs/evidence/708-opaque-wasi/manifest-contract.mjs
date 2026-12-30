@@ -73,7 +73,6 @@ function canonicalJson(value) {
 export function validateReleaseManifest(manifest) {
   exactKeys(manifest, ALLOWED_ROOT_KEYS, 'manifest');
   if (manifest.schemaVersion !== 1) throw new Error('manifest.schemaVersion must be 1');
-  if (Object.hasOwn(manifest, 'releaseId')) throw new Error('manifest must not embed its own releaseId');
 
   const { artifact, bundles, csp, entrypoint, memory, notices, origins } = manifest;
   exactKeys(artifact, ALLOWED_ARTIFACT_KEYS, 'artifact');

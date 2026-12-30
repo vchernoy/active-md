@@ -31,7 +31,7 @@ def main() -> None:
     for directory in ['Modules/_decimal/libmpdec', 'Modules/_hacl']:
         for file in sorted((source / directory).rglob('*')):
             if file.is_file() and file.suffix in {'.c', '.h'}:
-                match = re.match(r'\s*(/\*.*?\*/)', file.read_text(errors='strict'), re.S)
+                match = re.match(r'\s*(/\*.*?\*/)', file.read_text(encoding='utf-8', errors='strict'), re.S)
                 if match and re.search(r'copyright|license|redistribution', match[1], re.I):
                     headers.setdefault(match[1], []).append(str(file.relative_to(source)))
     (dest / 'cpython-vendored-source-notices.txt').write_text('\n\n'.join('\n'.join(paths)+'\n'+text for text,paths in headers.items())+'\n')
@@ -42,7 +42,9 @@ def main() -> None:
     for item in sbom['files']:
         name = item['fileName']
         if name.startswith(prefixes):
-            expected = next(x['checksumValue'] for x in item['checksums'] if x['algorithm'] == 'SHA256')
+            expected = next((x['checksumValue'] for x in item['checksums'] if x['algorithm'] == 'SHA256'), None)
+            if expected is None:
+                raise ValueError(f'Missing SHA256 checksum in SBOM for: {name}')
             if sha(source / name) != expected:
                 raise ValueError(f'SBOM source hash mismatch: {name}')
             checked += 1

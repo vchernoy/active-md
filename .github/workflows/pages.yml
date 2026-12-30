@@ -20,6 +20,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # CLI timeout tests run the built worker; match the quality job prerequisite.
+      - run: npm run typecheck
       - run: npm test
       - uses: actions/configure-pages@v6
         id: pages

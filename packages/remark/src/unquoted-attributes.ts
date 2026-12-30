@@ -58,6 +58,11 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
 
   // Only text the parser left literal can hold a failed directive: link titles and URLs, inline math, code
   // and HTML are not text nodes, so they are never scanned.
+  const hasKeys = (obj: Record<string, unknown> | null | undefined): boolean => {
+    if (!obj) return false;
+    for (const key in obj) if (Object.hasOwn(obj, key)) return true;
+    return false;
+  };
   const visit = (parent: Parent): void => {
     const children = parent.children as (RootContent & { attributes?: Record<string, unknown> | null })[];
     for (const [index, node] of children.entries()) {
@@ -68,20 +73,24 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
         const raw = source.slice(start, end);
         // `:slider[S]{input=x max=a * 2}`: the directive parsed without its attributes, which follow as text.
         const previous = children[index - 1];
-        if (previous && (previous.type === 'textDirective' || previous.type === 'leafDirective')
-          && /^[A-Za-z]/.test((previous as { name: string }).name) && !Object.keys(previous.attributes ?? {}).length && previous.position?.end.offset === start && raw.startsWith('{')) {
+        if (previous && raw.startsWith('{') && (previous.type === 'textDirective' || previous.type === 'leafDirective')
+          && previous.position?.end.offset === start && !hasKeys(previous.attributes) && /^[A-Za-z]/.test((previous as { name: string }).name)) {
           const close = raw.indexOf('}');
-          const newline = raw.indexOf('\n');
-          if (close > 0 && (newline < 0 || close < newline)) report(start, raw.slice(1, close), 1);
+          if (close > 0) {
+            const newline = raw.indexOf('\n');
+            if (newline < 0 || close < newline) report(start, raw.slice(1, close), 1);
+          }
         }
         const seen = file.messages.length;
         scan(raw, start);
         // A `:::when[` or `:::when{` line left as paragraph text is an opener that failed to parse, so the
         // content it should guard is always shown (#595). An unbalanced `[` or `]` in a quoted literal is
         // the usual cause: it ends the directive label early, or never ends it.
-        if (parent.type === 'paragraph') {
+        if (parent.type === 'paragraph' && budget > 0 && raw.includes(':::when')) {
           // Lines that already carry an attribute hint from the scan above.
-          const hinted = new Set(file.messages.slice(seen).map(m => m.line));
+          const hinted = file.messages.length > seen
+            ? new Set(file.messages.slice(seen).map(m => m.line))
+            : undefined;
           const opener = /^[ \t>]*(:{3,}when[[{])/;
           let from = index === 0 || previous?.type === 'break' ? 0 : raw.indexOf('\n') + 1 || raw.length;
           while (from < raw.length && budget > 0) {
@@ -93,7 +102,7 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
               const attributes = line.indexOf(']{');
               // A quote in the condition points at a string literal. Otherwise an attribute hint on this same line already says what to fix.
               const literal = colon[1]!.endsWith('[') && line.slice(0, attributes < 0 ? line.length : attributes).includes('"');
-              if (literal || !hinted.has(position(at).line)) {
+              if (literal || !hinted?.has(position(at).line)) {
                 budget--;
                 const m = file.message(literal
                   ? 'Malformed when condition. Move the string comparison to a named Calc value and use :::when[name].'
@@ -110,7 +119,7 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
       // A directive that parsed can still have split a value into boolean attributes (`{value=a - b}` gives
       // value=a, -, b): check its own attribute block, which is on its first line.
       if ((node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective')
-        && Object.keys(node.attributes ?? {}).length) {
+        && hasKeys(node.attributes)) {
         const start = node.position?.start.offset;
         const end = node.position?.end.offset;
         if (start !== undefined && end !== undefined) {
@@ -137,14 +146,14 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
 
   /** Directive-shaped text, `:name[label]{body}`, in one linear pass: every lookup of a closing `]` or `}` is O(1). */
   const scan = (text: string, base: number): void => {
+    if (!text.includes(':') || !text.includes('{') || !text.includes('}')) return;
     const nextClose = (ch: string) => {
       const next = new Int32Array(text.length + 1).fill(-1);
       for (let i = text.length - 1; i >= 0; i--) next[i] = text[i] === ch ? i : text[i] === '\n' ? -1 : next[i + 1]!;
       return next;
     };
-    if (!text.includes('{')) return;
     const brace = nextClose('}');
-    const bracket = nextClose(']');
+    const bracket = text.includes('[') ? nextClose(']') : undefined;
     const word = /[\w-]/;
     let i = 0;
     while (i < text.length) {
@@ -154,7 +163,7 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
       if (!/[A-Za-z]/.test(text[j] ?? '')) { i = j; continue; }
       while (j < text.length && word.test(text[j]!)) j++;
       if (text[j] === '[') {
-        const close = bracket[j + 1] ?? -1;
+        const close = bracket?.[j + 1] ?? -1;
         if (close < 0) { i = j; continue; }
         j = close + 1;
       }

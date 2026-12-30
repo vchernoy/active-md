@@ -5,6 +5,7 @@ All packages share one version.
 ## Unreleased
 
 - Calc and Runtime (#783): an error of a call inside a host-supplied module says "called in module rates"; it gave the module's line as if it were a line of the document. An unknown name that is local to a block of the document says so again when a module has a local of the same name.
+- Styles (#785): add Paper, Technical and High Contrast, appearance and density preferences, sketch ink accents, themed tables and disclosures, and spacing for standalone checkboxes.
 
 ## 0.45.0
 

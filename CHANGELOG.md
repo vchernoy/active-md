@@ -2,6 +2,10 @@
 
 All packages share one version.
 
+## Unreleased
+
+- Calc and Runtime (#783): an error of a call inside a host-supplied module says "called in module rates"; it gave the module's line as if it were a line of the document. An unknown name that is local to a block of the document says so again when a module has a local of the same name.
+
 ## 0.45.0
 
 - No new Calc language or directive constructs in this release; all changes are diagnostics, error positions, resource caps, TS 7 typing, CLI timeout, UI polish, offline research tooling, and documentation improvements.

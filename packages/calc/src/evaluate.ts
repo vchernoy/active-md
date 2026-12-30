@@ -926,12 +926,13 @@ function inFrame(e: unknown, frame: Frame | undefined): unknown {
 
 /**
  * An error inside a function's body says which call reached it: the call's line when it is in a
- * calc block, otherwise (a binding, shown where the call is) only the function (#286). Errors in
- * the arguments are the caller's own. The innermost function names it, once.
+ * calc block, its module when that is a host's (#783), otherwise (a binding, shown where the call is)
+ * only the function (#286). Errors in the arguments are the caller's own. The innermost function
+ * names it, once.
  */
 function inFunction(e: unknown, fn: UserFunction, expr: Extract<Expr, { kind: 'call' }>): unknown {
   if (e instanceof EvalError && !e.inFunction && within(e.result.span, fn.span))
-    return new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}${expr.site !== undefined ? `, called on line ${expr.site}` : ''})` }, true);
+    return new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}${expr.site === undefined ? '' : typeof expr.site === 'string' ? `, called in module ${expr.site}` : `, called on line ${expr.site}`})` }, true);
   return e;
 }
 

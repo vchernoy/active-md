@@ -134,8 +134,9 @@ class ExprParser {
   /**
    * `firstLine`: the document line of the block's first line; calls then record their document line (#286).
    * `locale`: the host's, kept on each `text` call (#551).
+   * `module`: the host's module this is in; calls then record it instead of a line (#783).
    */
-  constructor(private tokens: Token[], readonly maxDepth: number, private firstLine?: number, readonly calculators?: ModuleCalls, readonly locale?: string) {}
+  constructor(private tokens: Token[], readonly maxDepth: number, private firstLine?: number, readonly calculators?: ModuleCalls, readonly locale?: string, readonly module?: string) {}
   peek(): Token { return this.tokens[this.p]!; }
   next(): Token { return this.tokens[this.p++]!; }
   /** Record a new node's height and reject trees deeper than the limit, so later recursive walks stay bounded. */
@@ -441,7 +442,7 @@ class ExprParser {
     }
     if (RESERVED.has(fn)) throw new ParseError(`"${fn}" is a reserved word`, start);
     const span = join(start, close.span);
-    return this.node({ kind: 'call', fn, args, span, ...(moduleKeys ? { moduleKeys } : {}), ...(authored ? { authored } : {}), ...(qualifier ? { qualifier } : {}), ...(fn === 'text' && this.locale !== undefined ? { locale: this.locale } : {}), ...(this.firstLine !== undefined ? { site: this.firstLine + span.line - 1 } : {}) }, ...args);
+    return this.node({ kind: 'call', fn, args, span, ...(moduleKeys ? { moduleKeys } : {}), ...(authored ? { authored } : {}), ...(qualifier ? { qualifier } : {}), ...(fn === 'text' && this.locale !== undefined ? { locale: this.locale } : {}), ...(this.firstLine !== undefined ? { site: this.module ?? this.firstLine + span.line - 1 } : {}) }, ...args);
   }
   isOp(t: Token, value: string): boolean { return t.t === 'op' && t.value === value; }
   private isWord(t: Token, value: string): boolean { return t.t === 'name' && t.value === value; }
@@ -720,9 +721,9 @@ export type Glue = { block: string; start: number; end: number; line: number; pr
  * token can continue it (#361); a newline or `;` ends it only where nothing can follow. Errors are
  * per statement: after one, parsing resumes at the next newline or `;` outside braces.
  */
-function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, Calculator>, locale: string | undefined): Raw[] {
+function parseStatements(block: string, text: string, limits: Limits, diagnostics: Diagnostic[], firstLine: number, glues: Glue[], declared: Set<string>, modules: Set<string>, shadowed: Set<string>, calculators: Map<string, Calculator>, locale: string | undefined, module: string | undefined): Raw[] {
   const tokens = tokenize(block, text);
-  const p = new ExprParser(tokens, limits.maxDepth, firstLine, calculators, locale);
+  const p = new ExprParser(tokens, limits.maxDepth, firstLine, calculators, locale, module);
   const out: Raw[] = [];
   for (;;) {
     while (p.peek().t === 'nl' || p.peek().t === 'sep') p.next();
@@ -923,7 +924,7 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
   const body = tokens.slice(begin, outer.pos - 1);
   body.push({ t: 'eof', span: close });
   const linked = new Map<string, Calculator>();
-  const p = new ExprParser(body, outer.maxDepth, line, linked, outer.locale);
+  const p = new ExprParser(body, outer.maxDepth, line, linked, outer.locale, outer.module);
   const imports = new Set<string>();
   const exports = new Map<string, Span>();
   type Member = Extract<Raw, { kind: 'function' | 'value' | 'input' }>;
@@ -1883,6 +1884,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
  * `line` (optional): the document line where a block's text starts, so an error inside a function
  * names the document line of its call (#286), as every line in a message is one (#772). Without it, lines count from
  * 1 in each block, and a message about another block names that block.
+ * `module` (optional): the name of the host's module that the block holds; a message about the document names it instead of a line (#783).
  * `locale`: what `text` prints numbers with (#551), here and in every expression later compiled against the program;
  * give the one the host formats values with. Without it, en-US, never the environment's.
  */
@@ -1920,7 +1922,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     new Map(blocks.flatMap(b => { const line = firstLine(b); return line === undefined ? [] : [[b.id, line] as const]; })),
     moduleBlocks.size ? { modules: moduleBlocks } : {},
   );
-  const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, firstLine(b) ?? 1, glues, declared, modules, shadowed, calculators, locale));
+  const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, firstLine(b) ?? 1, glues, declared, modules, shadowed, calculators, locale, b.module));
   const members = parsed.reduce((n, r) => n + (r.kind === 'function' ? r.memberCount ?? 0 : 0), 0);
   const raws = resolveDocument(parsed, diagnostics, untyped, lines);
   const definitionCount = raws.reduce((n, r) => n + 1 + (r.kind === 'input' ? r.template?.definitionCount ?? 0 : 0), members);
@@ -1937,7 +1939,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const definitions: Definition[] = [];
   const metadataBudget = Budget.metadata(limits.maxSteps, limits.maxDepth * 5);
   const metadataProgram = growingProgram(names, metadataBudget);
-  const locals = new Map<string, Span>();
+  const documentLocals = new Map<string, Span>();
   const functions = new Map<string, UserFunction>();
   const records = new Map<string, Shape>();
   const arrays = new Map<string, Expr>();
@@ -1970,6 +1972,8 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const assertions: Assertion[] = [];
   const assertionSpans: Span[] = [];
   for (const r of raws) {
+    // A local of a host's module must not take the place of the document's own local of that name (#783).
+    const locals = moduleBlocks.has(r.nameSpan.block) ? new Map<string, Span>() : documentLocals;
     if (r.kind === 'assert') {
       assertionSpans.push(r.span);
       if (r.failed) continue;

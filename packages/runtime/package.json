@@ -27,9 +27,18 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./style.css": "./style.css",
-    "./sketch.css": "./sketch.css",
-    "./styles.css": "./styles.css",
+    "./style.css": {
+      "types": "./css.d.ts",
+      "default": "./style.css"
+    },
+    "./sketch.css": {
+      "types": "./css.d.ts",
+      "default": "./sketch.css"
+    },
+    "./styles.css": {
+      "types": "./css.d.ts",
+      "default": "./styles.css"
+    },
     "./highlight": {
       "types": "./dist/highlight.d.ts",
       "import": "./dist/highlight.js"
@@ -38,7 +47,10 @@
       "types": "./dist/highlight-worker.d.ts",
       "import": "./dist/highlight-worker.js"
     },
-    "./highlight.css": "./highlight.css",
+    "./highlight.css": {
+      "types": "./css.d.ts",
+      "default": "./highlight.css"
+    },
     "./render": {
       "types": "./dist/render.d.ts",
       "import": "./dist/render.js"
@@ -52,6 +64,7 @@
   },
   "files": [
     "dist",
+    "css.d.ts",
     "style.css",
     "sketch.css",
     "styles.css",

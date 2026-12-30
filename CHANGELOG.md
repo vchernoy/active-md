@@ -4,8 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Runtime (#774): ship `css.d.ts` and add `types` conditions on `./style.css`, `./styles.css`, `./sketch.css`, and `./highlight.css` exports so side-effect imports type-check cleanly under TypeScript 7+.
 - Controls (#777): match calculation actions, quiz buttons and grouped inputs. The playground toolbar and source pane follow the selected document style.
-
 - Runtime CSS (#766): smooth plain question and control group corners in supporting browsers. Styled documents keep their own outlines.
 - Calc (#481): cap cached string payloads in `DocumentArrayStore` at 1,000,000 bytes (2 bytes per UTF-16 code unit) in addition to the 50,000-element cap.
 - CLI (#702): add opt-in `--timeout <ms>` (1–600000) to `activemd check` to run each document check in a dedicated `node:worker_threads` worker and terminate it on deadline without affecting default synchronous execution.

@@ -19,7 +19,7 @@ total = price * 1.2
 Total with 20% tax: :value[total]{format=fixed:2}.
 ````
 
-Change the price box in a rendered page (or in the [playground](https://activemd.app/)) and the total updates immediately. When you paste a full sample into `npx @vchernoy/activemd check`, it prints `OK`.
+Change the price box in a rendered page (or in the [playground](https://activemd.app/)) and the total updates immediately. When you paste a full sample into `npx @vchernoy/activemd check page.md` (or `check -`), it prints `OK`.
 
 ### Number formats
 

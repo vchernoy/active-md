@@ -9,7 +9,7 @@ const calcMd = readFileSync(docPath, 'utf8');
 
 function extractFullSamples(markdown: string): Array<{ index: number; line: number; source: string }> {
   const samples: Array<{ index: number; line: number; source: string }> = [];
-  const pattern = /^````markdown\n([\s\S]*?)^````$/gm;
+  const pattern = /^````markdown\r?\n([\s\S]*?)^````\r?$/gm;
   let match: RegExpExecArray | null;
   let index = 0;
   while ((match = pattern.exec(markdown))) {

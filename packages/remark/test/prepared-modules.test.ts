@@ -1,4 +1,4 @@
-import { DEFAULT_LIMITS, prepareModules, type ModuleEntry } from '@vchernoy/calc';
+import { DEFAULT_LIMITS, parse, prepareModules, type ModuleEntry } from '@vchernoy/calc';
 import { expect, it } from 'vitest';
 import { renderActive, type RenderOptions } from '../src/index.js';
 
@@ -58,3 +58,32 @@ it('does not fall back to the page if a JavaScript caller passes a failed snapsh
     expect(result.html).not.toContain('<output');
   }
 });
+
+it('never names a host module line or leaks a module-private local in document errors (#783)', () => {
+  const rates = prepare({ name: 'rates', kind: 'calc', source: 'low = 2\nw = {\n  inner = 3\n  inner\n}\nexport { low, w }' });
+  const localRef = renderActive('# T\n\nfirst\n\nsecond\n\n```calc\nx = inner\n```\n', { modules: rates });
+  expect(localRef.messages).toHaveLength(1);
+  expect(localRef.messages[0]).toMatchObject({ severity: 'error', line: 8 });
+  expect(localRef.messages[0]!.message).toBe('unknown name "inner"');
+  expect(localRef.messages[0]!.message).not.toMatch(/line \d+|is local to|calc-1/);
+
+  const conflict = renderActive('# T\n\nfirst\n\nsecond\n\n```calc\nrates = 3\n```\n', { modules: rates });
+  const already = conflict.messages.find(m => m.message.includes('already defined'));
+  expect(already).toBeDefined();
+  expect(already!.message).toBe('"rates" is already defined in module rates; each name is defined once');
+  expect(already!.message).not.toMatch(/line \d+|calc-1/);
+});
+
+it('keeps the module own line number for errors inside the module itself (#783)', () => {
+  const program = parse([
+    { id: 'calc-1', text: 'module rates {\n  w = {\n    a = 1\n    a = 2\n    a\n  }\n  export { w }\n}', line: 1, module: 'rates' },
+  ]);
+  expect(program.diagnostics).toEqual([
+    expect.objectContaining({
+      severity: 'error',
+      message: '"a" is already defined in this block (line 3)',
+      span: expect.objectContaining({ block: 'calc-1', line: 4 }),
+    }),
+  ]);
+});
+

@@ -5,6 +5,11 @@ All packages share one version.
 ## Unreleased
 
 - Styles (#785): add Paper, Technical and High Contrast, appearance and density preferences, sketch ink accents, themed tables and disclosures, and spacing for standalone checkboxes.
+
+## 0.45.0
+
+- No new Calc language or directive constructs in this release; all changes are diagnostics, error positions, resource caps, TS 7 typing, CLI timeout, UI polish, offline research tooling, and documentation improvements.
+- Calc/Remark (#783): document errors referencing a host-supplied module now name `in module <name>` instead of a fake document line, never leak module-private local hints into document diagnostics, and keep module-internal line numbers for errors inside the module itself.
 - Remark (#771): report numeric `:value` evaluation errors at default inputs (not only string values) and warn on misspelled/ActiveMD-attributed unknown directives, misplaced `::name[` in prose, and `{{...}}` outside math/code.
 - Runtime (#774): ship `css.d.ts` and add `types` conditions on `./style.css`, `./styles.css`, `./sketch.css`, and `./highlight.css` exports so side-effect imports type-check cleanly under TypeScript 7+.
 - Controls (#777): match calculation actions, quiz buttons and grouped inputs. The playground toolbar and source pane follow the selected document style.
@@ -13,6 +18,8 @@ All packages share one version.
 - CLI (#702): add opt-in `--timeout <ms>` (1–600000) to `activemd check` to run each document check in a dedicated `node:worker_threads` worker and terminate it on deadline without affecting default synchronous execution.
 - Playground (#688): add Calc brace-aware Enter indentation, Markdown bullet/ordered/task list continuation and empty-marker exit, and a persistent `#auto-indent` opt-out checkbox.
 - Calc (#772): a line number inside an error message ("already defined on line 6", "used before it is defined (line 11)", "opened on line 7", ...) is now the document's line when the host gives block lines, as `renderActive` and `activemd check` do; it used to count from the start of its calc block. Without block lines it still counts from 1 in each block, and a message about another block names that block. An expression outside a calc block names no line of its own. Lines of a host-supplied module (`modules`) still count from the start of the module.
+- Docs (#773, #784): reorder `docs/CALC.md` as a progressive tutorial, complete and CI-test all 20 full document samples, verify internal heading links, bound safety claims in `README.md` and `docs/DESIGN.md` to Calc evaluation (noting unbounded Markdown parse time), and update `docs/DESIGN.md` status.
+- Research (#708, #781): add offline fixed-only WASI manifest contract and provenance verifier under `docs/evidence/708-opaque-wasi/`.
 
 ## 0.44.0
 

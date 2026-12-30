@@ -38,7 +38,7 @@ With several documents, every line starts with the file it is about: `loan.md: 8
 |---|---|
 | `--json` | Print the result as JSON |
 | `--strict` | Exit with 1 on warnings too, for CI |
-| `--timeout <ms>` | Stop each document check after 1–600000 ms in a worker thread (unreleased) |
+| `--timeout <ms>` | Stop each document check after 1–600000 ms in a worker thread (0.45.0) |
 | `--scenarios <file.json>` | Run named Calc tests for one document (since 0.42.0) |
 | `--modules <file.json>` | Check one document with an explicit inline module snapshot (since 0.42.0) |
 | `--help`, `--version` | Print the help or the version |

@@ -36,7 +36,9 @@ for (const { dir, needed, pkg } of manifests) {
   for (const [dep, range] of Object.entries({ ...pkg.dependencies, ...pkg.peerDependencies })) {
     if (names.has(dep) && range !== version) problems.push(`${pkg.name} depends on ${dep}@${range}, expected ${version}`);
   }
-  const [packed] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: dir, encoding: 'utf8' }));
+  const rawPacked = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: dir, encoding: 'utf8' }));
+  const packed = Array.isArray(rawPacked) ? rawPacked[0] : rawPacked[pkg.name];
+  if (!packed || !Array.isArray(packed.files)) throw new Error(`Unexpected npm pack JSON for ${pkg.name}`);
   const files = packed.files.map(f => f.path);
   for (const f of files) if (!ALLOWED.some(re => re.test(f)) && !needed.includes(f)) problems.push(`${pkg.name} would publish ${f}`);
   for (const need of [...needed, ...Object.values(pkg.bin ?? {}), 'README.md', 'LICENSE']) {

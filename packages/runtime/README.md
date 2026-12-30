@@ -101,7 +101,7 @@ webpack modes, then renders through the generated same-origin Worker in Chromium
 `worker-src 'self'`. The Next fixture uses static export and a CPU budget, with no resolver aliases, loader
 rules or extra Worker conditions. These checks cover the tested versions, not every host configuration.
 
-**Diagnostics-only replies (unreleased, #750).** A host needing messages and quiz metadata can call
+**Diagnostics-only replies (0.44.0, #750).** A host needing messages and quiz metadata can call
 `renderer.render(markdown, options, { diagnosticsOnly: true })`. An `ok` reply keeps the same payload shape,
 with `html: ''`, all messages, and `quiz` when requested and valid. Full rendering remains the default;
 results and pending requests are keyed separately by mode.
@@ -110,7 +110,7 @@ The Worker still calls `renderActive`: it builds and sanitizes the full HTML int
 This mode avoids counting/JSON-serializing the HTML in the reply bound and cloning it to the page; it does not
 reduce the renderer's HTML construction cost or provide a memory ceiling. Source limits, message count,
 remaining reply bytes (including quiz metadata), startup/render deadlines and cancellation still apply.
-A host must not replace its preview DOM with the empty HTML from this mode. This API is not in published 0.43.0.
+A host must not replace its preview DOM with the empty HTML from this mode. Added in 0.44.0 (#750).
 
 **Outcomes.** `render` never throws or rejects and never renders on the page's thread:
 
@@ -258,7 +258,7 @@ container.dataset.activeStyle = activeStyle(choice); // 'plain' | 'sketch' | 'br
 
 Change or remove the attribute at any time; `plain` and unknown values render the plain look, so hosts may store the id as is (`activeStyle()` normalizes it). It is CSS only: controls stay native, so keyboard, focus and assistive technology work as without it. Sketch and brutal follow the text color in light and dark themes; notebook and chalkboard set their own paper and text colors (and the callout palette that suits them). Under forced colors, radios, checkboxes and sliders fall back to native drawing; tilts are off under `prefers-reduced-motion`. No fonts or requests: font stacks only name fonts already on the device. Customize with `--active-style-ink`, `--active-style-paper`, `--active-style-accent` and `--active-style-font`. `sketch.css` (0.12) still works and now loads every style.
 
-## Inspecting authored defaults and candidate inputs (unreleased, #746)
+## Inspecting authored defaults and candidate inputs (0.44.0, #746)
 
 ```ts
 import { inspectInputs } from '@vchernoy/active-runtime';

@@ -4,7 +4,7 @@ Markdown + LaTeX with **live calculations and form controls**: inputs the reader
 
 It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
 
-**Status:** 0.43.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
+**Status:** 0.44.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
 For AI-assisted writing, give your assistant the [ActiveMD authoring index](https://activemd.app/llms.txt). For one download, use the [full reference](https://activemd.app/llms-full.txt). Each production build combines the controls guide and the indexed example documents offline, with a 96 KiB limit. The Calc language and directive walkthrough is in [docs/CALC.md](docs/CALC.md). Agents that load skills can copy [skills/activemd](skills/activemd/SKILL.md), a bundled skill for writing and checking ActiveMD documents.
 

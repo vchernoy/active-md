@@ -4,6 +4,9 @@ All packages share one version.
 
 ## Unreleased
 
+- CLI (#702): add opt-in `--timeout <ms>` (1–600000) to `activemd check` to run each document check in a dedicated `node:worker_threads` worker and terminate it on deadline without affecting default synchronous execution.
+- Playground (#688): add Calc brace-aware Enter indentation, Markdown bullet/ordered/task list continuation and empty-marker exit, and a persistent `#auto-indent` opt-out checkbox.
+
 ## 0.44.0
 
 - No new Calc language or directive constructs in this release; all changes are performance, host API, hardening, refactoring, and documentation improvements.

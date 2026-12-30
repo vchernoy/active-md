@@ -10,7 +10,7 @@ const MAX_SCENARIOS = 32;
 const MAX_ENTRIES = 64;
 export const SCENARIO_LIMITS = { ...DEFAULT_LIMITS, maxPageSteps: 10_000_000 };
 
-type Scenario = { name: string; set: JsonMap; expect?: JsonMap; rejects?: string[]; tolerance: number };
+export type Scenario = { name: string; set: JsonMap; expect?: JsonMap; rejects?: string[]; tolerance: number };
 const validName = (v: Json | undefined): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= 256;
 const noNull = (v: Json): boolean => v !== null && (typeof v !== 'object' || Object.values(v).every(noNull));
 const validMap = (v: Json | undefined): v is JsonMap => map(v) && Object.keys(v).length <= MAX_ENTRIES && Object.keys(v).every(validName);

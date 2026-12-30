@@ -219,13 +219,14 @@ test.describe('playground', () => {
       '| :edit{input=a} km/h | :edit{input=b} km/h |', '',
       ':::bars[Trip time in minutes]{format=fixed:1}', '::bar[Car 1]{value=first}',
       '::bar[Car 2]{value=second}', ':::', '',
-      '::checkbox[Show detailed results]{input=show}', '',
+      ':checkbox[Show detailed results]{input=show}', '',
       ':::details[Model assumptions]', 'Each car travels 100 km at constant speed.', ':::',
     ].join('\n'));
     await page.locator('#mode-view').click();
     const fixture = page.locator('#doc .active-doc').first();
     await expect(fixture.locator('table input')).toHaveCount(2);
     await expect(fixture.locator('.active-apply')).toHaveCount(3);
+    await expect(fixture.getByRole('checkbox', { name: 'Show detailed results' })).toBeVisible();
     await fixture.locator('summary').click();
     await page.mouse.move(0, 0);
     const style = page.locator('#doc-style');

@@ -10,7 +10,7 @@ import { warnProseDirectives, warnUnknownDirective } from './directive-warnings.
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { renderGrid, renderMeter, renderNumberline, renderShape, type VisualContext } from './visual-directives.js';
 import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
-import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, MISSING_TEXT, PIE_LABELS, STACK_LABELS, barState, barTextHidden, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type NumberResult, type PieLabels, type StackLabels } from './chart.js';
+import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, NOTHING_SHOWN, MISSING_TEXT, STACK_LABELS, barState, barTextHidden, barTexts, parseSliceColor, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type NumberResult, type StackLabels } from './chart.js';
 import { withinPage, pageStepsUsed, DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, suggestion, type CompiledMissingExpression, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec, type ScalarResult } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
@@ -20,6 +20,7 @@ import type { InlineMath, Math } from 'mdast-util-math';
 import type { Processor } from 'unified';
 import type { VFile } from 'vfile';
 import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
+import { renderPie, type PieContext, type ChartLabel } from './pie-directives.js';
 import { renderFlow, type FlowContext } from './flow-directives.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -59,11 +60,6 @@ const CALLOUTS: Record<string, string> = {
 };
 
 type Directive = TextDirective | LeafDirective | ContainerDirective;
-/**
- * A chart title or item label (#240): its current text (for text alternatives), its name in messages (a live label's
- * source, #392), an identity for comparisons, and its markup.
- */
-type ChartLabel = { text: string; name: string; key: string; content: ElementContent[] };
 type ControlDirective = Directive;
 
 /** For an expression whose value is shown, never decided on: a missing number (#547) is then a result, not an error. */
@@ -540,6 +536,7 @@ function activeTransform(options: ActiveOptions) {
       liveAttribute,
       caption,
     };
+    const pieCtx: PieContext = { locale: options.locale, session, showsMissing: SHOWS_MISSING, showError, isVisible, chartTitle, chartLabel, liveAttribute, report, at, caption };
     const flowCtx: FlowContext = { file, session, limits: renderLimits, showsMissing: SHOWS_MISSING, at, report, isVisible, controlLabel, show };
     walk(tree, (node, parent, index) => {
       if (node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective') {
@@ -719,7 +716,7 @@ function activeTransform(options: ActiveOptions) {
         else conditionErrors.push({ parent, node, error });
         return undefined;
       }
-      if (node.type === 'containerDirective' && node.name === 'pie') { pie(node); return undefined; }
+      if (node.type === 'containerDirective' && node.name === 'pie') { renderPie(node, pieCtx); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'bars') { bars(node); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'table') { table(node); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'line') { line(node); return undefined; }
@@ -1087,111 +1084,6 @@ function activeTransform(options: ActiveOptions) {
         { type: 'element', tagName: 'legend', properties: {}, children: [{ type: 'text', value: title }] },
         ...children,
       ] };
-    }
-
-    /**
-     * :::pie[Title]{labels=… share=… format=…} with ::slice[Label]{value=expr} children (#143). Values are
-     * weights, normalized to shares of the total. Renders a figure: a caption, an empty graphic box (the
-     * SVG is added after sanitizing, from numbers only) and a legend list that is also the text alternative.
-     */
-    function pie(node: ContainerDirective): void {
-      const attrs = node.attributes ?? {};
-      const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(attrs).some(key => !['labels', 'share', 'digits', 'format'].includes(key))) return fail('pie accepts only labels, share (or digits), and format');
-      const labels = (attrs.labels ?? 'percent') as PieLabels;
-      if (!PIE_LABELS.includes(labels)) return fail(`unknown labels "${attrs.labels ?? ''}" (use percent, value, both or none)`);
-      // The percentages: share=percent:N (#151), or the older digits=N, which means the same.
-      let share: Format = { kind: 'percent', digits: 0 };
-      if (attrs.share !== undefined && attrs.digits !== undefined) return fail('use share=percent:N or digits=N, not both');
-      if (attrs.share !== undefined || attrs.digits !== undefined) {
-        const what = attrs.share !== undefined ? 'share' : 'digits';
-        if (labels !== 'percent' && labels !== 'both') return fail(`${what} sets how percentages are shown; it needs labels=percent or labels=both`);
-      }
-      if (attrs.share !== undefined) {
-        const parsed = parseFormat(attrs.share ?? undefined);
-        if (typeof parsed === 'string') return fail(parsed);
-        if (parsed.kind !== 'percent') return fail('share is a fraction of the total: use share=percent or share=percent:N');
-        share = parsed;
-      }
-      if (attrs.digits !== undefined) {
-        if (!/^\d{1,2}$/.test(attrs.digits ?? '') || Number(attrs.digits) > 15) return fail('digits must be a whole number from 0 to 15');
-        share = { kind: 'percent', digits: Number(attrs.digits) };
-      }
-      let format: Format = { kind: 'auto' };
-      if (attrs.format !== undefined) {
-        if (labels !== 'value' && labels !== 'both') return fail('format sets how values are shown; it needs labels=value or labels=both');
-        const parsed = parseFormat(attrs.format ?? undefined);
-        if (typeof parsed === 'string') return fail(parsed);
-        format = parsed;
-      }
-      const shown = isVisible(node);
-      const heading = chartTitle(node, shown);
-      const title = heading.text;
-      if (!heading.content.length) return fail('pie needs a nonempty bracket title, e.g. :::pie[Portfolio]');
-      const slices = node.children.slice(1);
-      if (!slices.length || slices.length > MAX_SLICES) return fail(`pie needs 1 to ${MAX_SLICES} slices`);
-      const items: { label: string; content: ElementContent[]; expression: string; result: NumberResult; color: number; show?: string; showCompiled?: ReturnType<typeof session.compile>; node: LeafDirective }[] = [];
-      for (const slice of slices) {
-        if (slice.type !== 'leafDirective' || slice.name !== 'slice') return fail('pie children must be ::slice[label]{value=expression}');
-        const raw = slice.attributes?.value;
-        if (!raw?.trim() || Object.keys(slice.attributes ?? {}).some(key => !['value', 'color', 'show'].includes(key))) return fail('each slice needs value= with a calc expression, and optionally color= and show=');
-        const rawColor = slice.attributes?.color;
-        const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor);
-        if (typeof explicit === 'string') return fail(explicit);
-        const sliceLabel = chartLabel(slice, shown);
-        const name = sliceLabel.name;
-        if (!sliceLabel.content.length) return fail('each slice needs a nonempty bracket label');
-        const compiled = session.compile(raw.trim(), 'value', undefined, SHOWS_MISSING);
-        const diagnostic = compiled.diagnostics[0];
-        if (diagnostic && shown) return fail(`slice "${name}": ${diagnostic.message}`);
-        // show= (#364): a falsy value leaves the slice out of the pie, the legend and the text.
-        const rawShow = slice.attributes?.show;
-        const checked = rawShow === undefined ? undefined : liveAttribute(rawShow, `slice "${name}" show`);
-        if (typeof checked === 'string' && (shown || !rawShow?.trim())) return fail(checked);
-        // Hidden `when`: keep an invalid expression for the runtime to report when revealed (#366 review).
-        const show = typeof checked === 'string' ? session.compile(rawShow!.trim(), 'value') : checked;
-        items.push({ label: name, content: sliceLabel.content, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, explicit), ...(show && typeof show !== 'string' ? { show: rawShow!.trim(), showCompiled: show } : {}), node: slice });
-      }
-      const shows = items.map(item => {
-        const r = shown ? item.showCompiled?.evaluate() : undefined;
-        if (r?.kind !== 'error') return { hidden: !shownBy(r) };
-        report({ message: `slice "${item.label}": show: ${r.message}`, severity: 'error' }, at(item.node));
-        return { hidden: false, problem: `show: ${r.message}` };
-      });
-      const visible = shows.map(s => !s.hidden);
-      const state = shown ? pieState(items.map(item => item.result), visible) : { kind: 'empty' as const };
-      const text = shown ? pieTexts(state, items.length, labels, share, format, options.locale, visible) : { texts: items.map(() => ''), status: '' };
-      if (state.kind === 'error') report({ message: `slice "${items[state.index]!.label}": ${state.message}`, severity: 'error' }, at(slices[state.index]!));
-      node.children = [];
-      const legend: ElementContent[] = items.map((item, i) => {
-        const failed = state.kind === 'error' && state.index === i;
-        const problem = !failed && shows[i]!.problem;
-        return {
-          type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveSlice: item.expression, ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(shows[i]!.hidden ? { hidden: true } : {}) }, children: [
-            { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${item.color}`] }, children: [] },
-            { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: item.content },
-            { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(failed || problem ? ['active-error'] : [])] }, children: [{ type: 'text', value: problem ? `⚠ ${problem}` : text.texts[i]! }] },
-          ],
-        };
-      });
-      node.data = {
-        hName: 'figure',
-        hProperties: {
-          className: ['active-chart', 'active-pie'], dataActiveChart: 'pie', dataActivePieLabels: labels,
-          ...(attrs.share !== undefined || attrs.digits !== undefined ? { dataActivePieShare: `percent:${(share as { digits: number }).digits}` } : {}),
-          ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
-          // Shares for the server-rendered SVG (added after sanitizing); the runtime recomputes them.
-          ...(state.kind === 'ok' ? { dataActivePieShares: state.shares.join(',') } : {}),
-          dataActivePieColors: items.map(item => item.color).join(','),
-        },
-        hChildren: [
-          caption(heading),
-          // A named image; its data is in the legend list beside it, which stays outside the image.
-          { type: 'element', tagName: 'div', properties: { className: ['active-pie-graphic'], role: 'img', ariaLabel: `Pie chart: ${title}` }, children: [] },
-          { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend'] }, children: legend },
-          { type: 'element', tagName: 'p', properties: { className: ['active-chart-status'], hidden: !text.status }, children: [{ type: 'text', value: text.status }] },
-        ],
-      };
     }
 
     /**

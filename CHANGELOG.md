@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): move pie directive rendering into its own module with explicit dependencies; keep chart labels and their document budget shared.
+
 - Remark internal (#775): move flowchart directive rendering into its own module with explicit dependencies; preserve the shared document label-expression budget and rendered behavior.
 
 - Calc and Runtime (#783): an error of a call inside a host-supplied module says "called in module rates"; it gave the module's line as if it were a line of the document. An unknown name that is local to a block of the document says so again when a module has a local of the same name.

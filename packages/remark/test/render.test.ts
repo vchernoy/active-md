@@ -57,7 +57,11 @@ describe('calc blocks and bindings', () => {
 
   it('maps calc diagnostics to document lines', () => {
     const { messages } = render('# Title\n\n' + calc('a = 1\nb = c') + 'text\n\n' + calc('c = 2'));
-    expect(messages).toEqual([{ message: '"c" is used before it is defined (line 1 of block calc-2)', line: 5, column: 5, severity: 'error' }]);
+    expect(messages).toEqual([{ message: '"c" is used before it is defined (line 11)', line: 5, column: 5, severity: 'error' }]);
+    // The other definition is on document line 6, however far down its own block the error is (#772).
+    expect(render('# T\n\ntext\n\n' + calc('rent = 1\nx = 2\nrent = 3')).messages).toEqual([
+      { message: '"rent" is already defined on line 6; each name is defined once', line: 8, column: 1, severity: 'error' },
+    ]);
   });
 
   it('checks widget options', () => {

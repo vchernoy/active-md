@@ -10,6 +10,7 @@ All packages share one version.
 - Calc (#481): cap cached string payloads in `DocumentArrayStore` at 1,000,000 bytes (2 bytes per UTF-16 code unit) in addition to the 50,000-element cap.
 - CLI (#702): add opt-in `--timeout <ms>` (1–600000) to `activemd check` to run each document check in a dedicated `node:worker_threads` worker and terminate it on deadline without affecting default synchronous execution.
 - Playground (#688): add Calc brace-aware Enter indentation, Markdown bullet/ordered/task list continuation and empty-marker exit, and a persistent `#auto-indent` opt-out checkbox.
+- Calc (#772): a line number inside an error message ("already defined on line 6", "used before it is defined (line 11)", "opened on line 7", ...) is now the document's line when the host gives block lines, as `renderActive` and `activemd check` do; it used to count from the start of its calc block. Without block lines it still counts from 1 in each block, and a message about another block names that block. An expression outside a calc block names no line of its own. Lines of a host-supplied module (`modules`) still count from the start of the module.
 
 ## 0.44.0
 

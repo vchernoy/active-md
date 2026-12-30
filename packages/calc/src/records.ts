@@ -145,6 +145,20 @@ export type Resolved =
 /** Document names as the resolver sees them: a type, or undefined when the name isn't defined (yet). */
 export type DocTypes = (name: string) => Type | undefined;
 
+/** The document line where each block's text starts, for the blocks whose host gave one (#286). */
+export type BlockLines = ReadonlyMap<string, number>;
+/**
+ * "line 7", as a message at `from` names the line of `at` (#772): the document's line when the host gave the
+ * block's. Otherwise the line counts from 1 in its block, and the block is named unless the message is about it.
+ */
+export function lineName(at: Span, from: Span, lines: BlockLines): string {
+  const first = lines.get(at.block);
+  if (first !== undefined) return `line ${first + at.line - 1}`;
+  return `line ${at.line}${at.block === from.block ? '' : ` of block ${at.block}`}`;
+}
+/** " (line 7)" after a statement about `at`; nothing in a compiled expression (no `lines`), whose own lines a reader can't look up. */
+export const lineNote = (at: Span, from: Span, lines: BlockLines | undefined): string => (lines ? ` (${lineName(at, from, lines)})` : '');
+
 type Layer = {
   vars: Map<string, Type>;
   /** The names are bound at run time (a `for` element, #507): a record-typed one is a run-time record value, never flattened. */
@@ -162,7 +176,7 @@ type Layer = {
  * with run-time field accesses, never flattened to document names. Block locals shadow them.
  * `arrays`: the expression of each array-valued document name (#376); a use reads it in place.
  */
-type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => ArrayCell | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[]; warnings: Diagnostic[]; scoped?: ReadonlyMap<string, Type>; lengths?: (name: string) => number | undefined; negated?: Expr; negatedSpan?: Span; refines?: number };
+type Context = { doc: DocTypes; sigs: Signatures; arrays?: (name: string) => ArrayCell | undefined; current?: string; selfRef?: Span; layers: Layer[]; problems: Diagnostic[]; warnings: Diagnostic[]; scoped?: ReadonlyMap<string, Type>; lengths?: (name: string) => number | undefined; lines?: BlockLines; negated?: Expr; negatedSpan?: Span; refines?: number };
 
 const isShape = (t: Type): t is Shape => t instanceof Map;
 /** An array type's element information, for a resolved array (milestones 4b, 4c). */
@@ -1159,14 +1173,14 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
     delete layer.current;
     if (r.t === 'record') {
       if (recordLocals.has(d.name) || layer.vars.has(d.name))
-        cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${declared.get(d.name)!.line})` });
+        cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block${lineNote(declared.get(d.name)!, d.nameSpan, cx.lines)}` });
       recordLocals.set(d.name, d.nameSpan);
       if (tooManyFields(d.name, r, cx.problems)) continue;
       for (const [name, expr] of fieldsOf(d.name, r)) defs.push({ name, nameSpan: d.nameSpan, expr, span: d.span });
       layer.vars.set(d.name, r.shape);
     } else {
       if (recordLocals.has(d.name))
-        cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${recordLocals.get(d.name)!.line})` });
+        cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block${lineNote(recordLocals.get(d.name)!, d.nameSpan, cx.lines)}` });
       defs.push({ ...d, expr: r.expr });
       if (!layer.vars.has(d.name)) layer.vars.set(d.name, r.t === 'array' ? arrayType(r) : r.t);
     }
@@ -1176,7 +1190,7 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
   for (const early of layer.early!) {
     if (!isShape(layer.vars.get(early.name) ?? 'number')) continue;
     cx.problems.push({ severity: 'error', span: early.span, message: early.call ? `"${early.name}" is a record here, not a function` : early.self ? `"${early.name}" can't refer to itself`
-      : `"${early.name}" is used before its definition in this block (line ${declared.get(early.name)!.line})` });
+      : `"${early.name}" is used before its definition in this block${lineNote(declared.get(early.name)!, early.span, cx.lines)}` });
   }
   if (result.t === 'record') return { ...result, form: { k: 'block', defs, result: result.form }, span: e.span };
   // An array keeps its element shape through the block (#507).
@@ -1274,8 +1288,8 @@ export function countNodes(exprs: readonly Expr[], limit = MAX_RESOLVED_NODES): 
  * Resolve the records in one statement or binding (#298). `current` is the document name being
  * defined; `sigs` gives the signatures of the functions defined so far (#316).
  */
-export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures; arrays?: (name: string) => ArrayCell | undefined; scoped?: ReadonlyMap<string, Type>; lengths?: (name: string) => number | undefined } = {}): { result: Resolved; problems: Diagnostic[]; warnings: Diagnostic[] } {
-  const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], warnings: [], ...(options.current ? { current: options.current } : {}), ...(options.arrays ? { arrays: options.arrays } : {}), ...(options.scoped ? { scoped: options.scoped } : {}), ...(options.lengths ? { lengths: options.lengths } : {}) };
+export function resolveRecords(e: Expr, doc: DocTypes, options: { current?: string; sigs?: Signatures; arrays?: (name: string) => ArrayCell | undefined; scoped?: ReadonlyMap<string, Type>; lengths?: (name: string) => number | undefined; lines?: BlockLines } = {}): { result: Resolved; problems: Diagnostic[]; warnings: Diagnostic[] } {
+  const cx: Context = { doc, sigs: options.sigs ?? (() => undefined), layers: [], problems: [], warnings: [], ...(options.current ? { current: options.current } : {}), ...(options.arrays ? { arrays: options.arrays } : {}), ...(options.scoped ? { scoped: options.scoped } : {}), ...(options.lengths ? { lengths: options.lengths } : {}), ...(options.lines ? { lines: options.lines } : {}) };
   const result = resolve(e, cx);
   if (cx.selfRef && result.t === 'record') cx.problems.push({ severity: 'error', span: cx.selfRef, message: `"${options.current}" can't refer to itself` });
   return { result, problems: cx.problems, warnings: cx.warnings };

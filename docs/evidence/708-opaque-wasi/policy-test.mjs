@@ -36,7 +36,10 @@ assert.equal(validInput({source:'',fixture:'',n:1,code:'unexpected'}),false);
 while(state.hostCalls<LIMITS.maxCalls)imports.sched_yield();
 assert.throws(()=>imports.sched_yield(),/Host call quota/);
 const valid={exit:0,error:'',output:'ok',stderr:'',truncated:false,hostCalls:1,denials:0,compiledMs:1,runMs:1,finalPages:640,maxBlocked:true,imports:42,diagnostics:null};
-assert.ok(validGuestResult(valid));for(const r of [{...valid,output:'x'.repeat(4097)},{...valid,hostCalls:Infinity},{...valid,imports:43},{...valid,diagnostics:{opaque:true}},{...valid,unknown:'field'},{...valid,finalPages:1025}])assert.equal(validGuestResult(r),false);
+const arrayResult=Object.assign([],valid);
+const arrayDiag=Object.assign([],{opaque:true,storageBlocked:true,fetchBlocked:true,scriptBlocked:true});
+const protoDiag=Object.assign(Object.create({opaque:true}),{storageBlocked:true,fetchBlocked:true,scriptBlocked:true});
+assert.ok(validGuestResult(valid));for(const r of [{...valid,output:'x'.repeat(4097)},{...valid,hostCalls:Infinity},{...valid,imports:43},{...valid,diagnostics:{opaque:true}},{...valid,diagnostics:arrayDiag},{...valid,diagnostics:protoDiag},{...valid,unknown:'field'},{...valid,finalPages:1025},arrayResult])assert.equal(validGuestResult(r),false);
 await assert.rejects(runGuest(new ArrayBuffer(LIMITS.archiveBytes),{source:'print(1)',fixture:'',n:1}),/SHA-256 mismatch/);
 console.log('Malformed pointer/vector/length, write/network/path/descriptor limits, input and host-call quota passed.');
 

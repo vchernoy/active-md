@@ -59,3 +59,27 @@ it('never interprets dataset text as Markdown, HTML, a control or an additional 
   expect(host.querySelector('input,img,script,[onerror]')).toBeNull();
   live.destroy();
 });
+
+it('names the module, not one of its lines, in an error of a call inside it, as the renderer does (#783)', () => {
+  const modules = prepareModules([
+    { name: 'base', kind: 'calc', source: 'fn inv(x) 1 / x\nexport { inv }' },
+    { name: 'rates', kind: 'calc', source: 'import base\nfn half(x) base.inv(x) / 2\nexport { half }' },
+  ]);
+  if (!modules.ok) throw new Error('invalid fixture');
+  const page = '```calc\ninput n = 0\nx = rates.half(n)\ny = base.inv(n)\n```\n\n::edit[N]{input=n}\n\n:value[x] :value[y]';
+  const expected = ['division by zero (in base.inv, called in module rates)', 'division by zero (in base.inv, called on line 4)'];
+  const result = renderActive(page, { modules });
+  expect(result.messages.map(m => m.message)).toEqual(expected);
+  const host = document.createElement('div');
+  host.innerHTML = result.html;
+  const live = mount(host);
+  const shown = () => [...host.querySelectorAll('output')].map(o => o.textContent);
+  const edit = host.querySelector('input')!;
+  const type = (value: string) => { edit.value = value; edit.dispatchEvent(new Event('input', { bubbles: true })); };
+  type('2');
+  expect(shown()).toEqual(['0.25', '0.5']);
+  type('0');
+  expect(shown()).toEqual(expected.map(message => `⚠ ${message}`));
+  expect(live.program.names.get('x')?.span).toEqual(result.program?.names.get('x')?.span);
+  live.destroy();
+});

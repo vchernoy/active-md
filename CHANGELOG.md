@@ -4,6 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc and Runtime (#783): an error of a call inside a host-supplied module says "called in module rates"; it gave the module's line as if it were a line of the document. An unknown name that is local to a block of the document says so again when a module has a local of the same name.
 - Styles (#785): add Paper, Technical and High Contrast, appearance and density preferences, sketch ink accents, themed tables and disclosures, and spacing for standalone checkboxes.
 - Runtime CSS: with `style.css`, a formula with a rule or a raised, smashed or colored part paints within its own box or line, plus 0.5em; what goes further is cut, and in display math it gets 1em of padding above and below. Other formulas don't change.
 

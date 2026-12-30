@@ -37,7 +37,11 @@ it.each([
   ['for', (p: string) => `for x in ${p} do x + k`, ['41', '42', '43'], ['81', '82', '83']],
 ] as const)('shows a chain of 700 %s arrays as too deep, before and after the input changes', (_, next, before, after) => {
   const result = renderActive(chain(700, next), { locale: 'en-US' });
-  expect(result.messages.map(m => m.message)).toEqual(['table "All": rows (row 1): the calculation is nested too deeply (limit 1000)']);
+  expect(result.messages.map(m => m.message)).toEqual([
+    'the calculation is nested too deeply (limit 1000)',
+    'the calculation is nested too deeply (limit 1000)',
+    'table "All": rows (row 1): the calculation is nested too deeply (limit 1000)',
+  ]);
   const root = document.createElement('div');
   root.innerHTML = result.html;
   document.body.replaceChildren(root);

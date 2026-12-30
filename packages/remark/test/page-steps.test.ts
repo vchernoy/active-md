@@ -13,12 +13,13 @@ const outputs = (html: string) => [...html.matchAll(/<output[^>]*>([^<]*)<\/outp
 describe('one render has a step limit of its own (#661)', () => {
   it('shows an error in place of each value past the limit, in document order', () => {
     const { html, messages } = renderActive(calc + many, { limits });
-    expect(messages).toEqual([]);
     const shown = outputs(html);
     const first = shown.findIndex(t => t.includes('⚠'));
     expect(first).toBeGreaterThan(1);
     expect(shown.slice(0, first)).toEqual(Array.from({ length: first }, (_, i) => String(40_200 + i).replace(/(\d{3})$/, ',$1')));
     expect(shown.slice(first)).toEqual(shown.slice(first).map(() => `⚠ ${FULL}`));
+    expect(messages).toHaveLength(shown.length - first);
+    expect(messages.every(m => m.severity === 'warning' && m.message === FULL)).toBe(true);
   });
 
   it('covers charts and generated tables, and keeps the names of the document', () => {

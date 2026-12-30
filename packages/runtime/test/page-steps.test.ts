@@ -148,7 +148,8 @@ it('checking a quiz has a limit of its own', () => {
 it('a quiz works after a condition or a chart that the limit stopped', () => {
   const page = calc() + many + ':::when[n > 5]\nshown\n:::\n\n' + quiz;
   const rendered = renderActive(page, { limits, quizManifest: true });
-  expect(rendered.messages).toMatchObject([{ severity: 'warning', message: `in :::when[n > 5]: ${FULL.slice(2)}` }]);
+  expect(rendered.messages.every(m => m.severity === 'warning')).toBe(true);
+  expect(rendered.messages.at(-1)).toMatchObject({ severity: 'warning', message: `in :::when[n > 5]: ${FULL.slice(2)}` });
   expect(rendered.quiz).toBeDefined();
   expect(rendered.html).not.toContain(':answer');
 });

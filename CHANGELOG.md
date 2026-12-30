@@ -4,6 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark (#771): report numeric `:value` evaluation errors at default inputs (not only string values) and warn on misspelled/ActiveMD-attributed unknown directives, misplaced `::name[` in prose, and `{{...}}` outside math/code.
 - Controls (#777): match calculation actions, quiz buttons and grouped inputs. The playground toolbar and source pane follow the selected document style.
 
 - Runtime CSS (#766): smooth plain question and control group corners in supporting browsers. Styled documents keep their own outlines.

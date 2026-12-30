@@ -72,7 +72,7 @@ describe('calc blocks and bindings', () => {
 
   it('shows runtime errors as the value', () => {
     const { html, messages } = render(calc('input d = 0\nq = 1 / d') + ':value[q]');
-    expect(messages).toEqual([]);
+    expect(messages).toEqual([{ severity: 'error', message: 'division by zero', line: 6, column: 1 }]);
     expect(html).toContain('<output class="active-value active-error" data-active-value="q" aria-live="polite">⚠ division by zero</output>');
   });
 });

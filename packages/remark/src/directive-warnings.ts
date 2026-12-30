@@ -1,0 +1,116 @@
+import { suggestion } from '@vchernoy/calc';
+import type { Parent, Root, RootContent } from 'mdast';
+import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
+import type { VFile } from 'vfile';
+import { SHAPE_ARGS } from './visuals.js';
+
+type Directive = TextDirective | LeafDirective | ContainerDirective;
+type ReportWarning = (message: string, place: { line: number; column: number } | undefined) => void;
+
+const TEXT_NAMES = new Set(['input', 'edit', 'slider', 'checkbox', 'value', 'mark', 'answer', 'meter']);
+const LEAF_NAMES = new Set([
+  'edit', 'slider', 'checkbox', 'meter', 'grid', 'button', 'option',
+  'slice', 'bar', 'segment', 'col', 'series', 'point', 'range', 'node', 'edge',
+  ...Object.keys(SHAPE_ARGS),
+]);
+const CONTAINER_NAMES = new Set([
+  'when', 'pie', 'bars', 'table', 'line', 'flow', 'numberline',
+  'checkboxes', 'controls', 'checkbox', 'select', 'radio', 'details', 'answer',
+  'note', 'tip', 'warning', 'danger', 'important', 'exercise',
+]);
+const ALL_KNOWN = new Set([...TEXT_NAMES, ...LEAF_NAMES, ...CONTAINER_NAMES]);
+const RENDERER_ATTRS = new Set([
+  'input', 'value', 'format', 'prefix', 'suffix', 'good', 'bad',
+  'min', 'max', 'step', 'from', 'to', 'by', 'rows', 'until', 'limit', 'every',
+  'quiz', 'tolerance', 'sort', 'label', 'labels', 'colors', 'direction', 'stack', 'unit',
+]);
+
+const BOUNDARY_BEFORE = /[\p{L}\p{N}_)\]"'`}\\]/u;
+const MISPLACED_BLOCK = /(?<![\w:`\\])(:{2,3})([a-z][a-z0-9_-]*)\[/gi;
+const PROSE_TEMPLATE = /(?<![\\`])\{\{([^}\r\n]{1,120})\}\}/g;
+
+function warn(file: VFile, message: string, line: number, column: number): void {
+  const m = file.message(message, { place: { line, column } });
+  m.source = 'active-md';
+  m.ruleId = 'warning';
+}
+
+/**
+ * Warn when an unknown directive is likely a typo or carries ActiveMD attributes (#771),
+ * without flagging ordinary prose like "Note:this", "10:30", or `"quoted":foo[bar]`.
+ */
+export function warnUnknownDirective(node: Directive, file: VFile, report: ReportWarning): void {
+  const source = String(file.value);
+  const startOffset = node.position?.start.offset;
+  if (node.type === 'textDirective') {
+    if (startOffset === undefined) return;
+    const before = startOffset > 0 ? source[startOffset - 1] ?? '' : '';
+    if (before && BOUNDARY_BEFORE.test(before)) return;
+  }
+  const attrs = Object.keys(node.attributes ?? {});
+  const knownAttr = attrs.find(key => RENDERER_ATTRS.has(key));
+  const raw = startOffset !== undefined && node.position?.end.offset !== undefined
+    ? source.slice(startOffset, node.position.end.offset) : '';
+  const hasSyntax = node.type !== 'textDirective' || attrs.length > 0 || raw.includes('[') || node.children.length > 0;
+  if (!hasSyntax) return;
+
+  const known = node.type === 'textDirective' ? TEXT_NAMES
+    : node.type === 'leafDirective' ? LEAF_NAMES : CONTAINER_NAMES;
+  const hint = node.name.length >= 3 ? suggestion(node.name, known) : '';
+  if (!hint && !knownAttr) return;
+
+  const kind = node.type === 'textDirective' ? 'directive'
+    : node.type === 'leafDirective' ? 'leaf directive' : 'container directive';
+  const place = node.position ? { line: node.position.start.line, column: node.position.start.column } : undefined;
+  if (hint) {
+    report(`unknown ${kind} "${node.name}"${hint}`, place);
+  } else {
+    report(`unknown ${kind} "${node.name}" has ActiveMD attribute "${knownAttr}"; check the spelling`, place);
+  }
+}
+
+/**
+ * Warn on misplaced `::name[` / `:::name[` in the middle of prose and on `{{...}}`
+ * outside math/code spans (#771).
+ */
+export function warnProseDirectives(tree: Root, file: VFile): void {
+  const skip = (node: RootContent): boolean =>
+    node.type === 'code' || node.type === 'inlineCode' || node.type === 'math' || node.type === 'inlineMath'
+    || node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective'
+    || node.type === 'html';
+
+  const visit = (parent: Parent): void => {
+    for (const node of parent.children) {
+      if (skip(node)) continue;
+      if (node.type === 'text' && node.position) {
+        const { line, column } = node.position.start;
+        const text = node.value;
+        MISPLACED_BLOCK.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = MISPLACED_BLOCK.exec(text))) {
+          const colons = match[1]!;
+          const name = match[2]!.toLowerCase();
+          if (!ALL_KNOWN.has(name)) continue;
+          const prefix = text.slice(0, match.index);
+          const lineOffset = prefix.split('\n').length - 1;
+          const lineBefore = lineOffset === 0 ? text.slice(0, match.index) : prefix.slice(prefix.lastIndexOf('\n') + 1);
+          if (!/\S/.test(lineBefore)) continue;
+          const col = lineOffset === 0 ? column + match.index : prefix.length - prefix.lastIndexOf('\n');
+          const hint = colons === '::' && TEXT_NAMES.has(name) ? ` or use :${name} inline` : '';
+          warn(file, `misplaced ${colons}${match[2]} in prose; put block directives at the start of a line${hint}`, line + lineOffset, col);
+        }
+        PROSE_TEMPLATE.lastIndex = 0;
+        while ((match = PROSE_TEMPLATE.exec(text))) {
+          const expr = match[1]!.trim();
+          const prefix = text.slice(0, match.index);
+          const lineOffset = prefix.split('\n').length - 1;
+          const col = lineOffset === 0 ? column + match.index : prefix.length - prefix.lastIndexOf('\n');
+          warn(file, `{{${expr}}} in prose is shown as literal text; use :value[${expr}] outside math`, line + lineOffset, col);
+        }
+        continue;
+      }
+      if ('children' in node) visit(node as Parent);
+    }
+  };
+  visit(tree);
+}

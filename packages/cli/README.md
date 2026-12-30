@@ -15,9 +15,9 @@ To have `activemd` at hand, install it with `npm install --global @vchernoy/acti
 ## Usage
 
 ```text
-activemd check [--json] [--strict] <file.md|-> ...
-activemd check [--json] [--strict] --scenarios <file.json> <file.md|->
-activemd check [--json] [--strict] --modules <file.json> [--scenarios <file.json>] <file.md|->
+activemd check [--json] [--strict] [--timeout <ms>] <file.md|-> ...
+activemd check [--json] [--strict] [--timeout <ms>] --scenarios <file.json> <file.md|->
+activemd check [--json] [--strict] [--timeout <ms>] --modules <file.json> [--scenarios <file.json>] <file.md|->
 ```
 
 ```sh
@@ -38,6 +38,7 @@ With several documents, every line starts with the file it is about: `loan.md: 8
 |---|---|
 | `--json` | Print the result as JSON |
 | `--strict` | Exit with 1 on warnings too, for CI |
+| `--timeout <ms>` | Stop each document check after 1–600000 ms in a worker thread (unreleased) |
 | `--scenarios <file.json>` | Run named Calc tests for one document (since 0.42.0) |
 | `--modules <file.json>` | Check one document with an explicit inline module snapshot (since 0.42.0) |
 | `--help`, `--version` | Print the help or the version |
@@ -45,7 +46,7 @@ With several documents, every line starts with the file it is about: `loan.md: 8
 | Exit code | Meaning |
 |---|---|
 | 0 | No errors. Warnings alone pass, unless you use `--strict`. |
-| 1 | A document or scenario fails |
+| 1 | A document, timeout or scenario fails |
 | 2 | Wrong usage, invalid scenario/module schema, unpreparable module snapshot, or an unreadable/oversized file |
 
 A document close to 1 MiB can need more than 2 GB of memory. If Node runs out, it stops with an exit code of its own and

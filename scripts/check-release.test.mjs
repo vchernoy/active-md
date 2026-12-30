@@ -18,7 +18,7 @@ const files = {
     'dist/highlight-protocol.js', 'dist/highlight-protocol.d.ts', 'dist/render.js', 'dist/render.d.ts',
     'dist/render-worker.js', 'dist/render-worker.d.ts', 'dist/render-protocol.js', 'dist/render-protocol.d.ts',
     'dist/render-worker-notices.txt', 'highlight.css', 'highlight-notices.txt'],
-  'packages/cli': ['dist/check.js', 'dist/scenarios.js', 'dist/bounded-json.js', 'dist/modules.js', 'bin/activemd.js'],
+  'packages/cli': ['dist/check.js', 'dist/evaluate.js', 'dist/worker.js', 'dist/scenarios.js', 'dist/bounded-json.js', 'dist/modules.js', 'bin/activemd.js'],
 };
 const argv = process.argv;
 afterEach(() => { process.argv = argv; vi.restoreAllMocks(); vi.clearAllMocks(); });

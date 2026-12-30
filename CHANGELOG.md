@@ -5,6 +5,8 @@ All packages share one version.
 ## Unreleased
 
 - Runtime CSS (#766): smooth plain question and control group corners in supporting browsers. Styled documents keep their own outlines.
+- CLI (#702): add opt-in `--timeout <ms>` (1–600000) to `activemd check` to run each document check in a dedicated `node:worker_threads` worker and terminate it on deadline without affecting default synchronous execution.
+- Playground (#688): add Calc brace-aware Enter indentation, Markdown bullet/ordered/task list continuation and empty-marker exit, and a persistent `#auto-indent` opt-out checkbox.
 
 ## 0.44.0
 

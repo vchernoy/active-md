@@ -1914,8 +1914,9 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const modules = new Set<string>();
   const shadowed = new Set<string>();
   const calculators = new Map<string, Calculator>();
-  const lines: BlockLines = new Map(blocks.flatMap(b => Number.isSafeInteger(b.line) && b.line! >= 1 ? [[b.id, b.line!] as const] : []));
-  const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, lines.get(b.id) ?? 1, glues, declared, modules, shadowed, calculators, locale));
+  const firstLine = (b: { line?: number }): number | undefined => Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line : undefined;
+  const lines: BlockLines = new Map(blocks.flatMap(b => { const line = firstLine(b); return line === undefined ? [] : [[b.id, line] as const]; }));
+  const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, firstLine(b) ?? 1, glues, declared, modules, shadowed, calculators, locale));
   const members = parsed.reduce((n, r) => n + (r.kind === 'function' ? r.memberCount ?? 0 : 0), 0);
   const raws = resolveDocument(parsed, diagnostics, untyped, lines);
   const definitionCount = raws.reduce((n, r) => n + 1 + (r.kind === 'input' ? r.template?.definitionCount ?? 0 : 0), members);

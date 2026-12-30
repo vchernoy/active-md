@@ -22,6 +22,14 @@ describe('lines named in messages are document lines (#772)', () => {
     ['a = {\n  p = { x: 1 }\n  p = { x: 2 }\n  p.x\n}', '"p" is already defined in this block (line 7)'],
     ['a = {\n  p = { x: 1 }\n  p = 2\n  1\n}', '"p" is already defined in this block (line 7)'],
     ['a = {\n  u = p.x\n  p = { x: 1 }\n  u\n}', '"p" is used before its definition in this block (line 8)'],
+    // The same checks in each kind of statement.
+    ...['input n = %', 'input n = 1 in 0..%', 'input n = 1 in [1, %]', 'input xs = [%]', 'xs = [1, %]', 'assert % == 1', 'fn g(x) { x + % }',
+      'input s = "A" in ["A", text(%)]', 'input r = { a: 1 } in { a: [1, %] }'].flatMap(kind => [
+      [kind.replace('%', '{\n  t = 1\n  t = 2\n  t\n}'), '"t" is already defined in this block (line 7)'],
+      [kind.replace('%', '{\n  p = { x: 1 }\n  p = { x: 2 }\n  p.x\n}'), '"p" is already defined in this block (line 7)'],
+      [`${kind.replace('%', 'f(1)')}\nfn f(x) { x }`, '"f" is defined later (line 7); a function must be defined above its calls'],
+    ]),
+    ['input s = "A" in ["A", {\n  p = { x: 1 }\n  p = { x: 2 }\n  "B"\n}]', '"p" is already defined in this block (line 7)'],
     ['p = {\n  x: 1,\n  x: 2\n}', 'the field "x" is already in this record (line 7)'],
     ['a = 1\nv = [1, 2', 'missing "]" for the array opened on line 7'],
     ['a = 1\nv = [1, 2][0', 'missing "]" for the index opened on line 7'],
@@ -50,6 +58,11 @@ describe('lines named in messages are document lines (#772)', () => {
       '"x" is already defined on line 2; each name is defined once',
       '"rent" is already defined on line 2 of block b0; each name is defined once',
     ]);
+  });
+
+  it('uses each block\'s own line for its brackets, calls and continuations, even when hosts repeat an ID', () => {
+    const [first, second] = [{ id: 'calc', text: 'a = 1\nv = [1, 2', line: 3 }, { id: 'calc', text: 'b = 1\nw = [1, 2', line: 20 }];
+    expect(errors(first, second).map(d => d.message)).toEqual(['missing "]" for the array opened on line 4', 'missing "]" for the array opened on line 21']);
   });
 
   it('names no line in an expression of its own: the host shows where it is', () => {

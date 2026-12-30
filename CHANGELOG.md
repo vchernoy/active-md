@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): move scalar and array choice rendering into its own module, retaining shared domains, toggle compatibility, option validation and source positions.
+
 - Remark internal (#775): move calculator and checkbox group rendering into its own module; retain child traversal, positioned diagnostics and the shared label-expression budget.
 
 - Remark internal (#775): move generated-bar chart rendering into its own module with explicit dependencies; retain shared bar/segment, label-expression and string-output budgets.

@@ -2,6 +2,10 @@
 
 All packages share one version.
 
+## Unreleased
+
+- Styles (#785): add Paper, Technical and High Contrast, appearance and density preferences, sketch ink accents, themed tables and disclosures, and spacing for standalone checkboxes.
+
 ## 0.45.0
 
 - No new Calc language or directive constructs in this release; all changes are diagnostics, error positions, resource caps, TS 7 typing, CLI timeout, UI polish, offline research tooling, and documentation improvements.

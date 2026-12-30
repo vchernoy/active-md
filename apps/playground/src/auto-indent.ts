@@ -84,7 +84,8 @@ function listContinuation(line: string, before: string, after: string, lineStart
     const [marker, indent, num, delim, sep] = ordered;
     if (start < lineStart + marker!.length) return undefined;
     if (start === end && before === marker && after.trim() === '') return { replaceStart: lineStart, replaceEnd: lineEnd, text: '' };
-    return { text: `\n${indent}${Number(num) + 1}${delim}${sep}` };
+    const nextNum = Math.min(Number(num) + 1, 999_999_999);
+    return { text: `\n${indent}${nextNum}${delim}${sep}` };
   }
   const unordered = /^([ \t]*)([-*+])([ \t]+)/.exec(before);
   if (unordered) {
@@ -175,9 +176,12 @@ export function enableAutoIndent(source: HTMLTextAreaElement, onInput: () => voi
       }
     } catch { /* unsupported command: keep the browser's ordinary Enter behavior */ }
     finally { inserting = false; }
+    const changed = source.value !== before;
+    if (!changed && !handled && (replaceStart !== start || replaceEnd !== end)) {
+      source.setSelectionRange(start, end);
+    }
     // Chromium may emit two input events for the newline and whitespace despite making
     // a single undo transaction. Save/check once, from the completed source.
-    const changed = source.value !== before;
     if (handled || changed) event.preventDefault();
     if (changed) onInput();
   });

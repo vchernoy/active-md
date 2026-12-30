@@ -42,33 +42,44 @@ export interface DocumentArrayEntry {
   readonly peakDepth: number;
   readonly deps: readonly string[];
   readonly elements: number;
+  readonly bytes: number;
 }
 
 /** Default cap on elements held in one session's cross-cell document array store (#481). */
 export const MAX_STORED_ARRAY_ELEMENTS = 50_000;
+/** Default cap on string bytes (2 bytes per UTF-16 code unit) held in one session's array store (#481). */
+export const MAX_STORED_ARRAY_BYTES = 1_000_000;
 
 /** Session-level store for computed document arrays shared across settled read evaluations (#481). */
 export class DocumentArrayStore {
   private readonly entries = new Map<string, DocumentArrayEntry>();
   private elements = 0;
+  private bytes = 0;
 
-  constructor(private readonly maxElements = MAX_STORED_ARRAY_ELEMENTS) {}
+  constructor(
+    private readonly maxElements = MAX_STORED_ARRAY_ELEMENTS,
+    private readonly maxBytes = MAX_STORED_ARRAY_BYTES,
+  ) {}
 
   get(name: string): DocumentArrayEntry | undefined { return this.entries.get(name); }
   has(name: string): boolean { return this.entries.has(name); }
   remaining(): number { return this.maxElements - this.elements; }
+  remainingBytes(): number { return this.maxBytes - this.bytes; }
 
   set(name: string, entry: DocumentArrayEntry): boolean {
     if (this.entries.has(name)) return true;
     if (this.elements + entry.elements > this.maxElements) return false;
+    if (this.bytes + entry.bytes > this.maxBytes) return false;
     this.entries.set(name, entry);
     this.elements += entry.elements;
+    this.bytes += entry.bytes;
     return true;
   }
 
   clear(): void {
     this.entries.clear();
     this.elements = 0;
+    this.bytes = 0;
   }
 }
 
@@ -401,19 +412,23 @@ function evalExpr(expr: Expr, lookup: Lookup, budget: Budget, frame?: Frame): Va
   } finally { budget.leave(); }
 }
 
-/** Counts unique elements in a plain (record-free) array DAG iteratively; returns -1 if any record is present or `limit` is exceeded (#481). */
-function plainArrayElements(v: Value, limit: number): number {
-  if (!isArray(v)) return -1;
-  let total = 0;
+/** Counts unique elements and string bytes (UTF-16 * 2) in a plain (record-free) array DAG iteratively; returns undefined if any record is present or either limit is exceeded (#481). */
+function plainArraySize(v: Value, maxElements: number, maxBytes: number): { elements: number; bytes: number } | undefined {
+  if (!isArray(v)) return undefined;
+  let elements = 0;
+  let bytes = 0;
   const seen = new Set<ArrayValue>([v]);
   const pending: ArrayValue[] = [v];
   while (pending.length) {
     const cur = pending.pop()!;
-    total += cur.items.length;
-    if (total > limit) return -1;
+    elements += cur.items.length;
+    if (elements > maxElements) return undefined;
     for (const item of cur.items) {
-      if (item !== null && typeof item === 'object') {
-        if (!isArray(item)) return -1;
+      if (typeof item === 'string') {
+        bytes += item.length * 2;
+        if (bytes > maxBytes) return undefined;
+      } else if (item !== null && typeof item === 'object') {
+        if (!isArray(item)) return undefined;
         if (!seen.has(item)) {
           seen.add(item);
           pending.push(item);
@@ -421,7 +436,7 @@ function plainArrayElements(v: Value, limit: number): number {
       }
     }
   }
-  return total;
+  return { elements, bytes };
 }
 
 /** Evaluates a named document array using the per-pass cache and optional session-level store (#481). */
@@ -461,9 +476,10 @@ function evalArrayRef(expr: Node<'arrayRef'>, lookup: Lookup, budget: Budget): V
   const built = budget.endArrayBuild(start, true);
   if (built && !entry && !built.tainted && built.deps.every(d => store.has(d))) {
     const remaining = store.remaining();
-    const elements = remaining >= 0 ? plainArrayElements(value, remaining) : -1;
-    if (elements >= 0) {
-      store.set(expr.name, { value, steps: built.steps, work: built.work, peakDepth: built.peakDepth, deps: built.deps, elements });
+    const remainingBytes = store.remainingBytes();
+    const measured = remaining >= 0 && remainingBytes >= 0 ? plainArraySize(value, remaining, remainingBytes) : undefined;
+    if (measured) {
+      store.set(expr.name, { value, steps: built.steps, work: built.work, peakDepth: built.peakDepth, deps: built.deps, elements: measured.elements, bytes: measured.bytes });
     }
   }
   return budget.documentArray(expr.name, value);

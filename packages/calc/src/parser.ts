@@ -7,7 +7,7 @@ import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr } f
 import { allowsModuleName, ARRAY_FUNCTIONS, arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, RESERVED, takes, wrongCount } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_CONSTRAINT_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_STRING_BYTES, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type Range, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
-import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, lineName, lineNote, resolveRecords, toExpr, tooManyFields, UNREAD, type BlockLines, type DocTypes, type Resolved, type Type } from './records.js';
+import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, lineNote, linePlace, resolveRecords, toExpr, tooManyFields, UNREAD, type BlockLines, type DocTypes, type Resolved, type Type } from './records.js';
 import { inferFunction, type Signatures } from './infer.js';
 import { keepAnalysis, mentionsNone, missingIn, MissingAnalysis, PRESENT } from './missing.js';
 import { suggestion } from './suggest.js';
@@ -1489,8 +1489,8 @@ const loopNames = new WeakMap<Span, string>();
 /** The unknown-name message, with a hint when the name exists only inside a block or a `for`, or a known name is close (#613). */
 function unknownName(ref: string, at: Span, locals: ReadonlyMap<string, Span>, names: ReadonlyMap<string, NameInfo>, lines?: BlockLines): string {
   const local = locals.get(ref);
-  if (!local) return `unknown name "${ref}"${suggestion(ref, names)}`;
-  return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.get(local) ?? 'block'}${lines ? ` on ${lineName(local, at, lines)}` : ''}`;
+  if (!local || (local.block !== at.block && lines?.modules?.has(local.block))) return `unknown name "${ref}"${suggestion(ref, names)}`;
+  return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.get(local) ?? 'block'}${lines ? ` ${linePlace(local, at, lines)}` : ''}`;
 }
 
 /**
@@ -1886,7 +1886,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
  * `locale`: what `text` prints numbers with (#551), here and in every expression later compiled against the program;
  * give the one the host formats values with. Without it, en-US, never the environment's.
  */
-export function parse(blocks: readonly { id: string; text: string; line?: number }[], limits: Limits = DEFAULT_LIMITS, bindings?: ReadonlyMap<string, ArrayNormalizer>, locale?: string): Program {
+export function parse(blocks: readonly { id: string; text: string; line?: number; module?: string }[], limits: Limits = DEFAULT_LIMITS, bindings?: ReadonlyMap<string, ArrayNormalizer>, locale?: string): Program {
   const diagnostics: Diagnostic[] = [];
   // A source block can occur in several flattened field definitions. Uses in any copy count,
   // including scope-only copies that retain discarded fields for validation (#325).
@@ -1915,7 +1915,11 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const shadowed = new Set<string>();
   const calculators = new Map<string, Calculator>();
   const firstLine = (b: { line?: number }): number | undefined => Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line : undefined;
-  const lines: BlockLines = new Map(blocks.flatMap(b => { const line = firstLine(b); return line === undefined ? [] : [[b.id, line] as const]; }));
+  const moduleBlocks = new Map<string, string>(blocks.flatMap(b => b.module ? [[b.id, b.module] as const] : []));
+  const lines: BlockLines = Object.assign(
+    new Map(blocks.flatMap(b => { const line = firstLine(b); return line === undefined ? [] : [[b.id, line] as const]; })),
+    moduleBlocks.size ? { modules: moduleBlocks } : {},
+  );
   const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, firstLine(b) ?? 1, glues, declared, modules, shadowed, calculators, locale));
   const members = parsed.reduce((n, r) => n + (r.kind === 'function' ? r.memberCount ?? 0 : 0), 0);
   const raws = resolveDocument(parsed, diagnostics, untyped, lines);
@@ -1993,7 +1997,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     }
     const prior = names.get(r.name);
     if (prior) {
-      diagnostics.push({ severity: 'error', name: r.name, message: `"${r.name}" is already defined on ${lineName(prior.span, r.nameSpan, lines)}; each name is defined once`, span: r.nameSpan });
+      diagnostics.push({ severity: 'error', name: r.name, message: `"${r.name}" is already defined ${linePlace(prior.span, r.nameSpan, lines)}; each name is defined once`, span: r.nameSpan });
       if (r.kind === 'broken') diagnostics.push({ ...r.error, name: r.name });
       continue;
     }

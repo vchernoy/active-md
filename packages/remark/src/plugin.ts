@@ -200,7 +200,12 @@ function activeTransform(options: ActiveOptions) {
         bindings.set(controlName(node), normalizeSelection);
       }
     }
-    const program = parse(blocks, options.limits, bindings, options.locale);
+    const program = parse(
+      moduleIds.size ? blocks.map(b => { const m = moduleIds.get(b.id); return m ? { ...b, module: m.slice(7) } : b; }) : blocks,
+      options.limits,
+      bindings,
+      options.locale,
+    );
     let textLimitReported = false;
     const report = (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => {
       if (d.message.endsWith(STRING_OUTPUT_LIMIT)) {

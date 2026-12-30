@@ -347,7 +347,7 @@ enableAutoIndent(source, () => {
   problems.replaceChildren();
   problemsTitle.textContent = 'Checking…';
   pendingCheck = window.setTimeout(() => { void check(); }, 250);
-});
+}, $<HTMLInputElement>('auto-indent'));
 
 editButton.addEventListener('click', () => { void setMode('edit'); });
 viewButton.addEventListener('click', () => { void setMode('view'); });

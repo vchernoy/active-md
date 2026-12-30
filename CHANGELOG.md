@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): move line-chart directive rendering into its own module with explicit dependencies; preserve shared generated-cell and chart-label budgets.
+
 - Remark internal (#775): move pie directive rendering into its own module with explicit dependencies; keep chart labels and their document budget shared.
 
 - Remark internal (#775): move flowchart directive rendering into its own module with explicit dependencies; preserve the shared document label-expression budget and rendered behavior.

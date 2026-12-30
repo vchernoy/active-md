@@ -10,6 +10,7 @@ import { warnProseDirectives, warnUnknownDirective } from './directive-warnings.
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { renderGrid, renderMeter, renderNumberline, renderShape, type VisualContext } from './visual-directives.js';
 import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
+import { renderLine, type LineContext } from './line-directives.js';
 import { renderBars, type BarsContext } from './bar-directives.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_SEGMENTS, NOTHING_SHOWN, MISSING_TEXT, STACK_LABELS, barTextHidden, parseSliceColor, shownBy, sliceColor, type BarDirection, type BarLabels, type BarStack, type NumberResult, type StackLabels } from './chart.js';
 import { withinPage, pageStepsUsed, DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, suggestion, type CompiledMissingExpression, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec, type ScalarResult } from '@vchernoy/calc';
@@ -27,10 +28,7 @@ import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
 import { fasterSetextHeadings } from './setext-headings.js';
 import { numericBinding } from './numeric-binding.js';
-import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_SERIES, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, barsLabelCells, barsMissingCells, generatedBars, generatedLine, generatedTable, lineCells, rowCapacity, rowsSource, cellText, cellUnits, toneCells, unitFits, unitText, type BarsTemplate, type CellTone, type CellUnits, type RowsSource, type LabelPart, type LineTemplate, type Piece } from './generator.js';
-
-/** A generated control's attributes, checked (#365, #517). */
-type Generator = RowsSource & { until?: string; limit: number; every: number };
+import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, MAX_COLUMNS, MAX_ROWS, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, barsCells, barsLabelCells, barsMissingCells, generatedBars, generatedTable, rowCapacity, rowsSource, cellText, cellUnits, toneCells, unitFits, unitText, type BarsTemplate, type CellTone, type CellUnits, type RowsSource, type Generator, type LabelPart, type Piece } from './generator.js';
 
 export type ActiveOptions = {
   /** Public, host-authorized snapshot from prepareModules. Every block is sent to readers. */
@@ -539,6 +537,14 @@ function activeTransform(options: ActiveOptions) {
     };
     const pieCtx: PieContext = { locale: options.locale, session, showsMissing: SHOWS_MISSING, showError, isVisible, chartTitle, chartLabel, liveAttribute, report, at, caption };
     const flowCtx: FlowContext = { file, session, limits: renderLimits, showsMissing: SHOWS_MISSING, at, report, isVisible, controlLabel, show };
+    const lineCtx: LineContext = {
+      locale: options.locale, session,
+      get tableCells() { return tableCells; },
+      set tableCells(value: number) { tableCells = value; },
+      isVisible, report, at, generatorOf, formatAttribute, constantControlValue,
+      chartTitle, chartLabel, liveAttribute, rowsSpec, chainProblem, warnRowShadow,
+      reportRows, reportRowsLength, rowProperties, toHast, caption, repeatLabel,
+    };
     const barsCtx: BarsContext = {
       file,
       locale: options.locale,
@@ -738,7 +744,7 @@ function activeTransform(options: ActiveOptions) {
       if (node.type === 'containerDirective' && node.name === 'pie') { renderPie(node, pieCtx); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'bars') { renderBars(node, barsCtx); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'table') { table(node); return undefined; }
-      if (node.type === 'containerDirective' && node.name === 'line') { line(node); return undefined; }
+      if (node.type === 'containerDirective' && node.name === 'line') { renderLine(node, lineCtx); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'flow') { renderFlow(node, flowCtx); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'numberline') { renderNumberline(node, visualCtx); return undefined; }
       if ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter') { renderMeter(node, visualCtx); return undefined; }
@@ -1479,136 +1485,6 @@ function activeTransform(options: ActiveOptions) {
       };
     }
 
-
-    /**
-     * :::line[Title]{from next until? limit every? format? min? max? x? xformat? xlabel?} with 1–8
-     * ::series[Label]{value=expr color? show?} children (#365): one line per series over the generated rows, on one
-     * value axis. The plot is aria-hidden; a real data table (x, then each series) is the text alternative, visually
-     * hidden until "Show data" is opened. The row count is live; the series, colors, limit and scale ends are constant.
-     */
-    function line(node: ContainerDirective): void {
-      const attrs = node.attributes ?? {};
-      const shown = isVisible(node);
-      const fail = (message: string, where: { position?: Root['position'] } = node) => {
-        if (shown) report({ message, severity: 'error' }, at(where));
-        node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
-        node.children = [];
-      };
-      const allowed = [...GENERATOR_KEYS, 'format', 'min', 'max', 'x', 'xformat', 'xlabel'];
-      if (Object.keys(attrs).some(key => !allowed.includes(key))) return fail('line accepts only from, next, rows, until, limit, every, format, min, max, x, xformat and xlabel');
-      const gen = generatorOf(attrs, 'line chart');
-      if (typeof gen === 'string') return fail(gen);
-      const format = formatAttribute(attrs.format);
-      if (typeof format === 'string') return fail(format);
-      const xformat = formatAttribute(attrs.xformat);
-      if (typeof xformat === 'string') return fail(`xformat: ${xformat}`);
-      const end = (key: 'min' | 'max'): number | undefined | string => {
-        if (attrs[key] === undefined) return undefined;
-        const parsed = constantControlValue((attrs[key] ?? '').trim(), key);
-        return typeof parsed === 'string' || Number.isFinite(parsed) ? parsed : `${key} must be a finite number`;
-      };
-      const min = end('min'), max = end('max');
-      if (typeof min === 'string') return fail(min);
-      if (typeof max === 'string') return fail(max);
-      if (min !== undefined && max !== undefined && !(min < max)) return fail('min must be less than max');
-      if (min === undefined && max !== undefined && !(max > 0)) return fail('max must be greater than 0 (the scale starts at 0 or below); give min too for a scale below 0');
-      if (attrs.x !== undefined && !attrs.x?.trim()) return fail('x needs a calc expression over row, e.g. x=row.year');
-      if (attrs.xlabel !== undefined && !attrs.xlabel?.trim()) return fail('xlabel needs text, e.g. xlabel=Year');
-      const heading = chartTitle(node, shown);
-      // The title in messages: a live title's source (#392).
-      const title = heading.name;
-      if (!heading.content.length) return fail('line needs a nonempty bracket title, e.g. :::line[Balance over time]');
-      const lines = node.children.slice(1);
-      const series: (LineTemplate['series'][number] & { name: string; key: string; content: ElementContent[]; node: LeafDirective; showCompiled?: ReturnType<typeof session.compile> })[] = [];
-      for (const child of lines) {
-        if (child.type !== 'leafDirective' || child.name !== 'series') return fail('line children must be ::series[Label]{value=expression}', child);
-        if (series.length >= MAX_SERIES) return fail(`a line chart has at most ${MAX_SERIES} series`, child);
-        const a = child.attributes ?? {};
-        if (!a.value?.trim() || Object.keys(a).some(key => !['value', 'color', 'show'].includes(key))) return fail('each series needs value= with a calc expression over row, and optionally color= and show=', child);
-        const seriesLabel = chartLabel(child, shown);
-        const name = seriesLabel.name;
-        if (!seriesLabel.content.length) return fail('each series needs a nonempty bracket label, e.g. ::series[Balance]{value=row.balance}', child);
-        if (series.some(x => x.key === seriesLabel.key)) return fail(`series "${name}" appears twice; the series of a line chart need different labels`, child);
-        const explicit = a.color === undefined || a.color === null ? undefined : parseSliceColor(a.color, 'series');
-        if (typeof explicit === 'string') return fail(explicit, child);
-        let showCompiled: ReturnType<typeof session.compile> | undefined;
-        if (a.show !== undefined) {
-          const compiled = liveAttribute(a.show, `series "${name}" show`);
-          if (typeof compiled === 'string') return fail(compiled, child);
-          showCompiled = compiled;
-        }
-        series.push({ label: seriesLabel.text, name, key: seriesLabel.key, content: seriesLabel.content, value: a.value.trim(), color: sliceColor(series.length, explicit), ...(a.show !== undefined ? { show: (a.show ?? '').trim() } : {}), node: child, ...(showCompiled ? { showCompiled } : {}) });
-      }
-      if (!series.length) return fail('line needs 1 to 8 ::series[Label]{value=expression} lines');
-      const t: LineTemplate = { ...(attrs.x !== undefined ? { x: attrs.x!.trim() } : {}), series: series.map(({ label, value, color, show }) => ({ label, value, color, ...(show !== undefined ? { show } : {}) })) };
-      const rows = session.compileRows({ ...rowsSpec(gen, lineCells(t)), missing: true });
-      const chain = chainProblem(rows);
-      if (chain) return fail(`line "${title}": ${chain}`);
-      const cellProblem = rows.problems.find(p => typeof p.part === 'number');
-      if (cellProblem) {
-        const i = (cellProblem.part as number) - (t.x !== undefined ? 1 : 0);
-        return i < 0 ? fail(`line "${title}", x: ${cellProblem.diagnostic.message}`) : fail(`line "${title}", series "${series[i]!.name}": ${cellProblem.diagnostic.message}`, series[i]!.node);
-      }
-      // The data table is most of the HTML: charged like a generated table, x plus one column per series.
-      const cost = rowCapacity(gen.limit, gen.every) * (series.length + 1);
-      if (tableCells + cost > MAX_TABLE_CELLS) {
-        const message = `document exceeds ${MAX_TABLE_CELLS} generated table cells in total (this line chart can show ${cost})`;
-        if (!shown) report({ message, severity: 'error' }, at(node));
-        return fail(message);
-      }
-      tableCells += cost;
-      warnRowShadow(node, 'line chart');
-      const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
-      const shows = series.map(s => (shown ? s.showCompiled?.evaluate() : undefined));
-      const built = result ? generatedLine(t, result, shows, { draw: false, format, xformat, locale: options.locale, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), limit: gen.limit, hasUntil: gen.until !== undefined }) : undefined;
-      if (result) {
-        reportRows(node, `line "${title}"`, result, gen.limit, gen.until !== undefined);
-        reportRowsLength(node, `line "${title}"`, rows, gen);
-        for (const p of built!.problems) {
-          if (p.kind === 'x') report({ message: `line "${title}", x (row ${p.row + 1}): ${p.message}`, severity: 'error' }, at(node));
-          else report({ message: `line "${title}", series "${series[p.series]!.name}"${p.kind === 'show' ? ': show' : ` (row ${p.row + 1})`}: ${p.message}`, severity: 'error' }, at(series[p.series]!.node));
-        }
-      }
-      const isShown = (s: number) => !built || built.shown[s];
-      const el = (tagName: string, properties: Element['properties'], children: ElementContent[] = []): ElementContent => ({ type: 'element', tagName, properties, children });
-      const text = (value: string): ElementContent => ({ type: 'text', value });
-      const xHeader = attrs.xlabel?.trim() || (t.x !== undefined ? 'x' : 'Row');
-      node.children = [];
-      node.data = {
-        hName: 'figure',
-        hProperties: {
-          className: ['active-chart', 'active-line'], dataActiveChart: 'line', ...rowProperties(gen),
-          ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
-          ...(min !== undefined ? { dataActiveMin: String(min) } : {}), ...(max !== undefined ? { dataActiveMax: String(max) } : {}),
-          ...(built?.values !== undefined ? { dataActiveLineValues: built.values } : {}),
-        },
-        hChildren: [
-          caption(heading),
-          // The legend and the plot are pictures of the table below, which is what assistive technology reads.
-          el('ul', { className: ['active-chart-legend', 'active-line-key'], ariaHidden: 'true' }, series.map((s, i) => el('li', {
-            className: ['active-chart-item'], dataActiveColor: String(s.color), ...(s.show !== undefined ? { dataActiveShow: s.show } : {}), ...(isShown(i) ? {} : { hidden: true }),
-          }, [el('span', { className: ['active-chart-swatch', `active-chart-c${s.color}`] }), el('span', { className: ['active-chart-label'] }, s.content)]))),
-          el('div', { className: ['active-line-plot'], ariaHidden: 'true' }, [
-            el('div', { className: ['active-line-y'] }, (built?.yLabels ?? []).map(toHast)),
-            el('div', { className: ['active-line-graph'] }),
-            el('div', { className: ['active-line-x'] }, (built?.xLabels ?? []).map(toHast)),
-            ...(attrs.xlabel !== undefined ? [el('div', { className: ['active-line-xlabel'] }, [text(xHeader)])] : []),
-          ]),
-          el('details', { className: ['active-line-toggle'] }, [el('summary', {}, [text('Show data')])]),
-          el('div', { className: ['active-line-data'] }, [
-            el('table', {}, [
-              el('caption', {}, repeatLabel(heading.content, node)),
-              el('thead', {}, [el('tr', {}, [
-                el('th', { scope: 'col', ...(t.x !== undefined ? { dataActiveCell: t.x } : {}), ...(attrs.xformat !== undefined ? { dataActiveFormat: attrs.xformat ?? '' } : {}) }, [text(xHeader)]),
-                ...series.map((s, i) => el('th', { scope: 'col', dataActiveCell: s.value, ...(isShown(i) ? {} : { hidden: true }) }, repeatLabel(s.content, s.node))),
-              ])]),
-              el('tbody', {}, (built?.rows ?? []).map(toHast)),
-            ]),
-          ]),
-          el('p', { className: ['active-chart-status'], hidden: !built?.status }, [text(built?.status ?? '')]),
-        ],
-      };
-    }
 
     /** A live expression from an attribute: compiled, or an error message for the directive. */
     function liveAttribute(raw: string | null | undefined, what: string): ReturnType<typeof session.compile> | string {

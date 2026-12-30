@@ -2,7 +2,7 @@
 
 Markdown + LaTeX with **live calculations and form controls**: inputs the reader can change, results that update, and formulas typeset with current values. For courses, it adds questions whose answers are checked.
 
-It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. A document can only compute values and show them, so it's safe to open documents that anyone may have written.
+It's built for authors writing prose. Many interactive-document tools run the document's own JavaScript, so opening a document from someone else means running their code. ActiveMD documents use **calc**, a small calculation language: no JavaScript in documents, no `eval`, no network access. Calc evaluation is bounded and safe for untrusted documents, **but Markdown parsing time is not yet bounded** ([#678](https://github.com/vchernoy/active-md/issues/678), [#702](https://github.com/vchernoy/active-md/issues/702)): on a busy machine, 64 KB of repeated `*a_ ` took about 28 s in `renderActive`. Hosts opening documents from others should limit input size, or render in the Worker from `@vchernoy/active-runtime/render` with a deadline.
 
 **Status:** 0.44.0 release documentation (publication is verified through the release workflow). Try it in the **[playground](https://activemd.app/)**: one editor, one Edit/View switch, share links that keep the document in the URL. See [docs/DESIGN.md](docs/DESIGN.md), especially §0 (Version 0), and [docs/CONTROLS.md](docs/CONTROLS.md) for the syntax of every directive.
 
@@ -107,12 +107,13 @@ mount(container, { locale, quiz });  // make it live
 
 Pass the same `locale` to both, so updated numbers match the first render. Leave out `quizManifest` and `quiz` if you
 don't show [quizzes](docs/CALC.md#quizzes). Formulas render as MathML; load KaTeX's CSS only if you pass `output: 'htmlAndMathml'` to both.
+If you render Markdown from untrusted authors, cap its size or use the bounded render Worker (`@vchernoy/active-runtime/render`) with a deadline: Markdown parsing time is not yet bounded ([#678](https://github.com/vchernoy/active-md/issues/678), [#702](https://github.com/vchernoy/active-md/issues/702)).
 See the [runtime README](packages/runtime/README.md).
 
 ### Read and save state
 
 `mount` returns the Calc `session` and `program`. `session.get(name)` returns `{ kind: 'value', value }` for a number and, since
-0.36.0, `{ kind: 'string', value }` for text; an array of strings has `element: 'string'`. [Records](docs/CALC.md#records-0220) and [arrays](docs/CALC.md#arrays-0230) are
+0.36.0, `{ kind: 'string', value }` for text; an array of strings has `element: 'string'`. [Records](docs/CALC.md#records) and [arrays](docs/CALC.md#arrays) are
 described in `docs/CALC.md`. To save a reader's inputs, use `session.allInputValues()`: `inputValues()` returns numeric inputs
 only and misses arrays, records and strings. `program.textInputs` lists the string inputs, and `compileDisplay`
 compiles an expression whose result may be text. For an all-or-nothing typed update use

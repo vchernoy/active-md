@@ -36,22 +36,27 @@ const ordinary = [
 ];
 /** Formulas that paint outside the box KaTeX gives them, by no more than a line. */
 const raised = [
-  String.raw`\rule{2cm}{0.4pt}`, String.raw`\rule{1em}{1em}`, String.raw`\raisebox{0.5em}{x}`, String.raw`\raisebox{-0.25em}{y}`,
-  String.raw`\colorbox{yellow}{Aj}`, String.raw`\smash{\frac{1}{2}}`,
+  String.raw`\rule{2cm}{0.4pt}`, String.raw`\rule{1em}{1em}`, String.raw`\raisebox{0.5em}{x}`, String.raw`\raisebox{-0.5em}{y}`,
+  String.raw`\colorbox{yellow}{Aj}`, String.raw`\smash{\frac{1}{2}}`, String.raw`\smash[b]{y}`, String.raw`\dddot{x}`,
 ];
 const everywhere = (formulas: readonly string[]) => formulas.map(tex =>
   `Text $${tex}$, and gjA.\n\n| a | b |\n|---|---|\n| $${tex}$ | b |\n\n$$\n${tex}\n$$`).join('\n\n');
 
 test('math paints inside the document, not over the host page above and below it', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 1500 });
-  for (const tex of [String.raw`\rule{50em}{50em}`, String.raw`\raisebox{12em}{\text{raised}}`, String.raw`\raisebox{-12em}{\text{lowered}}`, String.raw`\smash{\rule{5em}{30em}}`])
+  const tall = String.raw`\begin{matrix}${Array.from({ length: 20 }, () => 'a').join('\\\\')}\end{matrix}`;
+  for (const tex of [
+    String.raw`\rule{50em}{50em}`, String.raw`\raisebox{12em}{\text{raised}}`, String.raw`\raisebox{-12em}{\text{lowered}}`,
+    String.raw`\smash{\rule{5em}{30em}}`, `\\smash[t]{${tall}}`, `\\smash[b]{${tall}}`, `\\colorbox{yellow}{\\(${tall}\\)}`,
+  ])
     for (const markdown of [`$${tex}$`, `Text $${tex}$`, `$$\n${tex}\n$$`, `> - $${tex}$`]) {
       await show(page, markdown);
+      expect(await page.locator('.active-math math mpadded').count(), markdown).toBeGreaterThan(0);
       const outside = await page.evaluate(() => {
         const { top, bottom } = document.querySelector('.active-doc')!.getBoundingClientRect();
         const hits: string[] = [];
-        // 0.25em (4px) is the room for the edges of glyphs.
-        for (let y = 2; y < innerHeight; y += 4) if (y < top - 4 || y > bottom + 4)
+        // Half an em (8px) is the room for a slightly raised or lowered part.
+        for (let y = 2; y < innerHeight; y += 4) if (y < top - 8 || y > bottom + 8)
           for (let x = 2; x < innerWidth; x += 8) if (document.elementFromPoint(x, y)?.closest('.active-doc')) hits.push(`${x},${y}`);
         return hits;
       });

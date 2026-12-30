@@ -5,7 +5,7 @@ All packages share one version.
 ## Unreleased
 
 - Styles (#785): add Paper, Technical and High Contrast, appearance and density preferences, sketch ink accents, themed tables and disclosures, and spacing for standalone checkboxes.
-- Runtime CSS: with `style.css`, math paints inside the document's own box above and below; what a rule or a raised part paints well beyond its own line is cut. Ordinary formulas look and scroll as before, and a display formula with a rule, a colored box, or a raised or smashed part gets 1em of padding above and below.
+- Runtime CSS: with `style.css`, a formula with a rule or a raised, smashed or colored part paints within its own box or line, plus 0.5em; what goes further is cut, and in display math it gets 1em of padding above and below. Other formulas don't change.
 
 ## 0.45.0
 

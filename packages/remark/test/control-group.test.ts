@@ -45,3 +45,13 @@ it('keeps chart validation at the original child position', () => {
     severity: 'error', line: 8, message: expect.stringContaining('missingName'),
   }));
 });
+
+it('shares the label-expression budget across groups and their walked child controls', () => {
+  const title = '{{7}}'.repeat(128);
+  const result = renderActive(calc + `:::controls[${title}]\n::edit[X]{input=x min=0 max=1 step=1}\n:::\n\n:::checkboxes[${title}]\n::checkbox[{{7}}]{input=x}\n:::`);
+  expect(result.messages).toEqual([expect.objectContaining({
+    line: 10, column: 1, severity: 'error', message: 'control label: document exceeds 256 label expressions',
+  })]);
+  const document = new JSDOM(result.html).window.document;
+  expect([...document.querySelectorAll('fieldset > legend')].map(el => el.textContent)).toEqual(['7'.repeat(128), '7'.repeat(128)]);
+});

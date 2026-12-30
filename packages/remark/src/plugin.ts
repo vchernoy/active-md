@@ -26,6 +26,7 @@ import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, sub
 import { renderPie, type PieContext } from './pie-directives.js';
 import { renderFlow, type FlowContext } from './flow-directives.js';
 import { renderTable, type TableContext } from './table-directives.js';
+import { renderControlGroup, type ControlGroupContext } from './control-group-directives.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -580,6 +581,7 @@ function activeTransform(options: ActiveOptions) {
       isVisible, report, at, generatorOf, formatAttribute, titleOf, controlLabel,
       rowsSpec, chainProblem, warnRowShadow, reportRows, reportRowsLength, rowProperties, toHast,
     };
+    const controlGroupCtx: ControlGroupContext = { showError, controlLabel };
     walk(tree, (node, parent, index) => {
       if (node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective') {
         return directive(node as Directive, parent, index);
@@ -767,7 +769,7 @@ function activeTransform(options: ActiveOptions) {
       if ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter') { renderMeter(node, visualCtx); return undefined; }
       if (node.type === 'leafDirective' && node.name === 'grid') { renderGrid(node, visualCtx); return undefined; }
       if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) { renderShape(node, node.name as ShapeKind, visualCtx); return undefined; }
-      if (node.type === 'containerDirective' && (node.name === 'checkboxes' || node.name === 'controls')) { controlGroup(node); return undefined; }
+      if (node.type === 'containerDirective' && (node.name === 'checkboxes' || node.name === 'controls')) { renderControlGroup(node, controlGroupCtx); return undefined; }
       if (node.type !== 'containerDirective' && node.name === 'checkbox') {
         const grouped = node.type === 'leafDirective' && parent.type === 'containerDirective' && ['checkboxes', 'controls'].includes((parent as ContainerDirective).name);
         if (!grouped && arrayInputNames.has(controlName(node))) {
@@ -852,49 +854,6 @@ function activeTransform(options: ActiveOptions) {
       const replacement = node.type === 'textDirective' ? text : ({ type: 'paragraph', children: [{ type: 'text', value: source }] } satisfies Paragraph);
       parent.children.splice(index, 1, replacement as never);
       return index + 1;
-    }
-
-    // Keep each group’s rows in the walk so every
-    // binding has its own source position and participates in the :::when control checks.
-    function controlGroup(node: ContainerDirective): void {
-      const toggles = node.name === 'checkboxes';
-      const fail = (message: string) => { showError(node, message); node.children = []; };
-      if (Object.keys(node.attributes ?? {}).length) return fail(toggles ? 'checkboxes takes no attributes; put input= on each ::checkbox' : 'controls takes no attributes');
-      const label = node.children[0];
-      const missing = `${node.name} needs a nonempty bracket label`;
-      if (label?.type !== 'paragraph' || !label.data?.directiveLabel) return fail(missing);
-      const title = controlLabel(label).trim();
-      if (!title) return fail(missing);
-      const children = node.children.slice(1);
-      if (toggles) {
-        if (!children.length || children.length > 256 || children.some(child => child.type !== 'leafDirective' || child.name !== 'checkbox'))
-          return fail('checkboxes needs 1 to 256 ::checkbox[label]{input=name} children');
-      } else {
-        if (!children.length || children.length > 256) return fail('controls needs 1 to 256 rows');
-        for (const child of children) {
-          if (child.type === 'leafDirective' && ['edit', 'slider', 'checkbox'].includes(child.name)) continue;
-          // Keep the ordinary chart/visual renderers and all of their own validation and limits.
-          // A longer outer fence makes these direct children; never nest another controls group.
-          if (child.type === 'containerDirective' && ['pie', 'bars', 'line', 'flow', 'numberline'].includes(child.name)) continue;
-          if (child.type === 'leafDirective' && (['meter', 'grid'].includes(child.name) || Object.hasOwn(SHAPE_ARGS, child.name))) continue;
-          if (child.type === 'paragraph') {
-            // A native output is labelable. Only the original two-node result row becomes a label;
-            // ordinary prose, emphasis, links and inline values remain paragraphs.
-            const [text, result] = child.children;
-            if (child.children.length === 2 && text?.type === 'text' && text.value.trim()
-              && result?.type === 'textDirective' && result.name === 'value') {
-              child.data = { hName: 'label', hProperties: { className: ['active-control', 'active-result'] } };
-            } else if (child.children.length === 1 && text?.type === 'textDirective' && text.name === 'value') {
-              return fail('controls needs a plain label before a standalone :value[expression]');
-            }
-            continue;
-          }
-          return fail('controls rows must be controls, labelled results, Markdown paragraphs or supported charts and visuals');
-        }
-      }
-      label.children = [];
-      label.data = { hName: 'legend', hChildren: [{ type: 'text', value: title }] };
-      node.data = { hName: 'fieldset', hProperties: { className: [toggles ? 'active-input-toggles' : 'active-controls'] } };
     }
 
     function binaryDomain(domain: Set<ChoiceValue>): boolean {

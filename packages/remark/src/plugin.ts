@@ -14,7 +14,7 @@ import { renderGeneratedBars, type GeneratedBarsContext } from './generated-bar-
 import { renderLine, type LineContext } from './line-directives.js';
 import { renderBars, type BarsContext } from './bar-directives.js';
 import { NOTHING_SHOWN, MISSING_TEXT, barTextHidden, shownBy, type NumberResult, type StackLabels } from './chart.js';
-import { withinPage, pageStepsUsed, DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, ROW, validText, checkConstraint, type InputConstraint, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, suggestion, type CompiledMissingExpression, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec, type ScalarResult } from '@vchernoy/calc';
+import { withinPage, pageStepsUsed, DEFAULT_LIMITS, ROW, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, suggestion, type CompiledMissingExpression, type CompiledRows, type DisplayResult, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type RowsResult, type RowsSpec, type ScalarResult } from '@vchernoy/calc';
 
 import type { Element, ElementContent } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
@@ -28,6 +28,7 @@ import { renderFlow, type FlowContext } from './flow-directives.js';
 import { renderTable, type TableContext } from './table-directives.js';
 import { renderControlGroup, type ControlGroupContext } from './control-group-directives.js';
 import { createChoiceRenderers } from './choice-directives.js';
+import { createChoiceOptions } from './choice-options.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -583,6 +584,10 @@ function activeTransform(options: ActiveOptions) {
       rowsSpec, chainProblem, warnRowShadow, reportRows, reportRowsLength, rowProperties, toHast,
     };
     const controlGroupCtx: ControlGroupContext = { showError, controlLabel };
+    const choiceOptions = createChoiceOptions({
+      program, session, file, textInputs, controlLabel, constantControlValue, showChoice,
+      brokenNote, generatedOptions, at, report,
+    });
     const { choice, arrayChoice } = createChoiceRenderers({
       program, textInputs, inputNames, arrayInputNames, toggleNames, choiceDomains, actionKeys,
       controlName, showError, brokenNote, controlLabel, choiceOptions, checkDomain, binaryDomain,
@@ -888,83 +893,6 @@ function activeTransform(options: ActiveOptions) {
         { type: 'element', tagName: 'input', properties: { type: 'checkbox', dataActiveInput: name, ...applyProps(node), checked: def.default === 1 }, children: [] },
         { type: 'text', value: title },
       ] };
-    }
-
-    /** String options are literal directive values, even when they look like numbers or Calc names. */
-    function readOption(option: ContainerDirective['children'][number], kind: string, strings: boolean, choices?: ReadonlySet<string>): ChoiceOption | string {
-      if (option.type !== 'leafDirective' || option.name !== 'option') return `${kind} children must be ::option[label]{value=${strings ? 'text' : 'number'}}`;
-      const raw = option.attributes?.value;
-      if (typeof raw !== 'string' || (!strings && !raw.trim()) || Object.keys(option.attributes ?? {}).some(key => key !== 'value') || !labelText(option, file).trim()) {
-        return strings ? 'each option needs a nonempty label and a string value only' : 'each option needs a nonempty label and finite numeric value only';
-      }
-      if (strings) {
-        // Bound literal values before interpolating them into a label.
-        if (!validText(raw)) return 'option needs a valid string up to 4096 UTF-8 bytes';
-        warnLiteralName(option, raw, choices);
-        const label = controlLabel(option, raw);
-        if (!label.trim()) return 'each option needs a nonempty label';
-        return { value: raw, label };
-      }
-      const value = constantControlValue(raw, 'option value');
-      if (typeof value === 'string') return value;
-      return { value: value === 0 ? 0 : value, label: controlLabel(option, value) };
-    }
-
-    /**
-     * A string option's value is literal text, while a numeric option's value=NAME is evaluated (#603). Warn when
-     * the unquoted text names a string constant with another value: the author probably meant that value.
-     */
-    function warnLiteralName(option: LeafDirective, raw: string, choices?: ReadonlySet<string>): void {
-      if (!program.strings?.has(raw) || textInputs.has(raw)) return;
-      const compiled = session.compileDisplay(raw, 'control-attribute');
-      if (compiled.diagnostics.length || compiled.deps.size) return;
-      const result = compiled.evaluate();
-      if (result.kind !== 'string' || result.value === raw) return;
-      // The input's domain lists the text and not the constant's value: the text is what was meant.
-      if (choices?.has(raw) && !choices.has(result.value)) return;
-      // value=VOO and value="VOO" are the same attribute; only the source after the label tells them apart.
-      const from = option.children.at(-1)?.position?.end.offset, to = option.position?.end.offset;
-      if (from === undefined || to === undefined || /^\s*\]\{\s*value\s*=\s*["']/.test(String(file.value).slice(from, to))) return;
-      report({ message: `option value ${raw} is the literal text "${raw}", not the Calc value ${raw} (${showChoice(result.value)}); write value="${raw}" if the text is meant`, severity: 'warning' }, at(option));
-    }
-
-    /** The options of a choice control; a string is a problem, and undefined means a note is already in place. */
-    function choiceOptions(node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint, domain?: readonly ChoiceValue[]): ChoiceOption[] | string | undefined {
-      const options: ChoiceOption[] = [];
-      if (node.attributes?.options !== undefined) {
-        const source = node.attributes.options?.trim() ?? '';
-        if (!program.rowShapes?.has(source) && brokenNote(node, source)) return undefined;
-        const generated = generatedOptions(node, strings);
-        if (typeof generated === 'string') return generated;
-        options.push(...generated);
-      } else {
-        const children = node.children.slice(1);
-        if (!children.length || children.length > MAX_ARRAY_INPUT_LENGTH) return `${kind} needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`;
-        const choices = strings && domain ? new Set(domain as readonly string[]) : undefined;
-        for (const child of children) {
-          const option = readOption(child, kind, strings, choices);
-          if (typeof option === 'string') return option;
-          options.push(option);
-        }
-      }
-      // Values that differ only in Unicode normalization look the same to a reader (#603): one warning per control.
-      // Exact duplicates are an error at the control.
-      const spelled = new Map<string, number>();
-      let lookAlike = false;
-      for (const [index, { value }] of options.entries()) {
-        if (typeof value !== 'string') continue;
-        if (!validText(value) || value.includes('\0') || /[\r\n]/.test(value)) return 'option needs a valid single-line string up to 4096 UTF-8 bytes';
-        const problem = constraint && checkConstraint('option', value, constraint);
-        if (problem) return problem;
-        if (lookAlike) continue;
-        const key = value.normalize('NFC'), first = spelled.get(key);
-        if (first === undefined) spelled.set(key, index);
-        else if (options[first]!.value !== value) {
-          lookAlike = true;
-          report({ message: `${kind} options ${first + 1} and ${index + 1} have values that are the same text after Unicode normalization (NFC) but are stored differently, so a reader can't tell them apart; keep one spelling`, severity: 'warning' }, at(node));
-        }
-      }
-      return options;
     }
 
     /** A neutral element from the shared generator code, as hast. */

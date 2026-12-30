@@ -1,35 +1,20 @@
-import type { createSession, CompiledRows, Diagnostic, Format, RowsResult, RowsSpec, ScalarResult } from '@vchernoy/calc';
+import type { Format } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
-import type { Paragraph, Root } from 'mdast';
+import type { Root } from 'mdast';
 import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import { parseSliceColor, sliceColor } from './chart.js';
-import { GENERATOR_KEYS, MAX_SERIES, MAX_TABLE_CELLS, generatedLine, lineCells, rowCapacity, type Generator, type LineTemplate, type Piece } from './generator.js';
-import type { ChartLabel } from './pie-directives.js';
-
-type Session = ReturnType<typeof createSession>;
+import type { CaptionFn, ChartLabel, ChartLabelFn, ChartTitleFn, ConstantControlValueFn, FormatAttrFn, LiveAttrFn, RowsDirectiveContext } from './directive-context.js';
+import { GENERATOR_KEYS, MAX_SERIES, MAX_TABLE_CELLS, generatedLine, lineCells, rowCapacity, type LineTemplate, type Piece } from './generator.js';
 
 /** Explicit dependencies; tableCells remains shared with generated tables and other line charts. */
-export type LineContext = {
-  locale: string | undefined;
-  session: Session;
+export type LineContext = RowsDirectiveContext & {
   tableCells: number;
-  isVisible: (node: object) => boolean;
-  report: (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => void;
-  at: (node: { position?: { start: { line: number; column: number } } | undefined }) => { line: number; column: number } | undefined;
-  generatorOf: (attrs: Record<string, string | null | undefined>, what: string) => Generator | string;
-  formatAttribute: (raw: string | null | undefined) => Format | string;
-  constantControlValue: (raw: string, field: string) => number | string;
-  chartTitle: (node: ContainerDirective, shown: boolean) => ChartLabel;
-  chartLabel: (node: LeafDirective | Paragraph, shown: boolean, copies?: number) => ChartLabel;
-  liveAttribute: (raw: string | null | undefined, what: string) => ReturnType<Session['compile']> | string;
-  rowsSpec: (g: Generator, cells: readonly string[]) => RowsSpec;
-  chainProblem: (rows: CompiledRows<ScalarResult>) => string | undefined;
-  warnRowShadow: (node: ContainerDirective, what: string) => void;
-  reportRows: (node: ContainerDirective, label: string, result: RowsResult<ScalarResult>, limit: number, hasUntil: boolean) => void;
-  reportRowsLength: (node: ContainerDirective, label: string, rows: CompiledRows<ScalarResult>, g: Generator) => void;
-  rowProperties: (g: Generator) => Record<string, string>;
-  toHast: (piece: Piece | string) => ElementContent;
-  caption: (title: string | ChartLabel) => ElementContent;
+  formatAttribute: FormatAttrFn;
+  constantControlValue: ConstantControlValueFn;
+  chartTitle: ChartTitleFn;
+  chartLabel: ChartLabelFn;
+  liveAttribute: LiveAttrFn;
+  caption: CaptionFn;
   repeatLabel: (content: readonly ElementContent[], where: { position?: Root['position'] }) => ElementContent[];
 };
 

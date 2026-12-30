@@ -1,28 +1,23 @@
-import { formatNumber, type createSession, type Diagnostic, type Format, type Result } from '@vchernoy/calc';
+import { formatNumber, type Format, type Result } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Paragraph } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 
 import { parseSliceColor } from './chart.js';
+import type { ConstantControlValueFn, ControlLabelFn, Directive, DirectiveBaseContext, FormatAttrFn, LiveAttrFn, ShowErrorFn } from './directive-context.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 
-type CompiledExpr = ReturnType<ReturnType<typeof createSession>['compile']>;
-type Directive = TextDirective | LeafDirective | ContainerDirective;
-
 /** Explicit dependencies passed from `activeTransform` to visual directive renderers (#775). */
-export type VisualContext = {
+export type VisualContext = DirectiveBaseContext & {
   locale: string | undefined;
   numberlineItems: number;
   gridCells: number;
-  at: (node: { position?: { start: { line: number; column: number } } | undefined }) => { line: number; column: number } | undefined;
-  report: (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => void;
-  showError: (node: Directive, message: string, source?: Directive) => void;
-  isVisible: (node: object) => boolean;
-  constantControlValue: (raw: string, field: string) => number | string;
-  formatAttribute: (raw: string | null | undefined) => Format | string;
-  titleOf: (node: ContainerDirective | LeafDirective | TextDirective) => string;
-  controlLabel: (node: Directive | Paragraph) => string;
-  liveAttribute: (raw: string | null | undefined, what: string) => CompiledExpr | string;
+  showError: ShowErrorFn;
+  constantControlValue: ConstantControlValueFn;
+  formatAttribute: FormatAttrFn;
+  titleOf: (node: Directive) => string;
+  controlLabel: ControlLabelFn;
+  liveAttribute: LiveAttrFn;
   caption: (title: string) => ElementContent;
 };
 

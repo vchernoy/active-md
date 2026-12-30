@@ -1,27 +1,20 @@
-import { parseFormat, type createSession, type Diagnostic, type Format } from '@vchernoy/calc';
+import { parseFormat, type Format } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
-import type { Paragraph } from 'mdast';
-import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
+import type { ContainerDirective } from 'mdast-util-directive';
 import { MAX_SLICES, PIE_LABELS, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, type NumberResult, type PieLabels } from './chart.js';
+import type { CaptionFn, ChartLabel, ChartTitleFn, DirectiveBaseContext, LiveAttrFn, Session, ShowErrorFn } from './directive-context.js';
+import type { LeafDirective } from 'mdast-util-directive';
+import type { Paragraph } from 'mdast';
 
-/**
- * A chart title or item label (#240): its current text (for text alternatives), its name in messages (a live label's
- * source, #392), an identity for comparisons, and its markup. Evaluation stays in the shared document context.
- */
-export type ChartLabel = { text: string; name: string; key: string; content: ElementContent[] };
-
-export type PieContext = {
+export type PieContext = DirectiveBaseContext & {
   locale: string | undefined;
-  session: ReturnType<typeof createSession>;
+  session: Session;
   showsMissing: { readonly missing: true };
-  showError: (node: TextDirective | LeafDirective | ContainerDirective, message: string) => void;
-  isVisible: (node: object) => boolean;
-  chartTitle: (node: ContainerDirective, shown: boolean) => ChartLabel;
+  showError: ShowErrorFn;
+  chartTitle: ChartTitleFn;
   chartLabel: (node: LeafDirective | Paragraph, shown: boolean) => ChartLabel;
-  liveAttribute: (raw: string | null | undefined, what: string) => ReturnType<ReturnType<typeof createSession>['compile']> | string | undefined;
-  report: (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => void;
-  at: (node: { position?: { start: { line: number; column: number } } | undefined }) => { line: number; column: number } | undefined;
-  caption: (title: string | ChartLabel) => ElementContent;
+  liveAttribute: LiveAttrFn;
+  caption: CaptionFn;
 };
 
 /**

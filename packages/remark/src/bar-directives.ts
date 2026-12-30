@@ -1,33 +1,26 @@
-import { parseFormat, type CompiledMissingExpression, type Diagnostic, type Format, type createSession } from '@vchernoy/calc';
+import { parseFormat, type CompiledMissingExpression, type Format } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { Paragraph, Root } from 'mdast';
 import type { VFile } from 'vfile';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BARS, MAX_BAR_ITEMS, MAX_SEGMENTS, NOTHING_SHOWN, STACK_LABELS, barState, barTextHidden, barTexts, parseSliceColor, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type StackLabels } from './chart.js';
+import type { CaptionFn, ChartLabel, ChartLabelFn, ChartTitleFn, CompiledExpr as Compiled, ConstantControlValueFn, DirectiveBaseContext, LiveAttrFn, Session, ShowErrorFn } from './directive-context.js';
 import { GENERATOR_KEYS } from './generator.js';
-import type { ChartLabel } from './pie-directives.js';
 import { labelSource } from './plugin-helpers.js';
 
-type Directive = TextDirective | LeafDirective | ContainerDirective;
-type Session = ReturnType<typeof createSession>;
-type Compiled = ReturnType<Session['compile']>;
-
 /** Explicit dependencies passed from `activeTransform` to bar chart rendering (#775). */
-export type BarsContext = {
+export type BarsContext = DirectiveBaseContext & {
   file: VFile;
   locale: string | undefined;
   session: Session;
   showsMissing: { missing: true };
   barItems: number;
-  at: (node: { position?: { start: { line: number; column: number } } | undefined }) => { line: number; column: number } | undefined;
-  report: (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => void;
-  showError: (node: Directive, message: string, source?: Directive) => void;
-  isVisible: (node: object) => boolean;
-  constantControlValue: (raw: string, field: string) => number | string;
-  chartTitle: (node: ContainerDirective, shown: boolean) => ChartLabel;
-  chartLabel: (node: LeafDirective | Paragraph, shown: boolean, copies?: number) => ChartLabel;
-  liveAttribute: (raw: string | null | undefined, what: string) => Compiled | string;
-  caption: (title: string | ChartLabel) => ElementContent;
+  showError: ShowErrorFn;
+  constantControlValue: ConstantControlValueFn;
+  chartTitle: ChartTitleFn;
+  chartLabel: ChartLabelFn;
+  liveAttribute: LiveAttrFn;
+  caption: CaptionFn;
   generatedBarsChart: (node: ContainerDirective) => void;
 };
 

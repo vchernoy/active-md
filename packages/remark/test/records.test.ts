@@ -91,7 +91,10 @@ describe('records in documents', () => {
 
   it('renders a document whose function reads a name with an error (#320 review)', () => {
     const r = render('```calc\nbad = { q: 1 } + 1\nfn f() { { a: bad, b: 2 } }\nx = f().a.q + 1\n```\n\nX :value[x] B :value[f().b]');
-    expect(r.messages.map(m => m.message)).toEqual(['this is a record { q }; use one of its fields, such as .q']);
+    expect(r.messages.map(m => m.message)).toEqual([
+      'this is a record { q }; use one of its fields, such as .q',
+      'depends on an error in bad (in f, called on line 4)',
+    ]);
     expect(text(r.html)).toContain('B 2');
   });
 

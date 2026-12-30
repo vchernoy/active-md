@@ -1,40 +1,27 @@
-import { parseFormat, type createSession, type CompiledRows, type Diagnostic, type Format, type RowsResult, type RowsSpec, type ScalarResult } from '@vchernoy/calc';
+import { parseFormat, type Format } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Paragraph, Root } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_SEGMENTS, STACK_LABELS, parseSliceColor, sliceColor, type BarDirection, type BarLabels, type BarStack, type StackLabels } from './chart.js';
+import type { CaptionFn, ChartTitleFn, ConstantControlValueFn, RowsDirectiveContext } from './directive-context.js';
 import { MAX_FLOW_PLACEHOLDERS } from './flow.js';
-import { GENERATOR_KEYS, barsCells, barsLabelCells, barsMissingCells, generatedBars, rowCapacity, type BarsTemplate, type Generator, type LabelPart, type Piece, type StringOutput } from './generator.js';
+import { GENERATOR_KEYS, barsCells, barsLabelCells, barsMissingCells, generatedBars, rowCapacity, type BarsTemplate, type LabelPart, type Piece, type StringOutput } from './generator.js';
 import { labelSource } from './plugin-helpers.js';
 import { numericBinding } from './numeric-binding.js';
 import { scanPlaceholders } from './tex.js';
-import type { ChartLabel } from './pie-directives.js';
 import type { ChoiceOption } from './option-rows.js';
 
 /** Document-owned counters and string output are shared with every other renderer. */
-export type GeneratedBarsContext = {
+export type GeneratedBarsContext = RowsDirectiveContext & {
   file: VFile;
-  locale: string | undefined;
-  session: ReturnType<typeof createSession>;
   barItems: number;
   limits: { labelExpressions: number };
   textOutput: StringOutput;
-  isVisible: (node: object) => boolean;
-  report: (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => void;
-  at: (node: { position?: { start: { line: number; column: number } } | undefined }) => { line: number; column: number } | undefined;
-  generatorOf: (attrs: Record<string, string | null | undefined>, what: string) => Generator | string;
-  constantControlValue: (raw: string, field: string) => number | string;
-  chartTitle: (node: ContainerDirective, shown: boolean) => ChartLabel;
+  constantControlValue: ConstantControlValueFn;
+  chartTitle: ChartTitleFn;
   controlLabel: (node: TextDirective | LeafDirective | ContainerDirective | Paragraph, optionValue?: ChoiceOption['value'], copies?: number) => string;
-  rowsSpec: (g: Generator, cells: readonly string[]) => RowsSpec;
-  chainProblem: (rows: CompiledRows<ScalarResult>) => string | undefined;
-  warnRowShadow: (node: ContainerDirective, what: string) => void;
-  reportRows: (node: ContainerDirective, label: string, result: RowsResult<ScalarResult>, limit: number, hasUntil: boolean) => void;
-  reportRowsLength: (node: ContainerDirective, label: string, rows: CompiledRows<ScalarResult>, g: Generator) => void;
-  rowProperties: (g: Generator) => Record<string, string>;
-  caption: (title: string | ChartLabel) => ElementContent;
-  toHast: (piece: Piece | string) => ElementContent;
+  caption: CaptionFn;
 };
 
 /**

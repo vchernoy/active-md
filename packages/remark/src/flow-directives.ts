@@ -1,24 +1,22 @@
-import type { createSession, Diagnostic, Format, ScalarResult, Result } from '@vchernoy/calc';
+import type { Format, ScalarResult, Result } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Paragraph, Root, RootContent } from 'mdast';
-import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
+import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import type { NumberResult } from './chart.js';
+import type { ControlLabelFn, DirectiveBaseContext, Session } from './directive-context.js';
 import { labelSource } from './plugin-helpers.js';
 import { blockSpaceHint, scanPlaceholders } from './tex.js';
 import { numericBinding } from './numeric-binding.js';
 import { FLOW_DIRECTIONS, FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_LABEL, MAX_FLOW_NODES, MAX_FLOW_PLACEHOLDERS, flowEdgesAttribute, flowLayout, flowPorts, type FlowDirection, type FlowEdgeCells, type FlowShape } from './flow.js';
 
 /** The flow renderer's explicit dependencies; the label budget is shared with every other family. */
-export type FlowContext = {
+export type FlowContext = DirectiveBaseContext & {
   file: VFile;
-  session: ReturnType<typeof createSession>;
+  session: Session;
   limits: { labelExpressions: number };
   showsMissing: { readonly missing: true };
-  at: (node: { position?: { start: { line: number; column: number } } | undefined }) => { line: number; column: number } | undefined;
-  report: (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => void;
-  isVisible: (node: object) => boolean;
-  controlLabel: (node: TextDirective | LeafDirective | ContainerDirective | Paragraph) => string;
+  controlLabel: ControlLabelFn;
   show: (result: ScalarResult, format: Format) => string;
 };
 

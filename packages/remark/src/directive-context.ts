@@ -1,0 +1,50 @@
+import type { CompiledRows, Diagnostic, Format, RowsResult, RowsSpec, ScalarResult, createSession } from '@vchernoy/calc';
+import type { ElementContent } from 'hast';
+import type { Paragraph } from 'mdast';
+import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
+import type { Generator, Piece } from './generator.js';
+
+export type Directive = TextDirective | LeafDirective | ContainerDirective;
+export type Session = ReturnType<typeof createSession>;
+export type CompiledExpr = ReturnType<Session['compile']>;
+export type NodePosition = { position?: { start: { line: number; column: number } } | undefined };
+export type Place = { line: number; column: number } | undefined;
+export type AtFn = (node: NodePosition) => Place;
+export type ReportFn = (d: Pick<Diagnostic, 'message' | 'severity'>, place: Place) => void;
+
+/**
+ * A chart title or item label (#240): its current text (for text alternatives), its name in messages (a live label's
+ * source, #392), an identity for comparisons, and its markup. Evaluation stays in the shared document context.
+ */
+export type ChartLabel = { text: string; name: string; key: string; content: ElementContent[] };
+
+/** Common document helpers shared by extracted directive renderers (#775). */
+export type DirectiveBaseContext = {
+  at: AtFn;
+  report: ReportFn;
+  isVisible: (node: object) => boolean;
+};
+
+/** Shared helpers for row-generating directives (`:::table`, `:::line`, generated `:::bars`) (#775). */
+export type RowsDirectiveContext = DirectiveBaseContext & {
+  locale: string | undefined;
+  session: Session;
+  generatorOf: (attrs: Record<string, string | null | undefined>, what: string) => Generator | string;
+  rowsSpec: (g: Generator, cells: readonly string[]) => RowsSpec;
+  chainProblem: (rows: CompiledRows<ScalarResult>) => string | undefined;
+  warnRowShadow: (node: ContainerDirective, what: string) => void;
+  reportRows: (node: ContainerDirective, label: string, result: RowsResult<ScalarResult>, limit: number, hasUntil: boolean) => void;
+  reportRowsLength: (node: ContainerDirective, label: string, rows: CompiledRows<ScalarResult>, g: Generator) => void;
+  rowProperties: (g: Generator) => Record<string, string>;
+  toHast: (piece: Piece | string) => ElementContent;
+};
+
+/** Helper signatures shared across chart/visual renderers (#775). */
+export type ControlLabelFn = (node: Directive | Paragraph) => string;
+export type FormatAttrFn = (raw: string | null | undefined) => Format | string;
+export type LiveAttrFn = (raw: string | null | undefined, what: string) => CompiledExpr | string;
+export type ConstantControlValueFn = (raw: string, field: string) => number | string;
+export type ShowErrorFn = (node: Directive, message: string, source?: Directive) => void;
+export type CaptionFn = (title: string | ChartLabel) => ElementContent;
+export type ChartTitleFn = (node: ContainerDirective, shown: boolean) => ChartLabel;
+export type ChartLabelFn = (node: LeafDirective | Paragraph, shown: boolean, copies?: number) => ChartLabel;

@@ -369,6 +369,9 @@ for (const style of ACTIVE_STYLES) styleSelect.add(new Option(style.label, style
 function setStyle(style: ActiveStyle, remember = true): void {
   if (style === 'plain') delete doc.dataset.activeStyle;
   else doc.dataset.activeStyle = style;
+  // Reuse the document palette for the toolbar, source pane and dialogs.
+  if (style === 'plain') delete document.body.dataset.activeStyle;
+  else document.body.dataset.activeStyle = style;
   styleSelect.value = style;
   if (remember) {
     try { localStorage.setItem(STYLE_KEY, style); } catch { /* storage may be blocked; the choice still applies */ }

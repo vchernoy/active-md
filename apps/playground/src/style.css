@@ -105,10 +105,6 @@ main { flex: 1; display: flex; }
 .doc .katex { font-size: 1.1em; }
 
 .active-input-label { color: var(--muted); font-size: 0.9em; }
-.active-input :is(input[type="number"], input[data-active-format]) {
-  padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--bg); color: var(--fg);
-}
 .active-input input[type="range"] { accent-color: var(--accent); }
 .active-value { font-variant-numeric: tabular-nums; font-weight: 600; }
 .active-error { color: var(--error); font-weight: 600; }
@@ -226,3 +222,43 @@ main.home { display: block; width: 100%; max-width: 960px; margin: 0 auto; paddi
 .home-card .f2 { fill: var(--art-2); }
 .home-card .f3 { fill: var(--art-3); }
 .home-foot { margin: 28px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+
+/* The editor keeps its monospace metrics so the source gutter remains aligned. */
+body[data-active-style="notebook"] {
+  color-scheme: light;
+  --bg: #fffef7; --panel: #f3efe2; --fg: #22304d; --muted: #37496c; --line: #879ab8;
+  --accent: #1f3f99; --accent-fg: #fff; --demo: #f3efe2; --error: #a32020; --error-bg: #fdecea; --warning: #804800;
+}
+body[data-active-style="chalkboard"] {
+  color-scheme: dark;
+  --bg: #1b2b23; --panel: #23392f; --fg: #eef2ea; --muted: #c9d4c6; --line: #789387;
+  --accent: #ffd479; --accent-fg: #1b2b23; --demo: #23392f; --error: #ffb3ab; --warning: #ffd479;
+  --error-bg: #502723;
+}
+body[data-active-style] :is(.actions button, .copy-fallback button, .style-pick select, .mode, .copy-fallback) {
+  border: var(--as-border) solid var(--as-ink);
+  border-radius: var(--as-shape-1);
+  font-family: var(--as-font);
+}
+body[data-active-style] :is(.actions button, .copy-fallback button) {
+  border-radius: var(--as-shape-3);
+  box-shadow: var(--as-shadow) var(--as-ink);
+}
+body[data-active-style="brutal"] :is(.actions button, .copy-fallback button, .mode button[aria-pressed="true"]) {
+  background: var(--as-accent); color: #111;
+}
+body[data-active-style] :is(.actions button, .copy-fallback button):hover {
+  box-shadow: var(--as-shadow-hover) var(--as-ink);
+}
+body[data-active-style] :is(.actions button, .copy-fallback button):active { box-shadow: none; }
+body[data-active-style] :is(.bar, .foot, .copy-fallback) :focus-visible {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+body[data-active-style] .mode button:focus-visible { outline-offset: -4px; outline-color: currentColor; }
+@supports (corner-shape: superellipse(1.5)) {
+  body:not([data-active-style]) :is(.actions button, .copy-fallback button, .style-pick select, .mode, .copy-fallback) {
+    corner-shape: superellipse(1.5);
+    border-radius: 11px;
+  }
+}

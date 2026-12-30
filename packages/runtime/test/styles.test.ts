@@ -16,3 +16,9 @@ test('styles.css styles every listed style, requests nothing, and sketch.css sta
   expect(css).not.toMatch(/@import|@font-face/);
   expect(readFileSync(new URL('../sketch.css', import.meta.url), 'utf8')).toContain('@import "./styles.css";');
 });
+
+test('action buttons and groups share the quiz theme, including legacy sketch', () => {
+  expect(css).toContain(':is(.active-quiz-check, .active-apply)');
+  expect(css).toContain(':is(.active-question, .active-controls)');
+  expect(css).toContain('.active-stepper > button');
+});

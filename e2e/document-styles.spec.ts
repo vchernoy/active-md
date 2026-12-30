@@ -193,9 +193,11 @@ test.describe('playground', () => {
     await expect(doc).not.toHaveAttribute('data-active-style');
     await select.selectOption('brutal');
     await expect(doc).toHaveAttribute('data-active-style', 'brutal');
+    await expect(select).toHaveCSS("border-top-width", "3px");
     await page.reload();
     await expect(page.getByRole('combobox', { name: 'Style' })).toHaveValue('brutal');
     await expect(doc).toHaveAttribute('data-active-style', 'brutal');
+    await expect(select).toHaveCSS("border-top-width", "3px");
     await page.getByRole('combobox', { name: 'Style' }).selectOption('plain');
     await expect(doc).not.toHaveAttribute('data-active-style');
   });
@@ -251,4 +253,20 @@ test('plain group corners yield to ancestor styles and legacy sketch', async ({ 
   }
   await page.locator('#wrap').evaluate(el => el.classList.add('active-sketch'));
   if (smooth) await expect(question).not.toHaveCSS('corner-top-left-shape', 'superellipse(1.5)');
+});
+
+test('actions and groups follow the same five profiles as quiz controls', async ({ page }) => {
+  await load(page, '<div id="wrap">%</div>');
+  await page.locator('.active-doc').first().evaluate(el => {
+    el.insertAdjacentHTML('beforeend', '<fieldset class="active-controls"><button disabled class="active-apply">Apply</button></fieldset>');
+  });
+  const profile = (selector: string) => page.locator(selector).first().evaluate(el => {
+    const s = getComputedStyle(el);
+    return [s.borderTopWidth, s.borderRadius, s.getPropertyValue('corner-shape'), s.fontFamily, s.boxShadow];
+  });
+  for (const style of [null, ...STYLES, null]) {
+    await setStyle(page, style);
+    expect(await profile('.active-apply')).toEqual(await profile('.active-quiz-check'));
+    if (style) expect(await profile('.active-controls')).toEqual(await profile('.active-question'));
+  }
 });

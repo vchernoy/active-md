@@ -20,6 +20,9 @@ export const GENERATOR_KEYS: readonly string[] = ['from', 'next', 'rows', 'until
 /** A generator's expressions as written: `from` and `next`, or `rows` (#517) after an optional `from`. */
 export type RowsSource = { from: string; next: string; rows?: undefined } | { from?: string; rows: string; next?: undefined };
 
+/** A generated control's attributes, checked (#365, #517). */
+export type Generator = RowsSource & { until?: string; limit: number; every: number };
+
 /** The source part of a calc `RowsSpec`, without undefined keys. */
 export function rowsSource(g: RowsSource): RowsSource {
   return g.rows !== undefined ? { ...(g.from !== undefined ? { from: g.from } : {}), rows: g.rows } : { from: g.from, next: g.next };

@@ -230,3 +230,21 @@ test('rendered blockquotes have a visible rule in plain and chalkboard styles', 
   }
   await expect(page.getByText('Normal paragraph.')).toHaveCSS('border-inline-start-width', '0px');
 });
+
+test('plain group corners yield to ancestor styles and legacy sketch', async ({ page }) => {
+  await load(page, '<div id="wrap"><div>%</div></div>');
+  const question = page.locator('.active-question').first();
+  await page.locator(".active-doc").first().evaluate(el => el.insertAdjacentHTML("beforeend", '<fieldset class="active-controls" style="font-size:20px"></fieldset>'));
+  const smooth = await page.evaluate(() => CSS.supports('corner-shape', 'superellipse(1.5)'));
+  await expect(page.locator(".active-controls")).toHaveCSS("border-top-left-radius", smooth ? "13.5px" : "10px");
+  await expect(question).toHaveCSS('border-top-left-radius', smooth ? '11px' : '8px');
+  if (smooth) await expect(question).toHaveCSS('corner-top-left-shape', 'superellipse(1.5)');
+  for (const style of STYLES) {
+    await setStyle(page, style);
+    if (smooth) await expect(question).not.toHaveCSS('corner-top-left-shape', 'superellipse(1.5)');
+  }
+  await setStyle(page, null);
+  await expect(question).toHaveCSS('border-top-left-radius', smooth ? '11px' : '8px');
+  await page.locator('#wrap').evaluate(el => el.classList.add('active-sketch'));
+  if (smooth) await expect(question).not.toHaveCSS('corner-top-left-shape', 'superellipse(1.5)');
+});

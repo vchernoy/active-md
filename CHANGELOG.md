@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Runtime CSS (#766): smooth plain question and control group corners in supporting browsers. Styled documents keep their own outlines.
+
 ## 0.44.0
 
 - No new Calc language or directive constructs in this release; all changes are performance, host API, hardening, refactoring, and documentation improvements.

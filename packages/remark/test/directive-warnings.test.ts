@@ -58,6 +58,24 @@ describe('diagnostic accuracy for failing :value and misspelled/misplaced direct
     expect(renderActive(safe).messages).toEqual([]);
   });
 
+  it('warns inside prose containers, after inline formatting, and caps prose warnings at 50', () => {
+    const inside = [
+      '```calc',
+      'input rate = 5 in 0..20',
+      '```',
+      '',
+      ':::note',
+      'Use {{rate}} and **Rate** ::slider[Rate]{input=rate}',
+      ':::',
+    ].join('\n');
+    const msgs = renderActive(inside).messages;
+    expect(msgs.some(m => m.line === 6 && /\{\{rate\}\}/.test(m.message))).toBe(true);
+    expect(msgs.some(m => m.line === 6 && /::slider/.test(m.message))).toBe(true);
+
+    const flood = '```calc\nx = 1\n```\n\n' + Array.from({ length: 80 }, () => '{{x}}').join(' ');
+    expect(renderActive(flood).messages).toHaveLength(50);
+  });
+
   it('fails activemd check on broken numeric :value and with --strict on misspelled directives', async () => {
     const divZero = ['```calc', 'rows = [1, 2]', 'n = 0', '```', '', 'Average: :value[sum(rows) / n]'].join('\n');
     expect((await run(['check', '-'], () => divZero)).code).toBe(1);

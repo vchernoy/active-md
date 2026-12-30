@@ -9,22 +9,27 @@ type ReportWarning = (message: string, place: { line: number; column: number } |
 
 const TEXT_NAMES = new Set(['input', 'edit', 'slider', 'checkbox', 'value', 'mark', 'answer', 'meter']);
 const LEAF_NAMES = new Set([
-  'edit', 'slider', 'checkbox', 'meter', 'grid', 'button', 'option',
+  'edit', 'slider', 'checkbox', 'meter', 'grid', 'button', 'option', 'choice', 'quiz-submit',
   'slice', 'bar', 'segment', 'col', 'series', 'point', 'range', 'node', 'edge',
   ...Object.keys(SHAPE_ARGS),
 ]);
+const PROSE_CONTAINERS = new Set([
+  'when', 'details', 'note', 'tip', 'warning', 'danger', 'important', 'exercise', 'question', 'controls',
+]);
 const CONTAINER_NAMES = new Set([
   'when', 'pie', 'bars', 'table', 'line', 'flow', 'numberline',
-  'checkboxes', 'controls', 'checkbox', 'select', 'radio', 'details', 'answer',
+  'checkboxes', 'controls', 'checkbox', 'select', 'radio', 'details', 'answer', 'question',
   'note', 'tip', 'warning', 'danger', 'important', 'exercise',
 ]);
 const ALL_KNOWN = new Set([...TEXT_NAMES, ...LEAF_NAMES, ...CONTAINER_NAMES]);
 const RENDERER_ATTRS = new Set([
   'input', 'value', 'format', 'prefix', 'suffix', 'good', 'bad',
   'min', 'max', 'step', 'from', 'to', 'by', 'rows', 'until', 'limit', 'every',
-  'quiz', 'tolerance', 'sort', 'label', 'labels', 'colors', 'direction', 'stack', 'unit',
+  'quiz', 'tolerance', 'sort', 'label', 'labels', 'colors', 'color', 'direction', 'stack', 'unit',
+  'filled', 'disabled', 'apply', 'multiple', 'size', 'options', 'output', 'help', 'guard',
 ]);
 
+const MAX_WARNINGS = 50;
 const BOUNDARY_BEFORE = /[\p{L}\p{N}_)\]"'`}\\]/u;
 const MISPLACED_BLOCK = /(?<![\w:`\\])(:{2,3})([a-z][a-z0-9_-]*)\[/gi;
 const PROSE_TEMPLATE = /(?<![\\`])\{\{([^}\r\n]{1,120})\}\}/g;
@@ -71,45 +76,61 @@ export function warnUnknownDirective(node: Directive, file: VFile, report: Repor
 
 /**
  * Warn on misplaced `::name[` / `:::name[` in the middle of prose and on `{{...}}`
- * outside math/code spans (#771).
+ * outside math/code spans, including inside prose containers like `:::note` or `:::when` (#771).
  */
 export function warnProseDirectives(tree: Root, file: VFile): void {
+  const source = String(file.value);
+  let remaining = MAX_WARNINGS;
+
   const skip = (node: RootContent): boolean =>
     node.type === 'code' || node.type === 'inlineCode' || node.type === 'math' || node.type === 'inlineMath'
-    || node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective'
-    || node.type === 'html';
+    || node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'html'
+    || (node.type === 'paragraph' && node.data?.directiveLabel === true)
+    || (node.type === 'containerDirective' && !PROSE_CONTAINERS.has(node.name));
 
-  const visit = (parent: Parent): void => {
+  const isStartOfLine = (absOffset: number | undefined, lineBefore: string): boolean => {
+    if (absOffset === undefined) return !/\S/.test(lineBefore);
+    const nl = source.lastIndexOf('\n', absOffset - 1);
+    const docBefore = source.slice(nl + 1, absOffset);
+    // Treat start-of-line (with optional blockquote markers/spaces) as a block opener, not mid-sentence prose.
+    return /^[ \t>]*$/.test(docBefore);
+  };
+
+  const visit = (parent: Parent, inEmphasis = false): void => {
     for (const node of parent.children) {
+      if (remaining <= 0) return;
       if (skip(node)) continue;
       if (node.type === 'text' && node.position) {
-        const { line, column } = node.position.start;
+        const { line, column, offset } = node.position.start;
         const text = node.value;
         MISPLACED_BLOCK.lastIndex = 0;
         let match: RegExpExecArray | null;
-        while ((match = MISPLACED_BLOCK.exec(text))) {
+        while (!inEmphasis && remaining > 0 && (match = MISPLACED_BLOCK.exec(text))) {
           const colons = match[1]!;
           const name = match[2]!.toLowerCase();
           if (!ALL_KNOWN.has(name)) continue;
           const prefix = text.slice(0, match.index);
           const lineOffset = prefix.split('\n').length - 1;
           const lineBefore = lineOffset === 0 ? text.slice(0, match.index) : prefix.slice(prefix.lastIndexOf('\n') + 1);
-          if (!/\S/.test(lineBefore)) continue;
+          const absOffset = offset !== undefined ? offset + match.index : undefined;
+          if (isStartOfLine(absOffset, lineBefore)) continue;
           const col = lineOffset === 0 ? column + match.index : prefix.length - prefix.lastIndexOf('\n');
           const hint = colons === '::' && TEXT_NAMES.has(name) ? ` or use :${name} inline` : '';
           warn(file, `misplaced ${colons}${match[2]} in prose; put block directives at the start of a line${hint}`, line + lineOffset, col);
+          remaining--;
         }
         PROSE_TEMPLATE.lastIndex = 0;
-        while ((match = PROSE_TEMPLATE.exec(text))) {
+        while (remaining > 0 && (match = PROSE_TEMPLATE.exec(text))) {
           const expr = match[1]!.trim();
           const prefix = text.slice(0, match.index);
           const lineOffset = prefix.split('\n').length - 1;
           const col = lineOffset === 0 ? column + match.index : prefix.length - prefix.lastIndexOf('\n');
           warn(file, `{{${expr}}} in prose is shown as literal text; use :value[${expr}] outside math`, line + lineOffset, col);
+          remaining--;
         }
         continue;
       }
-      if ('children' in node) visit(node as Parent);
+      if ('children' in node) visit(node as Parent, inEmphasis || node.type === 'emphasis');
     }
   };
   visit(tree);

@@ -362,6 +362,26 @@ document.addEventListener('keydown', e => {
   }
 });
 
+// Restore only choices present in the controls. These preferences stay out of shared URLs.
+for (const [id, attribute] of [['appearance', 'theme'], ['density', 'density']] as const) {
+  const select = $<HTMLSelectElement>(id);
+  const key = 'active-md.playground.' + id + '.v1';
+  const apply = () => {
+    const root = document.documentElement;
+    if (select.selectedIndex === 0) delete root.dataset[attribute];
+    else root.dataset[attribute] = select.value;
+  };
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved && Array.from(select.options).some(option => option.value === saved)) select.value = saved;
+  } catch { /* Use defaults when storage is blocked. */ }
+  apply();
+  select.addEventListener('change', () => {
+    apply();
+    try { localStorage.setItem(key, select.value); } catch { /* Session only. */ }
+  });
+}
+
 // Optional document style (runtime styles.css): one attribute on the document's container, so it
 // switches instantly and survives re-rendering. 0.12's Hand-drawn toggle becomes the "sketch" style.
 const styleSelect = $<HTMLSelectElement>('doc-style');

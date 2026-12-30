@@ -248,4 +248,18 @@ describe('errors', () => {
     const flows = [many.slice(0, 40), many.slice(40)].map(lines => flow(lines)).join('\n');
     expect(render(calc + flows).messages).toContainEqual(expect.objectContaining({ message: 'node "n64": document exceeds 256 label expressions' }));
   });
+
+  it('shares the label-expression budget with controls before and after flows', () => {
+    const lines = Array.from({ length: 8 }, (_, i) => `::node[{{score}} {{score}} {{score}} {{score}}]{id=n${i}}`);
+    const flows = Array.from({ length: 8 }, () => flow(lines)).join('\n');
+    const control = ':slider[{{1}}]{input=score}\n\n';
+    expect(render(calc + flows).messages).toEqual([]);
+    expect(render(calc + control + flows).messages).toContainEqual(expect.objectContaining({
+      message: 'node "n7": document exceeds 256 label expressions',
+    }));
+    expect(render(calc + flows + control).messages).toContainEqual(expect.objectContaining({
+      message: 'control label: document exceeds 256 label expressions',
+    }));
+  });
+
 });

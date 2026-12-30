@@ -69,7 +69,7 @@
   --as-paper: var(--active-style-paper, transparent);
   --as-accent: var(--active-style-accent, transparent);
   --as-accent-ink: var(--as-ink);
-  --as-font: var(--active-style-font, "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive);
+  --as-font: var(--active-style-font, "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", "Caveat", cursive);
   --as-border: 2px;
   --as-shape-1: 3px;
   --as-shape-2: 3px;
@@ -91,7 +91,7 @@
   --as-paper: var(--active-style-paper, transparent);
   --as-accent: var(--active-style-accent, transparent);
   --as-accent-ink: var(--as-ink);
-  --as-font: var(--active-style-font, "Chalkboard SE", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive);
+  --as-font: var(--active-style-font, "Chalkboard SE", "Segoe Print", "Bradley Hand", "Comic Sans MS", "Caveat", cursive);
   --as-border: 2px;
   --as-shape-1: 255px 15px 225px 15px / 15px 225px 15px 255px;
   --as-shape-2: 15px 255px 15px 225px / 225px 15px 255px 15px;

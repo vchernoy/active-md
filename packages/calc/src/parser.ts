@@ -7,7 +7,7 @@ import { Budget, pageStepsUsed, evaluateArray, evaluateDisplay, evaluateExpr } f
 import { allowsModuleName, ARRAY_FUNCTIONS, arrayFunction, builtin, constant, MAX_ARRAY_LENGTH, RESERVED, takes, wrongCount } from './builtins.js';
 import { tokenize, type Token } from './lexer.js';
 import { DEFAULT_LIMITS, MAX_ASSERT_MESSAGE, MAX_DOMAIN_VALUES, MAX_CONSTRAINT_VALUES, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_STRING_BYTES, type ArrayCell, type ArrayInput, type ArrayNormalizer, type ArrayType, type Definition, type Diagnostic, type Expr, type InputArray, type InputRecord, type Limits, type LocalDefinition, type CalculatorHelper, type CalculatorLiteral, type Calculator, type ModuleCalls, type NameInfo, type Program, type Range, type RecordField, type RecordInput, type Result, type Shape, type Signature, type Span, type UserFunction } from './types.js';
-import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, resolveRecords, toExpr, tooManyFields, UNREAD, type DocTypes, type Resolved, type Type } from './records.js';
+import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArrays, isRows, countNodes, fieldsOf, literalLength, MAX_FIELDS, MAX_RESOLVED_NODES, lineName, lineNote, resolveRecords, toExpr, tooManyFields, UNREAD, type BlockLines, type DocTypes, type Resolved, type Type } from './records.js';
 import { inferFunction, type Signatures } from './infer.js';
 import { keepAnalysis, mentionsNone, missingIn, MissingAnalysis, PRESENT } from './missing.js';
 import { suggestion } from './suggest.js';
@@ -343,7 +343,7 @@ class ExprParser {
         if (this.isOp(this.peek(), ']')) throw new ParseError('expected an index between "[" and "]", such as xs[0]', join(open.span, this.peek().span));
         const index = this.bracketed(() => this.expr(0, depth + 1));
         const close = this.next();
-        if (!this.isOp(close, ']')) throw new ParseError(close.t === 'eof' ? `missing "]" for the index opened on line ${open.span.line}` : 'expected "]" after the index', close.span);
+        if (!this.isOp(close, ']')) throw new ParseError(close.t === 'eof' ? `missing "]" for the index${this.opened(open.span)}` : 'expected "]" after the index', close.span);
         e = this.node({ kind: 'index', of: e, index, span: join(e.span, close.span) }, e, index);
       } else return e;
     }
@@ -470,9 +470,11 @@ class ExprParser {
   private notDefinition(token: Token, start: Token): void {
     if (!this.isOp(this.peek(), '=') || token.t !== 'name') return;
     const word = token;
-    const line = (this.firstLine ?? 1) + start.span.line - 1;
-    throw new ParseError(`"${word.value}" is a reserved word, so "${word.value} = …" can't define it; it was read as the ${word.value} of the if on line ${line}, which has no ${word.value} branch yet`, word.span);
+    throw new ParseError(`"${word.value}" is a reserved word, so "${word.value} = …" can't define it; it was read as the ${word.value} of the if${this.onLine(start.span)}, which has no ${word.value} branch yet`, word.span);
   }
+  /** " on line 7", in the document when the host gave the block's line (#772); nothing in an expression of its own, whose lines the reader can't look up. */
+  private onLine(at: Span): string { return this.firstLine === undefined ? '' : ` on line ${this.firstLine + at.line - 1}`; }
+  private opened(at: Span): string { const line = this.onLine(at); return line && ` opened${line}`; }
   /** `first`: the first condition, when the caller has already read it (a `for` body, #396). */
   private ifThenElse(start: Token, depth: number, first?: Expr): Expr {
     // An `else if` chain is read in a loop, not by recursion, so its length isn't bounded by the
@@ -526,7 +528,7 @@ class ExprParser {
       items.push(this.expr(0, depth + 1));
       const sep = this.next();
       if (this.isOp(sep, ']')) return this.node({ kind: 'array', items, span: join(open.span, sep.span) }, ...items);
-      if (!this.isOp(sep, ',')) throw new ParseError(sep.t === 'eof' ? `missing "]" for the array opened on line ${open.span.line}` : 'expected "," or "]" in the array', sep.span);
+      if (!this.isOp(sep, ',')) throw new ParseError(sep.t === 'eof' ? `missing "]" for the array${this.opened(open.span)}` : 'expected "," or "]" in the array', sep.span);
       if (this.isOp(this.peek(), ']')) return this.node({ kind: 'array', items, span: join(open.span, this.next().span) }, ...items);
     }
   }
@@ -633,7 +635,7 @@ class ExprParser {
     for (;;) {
       const t = this.peek();
       if (t.t === 'nl' || t.t === 'sep') { this.next(); continue; }
-      if (t.t === 'eof') throw new ParseError(`missing "}" for the block opened on line ${open.span.line}`, t.span);
+      if (t.t === 'eof') throw new ParseError(`missing "}" for the block${this.opened(open.span)}`, t.span);
       if (this.isOp(t, '}')) {
         const close = this.next();
         if (!result) {
@@ -681,11 +683,11 @@ class ExprParser {
       skipLines();
       const name = this.next();
       if (this.isOp(name, '}') && fields.length) return this.node({ kind: 'record', fields, span: join(open.span, name.span) }, ...fields.map(f => f.expr));
-      if (name.t === 'eof') throw new ParseError(`missing "}" for the record opened on line ${open.span.line}`, name.span);
+      if (name.t === 'eof') throw new ParseError(`missing "}" for the record${this.opened(open.span)}`, name.span);
       if (name.t !== 'name') throw new ParseError('expected a field name in the record', name.span);
       if (RESERVED.has(name.value)) throw new ParseError(`"${name.value}" is a reserved word`, name.span);
       const prior = seen.get(name.value);
-      if (prior) throw new ParseError(`the field "${name.value}" is already in this record (line ${prior.line})`, name.span);
+      if (prior) throw new ParseError(`the field "${name.value}" is already in this record${this.firstLine === undefined ? '' : ` (line ${this.firstLine + prior.line - 1})`}`, name.span);
       if (fields.length === MAX_FIELDS) throw new ParseError(`a record can have at most ${MAX_FIELDS} fields`, name.span);
       seen.set(name.value, name.span);
       skipLines();
@@ -696,7 +698,7 @@ class ExprParser {
       const sep = this.next();
       if (this.isOp(sep, ',')) continue;
       if (this.isOp(sep, '}')) return this.node({ kind: 'record', fields, span: join(open.span, sep.span) }, ...fields.map(f => f.expr));
-      if (sep.t === 'eof') throw new ParseError(`missing "}" for the record opened on line ${open.span.line}`, sep.span);
+      if (sep.t === 'eof') throw new ParseError(`missing "}" for the record${this.opened(open.span)}`, sep.span);
       throw new ParseError(sep.t === 'sep' ? 'record fields are separated by ","' : 'expected "," or "}" after a record field', sep.span);
     }
   }
@@ -1289,6 +1291,8 @@ type RefContext = {
   warnings?: Diagnostic[];
   /** Every block-local name seen, for the "local to a block" hint on unknown names. */
   locals?: Map<string, Span>;
+  /** Where each block starts in the document, for the lines that messages name (#772). */
+  lines?: BlockLines;
   scope?: Scope;
   /** Source-local evidence shared by copies of a flattened record block (#325). */
   onLocalUse?: (span: Span) => void;
@@ -1312,7 +1316,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         // A block that defines a name never reads an outer one with that name (rules 5 and 6).
         if (at) {
           problems.push({ severity: 'error', span: expr.span, message: s.current === expr.name ? `"${expr.name}" can't refer to itself`
-            : `"${expr.name}" is used before its definition in this block (line ${at.line})` });
+            : `"${expr.name}" is used before its definition in this block${lineNote(at, expr.span, context.lines)}` });
           return;
         }
       }
@@ -1376,7 +1380,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       const scope: Scope = { names: new Map(), visible: new Set(), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
       for (const d of expr.defs) {
         const prior = scope.names.get(d.name);
-        if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block (line ${prior.line})` });
+        if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block${lineNote(prior, d.nameSpan, context.lines)}` });
         else scope.names.set(d.name, d.nameSpan);
         if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD) && !d.scopeOnly) context.locals.set(d.name, d.nameSpan);
       }
@@ -1483,10 +1487,10 @@ function throughLocal(expr: Expr, name: string): string | undefined {
 const loopNames = new WeakMap<Span, string>();
 
 /** The unknown-name message, with a hint when the name exists only inside a block or a `for`, or a known name is close (#613). */
-function unknownName(ref: string, locals: ReadonlyMap<string, Span>, names: ReadonlyMap<string, NameInfo>): string {
+function unknownName(ref: string, at: Span, locals: ReadonlyMap<string, Span>, names: ReadonlyMap<string, NameInfo>, lines?: BlockLines): string {
   const local = locals.get(ref);
   if (!local) return `unknown name "${ref}"${suggestion(ref, names)}`;
-  return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.get(local) ?? 'block'} on line ${local.line}`;
+  return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.get(local) ?? 'block'}${lines ? ` on ${lineName(local, at, lines)}` : ''}`;
 }
 
 /**
@@ -1494,7 +1498,7 @@ function unknownName(ref: string, locals: ReadonlyMap<string, Span>, names: Read
  * no recursion), and the number of arguments must match. `self` is the function being defined.
  */
 function checkCalls(calls: readonly Call[], self: string | undefined, names: ReadonlyMap<string, NameInfo>, firstAt: ReadonlyMap<string, Span>,
-  functions: ReadonlyMap<string, UserFunction>, problems: Diagnostic[]): void {
+  functions: ReadonlyMap<string, UserFunction>, problems: Diagnostic[], lines?: BlockLines): void {
   for (const c of calls) {
     const info = names.get(c.name);
     const array = arrayFunction(c.name);
@@ -1506,7 +1510,7 @@ function checkCalls(calls: readonly Call[], self: string | undefined, names: Rea
     if (!info) {
       const later = firstAt.get(c.name);
       problems.push({ severity: 'error', span: c.span, message: c.name === self ? `"${c.name}" can't call itself; a function can call only functions defined above it`
-        : later ? `"${c.name}" is defined later (line ${later.line}); a function must be defined above its calls` : `unknown function "${c.name}"${suggestion(c.name, names, true)}` });
+        : later ? `"${c.name}" is defined later${lineNote(later, c.span, lines)}; a function must be defined above its calls` : `unknown function "${c.name}"${suggestion(c.name, names, true)}` });
       continue;
     }
     if (info.kind !== 'function') { problems.push({ severity: 'error', span: c.span, message: `"${c.name}" is not a function` }); continue; }
@@ -1621,7 +1625,7 @@ function arrayTypeOf(program: Program, name: string): Type | undefined {
  * after this sees only numeric expressions. A statement whose records don't check becomes
  * `broken`, with its other problems reported directly.
  */
-function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untyped: Set<string>): Raw[] {
+function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untyped: Set<string>, lines: BlockLines): Raw[] {
   const types = new Map<string, Type>();
   const doc: DocTypes = name => types.get(name);
   const literalType = (v: CalculatorLiteral): Type => typeof v === 'number' ? 'number' : v.declared ?? doc(v.key) ?? 'unknown';
@@ -1656,13 +1660,13 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
     }
     const problems: Diagnostic[] = [];
     const number = (e: Expr): Expr => {
-      const { result, problems: found } = resolveRecords(e, doc, { sigs, arrays });
+      const { result, problems: found } = resolveRecords(e, doc, { sigs, arrays, lines });
       problems.push(...found);
       return asNumber(result, problems);
     };
     /** A finite domain (#566): an array of numbers, written as a literal or read from a name. */
     const domainList = (e: Expr): Expr => {
-      const { result, problems: found } = resolveRecords(e, doc, { sigs, arrays });
+      const { result, problems: found } = resolveRecords(e, doc, { sigs, arrays, lines });
       problems.push(...found);
       if (found.length) return e;
       if (result.t !== 'array') {
@@ -1697,7 +1701,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       // The lists inside a constraint (#578).
       const lists: Expr[] = [];
       const constraint = r.constraint && replaceLists(r.name, r.constraint, (list): ListConstraint => {
-        const { result, problems: found } = resolveRecords(list.expr, doc, { sigs, arrays });
+        const { result, problems: found } = resolveRecords(list.expr, doc, { sigs, arrays, lines });
         problems.push(...found);
         const t = result.t === 'array' ? arrayType(result) : undefined;
         const open = found.length > 0 || untypedList(list.expr, result);
@@ -1711,9 +1715,9 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       // Resolve a literal as a whole so empty children can learn their element types from
       // siblings, using exactly the same rules as ordinary computed arrays and records.
       const list = r.default.kind === 'array' ? r.default : undefined;
-      const { result, problems: found } = resolveRecords(r.default, doc, { sigs, arrays });
+      const { result, problems: found } = resolveRecords(r.default, doc, { sigs, arrays, lines });
       const domainResult = r.domain && (result.t === 'string' || result.t === 'record' || result.t === 'array')
-        ? resolveRecords(r.domain, doc, { sigs, arrays }) : undefined;
+        ? resolveRecords(r.domain, doc, { sigs, arrays, lines }) : undefined;
       const domainType = domainResult?.result.t === 'array' ? arrayType(domainResult.result) : undefined;
       const openDomain = !!r.domain && !!domainResult && !domainResult.problems.length && untypedList(r.domain, domainResult.result);
       const choices = (expected: Shape | 'string') => {
@@ -1814,7 +1818,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       out.push({ ...r, body, signature });
       continue;
     }
-    const { result, problems: found, warnings } = resolveRecords(r.expr, doc, { current: r.name, sigs, arrays, lengths });
+    const { result, problems: found, warnings } = resolveRecords(r.expr, doc, { current: r.name, sigs, arrays, lengths, lines });
     problems.push(...found);
     for (const w of warnings) diagnostics.push({ ...w, name: r.name });
     if (r.binding !== undefined && result.t !== 'unknown' && !problems.length) {
@@ -1877,7 +1881,8 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
  */
 /**
  * `line` (optional): the document line where a block's text starts, so an error inside a function
- * names the document line of its call (#286). Without it, lines count from 1 in each block.
+ * names the document line of its call (#286), as every line in a message is one (#772). Without it, lines count from
+ * 1 in each block, and a message about another block names that block.
  * `locale`: what `text` prints numbers with (#551), here and in every expression later compiled against the program;
  * give the one the host formats values with. Without it, en-US, never the environment's.
  */
@@ -1909,9 +1914,10 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const modules = new Set<string>();
   const shadowed = new Set<string>();
   const calculators = new Map<string, Calculator>();
-  const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line! : 1, glues, declared, modules, shadowed, calculators, locale));
+  const lines: BlockLines = new Map(blocks.flatMap(b => Number.isSafeInteger(b.line) && b.line! >= 1 ? [[b.id, b.line!] as const] : []));
+  const parsed = blocks.flatMap(b => parseStatements(b.id, b.text, limits, diagnostics, lines.get(b.id) ?? 1, glues, declared, modules, shadowed, calculators, locale));
   const members = parsed.reduce((n, r) => n + (r.kind === 'function' ? r.memberCount ?? 0 : 0), 0);
-  const raws = resolveDocument(parsed, diagnostics, untyped);
+  const raws = resolveDocument(parsed, diagnostics, untyped, lines);
   const definitionCount = raws.reduce((n, r) => n + 1 + (r.kind === 'input' ? r.template?.definitionCount ?? 0 : 0), members);
   if (definitionCount > limits.maxDefinitions) {
     diagnostics.push({ severity: 'error', message: `too many definitions (${definitionCount}, limit ${limits.maxDefinitions})`, span: emptySpan });
@@ -1967,15 +1973,15 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       const refs = new Map<string, Span>();
       const calls: Call[] = [];
       const warnings: Diagnostic[] = [];
-      collectRefs(r.expr, refs, problems, { warnings, locals, calls });
+      collectRefs(r.expr, refs, problems, { warnings, locals, lines, calls });
       for (const w of warnings) diagnostics.push(w);
       for (const [ref, span] of refs) {
         if (names.get(ref)?.kind === 'function') { problems.push({ severity: 'error', span, message: functionAsValue(ref) }); continue; }
         if (names.has(ref) || (!firstAt.has(ref) && constant(ref) !== undefined)) continue;
         const later = firstAt.get(ref);
-        problems.push({ severity: 'error', span, message: later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals, names) });
+        problems.push({ severity: 'error', span, message: later ? `"${ref}" is used before it is defined${lineNote(later, span, lines)}` : unknownName(ref, span, locals, names, lines) });
       }
-      checkCalls(calls, undefined, names, firstAt, functions, problems);
+      checkCalls(calls, undefined, names, firstAt, functions, problems, lines);
       const bound = bindCalls(r.expr, functions, names);
       if (!problems.length) tooDeep(bound, calls, maxNesting, problems);
       if (!problems.length && missing) problems.push(...missing.require(bound, 'an assertion needs a number'));
@@ -1986,7 +1992,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     }
     const prior = names.get(r.name);
     if (prior) {
-      diagnostics.push({ severity: 'error', name: r.name, message: `"${r.name}" is already defined on line ${prior.span.line}; each name is defined once`, span: r.nameSpan });
+      diagnostics.push({ severity: 'error', name: r.name, message: `"${r.name}" is already defined on ${lineName(prior.span, r.nameSpan, lines)}; each name is defined once`, span: r.nameSpan });
       if (r.kind === 'broken') diagnostics.push({ ...r.error, name: r.name });
       continue;
     }
@@ -1997,14 +2003,14 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       const refs = new Map<string, Span>();
       const calls: Call[] = [];
       const warnings: Diagnostic[] = [];
-      collectRefs(r.expr, refs, problems, { warnings, locals, calls, ...localContext(r.name) });
+      collectRefs(r.expr, refs, problems, { warnings, locals, lines, calls, ...localContext(r.name) });
       for (const w of warnings) diagnostics.push({ ...w, name: r.name });
-      checkCalls(calls, undefined, names, firstAt, functions, problems);
+      checkCalls(calls, undefined, names, firstAt, functions, problems, lines);
       for (const [ref, span] of refs) {
         if (names.has(ref)) continue;
         if (!firstAt.has(ref) && constant(ref) !== undefined) continue;
         const later = firstAt.get(ref);
-        problems.push({ severity: 'error', name: r.name, span, message: ref === r.name ? `"${ref}" can't refer to itself` : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals, names) });
+        problems.push({ severity: 'error', name: r.name, span, message: ref === r.name ? `"${ref}" can't refer to itself` : later ? `"${ref}" is used before it is defined${lineNote(later, span, lines)}` : unknownName(ref, span, locals, names, lines) });
       }
       names.set(r.name, { kind: 'array', span: r.nameSpan, index: -1 });
       // Nothing can be added to an array later (single assignment), so `xs = []` stays empty (#388).
@@ -2053,15 +2059,15 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       for (const expr of [...expressions, ...(problems.length ? [] : lists)]) {
         const refs = new Map<string, Span>();
         const calls: Call[] = [];
-        collectRefs(expr, refs, problems, { warnings, locals, calls, ...localContext(r.name) });
-        checkCalls(calls, undefined, names, firstAt, functions, problems);
+        collectRefs(expr, refs, problems, { warnings, locals, lines, calls, ...localContext(r.name) });
+        checkCalls(calls, undefined, names, firstAt, functions, problems, lines);
         if (!problems.length) tooDeep(bindCalls(expr, functions, names), calls, maxNesting, problems);
         for (const [ref, span] of refs) {
           if (names.get(ref)?.kind === 'function') { problems.push({ severity: 'error', span, message: functionAsValue(ref) }); continue; }
           if (names.has(ref) || (!firstAt.has(ref) && constant(ref) !== undefined)) continue;
           const later = firstAt.get(ref);
           problems.push({ severity: 'error', span, message: ref === r.name ? `"${ref}" can't refer to itself`
-            : later ? `"${ref}" is used before it is defined (line ${later.line})` : unknownName(ref, locals, names) });
+            : later ? `"${ref}" is used before it is defined${lineNote(later, span, lines)}` : unknownName(ref, span, locals, names, lines) });
         }
       }
       // An input always has a value (#547): neither its default nor its range or domain can be missing.
@@ -2373,7 +2379,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     const warnings: Diagnostic[] = [];
     const calls: Call[] = [];
     const scope = r.kind === 'function' ? functionScope(r, problems) : undefined;
-    collectRefs(r.kind === 'function' ? r.body : r.expr, refs, problems, { warnings, locals, calls, ...localContext(r.name), ...(scope ? { scope } : {}) });
+    collectRefs(r.kind === 'function' ? r.body : r.expr, refs, problems, { warnings, locals, lines, calls, ...localContext(r.name), ...(scope ? { scope } : {}) });
     if (r.kind === 'function') {
       r.params.forEach((param, i) => {
         if (!param.startsWith('$') && !scope!.used.has(param) && scope!.names.get(param) === r.paramSpans[i])
@@ -2391,11 +2397,11 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       problems.push({
         severity: 'error', name: r.name, span,
         message: ref === r.name ? `"${ref}" can't refer to itself`
-          : later ? `"${ref}" is used before it is defined (line ${later.line}${later.block !== span.block ? ` of block ${later.block}` : ''})`
-          : unknownName(ref, locals, names),
+          : later ? `"${ref}" is used before it is defined${lineNote(later, span, lines)}`
+          : unknownName(ref, span, locals, names, lines),
       });
     }
-    checkCalls(calls, r.kind === 'function' ? r.name : undefined, names, firstAt, functions, problems);
+    checkCalls(calls, r.kind === 'function' ? r.name : undefined, names, firstAt, functions, problems, lines);
     const bound = bindCalls(r.kind === 'function' ? r.body : r.expr, functions, names);
     const depth = nesting(bound, new Map(r.kind === 'function' ? r.params.map(param => [param, 0]) : []));
     if (r.kind === 'function' && !problems.length && depth > maxNesting) problems.push({ severity: 'error', name: r.name, span: r.nameSpan, message: `${r.name} nests too deeply with the functions it calls (${depth} levels, limit ${maxNesting})` });
@@ -2642,7 +2648,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
   }
   for (const [ref] of refs) if (!program.names.has(ref) && constant(ref) !== undefined) refs.delete(ref);
   for (const [ref, span] of refs) {
-    if (!program.names.has(ref)) diagnostics.push({ severity: 'error', message: unknownName(ref, locals, program.names), span });
+    if (!program.names.has(ref)) diagnostics.push({ severity: 'error', message: unknownName(ref, span, locals, program.names), span });
     else if (program.names.get(ref)!.kind === 'function') diagnostics.push({ severity: 'error', message: functionAsValue(ref), span });
   }
   checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);
@@ -2735,7 +2741,7 @@ export function parseRowExpression(program: Program, text: string, options: { id
     diagnostics.push({ severity: 'error', message: options.unbound.message, span: refs.get(options.unbound.name)! });
   for (const [ref] of refs) if (!program.names.has(ref) && constant(ref) !== undefined) refs.delete(ref);
   for (const [ref, span] of refs) {
-    if (!program.names.has(ref)) { if (ref !== options.unbound?.name) diagnostics.push({ severity: 'error', message: unknownName(ref, locals, program.names), span }); }
+    if (!program.names.has(ref)) { if (ref !== options.unbound?.name) diagnostics.push({ severity: 'error', message: unknownName(ref, span, locals, program.names), span }); }
     else if (program.names.get(ref)!.kind === 'function') diagnostics.push({ severity: 'error', message: functionAsValue(ref), span });
   }
   checkCalls(calls, undefined, program.names, new Map(), program.functions ?? new Map(), diagnostics);

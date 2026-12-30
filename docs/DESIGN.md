@@ -1130,7 +1130,7 @@ Status: implemented (0.1 onward). This replaces the original sketch (`parse` ret
 
 ```ts
 parse(blocks: readonly { id: string; text: string; line?: number }[], limits?: Limits,
-      bindings?: ReadonlyMap<string, ArrayNormalizer>, locale?: string): Program   // line: the block's first document line (#286);
+      bindings?: ReadonlyMap<string, ArrayNormalizer>, locale?: string): Program   // line: the block's first document line, for lines in messages (#286, #772);
                                                 // locale: what text() prints with, here and in later expressions (#551);
                                                 // bindings: per-input selection rules for array inputs (#86)
 // Program: definitions (document order), inputs, names: Map<name, { kind: 'input' | 'value' | 'function', span, index }>,

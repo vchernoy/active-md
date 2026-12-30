@@ -113,6 +113,15 @@
   font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math;
 }
 
+/* KaTeX's MathML can give a rule or a raised or smashed part less height than it paints. A formula paints only in its
+   own box, or on the line it is in, so it stays inside the document; 0.25em leaves room for the edges of glyphs.
+   Nothing is cut sideways: a wide formula still runs on, or scrolls where the host scrolls it. */
+.active-doc .active-math > .katex:has(> math) { clip-path: inset(-0.25em -9999em); }
+.active-doc .active-math-inline > .katex:has(> math) { display: inline-block; text-indent: 0; }
+.active-doc .active-math-display > .katex:has(> math) { display: block; }
+/* A display formula has no line around it, so one with such a part gets room of its own. */
+.active-doc .active-math-display > .katex:has(> math mpadded[voffset], > math mpadded[height="0px"]) { padding-block: 1em; }
+
 /* Overridable local callout palette; no effect outside rendered documents. */
 .active-doc {
   --active-callout-note: #2563eb;

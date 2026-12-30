@@ -2,6 +2,10 @@
 
 All packages share one version.
 
+## Unreleased
+
+- Runtime CSS: with `style.css`, math paints inside the document's own box above and below; what a rule or a raised part paints well beyond its own line is cut. Ordinary formulas look and scroll as before, and a display formula with a rule, a colored box, or a raised or smashed part gets 1em of padding above and below.
+
 ## 0.45.0
 
 - No new Calc language or directive constructs in this release; all changes are diagnostics, error positions, resource caps, TS 7 typing, CLI timeout, UI polish, offline research tooling, and documentation improvements.

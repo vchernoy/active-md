@@ -85,7 +85,11 @@ describe('fn errors in documents', () => {
 
   it('names the document line of a call in a later calc block, and only the function in a binding (#286)', () => {
     const r = render('```calc\ninput d = 0\nfn inv(x) { 1 / (x - d) }\nfn twice(x) { inv(x) * 2 }\n```\n\nText\n\n```calc\nlate = inv(0)\nnested = twice(0)\n```\n\n:value[late] :value[nested] :value[inv(0)]');
-    expect(r.messages).toEqual([]);
+    expect(r.messages.map(m => [m.severity, m.line, m.message])).toEqual([
+      ['error', 14, 'division by zero (in inv, called on line 10)'],
+      ['error', 14, 'division by zero (in inv, called on line 4)'],
+      ['error', 14, 'division by zero (in inv)'],
+    ]);
     expect(text(r.html)).toContain('division by zero (in inv, called on line 10) ⚠ division by zero (in inv, called on line 4) ⚠ division by zero (in inv)');
     // The runtime reads the same lines, so its errors match the renderer's.
     expect(r.html).toContain('data-active-calc-lines="[2,10]"');

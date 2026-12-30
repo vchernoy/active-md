@@ -6,6 +6,7 @@ import { validateQuizGroups } from './quiz-groups.js';
 import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
+import { warnProseDirectives, warnUnknownDirective } from './directive-warnings.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_BARS, MAX_SEGMENTS, MAX_SLICES, NOTHING_SHOWN, MISSING_TEXT, PIE_LABELS, STACK_LABELS, barState, barTextHidden, barTexts, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, stackState, stackTexts, type BarDirection, type BarLabels, type BarStack, type NumberResult, type PieLabels, type StackLabels } from './chart.js';
@@ -119,6 +120,7 @@ function activeTransform(options: ActiveOptions) {
     const quizNodes = quiz && 'nodes' in quiz ? quiz.nodes : undefined;
     warnStrayFences(tree, file);
     warnUnquotedAttributes(tree, file);
+    warnProseDirectives(tree, file);
     const blocks: CalcBlock[] = [];
     // The runtime restores positional calc-N IDs from data-active-calc. Use those same
     // IDs on the server, keeping module IDs only for the author's diagnostics.
@@ -768,9 +770,8 @@ function activeTransform(options: ActiveOptions) {
       }
       if (node.name === 'radio' && node.type !== 'containerDirective') {
         report({ message: `${node.name} controls need the :::${node.name} container form with ::option children`, severity: 'warning' }, at(node));
-      }
-      // There is no :::else (#635): say so instead of leaving its fences on the page as text.
-      if (node.type === 'containerDirective' && ELSE_NAMES.has(node.name)) {
+      } else if (node.type === 'containerDirective' && ELSE_NAMES.has(node.name)) {
+        // There is no :::else (#635): say so instead of leaving its fences on the page as text.
         const previous = parent.children.slice(0, index).reverse().find(sibling => sibling.type !== 'html');
         const condition = previous?.type === 'containerDirective' && previous.name === 'when' ? whenExpressions.get(previous) : undefined;
         // `:::elif[c]` keeps its own condition: the block it meant is `not (previous) and (c)`.
@@ -778,6 +779,8 @@ function activeTransform(options: ActiveOptions) {
         const negated = `not (${condition ?? 'condition'})`;
         const example = `:::when[${label ? `${negated} and (${label})` : negated}]`;
         report({ message: `there is no :::${node.name}; add a second :::when with the negated condition, such as ${example}`, severity: 'warning' }, at(node));
+      } else {
+        warnUnknownDirective(node, file, (message, place) => report({ message, severity: 'warning' }, place));
       }
       // Anything else (":30" in "10:30" is not a directive, but "Note:this" is) goes back to its source text.
       return restoreSource(node, parent, index);
@@ -2810,7 +2813,7 @@ function activeTransform(options: ActiveOptions) {
       if (problem && isVisible(node)) return showError(node, problem);
       if (unitProblem && !isVisible(node)) report({ message: unitProblem, severity: 'error' }, at(node));
       const result: ScalarResult = isVisible(node) ? textOutput.accept(compiled.evaluate()) : { kind: 'value', value: 0 };
-      if (compiled.string && result.kind === 'error') report({ message: result.message, severity: 'error' }, at(node));
+      if (result.kind === 'error') report({ message: result.message, severity: 'error' }, at(node));
       // Tone (#170): good= and bad= conditions; bad wins. Both are checked, and an error in either is reported
       // and gives no tone, as in the runtime. A missing number (#547) has no tone.
       const holds: Partial<Record<'good' | 'bad', boolean>> = {};

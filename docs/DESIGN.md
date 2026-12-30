@@ -1042,7 +1042,7 @@ the page's thread and terminates the Worker at a deadline, on a newer request an
 (256 KiB by default) and the serialized reply (8 MiB, 2,000 messages); only sanitized HTML, messages and the quiz manifest
 cross back. The Worker subpath is published as one self-contained file, so hosts need no bundler settings, with the
 bundled licenses in `render/worker-notices.txt`. `renderActive` is unchanged, `mount` still runs on the page's thread, and server rendering is not covered.
-An optional third render argument `{ diagnosticsOnly: true }` (unreleased, #750) keeps `html: ''` in the reply
+An optional third render argument `{ diagnosticsOnly: true }` (0.44.0, #750) keeps `html: ''` in the reply
 and retains messages/quiz metadata. It omits HTML only from reply bounds/JSON/cloning: the renderer still builds
 and sanitizes the HTML internally, under the same deadline. Other bounds remain. Cache/pending identity includes
 the mode, so a diagnostics reply cannot satisfy a full render.
@@ -2100,7 +2100,7 @@ implemented; any future initializer contract must preserve accepted restored inp
 The initial input map accepts numbers, arrays and whole records (#86, #580).
 Invalid entries keep their authored defaults. See the host contract in §4.8.
 
-Runtime input inspection (#746, unreleased): `inspectInputs(root, { locale, limits,
+Runtime input inspection (0.44.0, #746): `inspectInputs(root, { locale, limits,
 initialInputs }?)` reads the same `.active-doc` program and discovers the same control domains
 as `mount`, without changing the DOM, assigning radio names, attaching listeners, restoring
 browser control values, evaluating views or loading KaTeX. Calc parsing, session creation and

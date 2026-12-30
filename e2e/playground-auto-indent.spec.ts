@@ -60,3 +60,34 @@ test('selection replacement, mixed whitespace, literal newline and plain Markdow
   await source.press('Enter');
   await expect(source).toHaveValue('\t  alpha \n\t  \n\n\nplain line');
 });
+
+test('Calc brace indent, Markdown list continuation/exit and opt-out toggle (#688)', async ({ page }) => {
+  await page.goto(url + '?playground=edit');
+  const source = page.locator('#source');
+  const toggle = page.locator('#auto-indent');
+  await expect(toggle).toBeChecked();
+
+  const calc = '```calc\nfn f(x) {}\n```';
+  await source.fill(calc);
+  const bracePos = calc.indexOf('{}') + 1;
+  await source.evaluate((el: HTMLTextAreaElement, at) => el.setSelectionRange(at, at), bracePos);
+  await source.press('Enter');
+  await expect(source).toHaveValue('```calc\nfn f(x) {\n    \n}\n```');
+  expect(await source.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(bracePos + 5);
+
+  await source.fill('- first');
+  await source.press('End');
+  await source.press('Enter');
+  await expect(source).toHaveValue('- first\n- ');
+  await source.press('Enter');
+  await expect(source).toHaveValue('- first\n');
+
+  await toggle.uncheck();
+  await source.fill('- stay plain');
+  await source.press('End');
+  await source.press('Enter');
+  await expect(source).toHaveValue('- stay plain\n');
+  await page.reload();
+  await page.locator('#mode-edit').click();
+  await expect(toggle).not.toBeChecked();
+});

@@ -1,0 +1,40 @@
+import { expect, test } from '@playwright/test';
+import type { ViteDevServer } from 'vite';
+import { createPlaygroundServer } from './playground-server';
+
+let server: ViteDevServer;
+test.beforeAll(async () => { server = await createPlaygroundServer(); await server.listen(); });
+test.afterAll(async () => { await server?.close(); });
+
+test('literal-option warning navigates to source; quoted values and generated choices survive preview and Reset', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const source = "```calc\nName = \"Tea\"\ncatalogue = [{id: \"A\", label: \"Alpha\"}, {id: \"B\", label: \"Beta\"}]\ninput code = \"Name\"\ninput fund = \"A\" in [\"A\", \"B\"]\n```\n\n:::select[Literal]{input=code}\n::option[Name option]{value=Name}\n::option[Other]{value=OTHER}\n:::\n\n:::select[Generated]{input=fund options=catalogue}\n::option{value=row.id label=row.label}\n:::\n\n:value[code] :value[fund]";
+  await page.goto(server.resolvedUrls!.local[0]! + '?playground=edit');
+  const area = page.locator('#source');
+  await area.fill(source);
+  await expect(page.locator('#problems-title')).toHaveText('1 problem');
+  const warning = page.locator('#problems button').filter({ hasText: 'option value Name is the literal text' });
+  await expect(warning).toHaveCount(1);
+  await warning.click();
+  await expect(area).toBeFocused();
+  expect(await area.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(source.indexOf('::option[Name option]'));
+  await area.fill(source.replace('value=Name}', 'value="Name"}'));
+  await expect(page.locator('#problems-title')).toHaveText('No problems');
+  await page.locator('#mode-view').click();
+  const doc = page.locator('#doc');
+  const literal = doc.getByRole('combobox', { name: 'Literal', exact: true });
+  const generated = doc.getByRole('combobox', { name: 'Generated', exact: true });
+  await expect(literal).toHaveValue('Name');
+  await expect(generated.locator('option')).toHaveText(['Alpha', 'Beta']);
+  await generated.selectOption('B');
+  await literal.selectOption('OTHER');
+  await expect(doc.locator('output')).toHaveText(['OTHER', 'B']);
+  await page.locator('#reset-values').click();
+  await expect(literal).toHaveValue('Name');
+  await expect(generated).toHaveValue('A');
+  await expect(doc.locator('output')).toHaveText(['Name', 'A']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+});

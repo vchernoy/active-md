@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): keep shared finite-domain diagnostics with choice renderers, preserving value formatting, validation order and numeric-checkbox compatibility.
+
 - Remark internal (#775): isolate shared generated table/bar/line helpers, preserving generator validation, runtime metadata and row diagnostics.
 
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.

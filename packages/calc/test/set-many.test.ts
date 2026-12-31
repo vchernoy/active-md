@@ -101,6 +101,15 @@ it('preflights combined cap and rejects even if every target on its own is valid
   expect(changed).not.toHaveBeenCalled();
 });
 
+it('stops at the first value that makes the change too large, before it looks at the rest', () => {
+  const s = make(Array.from({ length: 10 }, (_, i) => `input x${i} = []`).join('\n'));
+  const full = new Array(250).fill(1);
+  const values = Array.from({ length: 10 }, (_, i): [string, InputValue] => ['x' + i, i < 9 ? full : 'no array']);
+  expect(s.setMany(new Map(values))).toBe('array inputs can hold at most 2000 values in one document');
+  // The other eight together are exactly at the limit.
+  expect(s.setMany(new Map(values.slice(1)))).toContain('"x9" takes an array');
+});
+
 it('accepts valid property names and zero values, with own record fields', () => {
   const s = make('input constructor = 1\ninput prototype = 2\ninput __proto__ = 3\ninput rec = {constructor:1, prototype:2, __proto__:3}\n' +
     'total = constructor + prototype + __proto__ + rec.constructor + rec.prototype + rec.__proto__');

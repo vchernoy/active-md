@@ -1,6 +1,10 @@
 export { parse, parseExpression } from './parser.js';
 export { withinPage, pageStepsUsed, evaluate, evaluateExpr, evaluateDisplay, checkInputValue, canonicalArrayInputs, canonicalStructuredInput, canonicalStructuredInputs } from './evaluate.js';
-export { arrayInputsRead, structuredInputsRead, createSession, ROW, type Session, type ApplyGuard, type CompiledExpression, type CompiledDisplayExpression, type CompiledMissingExpression, type AllowMissing, type CompiledRows, type RowsSpec, type RowsPart } from './session.js';
+export { createSession, type Session } from './session.js';
+export { arrayInputsRead, structuredInputsRead } from './inputs-read.js';
+export { type ApplyGuard } from './action-check.js';
+export { type CompiledExpression, type CompiledDisplayExpression, type CompiledMissingExpression, type AllowMissing } from './compile-expression.js';
+export { ROW, type CompiledRows, type RowsSpec, type RowsPart } from './compile-rows.js';
 export { pickRows, type RowsResult, type RowsEnd } from './evaluate.js';
 export { lengthOf, possibleLength, type LengthRange } from './lengths.js';
 export { axisFormat, formatNumber, parseFormat, parseUserNumber, type Format } from './format.js';

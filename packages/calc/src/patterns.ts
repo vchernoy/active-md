@@ -9,10 +9,16 @@ import { MAX_FIELDS } from './records.js';
 import type { Token } from './lexer.js';
 import type { Expr, LocalDefinition, Span } from './types.js';
 
-/** One field of a record pattern: `field` read into `name` (the same unless renamed). */
-export type PatternField = { field: string; fieldSpan: Span; name: string; nameSpan: Span };
+/**
+ * One field of a record pattern: `field` read into `name` (the same unless renamed), or taken apart
+ * by a nested pattern, as `pos` in `{ pos: { x, y } }` (#809).
+ */
+export type PatternField = { field: string; fieldSpan: Span } & ({ name: string; nameSpan: Span; pattern?: undefined } | { pattern: RecordPattern });
 /** A record pattern `{ x, y: name, … }`, from its `{` to its `}`. */
 export type RecordPattern = { open: Span; close: Span; fields: PatternField[] };
+
+/** How deep record patterns nest (#809): `{ a: { b: { c } } }` is three levels. */
+export const MAX_PATTERN_DEPTH = 8;
 
 /** What reading a pattern needs from the parser: its tokens, and its errors and name rules. */
 export type PatternReader = {
@@ -42,11 +48,13 @@ export function patternClose(tokens: readonly Token[], start: number): number {
 }
 
 /**
- * `{ x, y: name, … }`, with the reader at `{`. Newlines inside the braces are spaces (#361). Each
- * name is checked like any definition's; a pattern names 1 to MAX_FIELDS fields.
+ * `{ x, y: name, pos: { … }, … }`, with the reader at `{`. Newlines inside the braces are spaces
+ * (#361). Each name is checked like any definition's. Every pattern names at least one field; the
+ * whole pattern, nested ones included, names at most MAX_FIELDS and nests at most MAX_PATTERN_DEPTH.
  */
-export function readRecordPattern(r: PatternReader): RecordPattern {
+export function readRecordPattern(r: PatternReader, depth = 1, count = { fields: 0 }): RecordPattern {
   const open = r.next().span;
+  if (depth > MAX_PATTERN_DEPTH) r.fail(`a pattern can nest at most ${MAX_PATTERN_DEPTH} levels`, open);
   const fields: PatternField[] = [];
   const skipLines = (): void => { while (r.peek().t === 'nl') r.next(); };
   for (;;) {
@@ -55,17 +63,23 @@ export function readRecordPattern(r: PatternReader): RecordPattern {
     if (isOp(field, '}') && !fields.length) r.fail('a pattern names at least one field: { x, y } = record', { ...open, end: field.span.end });
     if (field.t !== 'name') r.fail('expected a field name in the pattern', field.span);
     if (RESERVED.has(field.value)) r.fail(`"${field.value}" is a reserved word`, field.span);
-    let name: Token & { t: 'name' } = field;
+    if (++count.fields > MAX_FIELDS) r.fail(`a pattern can name at most ${MAX_FIELDS} fields`, field.span);
+    // The name the field goes into, or none when a nested pattern takes it apart.
+    let name: (Token & { t: 'name' }) | undefined = field;
     if (isOp(r.peek(), ':')) {
       r.next();
       skipLines();
-      const renamed = r.next();
-      if (renamed.t !== 'name') r.fail(`expected a name after "${field.value}:" in the pattern`, renamed.span);
-      name = renamed;
+      if (isOp(r.peek(), '{')) name = undefined;
+      else {
+        const renamed = r.next();
+        if (renamed.t !== 'name') r.fail(`expected a name or a pattern { … } after "${field.value}:" in the pattern`, renamed.span);
+        name = renamed;
+      }
     }
-    r.checkName(name.value, name.span);
-    if (fields.length === MAX_FIELDS) r.fail(`a pattern can name at most ${MAX_FIELDS} fields`, field.span);
-    fields.push({ field: field.value, fieldSpan: field.span, name: name.value, nameSpan: name.span });
+    if (name) {
+      r.checkName(name.value, name.span);
+      fields.push({ field: field.value, fieldSpan: field.span, name: name.value, nameSpan: name.span });
+    } else fields.push({ field: field.value, fieldSpan: field.span, pattern: readRecordPattern(r, depth + 1, count) });
     skipLines();
     const sep = r.next();
     if (isOp(sep, ',')) continue;
@@ -93,9 +107,11 @@ export function patternNames(tokens: readonly Token[]): { value: string; span: S
 
 /**
  * The definitions a pattern makes from `source`: one per name, reading its field through `read`
- * (the parser's, which bounds the tree's height), each spanning `span`. With `hidden`, a source
- * that isn't a name is first defined once under that name, so a block evaluates it once; without
- * it, every name reads its field of the same expression, which records' lazy fields make cheap.
+ * (the parser's, which bounds the tree's height), each spanning `span`. A name in a nested pattern
+ * reads a field chain, `x = s.pos.x`, so each name still evaluates only the fields on its path. With
+ * `hidden`, a source that isn't a name is first defined once under that name, so a block evaluates
+ * it once; without it, every name reads its fields of the same expression, which records' lazy
+ * fields make cheap.
  */
 export function patternDefinitions(pattern: RecordPattern, source: Expr, span: Span, read: (of: Expr, f: PatternField) => Expr, hidden?: string): LocalDefinition[] {
   const defs: LocalDefinition[] = [];
@@ -104,6 +120,13 @@ export function patternDefinitions(pattern: RecordPattern, source: Expr, span: S
     defs.push({ name: hidden, nameSpan: source.span, expr: source, span: source.span });
     of = { kind: 'ref', name: hidden, span: source.span };
   }
-  for (const f of pattern.fields) defs.push({ name: f.name, nameSpan: f.nameSpan, expr: read(of, f), span });
+  const walk = (p: RecordPattern, from: Expr): void => {
+    for (const f of p.fields) {
+      const field = read(from, f);
+      if (f.pattern) walk(f.pattern, field);
+      else defs.push({ name: f.name, nameSpan: f.nameSpan, expr: field, span });
+    }
+  };
+  walk(pattern, of);
   return defs;
 }

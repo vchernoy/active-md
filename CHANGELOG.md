@@ -4,7 +4,9 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc: nested record patterns (#809). `{ pos: { x, y }, m } = s` defines `x = s.pos.x`, `y = s.pos.y` and `m = s.m`, at the top level, in blocks and in function bodies. Each name reads only the fields on its path. Patterns nest at most 8 levels and name at most 64 fields in all; errors point at the field in the pattern, or at a function's argument.
 - Calc internal (#809): destructuring patterns moved from `parser.ts` into a small `patterns.ts`, with no change in behavior.
+
 - Remark internal (#775): move math rendering into its own module, preserving shared evaluation, locale, visibility, source diagnostics and TeX safety limits.
 
 - Remark internal (#775): move value directive rendering into its own module; preserve shared text/evaluation budgets, missing/error displays, tone, units and source diagnostics.

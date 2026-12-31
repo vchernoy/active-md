@@ -155,7 +155,7 @@ describe('destructuring: errors and positions', () => {
       [`${P}\n{ x y } = p`, 'expected "," or "}" after a pattern field', 'y }'],
       [`${P}\n{ x; y } = p`, 'pattern fields are separated by ","', ';'],
       [`${P}\n{ x, 1 } = p`, 'expected a field name in the pattern', '1'],
-      [`${P}\n{ x: 2 } = p`, 'expected a name after "x:" in the pattern', '2'],
+      [`${P}\n{ x: 2 } = p`, 'expected a name or a pattern { … } after "x:" in the pattern', '2'],
       [`${P}\n{ x } =`, 'the expression is incomplete', ''],
       [`${P}\n{ x } = p p`, 'unexpected "p" after the expression', 'p', 2],
     ];
@@ -176,5 +176,94 @@ describe('destructuring: errors and positions', () => {
     expect(value(program('d = { { 1 + 2 } }'), 'd')).toEqual(num(3));
     expect(value(program('d = { a = 2; { a * 3 } }'), 'd')).toEqual(num(6));
     expect(value(program(`${P}\nd = { { x: 1, y: 2 } == p }`), 'd')).toEqual(num(0));
+  });
+});
+
+describe('destructuring: nested record patterns (#809)', () => {
+  const S = 's = { pos: { x: 1, y: 2 }, m: 3 }';
+
+  it('takes nested records apart at the top level and in blocks', () => {
+    const p = program(`${S}\n{ pos: { x, y: py }, m } = s\nd = x + py + m\nk = { { pos: { y } } = s; y * 10 }`);
+    expect(p.diagnostics).toEqual([]);
+    expect([value(p, 'x'), value(p, 'py'), value(p, 'd'), value(p, 'k')]).toEqual([num(1), num(2), num(6), num(20)]);
+    // Three levels, with newlines inside the pattern.
+    const deep = program('t = { a: { b: { c: 7, k: 1 } } }\n{ a: {\n  b: { c } } } = t\nd = c');
+    expect(deep.diagnostics).toEqual([]);
+    expect(value(deep, 'd')).toEqual(num(7));
+  });
+
+  it('reads only the fields on each name\'s path, so they stay lazy and live', () => {
+    const lazy = program('fn mk(a) { { pos: { x: a, y: 1 / 0 } } }\nd = { { pos: { x } } = mk(2); x }\n{ pos: { x: tx } } = mk(3)');
+    expect(lazy.diagnostics).toEqual([]);
+    expect([value(lazy, 'd'), value(lazy, 'tx')]).toEqual([num(2), num(3)]);
+    const p = program('input n = 2 in 0..9\ns = { pos: { x: n, y: 1 } }\n{ pos: { x, y } } = s\nd = x * 10 + y');
+    expect(p.diagnostics).toEqual([]);
+    expect([...p.definitions.find(d => d.name === 'x')!.deps]).toEqual(['s.pos.x']);
+    const s = createSession(p);
+    s.set('n', 5);
+    expect(s.get('d')).toEqual(num(51));
+  });
+
+  it('carries a missing number through a nested field (#547)', () => {
+    const p = program('s = { pos: { x: none, y: 1 } }\n{ pos: { x, y } } = s\nd = (x ?? 5) + y');
+    expect(errors(p.diagnostics)).toEqual([]);
+    expect(value(p, 'd')).toEqual(num(6));
+  });
+
+  it('reports a missing or non-record nested field at the field in the pattern', () => {
+    const missing = `${S}\n{ pos: { z } } = s`;
+    expect(errors(program(missing).diagnostics)).toEqual([expect.objectContaining({ message: '"s.pos" has no field "z"; did you mean "x"? It has x, y', span: span(missing, 'z') })]);
+    const number = `${S}\n{ m: { x } } = s`;
+    expect(errors(program(number).diagnostics)).toEqual([expect.objectContaining({ message: '"s.m" is a number, not a record, so it has no field "x"', span: span(number, 'm', 1) })]);
+    const block = `${S}\nd = { { pos: { z } } = s; z }`;
+    expect(errors(program(block).diagnostics)).toEqual([expect.objectContaining({ message: '"s.pos" has no field "z"; did you mean "x"? It has x, y', span: span(block, 'z') })]);
+  });
+
+  it('reports a wrong argument at the argument when a function body takes it apart', () => {
+    const noField = 'fn f(q) { { pos: { z } } = q; z }\nd = f({ pos: { x: 1 } })';
+    expect(errors(program(noField).diagnostics)).toEqual([expect.objectContaining({ message: 'argument 1 of f has a field "pos" that has no field "z"', span: span(noField, '{ pos: { x: 1 } }') })]);
+    const number = 'fn f(q) { { pos: { x } } = q; x }\nd = f({ pos: 5 })';
+    expect(errors(program(number).diagnostics).map(d => d.message)).toEqual(['argument 1 of f has a field "pos" that is a number, but a record with "x" is needed']);
+  });
+
+  it('warns about an unused nested local at its name, and never names the hidden local', () => {
+    const text = `${S}\nd = { { pos: { x, y } } = s; x }`;
+    expect(warnings(program(text).diagnostics)).toEqual([expect.objectContaining({ message: 'the local "y" is not used by the block\'s result', span: span(text, 'y', 1) })]);
+    const hidden = 'd = { { pos: { z } } = { pos: { x: 1 } }; z }';
+    const found = errors(program(hidden).diagnostics);
+    expect(found.map(d => d.message)).toEqual(['the record has no field "z"; did you mean "x"? It has x']);
+    expect(JSON.stringify(found)).not.toContain('pattern');
+  });
+
+  it('defines each name once across the whole pattern', () => {
+    const text = `${S}\n{ pos: { x }, m: x } = s`;
+    expect(errors(program(text).diagnostics)).toEqual([expect.objectContaining({ message: '"x" is already defined on line 2; each name is defined once', span: span(text, 'x', 2) })]);
+    const block = `${S}\nd = { { pos: { x, y: x } } = s; x }`;
+    expect(errors(program(block).diagnostics).map(d => d.message)).toEqual(['"x" is already defined in this block (line 2)']);
+  });
+
+  it('limits nesting and the fields of the whole pattern, and reports malformed nested patterns', () => {
+    const nest = (n: number): string => n === 0 ? 'v' : `{ a: ${nest(n - 1)} }`;
+    expect(errors(program(`r = 1\n${nest(8)} = r`).diagnostics).map(d => d.message)).not.toContain('a pattern can nest at most 8 levels');
+    const deep = `r = 1\n${nest(9)} = r`;
+    expect(errors(program(deep).diagnostics)).toEqual([expect.objectContaining({ message: 'a pattern can nest at most 8 levels', span: expect.objectContaining({ line: 2, column: 1 + 5 * 8 }) })]);
+    const names = (from: number, n: number) => Array.from({ length: n }, (_, i) => `f${from + i}`).join(', ');
+    const fields = `r = 1\n{ ${names(0, 40)}, inner: { ${names(40, 30)} } } = r`;
+    expect(errors(program(fields).diagnostics).map(d => d.message)).toEqual(['a pattern can name at most 64 fields']);
+    const cases: [string, string, string][] = [
+      [`${S}\n{ pos: { } } = s`, 'a pattern names at least one field: { x, y } = record', '{ }'],
+      [`${S}\n{ pos: { x y } } = s`, 'expected "," or "}" after a pattern field', 'y }'],
+      [`${S}\n{ pos: { x } m } = s`, 'expected "," or "}" after a pattern field', 'm }'],
+      [`${S}\n{ pos: 2 } = s`, 'expected a name or a pattern { … } after "pos:" in the pattern', '2 } = s'],
+    ];
+    for (const [text, message, needle] of cases) {
+      const found = errors(program(text).diagnostics);
+      expect(found.map(d => d.message), text).toEqual([message]);
+      expect(found[0]!.span, text).toMatchObject({ line: 2, column: span(text, needle).column });
+    }
+    // A malformed nested pattern still defines the names it can read.
+    const p = program(`${S}\n{ pos: { x, 1 } } = s\nd = x`);
+    expect(errors(p.diagnostics).map(d => d.message)).toEqual(['expected a field name in the pattern']);
+    expect(value(p, 'd')).toMatchObject({ kind: 'error' });
   });
 });

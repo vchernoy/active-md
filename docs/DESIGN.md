@@ -136,6 +136,7 @@ A record derive whose operand has an earlier author error propagates that depend
   - letters (Latin and Cyrillic), digits and `_`, not starting with a digit;
   - case-sensitive;
   - keywords are reserved: `input`, `in`, `if`, `then`, `else`, `and`, `or`, `not`, `fn`, `with`, `new`, `for` and `do` (the loop `for x in A do E`, 0.23.0), `none` (a missing number, §4.3), and, for future features, `cond`, `true`, `false`, `nil`, `missing`, `end`, `def` and `const` (`RESERVED` in `packages/calc/src/builtins.ts`; `fn` since 0.20.0, `then` and `else` since #222, the future words since #367). A reserved word can't name a value, an input, a function, a parameter, a local, a destructured name or a record field; a name that only contains one, such as `done` or `format`, is fine;
+  - `_` is a placeholder (#818), not a name: it stands for a parameter (`fn f(_, k)`), a loop element (`for _ in range(1, n)`, `fold s = 1 for _ in …`) or the value of a record pattern's field (`{ x, y: _ } = p`, which requires `y` without binding it), and may repeat. Reading `_`, defining it, the shorthand `{ x, _ }`, a statement pattern of only placeholders and `fold _ = …` are positioned errors. Field names are unaffected (`{ _: 1 }`, `r._`);
   - some words are keywords only in one position and ordinary names elsewhere: `fold` and `scan` before `name =`, `assert` at the start of a top-level statement, and `module`, `import` and `export` in module syntax.
 - **Numbers in source:**
   - a `.` decimal point: `1500.5`;

@@ -11,7 +11,7 @@ import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArr
 import { inferFunction, type Signatures } from './infer.js';
 import { keepAnalysis, mentionsNone, missingIn, MissingAnalysis, PRESENT } from './missing.js';
 import { suggestion } from './suggest.js';
-import { patternClose, patternDefinitions, patternNames, readRecordPattern, type PatternField, type PatternReader, type RecordPattern } from './patterns.js';
+import { bindsName, isPlaceholder, patternClose, patternDefinitions, patternNames, placeholder, PLACEHOLDER, readRecordPattern, type PatternField, type PatternReader, type RecordPattern } from './patterns.js';
 
 type Raw =
   /** `cell`: set for an array input (#86), whose default is an array literal; its uses read the input through it. */
@@ -184,6 +184,7 @@ class ExprParser {
   /** `{ x, y: name, … } = expr` (#357), at `{`: the pattern, and the expression its names read. */
   destructure(depth: number): { pattern: RecordPattern; expr: Expr } {
     const pattern = readRecordPattern(this.patterns);
+    if (!bindsName(pattern)) throw new ParseError('the pattern defines no names', join(pattern.open, pattern.close));
     this.continueLine();
     this.expectOp('=');
     this.continueLine();
@@ -194,6 +195,8 @@ class ExprParser {
   fieldOf(of: Expr, f: PatternField): Expr {
     return this.node({ kind: 'field', of, name: f.field, nameSpan: f.fieldSpan, span: f.fieldSpan }, of);
   }
+  /** `result` with `checks` as hidden locals before it (#818): they are type-checked, never read. */
+  withChecks(checks: LocalDefinition[], result: Expr): Expr { return this.node({ kind: 'block', defs: checks, result, span: result.span }, ...checks.map(d => d.expr), result); }
   /** A function body that is a single expression, as a block with no definitions (#356). */
   asBlock(result: Expr): Expr { return this.node({ kind: 'block', defs: [], result, span: result.span }, result); }
   expectOp(value: string): Token {
@@ -530,8 +533,9 @@ class ExprParser {
     } else {
       const t = this.next();
       if (t.t !== 'name') throw new ParseError('expected a name or a pattern { … } after "for": for x in array do expression', t.span);
-      checkName(t.value, t.span);
-      name = t;
+      // `for _ in A` (#818): the element is not read.
+      if (t.value === PLACEHOLDER) name = { value: placeholder(t.span), span: t.span };
+      else { checkName(t.value, t.span); name = t; }
     }
     const shown = pattern ? '{ … }' : name.value;
     this.continueIf(n => this.isWord(n, 'in'));
@@ -602,6 +606,10 @@ class ExprParser {
       }
       const t = this.next();
       if (t.t !== 'name') throw new ParseError(`expected a name or a pattern { … } after "${role === 'state' ? mode : 'for'}": ${usage}`, t.span);
+      if (t.value === PLACEHOLDER) {
+        if (role === 'state') throw new ParseError(`the state is read by each step, so it needs a name: ${usage}`, t.span);
+        return { value: placeholder(t.span), span: t.span }; // `for _ in A` (#818)
+      }
       checkName(t.value, t.span);
       return t;
     };
@@ -822,7 +830,7 @@ function definedName(tokens: Token[]): { value: string; span: Span } | undefined
   const [a, b] = tokens;
   const name = a?.t === 'name' && (a.value === 'input' || a.value === 'fn') ? (b?.t === 'name' ? b : undefined)
     : a?.t === 'name' && b?.t === 'op' && b.value === '=' ? a : undefined;
-  if (!name || RESERVED.has(name.value) || builtin(name.value)) return undefined;
+  if (!name || name.value === PLACEHOLDER || RESERVED.has(name.value) || builtin(name.value)) return undefined;
   return { value: name.value, span: name.span };
 }
 
@@ -1230,7 +1238,11 @@ function parseDestructuring(p: ExprParser): Raw[] {
     const t = p.peek();
     throw unexpectedToken(t, `after the expression`);
   }
-  return patternDefinitions(pattern, expr, join(pattern.open, expr.span), (of, f) => p.fieldOf(of, f)).map(d => ({ kind: 'value' as const, ...d }));
+  const defs = patternDefinitions(pattern, expr, join(pattern.open, expr.span), (of, f) => p.fieldOf(of, f));
+  // A placeholder field (#818) is a check, not a name: at the top level there is no shared block,
+  // so each name carries the checks as unused hidden locals, type-checked but never evaluated.
+  const checks = defs.filter(d => isPlaceholder(d.name));
+  return defs.filter(d => !isPlaceholder(d.name)).map(d => ({ kind: 'value' as const, ...d, ...(checks.length ? { expr: p.withChecks(checks, d.expr) } : {}) }));
 }
 
 /** `fn name(params) body` (#275); `fn` has been read. The body is one expression (#356), on this line or the next (#361). */
@@ -1266,9 +1278,10 @@ function parseFunction(p: ExprParser, start: Span): Raw {
       } else {
         const t = p.next();
         if (t.t !== 'name') throw new ParseError(`expected a parameter name or a pattern { … } in "fn ${name.value}(…)"`, t.span);
-        checkName(t.value, t.span);
-        take(t.value, t.span);
-        params.push(t.value);
+        // `_` (#818): an argument the body doesn't read; it may repeat.
+        const param = t.value === PLACEHOLDER ? placeholder(t.span) : t.value;
+        if (param === t.value) { checkName(t.value, t.span); take(t.value, t.span); }
+        params.push(param);
         paramSpans.push(t.span);
       }
       if (isOp(p.peek(), ',')) { p.next(); continue; }
@@ -1296,6 +1309,7 @@ function parseFunction(p: ExprParser, start: Span): Raw {
 }
 
 function checkName(name: string, span: Span): void {
+  if (name === PLACEHOLDER) throw new ParseError('"_" is a placeholder; give the value a name', span);
   if (RESERVED.has(name)) throw new ParseError(`"${name}" is a reserved word`, span);
   if (builtin(name)) throw new ParseError(`"${name}" is a built-in function and can't be redefined`, span);
 }
@@ -1511,6 +1525,7 @@ const loopNames = new WeakMap<Span, string>();
 
 /** The unknown-name message, with a hint when the name exists only inside a block or a `for`, or a known name is close (#613). */
 function unknownName(ref: string, at: Span, locals: ReadonlyMap<string, Span>, names: ReadonlyMap<string, NameInfo>, lines?: BlockLines): string {
+  if (ref === PLACEHOLDER) return '"_" is a placeholder and has no value';
   const local = locals.get(ref);
   if (!local || (local.block !== at.block && lines?.modules?.has(local.block))) return `unknown name "${ref}"${suggestion(ref, names)}`;
   return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.get(local) ?? 'block'}${lines ? ` ${linePlace(local, at, lines)}` : ''}`;

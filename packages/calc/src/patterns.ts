@@ -5,7 +5,7 @@
  * parameters, loop binders) can grow here without growing parser.ts.
  */
 import { builtin, RESERVED } from './builtins.js';
-import { MAX_FIELDS } from './records.js';
+import { MAX_FIELDS, UNREAD } from './records.js';
 import type { Token } from './lexer.js';
 import type { Expr, LocalDefinition, Span } from './types.js';
 
@@ -19,6 +19,20 @@ export type RecordPattern = { open: Span; close: Span; fields: PatternField[] };
 
 /** How deep record patterns nest (#809): `{ a: { b: { c } } }` is three levels. */
 export const MAX_PATTERN_DEPTH = 8;
+
+/**
+ * `_` (#818) stands where the rules need a name and binds nothing: "a value is here, I don't use it".
+ * Each one becomes its own hidden name, so it is never shown, never warned about and never collides.
+ */
+export const PLACEHOLDER = '_';
+export const placeholder = (at: Span): string => `${UNREAD}skip:${at.block}:${at.start}`;
+/** True for a placeholder's hidden name. */
+export const isPlaceholder = (name: string): boolean => name.startsWith(`${UNREAD}skip:`);
+
+/** True when the pattern binds at least one name, not only placeholders (#818). */
+export function bindsName(p: RecordPattern): boolean {
+  return p.fields.some(f => f.pattern ? bindsName(f.pattern) : !isPlaceholder(f.name));
+}
 
 /** What reading a pattern needs from the parser: its tokens, and its errors and name rules. */
 export type PatternReader = {
@@ -63,6 +77,8 @@ export function readRecordPattern(r: PatternReader, depth = 1, count = { fields:
     if (isOp(field, '}') && !fields.length) r.fail('a pattern names at least one field: { x, y } = record', { ...open, end: field.span.end });
     if (field.t !== 'name') r.fail('expected a field name in the pattern', field.span);
     if (RESERVED.has(field.value)) r.fail(`"${field.value}" is a reserved word`, field.span);
+    // `{ left, _ }` would ask for a field named "_": a placeholder needs the field's name (#818).
+    if (field.value === PLACEHOLDER && !isOp(r.peek(), ':')) r.fail(`write the field's name before "_": { x, y: _ }`, field.span);
     if (++count.fields > MAX_FIELDS) r.fail(`a pattern can name at most ${MAX_FIELDS} fields`, field.span);
     // The name the field goes into, or none when a nested pattern takes it apart.
     let name: (Token & { t: 'name' }) | undefined = field;
@@ -76,7 +92,9 @@ export function readRecordPattern(r: PatternReader, depth = 1, count = { fields:
         name = renamed;
       }
     }
-    if (name) {
+    // `y: _` (#818): the record must have y, and its value is not bound.
+    if (name?.value === PLACEHOLDER && name !== field) fields.push({ field: field.value, fieldSpan: field.span, name: placeholder(name.span), nameSpan: name.span });
+    else if (name) {
       r.checkName(name.value, name.span);
       fields.push({ field: field.value, fieldSpan: field.span, name: name.value, nameSpan: name.span });
     } else fields.push({ field: field.value, fieldSpan: field.span, pattern: readRecordPattern(r, depth + 1, count) });
@@ -99,7 +117,7 @@ export function patternNames(tokens: readonly Token[]): { value: string; span: S
   const names: { value: string; span: Span }[] = [];
   for (let k = 1; k < close; k++) {
     const t = tokens[k]!;
-    if (t.t !== 'name' || isOp(tokens[k + 1], ':') || RESERVED.has(t.value) || builtin(t.value)) continue;
+    if (t.t !== 'name' || t.value === PLACEHOLDER || isOp(tokens[k + 1], ':') || RESERVED.has(t.value) || builtin(t.value)) continue;
     if (!names.some(n => n.value === t.value)) names.push({ value: t.value, span: t.span });
   }
   return names;

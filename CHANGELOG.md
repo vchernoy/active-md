@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): move text/numeric input and slider rendering into a per-document module, preserving shared range/disabled validation, text-editor quota, formatting and descriptions.
+
 - Remark internal (#775): move numeric checkbox rendering into its own module, preserving shared peer-domain/range validation, action bindings and source diagnostics.
 
 - Remark internal (#775): move callout and details rendering into its own module, retaining original title nodes, source positions and normal live-binding traversal.

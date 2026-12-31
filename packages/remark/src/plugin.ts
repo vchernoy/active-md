@@ -32,6 +32,7 @@ import { createChoiceOptions } from './choice-options.js';
 import { renderValue, type ValueContext } from './value-directives.js';
 import { renderMath, type MathContext } from './math-directives.js';
 import { renderContainer, type ContainerContext } from './container-directives.js';
+import { renderCheckbox, type CheckboxContext } from './checkbox-directives.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -591,6 +592,11 @@ function activeTransform(options: ActiveOptions) {
     };
     const mathCtx: MathContext = { file, session, locale: options.locale, showsMissing: SHOWS_MISSING, at, report, isVisible };
     const containerCtx: ContainerContext = { titles: CALLOUTS };
+    const checkboxCtx: CheckboxContext = {
+      program, textInputs, actionKeys, controlName, showError, brokenNote, controlLabel,
+      checkDomain, choiceDomains, binaryDomain, toggleDomainError, applyProps, controlled,
+      toggleNames, toggleRangeError, stringToggle,
+    };
     const controlGroupCtx: ControlGroupContext = { showError, controlLabel };
     const choiceOptions = createChoiceOptions({
       program, session, file, textInputs, controlLabel, constantControlValue, showChoice,
@@ -805,7 +811,7 @@ function activeTransform(options: ActiveOptions) {
           report({ message: 'use :checkbox[label]{input=name} inline or place ::checkbox inside :::checkboxes', severity: 'warning' }, at(node));
           return restoreSource(node, parent, index);
         }
-        toggle(node);
+        renderCheckbox(node, checkboxCtx);
         return undefined;
       }
       if (node.type === 'containerDirective' && node.name === 'checkbox') { arrayChoice(node); return undefined; }
@@ -879,29 +885,7 @@ function activeTransform(options: ActiveOptions) {
       return domain.size === 2 && domain.has(0) && domain.has(1);
     }
 
-    function toggle(node: TextDirective | LeafDirective): void {
-      const name = controlName(node);
-      const fail = (message: string) => { showError(node, message); node.children = []; };
-      const def = program.inputs.find(input => input.name === name);
-      if (!def && brokenNote(node, name)) return;
-      if (!def) return fail(textInputs.has(name) ? stringToggle(name) : 'checkbox input= must name a declared numeric calc input');
-      if (Object.keys(node.attributes ?? {}).some(key => key !== 'input' && !actionKeys.includes(key))) return fail('checkbox accepts only input=, apply=, require= and message=; defaults belong in calc');
-      const title = controlLabel(node).trim();
-      if (!title) return fail('checkbox needs a nonempty bracket label');
-      if (def.default !== 0 && def.default !== 1) return fail('checkbox default must be 0 or 1');
-      const outside = checkDomain(node, 'checkbox', name, def.domain, new Set([0, 1]));
-      if (outside) return fail(outside);
-      if (def.range && (def.range.min > 0 || def.range.max < 1)) return fail('checkbox input range must include both 0 and 1');
-      const domain = choiceDomains.get(name);
-      if (domain && !binaryDomain(domain)) return fail(toggleDomainError);
-      if (controlled.get(name)?.binary === false) return fail(toggleRangeError);
-      toggleNames.add(name);
-      node.children = [];
-      node.data = { hName: 'label', hProperties: { className: ['active-toggle'] }, hChildren: [
-        { type: 'element', tagName: 'input', properties: { type: 'checkbox', dataActiveInput: name, ...applyProps(node), checked: def.default === 1 }, children: [] },
-        { type: 'text', value: title },
-      ] };
-    }
+
 
     /** A neutral element from the shared generator code, as hast. */
     function toHast(piece: Piece | string): ElementContent {

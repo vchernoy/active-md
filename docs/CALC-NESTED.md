@@ -339,8 +339,8 @@ lengths only to know their result early (see "Operations").
 - **No element-wise arithmetic.** `[1, 2] * 3` stays an error (CALC-ARRAYS question 1 is about
   mixed arrays and is not needed here). Write `for x in xs do x * 3`.
 - **Not in this design:** sorting, `first`/`last`, slicing, `zip`, `concat`, patterns over
-  arrays, and destructuring in `for` (`for { age, total } in years`). Each can come later without
-  changing these rules.
+  arrays. Each can come later without changing these rules. Destructuring in `for`
+  (`for { age, total } in years`) came with #809 (CALC-LOOPS "Record patterns in `for`").
 
 ## Evaluation
 

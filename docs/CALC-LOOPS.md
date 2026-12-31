@@ -141,6 +141,43 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
 - **`rows=` on charts** is implemented (0.32.0): tables (#517) and generated bar and line
   charts show a `scan` result with `rows=` (CONTROLS.md).
 
+## Record patterns in `for` (#809)
+
+A `for` can take each element apart with a record pattern, as a destructuring statement does
+(CALC-RECORDS "Destructuring"):
+
+```calc
+pts = [{ x: 1, y: 10 }, { x: -2, y: 20 }, { x: 3, y: 30 }]
+ys = for { x, y } in pts if x > 0 then y          // [10, 30]
+ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
+```
+
+- **Lowering:** the element is a hidden name, and the filter and the body each start with the
+  pattern's names as locals: `for { x, y } in pts do x * y` is
+  `for <hidden> in pts do { x = <hidden>.x; y = <hidden>.y; x * y }`. A body that ends in `if`
+  without `else` still leaves the element out, since that `if` is the block's result. Index checks
+  see the names as they see `r.i`, so `for { i } in rows do xs[i]` warns exactly when
+  `for r in rows do xs[r.i]` does.
+- **Patterns nest and rename** as in statements: `for { p: { x }, k } in qs do x * k`.
+- **Names** are visible only in the filter and the body. An unused one gets
+  `the name "y" in the pattern is not used by the loop`; a missing field is reported at the field
+  (`the record has no field "z"`), and a function argument that lacks it, at the argument. The
+  hidden name never appears in a message.
+- **Pairs and positions without new syntax.** `zip` and `enumerate` can be written in Calc, and a
+  pattern reads their records:
+
+  ```calc
+  fn zip(a, b) for i in range(0, min(len(a), len(b)) - 1) do { left: a[i], right: b[i] }
+  fn enumerate(xs) for i in range(0, len(xs) - 1) do { i: i, x: xs[i] }
+  a = [1, 2, 3]
+  b = [10, 20, 30, 40]
+  prods = for { left, right } in zip(a, b) do left * right    // [10, 40, 90]
+  tagged = for { i, x } in enumerate(a) do i * 100 + x        // [1, 102, 203]
+  ```
+
+  Whether `for i, x in xs` (#699) or built-in versions are still needed is open in #809.
+- **Next:** patterns for the state and the element of `fold` and `scan`.
+
 ## Implementation notes
 
 One new expression kind, handled everywhere `for` is:

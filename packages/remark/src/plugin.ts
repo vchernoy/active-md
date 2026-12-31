@@ -34,6 +34,7 @@ import { renderMath, type MathContext } from './math-directives.js';
 import { renderContainer, type ContainerContext } from './container-directives.js';
 import { renderCheckbox, type CheckboxContext } from './checkbox-directives.js';
 import { createInputRenderer } from './input-directives.js';
+import { createControlValidators } from './control-validation.js';
 import { createWhenRenderer } from './when-directives.js';
 import { createActionHandler } from './action-directives.js';
 import type { ChartLabel } from './directive-context.js';
@@ -602,6 +603,7 @@ function activeTransform(options: ActiveOptions) {
       setControl, session, locale: options.locale, controlInputs, controlled, toggleNames, toggleRangeError,
       constantControlValue, disabledChecks, at, report, isVisible,
     });
+    const validateControl = createControlValidators({ showError, controlLabel, controlName, actionKeys, input });
     const renderWhen = createWhenRenderer({
       file, session, ancestors, visible, whenExpressions, omitted, conditionErrors, at, report, isVisible,
     });
@@ -789,31 +791,9 @@ function activeTransform(options: ActiveOptions) {
       }
       if (node.type === 'containerDirective' && node.name === 'checkbox') { arrayChoice(node); return undefined; }
       if (node.type === 'containerDirective' && isChoice(node)) { choice(node); return undefined; }
-      if (node.type === 'textDirective' && node.name === 'input') {
-        // Legacy :input (#144): format= formats a slider's readout, as on :slider; a number box keeps its plain field.
-        const spec = attrs.format;
-        if (spec !== undefined && (attrs.widget ?? 'number') === 'number') showError(node, 'format on :input formats a slider\'s number (widget=slider); for a formatted number box use :edit{input=… format=…}');
-        else if (spec !== undefined && typeof parseFormat(spec ?? undefined) === 'string') showError(node, parseFormat(spec ?? undefined) as string);
-        else input(node, attrs);
-        return undefined;
-      }
+      if (node.type === 'textDirective' && node.name === 'input') { validateControl.legacyInput(node, attrs); return undefined; }
       if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
-        if (!attrs.input?.trim()) showError(node, `${node.name} needs input= naming a declared calc input`);
-        else if (attrs.range !== undefined) showError(node, `${node.name} has no range attribute; give the range in calc, such as input n = 2 in 1..10, or narrow it with min= and max=`);
-        else if (Object.keys(attrs).some(key => !['input', 'min', 'max', 'step', 'format', 'disabled', ...actionKeys, ...(node.name === 'slider' ? ['output'] : ['prefix', 'suffix', 'help'])].includes(key)))
-          showError(node, node.name === 'slider'
-            ? 'slider accepts only input, min, max, step, output, format, disabled, apply, require and message; labels go in brackets and defaults in calc'
-            : 'edit accepts only input, min, max, step, format, prefix, suffix, help, disabled, apply, require and message; labels go in brackets and defaults in calc');
-        else if (attrs.output !== undefined && attrs.output !== 'none') showError(node, `unknown output "${attrs.output ?? ''}" (use output=none to hide the slider's number)`);
-        else if (attrs.output === 'none' && attrs.format !== undefined) showError(node, 'format has no effect with output=none; show the number with :value[…]{format=…} instead');
-        else if (attrs.format !== undefined && typeof parseFormat(attrs.format ?? undefined) === 'string') showError(node, parseFormat(attrs.format ?? undefined) as string);
-        else if (node.name === 'edit' && attrs.format !== undefined && !['int', 'fixed'].includes((parseFormat(attrs.format ?? undefined) as Format).kind))
-          showError(node, `edit shows typed numbers as format=int or format=fixed:N, not "${attrs.format ?? ''}"`);
-        else {
-          const label = controlLabel(node).trim();
-          input(node, { ...attrs, widget: node.name === 'slider' ? 'slider' : 'number' }, label || controlName(node),
-            node.type === 'leafDirective' ? label || undefined : undefined);
-        }
+        validateControl.editOrSlider(node, attrs);
         return undefined;
       }
       if (node.type === 'textDirective' && node.name === 'value') { renderValue(node, attrs, valueCtx); return undefined; }

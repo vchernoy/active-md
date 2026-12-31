@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): move numeric checkbox rendering into its own module, preserving shared peer-domain/range validation, action bindings and source diagnostics.
+
 - Remark internal (#775): move callout and details rendering into its own module, retaining original title nodes, source positions and normal live-binding traversal.
 
 - Calc: record patterns in `fold` and `scan` (#809). The element and the state can each be a pattern: `fold { bal, n } = { bal: 0, n: 0 } for { y } in pts do { bal: bal + y, n: n + 1 }`. A name can't be in both (`the state and the element need different names; "x" is in both`). `fold` and `scan` now also start a loop before `{ … } =`.

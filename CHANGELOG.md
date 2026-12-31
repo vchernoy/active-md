@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): isolate constant control-label rendering while retaining shared expression/text budgets, dependency checks, string-option handling and diagnostic order.
+
 - Remark internal (#775): isolate unsupported-directive warnings and source recovery, preserving condition hints, diagnostic positions and traversal indexes.
 
 - Remark internal (#775): move inline/grouped checkbox validation next to its renderer, preserving diagnostic ordering and source-recovery traversal indexes.

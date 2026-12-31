@@ -989,7 +989,7 @@ most twice `maxSteps` steps.
 |---|---|---|
 | `when` nesting | 8 | `plugin.ts` |
 | Options in one `select` / `radio` | 1–256 | `plugin.ts` |
-| Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `plugin.ts` |
+| Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `plugin.ts`, `control-labels.ts` (shared counter) |
 | Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
 | Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
 | Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generator.ts` (`MAX_ROWS`, `MAX_COLUMNS`) |

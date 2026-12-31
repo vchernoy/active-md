@@ -516,12 +516,23 @@ class ExprParser {
    */
   private comprehension(start: Token, depth: number): Expr {
     this.continueLine();
-    const name = this.next();
-    if (name.t !== 'name') throw new ParseError('expected a name after "for": for x in array do expression', name.span);
-    checkName(name.value, name.span);
+    // `for { x, y } in A …` (#809): the element is a hidden name, and the pattern's names are locals
+    // of the filter and the body.
+    let pattern: RecordPattern | undefined;
+    let name: { value: string; span: Span };
+    if (this.isOp(this.peek(), '{')) {
+      pattern = this.recordPattern();
+      name = { value: `${UNREAD}item${this.p}`, span: join(pattern.open, pattern.close) };
+    } else {
+      const t = this.next();
+      if (t.t !== 'name') throw new ParseError('expected a name or a pattern { … } after "for": for x in array do expression', t.span);
+      checkName(t.value, t.span);
+      name = t;
+    }
+    const shown = pattern ? '{ … }' : name.value;
     this.continueIf(n => this.isWord(n, 'in'));
     const inWord = this.next();
-    if (!this.isWord(inWord, 'in')) throw new ParseError(`expected "in" after "for ${name.value}": for ${name.value} in array do expression`, inWord.span);
+    if (!this.isWord(inWord, 'in')) throw new ParseError(`expected "in" after "for ${shown}": for ${shown} in array do expression`, inWord.span);
     const source = this.expr(0, depth + 1);
     // The body follows "do", or starts right away with "{", "if" or "for" (#396): none of them can
     // continue an expression. A "{" right after "}" would be two blocks in a row, so it needs "do".
@@ -549,8 +560,8 @@ class ExprParser {
       }
     } else if (!opens(next)) {
       throw new ParseError(this.isOp(next, '{')
-        ? `expected "do": "{" right after "}" needs it, for ${name.value} in array do { … }`
-        : `expected "do": for ${name.value} in array do expression, or for ${name.value} in array { … }`, next.span);
+        ? `expected "do": "{" right after "}" needs it, for ${shown} in array do { … }`
+        : `expected "do": for ${shown} in array do expression, or for ${shown} in array { … }`, next.span);
     }
     this.forBodies++;
     let body: Expr;
@@ -561,6 +572,16 @@ class ExprParser {
     checkSkips(body, true);
     if (filter) checkSkips(filter, false);
     checkSkips(source, false);
+    if (pattern) {
+      // The filter and the body each start with the pattern's names, read from the element. A body
+      // that ends in `if` without `else` still leaves the element out: it is the block's result.
+      const bind = (e: Expr): Expr => {
+        const defs = patternDefinitions(pattern, { kind: 'ref', name: name.value, span: name.span }, name.span, (of, f) => this.fieldOf(of, f)).map(d => ({ ...d, binder: 'for' as const }));
+        return this.node({ kind: 'block', defs, result: e, span: e.span }, ...defs.map(d => d.expr), e);
+      };
+      body = bind(body);
+      if (filter) filter = bind(filter);
+    }
     return this.node({ kind: 'for', name: name.value, nameSpan: name.span, source, ...(filter ? { filter } : {}), body, span: join(start.span, body.span), ...(doFilter ? { doFilter } : {}) }, source, ...(filter ? [filter] : []), body);
   }
   /**
@@ -1333,11 +1354,11 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     case 'arrayRef': if (!refs.has(expr.name)) refs.set(expr.name, expr.span); return;
     case 'for': {
       // The 0.23.0 filter `if c do e` still works; the body form `if c then e` is the one to use (#396).
-      if (expr.doFilter) context.warnings?.push({ severity: 'warning', span: expr.doFilter, message: `write "then" here: for ${expr.name} in … if condition then value; "if … do" is the older form` });
+      if (expr.doFilter) context.warnings?.push({ severity: 'warning', span: expr.doFilter, message: `write "then" here: for ${expr.name.startsWith(UNREAD) ? '{ … }' : expr.name} in … if condition then value; "if … do" is the older form` });
       // The source is read outside the loop; the name is visible in the filter and the body (#376).
       visit(expr.source);
       const scope: Scope = { names: new Map([[expr.name, expr.nameSpan]]), visible: new Set([expr.name]), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
-      if (context.locals && !context.locals.has(expr.name)) { context.locals.set(expr.name, expr.nameSpan); loopNames.set(expr.nameSpan, 'for'); }
+      if (context.locals && !context.locals.has(expr.name) && !expr.name.startsWith(UNREAD)) { context.locals.set(expr.name, expr.nameSpan); loopNames.set(expr.nameSpan, 'for'); }
       const inner: RefContext = { ...context, scope };
       if (expr.filter) collectRefs(expr.filter, refs, problems, inner);
       collectRefs(expr.body, refs, problems, inner);
@@ -1359,7 +1380,10 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         const prior = scope.names.get(d.name);
         if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block${lineNote(prior, d.nameSpan, context.lines)}` });
         else scope.names.set(d.name, d.nameSpan);
-        if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD) && !d.scopeOnly) context.locals.set(d.name, d.nameSpan);
+        if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD) && !d.scopeOnly) {
+          context.locals.set(d.name, d.nameSpan);
+          if (d.binder) loopNames.set(d.nameSpan, d.binder);
+        }
       }
       const inner: RefContext = { ...context, scope };
       for (const d of expr.defs) {
@@ -1380,7 +1404,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         const used = dot < 0 ? scope.used.has(d.name) : expr.defs.some(x => x.name.startsWith(`${local}.`) && scope.used.has(x.name));
         if (used) continue;
         warned.add(local);
-        const warning: Diagnostic = { severity: 'warning', span: d.nameSpan, message: `the local "${local}" is not used by the block's result` };
+        const warning: Diagnostic = { severity: 'warning', span: d.nameSpan, message: d.binder ? `the name "${local}" in the pattern is not used by the loop` : `the local "${local}" is not used by the block's result` };
         if (context.onUnusedLocal) context.onUnusedLocal(warning); else context.warnings?.push(warning);
       }
     }

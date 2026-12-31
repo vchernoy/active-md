@@ -634,7 +634,7 @@ function resolve(e: Expr, cx: Context): Resolved {
     case 'ref': {
       const scoped = cx.scoped?.get(e.name);
       if (scoped !== undefined && !cx.layers.some(layer => layer.vars.has(e.name) || layer.declared?.has(e.name)))
-        return isShape(scoped) ? { t: 'record', shape: scoped, form: { k: 'expr', expr: e }, span: e.span, label: e.name }
+        return isShape(scoped) ? { t: 'record', shape: scoped, form: { k: 'expr', expr: e }, span: e.span, ...labelOf(e.name) }
           : ofType(scoped, e);
       const t = lookup(e.name, e.span, cx);
       if (isArrayType(t)) {
@@ -648,7 +648,8 @@ function resolve(e: Expr, cx: Context): Resolved {
       if (isShape(t)) {
         // A `for` element (#507) is a run-time record: its fields are read at run time, never as names.
         const layer = [...cx.layers].reverse().find(l => l.vars.has(e.name));
-        if (layer?.runtime) return { t: 'record', shape: t, form: { k: 'expr', expr: e }, span: e.span, label: e.name };
+        // A pattern's hidden element (#809) has no name to show.
+        if (layer?.runtime) return { t: 'record', shape: t, form: { k: 'expr', expr: e }, span: e.span, ...labelOf(e.name) };
         // A document record's array fields are document arrays (milestone 4b); a block local's are locals.
         const arrays = layer ? undefined : cx.arrays;
         return { t: 'record', shape: t, form: { k: 'ref', name: e.name, ...(arrays ? { arrays } : {}) }, span: e.span, ...labelOf(e.name) };

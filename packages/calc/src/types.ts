@@ -102,8 +102,11 @@ export type ArraysOf = { readonly of: ArrayType };
 /** The type of an array of records (#507): every element has the shape `rows`. */
 export type RowsOf = { readonly rows: Shape };
 
-/** `scopeOnly`: a placeholder that only restores a block's names around a checked-but-unused expression (#324); never warned about. */
-export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: Span; scopeOnly?: true };
+/**
+ * `scopeOnly`: a placeholder that only restores a block's names around a checked-but-unused expression (#324); never warned about.
+ * `binder`: a name a loop's record pattern binds (#809), as `x` in `for { x } in xs`; an unused one is warned about as the loop's.
+ */
+export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: Span; scopeOnly?: true; binder?: 'for' };
 
 /**
  * `fn name(params) { … }` (#275). The body is a block evaluated in its own scope: parameters, its

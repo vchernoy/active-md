@@ -337,3 +337,83 @@ describe('destructuring: record patterns as function parameters (#809)', () => {
     }
   });
 });
+
+describe('destructuring: record patterns in for (#809)', () => {
+  const P = 'pts = [{ x: 1, y: 10 }, { x: -2, y: 20 }, { x: 3, y: 30 }]';
+  const items = (text: string, name = 'd') => createSession(program(text)).get(name);
+  const arr = (...values: number[]) => ({ kind: 'array', items: values });
+
+  it('takes each element apart, in the body, a filter and a block body', () => {
+    expect(items(`${P}\nd = for { x, y } in pts do x * y`)).toEqual(arr(10, -40, 90));
+    expect(items(`${P}\nd = for { x, y } in pts if x > 0 then y`)).toEqual(arr(10, 30));
+    expect(items(`${P}\nd = for { x, y: v } in pts { t = x + v; if t > 15 then t }`)).toEqual(arr(18, 33));
+    expect(items(`${P}\nd = sum(for { x } in pts do x)`)).toEqual(num(2));
+    expect(items('qs = [{ p: { x: 1 }, k: 2 }, { p: { x: 3 }, k: 4 }]\nd = for { p: { x }, k } in qs do x * k')).toEqual(arr(2, 12));
+    const nested = items(`${P}\nd = for { x } in pts do for { y } in pts do x * y`);
+    expect(nested).toMatchObject({ kind: 'array', element: 'array', items: [[10, 20, 30], [-20, -40, -60], [30, 60, 90]] });
+    // The 0.23.0 filter reads the names too, with its usual warning.
+    const old = `${P}\nd = for { x, y } in pts if x > 0 do y`;
+    expect(items(old)).toEqual(arr(10, 30));
+    expect(program(old).diagnostics.map(d => d.message)).toEqual(['write "then" here: for { … } in … if condition then value; "if … do" is the older form']);
+  });
+
+  it('pairs and numbers elements with zip and enumerate written in Calc', () => {
+    const lib = 'fn zip(a, b) for i in range(0, min(len(a), len(b)) - 1) do { left: a[i], right: b[i] }\nfn enumerate(xs) for i in range(0, len(xs) - 1) do { i: i, x: xs[i] }';
+    const p = `${lib}\na = [1, 2, 3]\nb = [10, 20, 30, 40]\nd = for { left, right } in zip(a, b) do left * right\nk = for { i, x } in enumerate(a) do i * 100 + x`;
+    expect(program(p).diagnostics).toEqual([]);
+    expect([items(p), items(p, 'k')]).toEqual([arr(10, 40, 90), arr(1, 102, 203)]);
+  });
+
+  it('stays live, works in function bodies, and carries missing numbers (#547)', () => {
+    const p = program(`input n = 2 in 1..5\n${P}\nd = sum(for { x, y } in pts do x * n + y)`);
+    const s = createSession(p);
+    expect(s.get('d')).toEqual(num(64));
+    s.set('n', 3);
+    expect(s.get('d')).toEqual(num(66));
+    expect(items(`${P}\nfn f(ps) for { x } in ps do x * 2\nd = f(pts)`)).toEqual(arr(2, -4, 6));
+    expect(items('qs = [{ x: 1, y: none }, { x: 2, y: 5 }]\nd = for { x, y } in qs do x + (y ?? 0)')).toEqual(arr(1, 7));
+  });
+
+  it('checks indexes through the pattern as through a field', () => {
+    for (const n of [2, 3]) {
+      const text = `rows = for k in range(0, ${n}) do { i: k }\nxs = [1, 2, 3]\nd = for { i } in rows do xs[i]\nm = for r in rows do xs[r.i]`;
+      const found = program(text).diagnostics.map(d => d.message);
+      expect(found.filter(m => m.startsWith('xs[i]')).length, text).toBe(found.filter(m => m.startsWith('xs[r.i]')).length);
+      expect(found.length, text).toBe(n === 2 ? 0 : 2);
+    }
+  });
+
+  it('reports wrong elements at the pattern or the argument, never with the hidden name', () => {
+    const missing = `${P}\nd = for { z } in pts do z`;
+    expect(errors(program(missing).diagnostics)).toEqual([expect.objectContaining({ message: 'the record has no field "z"; did you mean "x"? It has x, y', span: span(missing, 'z') })]);
+    const number = 'd = for { x } in [1, 2] do x';
+    expect(errors(program(number).diagnostics)).toEqual([expect.objectContaining({ message: 'this value is a number, not a record, so it has no field "x"', span: span(number, '{ x }') })]);
+    const arg = `${P}\nfn f(ps) for { z } in ps do z * 2\nd = f(pts)`;
+    expect(errors(program(arg).diagnostics).map(d => d.message)).toEqual(['argument 1 of f is an array of records { x, y }, but an array of records with "z" is needed']);
+    for (const text of [missing, number, arg]) expect(JSON.stringify(program(text).diagnostics)).not.toContain('#');
+  });
+
+  it('keeps the names inside the loop and warns about an unused one', () => {
+    const outside = `${P}\nd = sum(for { x } in pts do x) + x`;
+    expect(errors(program(outside).diagnostics).map(d => d.message)).toEqual(['unknown name "x"; "x" is local to the for on line 2']);
+    const unused = `${P}\nd = for { x, y } in pts do x`;
+    const at = span(unused, 'y } in');
+    expect(warnings(program(unused).diagnostics)).toEqual([expect.objectContaining({ message: 'the name "y" in the pattern is not used by the loop', span: { ...at, end: at.start + 1 } })]);
+    // Read only in the 0.23.0 filter is still a use.
+    expect(program(`${P}\nd = for { x, y } in pts if x > 0 do y`).diagnostics.map(d => d.message)).not.toContain('the name "x" in the pattern is not used by the loop');
+  });
+
+  it('reports malformed for patterns with their position', () => {
+    const cases: [string, string, string][] = [
+      [`${P}\nd = for { x, 1 } in pts do x`, 'expected a field name in the pattern', '1 }'],
+      [`${P}\nd = for { x } pts do x`, 'expected "in" after "for { … }": for { … } in array do expression', 'pts do'],
+      [`${P}\nd = for { x } in pts x`, 'expected "do": for { … } in array do expression, or for { … } in array { … }', 'x', ],
+      [`${P}\nd = for 1 in pts do 1`, 'expected a name or a pattern { … } after "for": for x in array do expression', '1 in'],
+      [`${P}\nd = for { x, x } in pts do x`, '"x" is already defined in this block (line 2)', 'x }'],
+    ];
+    for (const [text, message, needle] of cases) {
+      const found = errors(program(text).diagnostics);
+      expect(found.map(d => d.message), text).toEqual([message]);
+    }
+  });
+});

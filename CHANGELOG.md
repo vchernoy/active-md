@@ -4,6 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc: record patterns in `for` (#809). `for { x, y } in pts if x > 0 then y` takes each element apart, with renaming and nesting; the names are locals of the filter and the body, a body ending in `if` without `else` still leaves the element out, and errors never show the hidden element. `zip` and `enumerate` written in Calc pair with it: `for { left, right } in zip(a, b) do left * right` (docs/CALC-LOOPS.md).
 - Calc: record patterns as function parameters (#809). `fn dist({ x, y }) sqrt(x^2 + y^2)` takes its argument apart; patterns nest and mix with plain parameters (`fn scale({ pos: { x }, k }, s) …`). A wrong argument is reported at the argument, each parameter name is defined once (`"x" is already a parameter of f`), and an unused pattern name gets the parameter warning.
 - Calc: nested record patterns (#809). `{ pos: { x, y }, m } = s` defines `x = s.pos.x`, `y = s.pos.y` and `m = s.m`, at the top level, in blocks and in function bodies. Each name reads only the fields on its path. Patterns nest at most 8 levels and name at most 64 fields in all; errors point at the field in the pattern, or at a function's argument.
 - Calc internal (#809): destructuring patterns moved from `parser.ts` into a small `patterns.ts`, with no change in behavior.

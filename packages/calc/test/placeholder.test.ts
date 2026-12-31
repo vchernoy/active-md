@@ -124,3 +124,33 @@ describe('_ is not a name', () => {
     expect(get('r = { _: 1, b: 2 }\nd = (r with { _: 5 })._')).toEqual(num(5));
   });
 });
+
+describe('hidden binder names stay out of the host API (#842)', () => {
+  const text = 'fn dist({ x, y }, _, k) x * k + y\nfn pick(_, _, z) z\nd = dist({ x: 1, y: 2 }, 0, 10)\nw = pick(1, 2, 3)';
+
+  it('lists the authored arity in params: names, "_" and "{ … }"', () => {
+    const p = program(text);
+    expect(p.diagnostics).toEqual([]);
+    expect(p.functions?.get('dist')?.params).toEqual(['{ … }', '_', 'k']);
+    expect(p.functions?.get('pick')?.params).toEqual(['_', '_', 'z']);
+    expect(p.functions?.get('dist')?.paramSpans).toHaveLength(3);
+  });
+
+  it('keeps the lowered names internal, and evaluation still works', () => {
+    const p = program(text);
+    expect(p.functions?.get('dist')?.binders.map(b => b.startsWith('#'))).toEqual([true, true, false]);
+    const s = createSession(p);
+    expect(s.get('d')).toEqual(num(12));
+    expect(s.get('w')).toEqual(num(3));
+  });
+
+  it('shows no "#" name in functions, names, diagnostics or values', () => {
+    const p = program(`${text}\nfn bad({ a }, _) 1`);
+    const shown = [...(p.functions?.values() ?? [])].flatMap(f => f.params);
+    expect(shown.filter(n => n.includes('#'))).toEqual([]);
+    expect([...p.names.keys()].filter(n => n.includes('#'))).toEqual([]);
+    expect(JSON.stringify(p.diagnostics)).not.toContain('#');
+    const s = createSession(p);
+    expect(JSON.stringify([s.get('d'), s.get('w')])).not.toContain('#');
+  });
+});

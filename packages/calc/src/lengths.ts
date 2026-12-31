@@ -337,7 +337,7 @@ export class LengthAnalysis {
   }
   /** Analyse a function body on its own, its parameters unknown (for the checks that don't depend on them). */
   analyseFunction(fn: UserFunction): void {
-    const env = Env.of(fn.params.map(p => [p, known(undefined)]), this.root.env);
+    const env = Env.of(fn.binders.map(p => [p, known(undefined)]), this.root.env);
     this.settle(() => this.av(fn.body, { ...this.root, env, guards: eachOf(undefined), fns: new Set([fn.name]), owner: fn.name }));
   }
 
@@ -658,7 +658,7 @@ export class LengthAnalysis {
     if (e.target) {
       const fn = e.target;
       if (cx.fns.has(fn.name)) return undefined;
-      const env = Env.of(fn.params.map((p, i) => [p, this.lazy(e.args[i]!, cx)]));
+      const env = Env.of(fn.binders.map((p, i) => [p, this.lazy(e.args[i]!, cx)]));
       return this.av(fn.body, { env, guards: cx.guards, depth: cx.depth, site: { span: cx.site?.span ?? e.span, fn: fn.name }, fns: new Set([...cx.fns, fn.name]), ...(cx.owner ? { owner: cx.owner } : {}) });
     }
     if (e.fn === 'range' && e.args.length === 2) {

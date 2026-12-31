@@ -421,8 +421,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     if (ready.has(fn)) return fn;
     const done = prepared.get(fn.name);
     if (done) return done;
-    const body = visit(fn.body, new Map(fn.params.map(p => [p, null])));
-    const next = { ...fn, body, free: references(body, new Set(), new Set(fn.params)) };
+    const body = visit(fn.body, new Map(fn.binders.map(p => [p, null])));
+    const next = { ...fn, body, free: references(body, new Set(), new Set(fn.binders)) };
     ready.add(next);
     prepared.set(fn.name, next);
     return next;
@@ -431,7 +431,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
    * Whether the prepared body reads parameter `i`. An argument it never reads is never evaluated
    * (call by need), so the call neither depends on it nor spends steps on it.
    */
-  const reads = (fn: UserFunction, i: number): boolean => namesRead(fn.body).has(fn.params[i]!);
+  const reads = (fn: UserFunction, i: number): boolean => namesRead(fn.body).has(fn.binders[i]!);
   /**
    * A copy of `fn` with the constant arguments put in for their parameters and folded (#275). The
    * body keeps its own scope: only the parameters are bound, never the caller's locals. The copy
@@ -441,8 +441,8 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
     const constants = args.map(a => (scalar(a) ? scalarOf(a) : null));
     if (!constants.some(v => v !== null) || specialisations >= MAX_SPECIALISATIONS) return undefined;
     specialisations++;
-    const body = visit(fn.body, new Map(fn.params.map((p, i) => [p, constants[i]!])));
-    const live = fn.params.filter((_, i) => constants[i] === null);
+    const body = visit(fn.body, new Map(fn.binders.map((p, i) => [p, constants[i]!])));
+    const live = fn.binders.filter((_, i) => constants[i] === null);
     const copy: UserFunction = { ...fn, body, free: references(body, new Set(), new Set(live)) };
     ready.add(copy);
     const steps = (e.steps ?? 1) + args.reduce((n, a) => n + (scalar(a) ? cost(a) : 0), 0);
@@ -542,7 +542,7 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
       const args = e.args.map((a, i): Expr => {
         if (!reads(fn, i)) return { kind: 'num', value: 0, span: a.span, steps: 0 };
         // A record literal argument whose parameter the body only reads fields of passes only those fields (#323).
-        const read = a.kind === 'record' ? fieldsRead(fn.body, fn.params[i]!) : undefined;
+        const read = a.kind === 'record' ? fieldsRead(fn.body, fn.binders[i]!) : undefined;
         return visit(read && a.kind === 'record' ? { ...a, fields: a.fields.filter(f => read.has(f.name)) } : a, scope);
       });
       next = { ...e, args, target: fn };
@@ -611,18 +611,18 @@ function simplify(source: Expr, known: ReadonlyMap<string, Fact>, names: Program
         let byField = projections.get(of.target);
         if (!byField) projections.set(of.target, byField = new Map());
         let body = byField.get(e.name);
-        if (!body) byField.set(e.name, body = visit(projectBody(of.target.body, e.name, e.nameSpan), new Map(of.target.params.map(p => [p, null]))));
-        const param = body.kind === 'field' && body.of.kind === 'ref' ? of.target.params.indexOf(body.of.name) : -1;
+        if (!body) byField.set(e.name, body = visit(projectBody(of.target.body, e.name, e.nameSpan), new Map(of.target.binders.map(p => [p, null]))));
+        const param = body.kind === 'field' && body.of.kind === 'ref' ? of.target.binders.indexOf(body.of.name) : -1;
         if (body.kind === 'field' && param >= 0) {
           const inlined = visit({ ...body, of: of.args[param]! }, scope);
           return { ...inlined, steps: (inlined.steps ?? 1) + (of.steps ?? 1) + (e.steps ?? 1) };
         }
-        const copy: UserFunction = { ...of.target, body, free: references(body, new Set(), new Set(of.target.params)) };
+        const copy: UserFunction = { ...of.target, body, free: references(body, new Set(), new Set(of.target.binders)) };
         ready.add(copy);
         const args = of.args.map((a, i): Expr => {
           if (!reads(copy, i)) return { kind: 'num', value: 0, span: a.span, steps: 0 };
           // A record literal argument whose parameter the copy only reads fields of passes only those fields.
-          const read = a.kind === 'record' ? fieldsRead(body, copy.params[i]!) : undefined;
+          const read = a.kind === 'record' ? fieldsRead(body, copy.binders[i]!) : undefined;
           return read && a.kind === 'record' ? { ...a, fields: a.fields.filter(f => read.has(f.name)) } : a;
         });
         next = { ...of, args, target: copy, steps: (of.steps ?? 1) + (e.steps ?? 1) };

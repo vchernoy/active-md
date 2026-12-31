@@ -26,7 +26,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Compare two fund fees](compare-fees.md) | Copy rates into A and B, swap them and compare costs on the same balance | 0.34.0 (apply) |
 | [Build a two-fund portfolio](linked-allocation.md) | Presets, linked sliders, grouped results and a fee you can switch off | 0.34.0 (apply and controls) |
 | [Build an ETF portfolio](etf-portfolio.md) | Choose from a catalogue, edit positions and sort by value; the saved positions accept only the catalogue's tickers | 0.38.0 (a list inside a constraint, #578) |
-| [What did each lot cost?](lot-editor.md) | Load, edit and remove repeated ETF purchases by stable ID in a sorted table | unreleased (record patterns, #809) |
+| [What did each lot cost?](lot-editor.md) | Load, edit and remove repeated ETF purchases by stable ID in a sorted table | 0.46.0 (record patterns, #809) |
 | [Track ETF purchases by lot](etf-lots.md) | Repeated purchases with Calc recipes for concat, append, removeAt and replaceAt | 0.36.0 |
 | [Track individual purchases](portfolio-builder.md) | Add and undo lots in an ordered array of records | 0.36.0 (structured inputs) |
 | [Which plan costs less?](plan-labels.md) | Compare prices with bilingual string labels | 0.36.0 (strings) |
@@ -57,12 +57,12 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | Example | What the reader changes | Needs |
 |---|---|---|
 | [Which phone plan is cheaper?](compare-plans.md) | Monthly data use and both plans' prices; both bills in a bar chart, the verdict, and a number line with the break-even point | 0.18.0 (number line) |
-| [Five phone plans, one table](phone-plans.md) | Monthly data use; every plan's bill from one array of records, a table and a bar chart with one row per plan (`rows=`), the cheapest plan and how many plans cover the usage | unreleased (record patterns, #809) |
+| [Five phone plans, one table](phone-plans.md) | Monthly data use; every plan's bill from one array of records, a table and a bar chart with one row per plan (`rows=`), the cheapest plan and how many plans cover the usage | 0.46.0 (record patterns, #809) |
 | [Split the bill](split-the-bill.md) | Bill, a tip radio with a custom amount shown only when chosen, and number of people; what rounding each share up adds to the tip | 0.9.0 (constant default) |
 | [Splitting a trip](splitting-trip.md) | Radio travel choices, a room-rate menu synchronized with a number box; lodging, total and per-person share | 0.18.2 (`format=int` box) |
 | [Pancakes for any number of people](recipe-scaler.md) | Servings; the ingredient table rescales | 0.6.0 |
 | [Running pace](running-pace.md) | Distance and time; pace, speed, times at the same pace over other distances in a table and a bar chart, and a Riegel marathon estimate | 0.22.0 (records from `fn`) |
-| [How fast are my long runs?](long-runs.md) | The shortest run that counts as long; the average pace of those runs, week by week in a table and a line chart, with a dash and a gap where no run is long enough | unreleased (record patterns, #809) |
+| [How fast are my long runs?](long-runs.md) | The shortest run that counts as long; the average pace of those runs, week by week in a table and a line chart, with a dash and a gap where no run is long enough | 0.46.0 (record patterns, #809) |
 | [What do I need on the final?](final-exam.md) | Four quiz scores, the final's weight, a target grade and a passing score; the quiz average, best and worst, how many passed, the score needed on the final, also with the lowest quiz dropped, and the quizzes in a bar chart | 0.23.0 (arrays) |
 | [What an appliance costs to run](electricity-cost.md) | An appliance select with a custom power box shown only when needed, hours a day and price per kWh; yearly costs compared in a bar chart | 0.20.0 (`fn`) |
 | [Budget bars](budget-bars.md) | Income and costs; bar charts on one scale, a negative balance and a fixed `max` | 0.18.2 (`format=int` box) |
@@ -76,7 +76,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Readable edit and slider controls](readable-controls.md) | Accessible names, inline and standalone controls, and the legacy `:input` spelling | 0.18.2 (`format=fixed:2` box) |
 | [Build a watchlist](string-controls.md) | String edits, single and multiple selection | 0.36.0 (#598) |
 | [Pick a ticker and a label color](ticker-choice.md) | String and record choices with atomic button actions | 0.36.0 (string inputs) |
-| [Build a small Calc library](calc-standard-library.md) | Reuse six local functions, `zip` and `enumerate` among them, to measure the effect of return order on withdrawals | unreleased (record patterns, #809) |
+| [Build a small Calc library](calc-standard-library.md) | Reuse six local functions, `zip` and `enumerate` among them, to measure the effect of return order on withdrawals | 0.46.0 (record patterns, #809) |
 | [Delivery select](select-control.md) | A numeric select list synchronized with a number box | 0.10.0 (option labels) |
 | [Which deposit term?](deposit-terms.md) | A finite input domain (`input term = 12 in terms`) bound to a radio, so only listed terms are accepted, and two assertions that check the rate table at render | 0.39.0 (`all`, #699) |
 | [Delivery radio](radio-control.md) | Radio options with named constants and `{{value}}` labels | 0.10.0 (option labels) |

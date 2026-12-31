@@ -34,6 +34,7 @@ import { renderMath, type MathContext } from './math-directives.js';
 import { renderContainer, type ContainerContext } from './container-directives.js';
 import { renderCheckbox, type CheckboxContext } from './checkbox-directives.js';
 import { createInputRenderer } from './input-directives.js';
+import { createWhenRenderer } from './when-directives.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -498,7 +499,6 @@ function activeTransform(options: ActiveOptions) {
       if (arrayProblem) report({ message: `quiz answer: ${arrayProblem}`, severity: 'error' }, at(node));
     }
     const visible = new WeakMap<object, boolean>();
-    let whenId = 0;
     const whenExpressions = new Map<ContainerDirective, string>();
     const omitted: { parent: Parent; node: ContainerDirective }[] = [];
     const conditionErrors: { parent: Parent; node: Directive; error: Paragraph }[] = [];
@@ -601,6 +601,9 @@ function activeTransform(options: ActiveOptions) {
       program, textInputs, arrayInputNames, controlName, showError, brokenNote, applyProps,
       setControl, session, locale: options.locale, controlInputs, controlled, toggleNames, toggleRangeError,
       constantControlValue, disabledChecks, at, report, isVisible,
+    });
+    const renderWhen = createWhenRenderer({
+      file, session, ancestors, visible, whenExpressions, omitted, conditionErrors, at, report, isVisible,
     });
     const controlGroupCtx: ControlGroupContext = { showError, controlLabel };
     const choiceOptions = createChoiceOptions({
@@ -770,26 +773,7 @@ function activeTransform(options: ActiveOptions) {
           return undefined;
         }
       }
-      if (node.type === 'containerDirective' && node.name === 'when') {
-        const label = node.children[0];
-        const expr = label?.type === 'paragraph' && label.data?.directiveLabel ? labelSource(label, file).trim() : '';
-        if (label?.type === 'paragraph' && label.data?.directiveLabel) node.children.shift();
-        whenExpressions.set(node, expr);
-        const id = String(++whenId);
-        const disabled = (ancestors.get(node)?.length ?? 0) >= 8;
-        const allowed = isVisible(node) && !disabled;
-        const c = !disabled ? session.compile(expr, 'when') : undefined;
-        const r = allowed ? c?.evaluate() : undefined;
-        const problem = allowed ? c?.diagnostics[0]?.message ?? (r?.kind === 'error' ? r.message : undefined) : undefined;
-        if (problem) report({ message: `in :::when[${expr}]: ${problem}`, severity: 'error' }, at(node));
-        const shown = allowed && r?.kind === 'value' && r.value !== 0;
-        visible.set(node, shown);
-        node.data = { hName: 'div', hProperties: { dataActiveWhen: expr, dataActiveWhenId: id, ...(c?.constant !== undefined ? { dataActiveWhenConstant: String(c.constant) } : {}), ...(disabled ? { dataActiveWhenDisabled: 'true' } : {}), hidden: !shown } };
-        const error: Paragraph = { type: 'paragraph', data: { hName: 'span', hProperties: { dataActiveWhenError: id, className: ['active-condition-error'], hidden: !problem }, hChildren: [{ type: 'text', value: problem ? `⚠ ${problem}` : '' }] }, children: [] };
-        if (c?.constant === 0 && !c.diagnostics.length) omitted.push({ parent, node });
-        else conditionErrors.push({ parent, node, error });
-        return undefined;
-      }
+      if (node.type === 'containerDirective' && node.name === 'when') { renderWhen(node, parent); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'pie') { renderPie(node, pieCtx); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'bars') { renderBars(node, barsCtx); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'table') { renderTable(node, tableCtx); return undefined; }

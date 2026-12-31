@@ -16,7 +16,7 @@ input ticker = "BND" in ["BND", "VOO", "VXUS"]
 input qty = 1 in 1..10000
 input price = 75 in 0.01..100000
 
-fn cost(p) p.qty * p.price
+fn cost({ qty, price }) qty * price
 fn unique(xs, k) len(for p in xs if p.id == k then p.id) == 1
 fn append(xs, x) for i in range(0, len(xs)) do if i == len(xs) then x else xs[i]
 fn replace(xs, x) for p in xs do if p.id == x.id then x else p

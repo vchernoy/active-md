@@ -14,7 +14,7 @@ plans = [
   { fee: 30, included: 20, extra: 1 },
   { fee: 45, included: 40, extra: 0 },
 ]
-bills = for p in plans do p.fee + max(gb - p.included, 0) * p.extra
+bills = for { fee, included, extra } in plans do fee + max(gb - included, 0) * extra
 covered = len(for p in plans if p.included >= gb then p)
 // The table's and the chart's rows: each plan with its number and your bill.
 rows = for i in range(1, len(plans)) do plans[i - 1] with new { plan: i, bill: bills[i - 1] }

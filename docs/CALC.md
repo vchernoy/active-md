@@ -330,7 +330,7 @@ five = grow(1000, 5)
 1000 grows to :value[five]{format=fixed:2} in 5 years and :value[grow(1000, 10)]{format=fixed:2} in 10.
 ````
 
-A parameter the body doesn't need can be `_` (#818, unreleased): `fn label(_, k) k * 2` still takes two arguments and never reads the first. `_` can repeat, and it is also the loop element nobody reads (`for _ in range(1, n) do 100`). It is a placeholder, not a name: it can't be read or defined.
+A parameter the body doesn't need can be `_` (0.46.0, #818): `fn label(_, k) k * 2` still takes two arguments and never reads the first. `_` can repeat, and it is also the loop element nobody reads (`for _ in range(1, n) do 100`). It is a placeholder, not a name: it can't be read or defined.
 
 Functions are defined at the top level of a calc block and called in the definitions below them and in bindings (`:value[…]`, `when`, attributes). A body sees its parameters and the document names defined above the function (here the input `rate`), never the caller's locals. A function can call only functions defined above it, so there is no recursion. An argument the body doesn't use is never evaluated. Since 0.22.0 a function can take and return [records](#records). Changing an input a function reads recomputes exactly its callers; a call whose arguments are constant and whose function reads no input folds to a number. See [docs/CALC-FUNCTIONS.md](CALC-FUNCTIONS.md).
 

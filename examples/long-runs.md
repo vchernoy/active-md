@@ -11,7 +11,8 @@ runs = [
   { week: 4, km: 8, min: 49 }, { week: 4, km: 12, min: 75 },
 ]
 fn average(xs) if len(xs) == 0 then none else mean(xs)   // no runs, no average
-long = for r in runs if r.km >= least then { week: r.week, pace: r.min / r.km }
+// min is a built-in, so the pattern renames that field to m.
+long = for { week, km, min: m } in runs if km >= least then { week: week, pace: m / km }
 pace = average(for r in long do r.pace)
 weeks = for w in range(1, 4) do { week: w, pace: average(for r in long if r.week == w then r.pace) }
 ```

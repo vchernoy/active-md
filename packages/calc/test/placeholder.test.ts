@@ -49,6 +49,22 @@ describe('_ as a loop element', () => {
   });
 });
 
+describe('a fold or scan state pattern needs a readable name (#843)', () => {
+  it('rejects a state pattern of placeholders only, like fold _', () => {
+    const usage = 'fold s = initial for x in array do step';
+    onlyError('d = fold { t: _ } = { t: 1 } for _ in range(1, 3) do { t: 1 }', `the state is read by each step, so it needs a name: ${usage}`, '{ t: _ }');
+    onlyError('d = scan { t: _ } = { t: 1 } for _ in range(1, 3) do { t: 1 }', 'the state is read by each step, so it needs a name: scan s = initial for x in array do step', '{ t: _ }');
+    onlyError('d = fold { a: _, b: _ } = { a: 1, b: 2 } for _ in [1] do { a: 1, b: 2 }', `the state is read by each step, so it needs a name: ${usage}`, '{ a: _, b: _ }');
+    onlyError('d = fold { p: { t: _ } } = { p: { t: 1 } } for _ in [1] do { p: { t: 1 } }', `the state is read by each step, so it needs a name: ${usage}`, '{ p: { t: _ } }');
+  });
+
+  it('accepts a state pattern that binds one name, with placeholders for the rest', () => {
+    const text = 'd = fold { s, t: _ } = { s: 1, t: 5 } for x in [1, 2] do { s: s + x, t: 5 }\nr = d.s';
+    expect(program(text).diagnostics).toEqual([]);
+    expect(get(text, 'r')).toEqual(num(4));
+  });
+});
+
 describe('_ as the value of a record pattern field', () => {
   it('requires the field without binding or evaluating it', () => {
     const top = 'p = { x: 1, y: 2 }\n{ x, y: _ } = p\nd = x';

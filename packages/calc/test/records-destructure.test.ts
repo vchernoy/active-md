@@ -472,3 +472,15 @@ describe('destructuring: record patterns in fold and scan (#809)', () => {
     expect(value(program('scan = { a: 1 }\nd = scan.a'), 'd')).toEqual(num(1));
   });
 });
+
+describe('unused names of a loop pattern over record elements (#843)', () => {
+  const src = 'fn enumerate(xs) for i in range(0, len(xs) - 1) do { i: i, x: xs[i] }\npts = [{ x: 1, y: 2 }]';
+  it('warns "in the pattern is not used by the loop" when the element is a record', () => {
+    const text = `${src}\nh = for { i, x } in enumerate(pts) do i`;
+    expect(warnings(program(text).diagnostics)).toEqual([expect.objectContaining({ message: 'the name "x" in the pattern is not used by the loop', span: { ...span(text, '{ i, x }'), start: text.indexOf('{ i, x }') + 5, end: text.indexOf('{ i, x }') + 6, column: 14 } })]);
+  });
+  it('words it the same for a number element', () => {
+    const text = 'h = for { i, x } in [{ i: 1, x: 2 }] do i';
+    expect(warnings(program(text).diagnostics)).toEqual([expect.objectContaining({ message: 'the name "x" in the pattern is not used by the loop' })]);
+  });
+});

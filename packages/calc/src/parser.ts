@@ -602,6 +602,8 @@ class ExprParser {
     const binder = (role: string, usage: string): { value: string; span: Span; pattern?: RecordPattern } => {
       if (this.isOp(this.peek(), '{')) {
         const pattern = this.recordPattern();
+        // `fold { t: _ } = …` binds nothing the steps could read, like `fold _ = …` (#843).
+        if (role === 'state' && !bindsName(pattern)) throw new ParseError(`the state is read by each step, so it needs a name: ${usage}`, join(pattern.open, pattern.close));
         return { value: `${UNREAD}${role}${this.p}`, span: join(pattern.open, pattern.close), pattern };
       }
       const t = this.next();

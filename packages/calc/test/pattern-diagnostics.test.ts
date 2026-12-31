@@ -56,7 +56,7 @@ describe('no cascading warning after a redefinition error', () => {
 });
 
 describe('array patterns get a hint and their names stay defined (#844)', () => {
-  const hint = 'array patterns are not supported; write x = a[0]';
+  const hint = 'array patterns are not supported; bind the array to a name and read x = a[0]';
   it('statement: one error, and no follow-up for the names', () => {
     const text = 'a = [1, 2]\n[x, y] = a\nd = x + y';
     only(program(text).diagnostics, hint, span(text, '[x, y]'));

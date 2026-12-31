@@ -137,7 +137,16 @@ export type Signature = { params: readonly SigType[]; result: SigType; elements?
 
 export type UserFunction = {
   name: string;
+  /**
+   * The authored parameters, one per argument (#842): a name, `_` for a placeholder and `{ … }` for a
+   * record pattern. Hidden binder names (`#param0`, `#skip:…`) never appear here.
+   */
   params: readonly string[];
+  /**
+   * What the body reads for each argument, one per `params` entry (#842): the same as `params`, but a
+   * pattern or a placeholder has a hidden name. Internal, for lowering and evaluation; hosts use `params`.
+   */
+  binders: readonly string[];
   paramSpans: readonly Span[];
   body: Expr;
   span: Span;

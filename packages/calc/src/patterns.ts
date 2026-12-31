@@ -62,7 +62,7 @@ export function patternClose(tokens: readonly Token[], start: number): number {
 }
 
 /** The hint for `[x, y] = a`, `for [i, j] in …` and `fn f([p, q])` (#844): arrays are not taken apart. */
-export const ARRAY_PATTERN_HINT = 'array patterns are not supported; write x = a[0]';
+export const ARRAY_PATTERN_HINT = 'array patterns are not supported; bind the array to a name and read x = a[0]';
 
 /** The index of the `]` that closes the `[` at `start`, counting brackets of every kind, or -1. */
 export function arrayPatternClose(tokens: readonly Token[], start: number): number {

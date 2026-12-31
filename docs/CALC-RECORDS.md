@@ -256,7 +256,7 @@ fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) i
   name.
 - **Not in this version:**
   - array patterns (#108; decided not now, #844). `[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`
-    and `fn f([p, q])` give one error, `array patterns are not supported; write x = a[0]`, at the
+    and `fn f([p, q])` give one error, `array patterns are not supported; bind the array to a name and read x = a[0]`, at the
     `[ … ]`. The names in it still count as defined, so their uses add no further errors.
 
 ## Host API

@@ -35,6 +35,7 @@ import { renderContainer, type ContainerContext } from './container-directives.j
 import { renderCheckbox, type CheckboxContext } from './checkbox-directives.js';
 import { createInputRenderer } from './input-directives.js';
 import { createWhenRenderer } from './when-directives.js';
+import { createActionHandler } from './action-directives.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -453,7 +454,6 @@ function activeTransform(options: ActiveOptions) {
       if ([...def.deps].some(name => inputDependent.has(name))) inputDependent.add(def.name);
     }
     const renderLimits = { labelExpressions: 0 };
-    let applyBindings = 0;
     const actionKeys = ['apply', 'require', 'message'];
     let barItems = 0;
     let tableCells = 0;
@@ -605,6 +605,9 @@ function activeTransform(options: ActiveOptions) {
     const renderWhen = createWhenRenderer({
       file, session, ancestors, visible, whenExpressions, omitted, conditionErrors, at, report, isVisible,
     });
+    const handleAction = createActionHandler({
+      actionKeys, controlName, showError, controlLabel, applyProps, session, boundSeeds, isChoice, applyGuard,
+    });
     const controlGroupCtx: ControlGroupContext = { showError, controlLabel };
     const choiceOptions = createChoiceOptions({
       program, session, file, textInputs, controlLabel, constantControlValue, showChoice,
@@ -753,26 +756,7 @@ function activeTransform(options: ActiveOptions) {
           }
         }
       }
-      const button = node.type === 'leafDirective' && node.name === 'button';
-      const control = isChoice(node) || (node.type !== 'containerDirective' && ['edit', 'slider', 'checkbox'].includes(node.name));
-      if (button || (actionKeys.some(key => attrs[key] !== undefined) && (control || node.name === 'input'))) {
-        const fail = (message: string) => { showError(node, message); node.children = []; return undefined; };
-        if (node.name === 'input') return fail('apply needs :edit or :slider instead of :input');
-        if (button && Object.keys(attrs).some(key => !actionKeys.includes(key))) return fail('button accepts only apply=, require= and message=');
-        const expression = attrs.apply?.trim();
-        if (!expression) return fail(`${node.name} needs apply= with a Calc record expression`);
-        if (++applyBindings > 256) return fail('too many apply bindings (limit 256)');
-        const problem = session.checkApply(expression, button ? undefined : controlName(node), boundSeeds, applyGuard(node));
-        if (problem) return fail(`apply: ${problem}`);
-        if (button) {
-          const title = controlLabel(node).trim();
-          if (!title) return fail('button needs a nonempty bracket label');
-          node.children = [];
-          node.data = { hName: 'button', hProperties: { type: 'button', disabled: true, className: ['active-apply'], ...applyProps(node) },
-            hChildren: [{ type: 'text', value: title }] };
-          return undefined;
-        }
-      }
+      if (!handleAction(node, attrs)) return undefined;
       if (node.type === 'containerDirective' && node.name === 'when') { renderWhen(node, parent); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'pie') { renderPie(node, pieCtx); return undefined; }
       if (node.type === 'containerDirective' && node.name === 'bars') { renderBars(node, barsCtx); return undefined; }

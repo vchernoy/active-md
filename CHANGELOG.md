@@ -4,6 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc internal (#809): destructuring patterns moved from `parser.ts` into a small `patterns.ts`, with no change in behavior.
 - Remark internal (#775): move math rendering into its own module, preserving shared evaluation, locale, visibility, source diagnostics and TeX safety limits.
 
 - Remark internal (#775): move value directive rendering into its own module; preserve shared text/evaluation budgets, missing/error displays, tone, units and source diagnostics.

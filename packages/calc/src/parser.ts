@@ -11,9 +11,7 @@ import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArr
 import { inferFunction, type Signatures } from './infer.js';
 import { keepAnalysis, mentionsNone, missingIn, MissingAnalysis, PRESENT } from './missing.js';
 import { suggestion } from './suggest.js';
-
-/** One name of a destructuring pattern (#357): `field` read into `name` (the same unless renamed). */
-type PatternField = { field: string; fieldSpan: Span; name: string; nameSpan: Span };
+import { patternClose, patternDefinitions, patternNames, readRecordPattern, type PatternField, type PatternReader, type RecordPattern } from './patterns.js';
 
 type Raw =
   /** `cell`: set for an array input (#86), whose default is an array literal; its uses read the input through it. */
@@ -170,48 +168,24 @@ class ExprParser {
   continueIf(test: (t: Token) => boolean): void { if (this.peek().t === 'nl' && test(this.tokens[this.past()]!)) this.continueLine(); }
   /** True when a destructuring `{ … } =` starts here (#357): `{`, its matching `}`, then `=`. */
   atPattern(): boolean {
-    if (!this.isOp(this.peek(), '{')) return false;
-    for (let k = this.p, depth = 0; k < this.tokens.length; k++) {
-      const t = this.tokens[k]!;
-      if (t.t === 'eof') return false;
-      if (this.isOp(t, '{') || this.isOp(t, '(')) depth++;
-      else if (this.isOp(t, '}') || this.isOp(t, ')')) { if (--depth === 0) return this.isOp(this.tokens[this.past(k + 1)]!, '='); }
-    }
-    return false;
+    const close = patternClose(this.tokens, this.p);
+    return close >= 0 && this.isOp(this.tokens[this.past(close + 1)]!, '=');
   }
-  /** `{ x, y: name, … } = expr` (#357), at `{`: the names it defines, each reading one field of `expr`. */
-  destructure(depth: number): { open: Token; fields: PatternField[]; expr: Expr } {
-    const open = this.next();
-    const fields: PatternField[] = [];
-    const skipLines = (): void => { while (this.peek().t === 'nl') this.next(); };
-    for (;;) {
-      skipLines();
-      const field = this.next();
-      if (this.isOp(field, '}') && !fields.length) throw new ParseError('a pattern names at least one field: { x, y } = record', join(open.span, field.span));
-      if (field.t !== 'name') throw new ParseError('expected a field name in the pattern', field.span);
-      if (RESERVED.has(field.value)) throw new ParseError(`"${field.value}" is a reserved word`, field.span);
-      let name = field;
-      if (this.isOp(this.peek(), ':')) {
-        this.next();
-        skipLines();
-        const renamed = this.next();
-        if (renamed.t !== 'name') throw new ParseError(`expected a name after "${field.value}:" in the pattern`, renamed.span);
-        name = renamed;
-      }
-      checkName(name.value, name.span);
-      if (fields.length === MAX_FIELDS) throw new ParseError(`a pattern can name at most ${MAX_FIELDS} fields`, field.span);
-      fields.push({ field: field.value, fieldSpan: field.span, name: name.value, nameSpan: name.span });
-      skipLines();
-      const sep = this.next();
-      if (this.isOp(sep, ',')) continue;
-      if (this.isOp(sep, '}')) break;
-      throw new ParseError(sep.t === 'sep' ? 'pattern fields are separated by ","' : 'expected "," or "}" after a pattern field', sep.span);
-    }
+  /** What patterns.ts reads a pattern with: this parser's tokens, errors and name rules. */
+  private readonly patterns: PatternReader = {
+    peek: () => this.peek(),
+    next: () => this.next(),
+    fail: (message, span) => { throw new ParseError(message, span); },
+    checkName,
+  };
+  /** `{ x, y: name, … } = expr` (#357), at `{`: the pattern, and the expression its names read. */
+  destructure(depth: number): { pattern: RecordPattern; expr: Expr } {
+    const pattern = readRecordPattern(this.patterns);
     this.continueLine();
     this.expectOp('=');
     this.continueLine();
     if (this.atStatementEnd() || this.isOp(this.peek(), '}')) throw new ParseError('the expression is incomplete', this.peek().span);
-    return { open, fields, expr: this.expr(0, depth + 1) };
+    return { pattern, expr: this.expr(0, depth + 1) };
   }
   /** `of.field`, read by a destructured name (#357), positioned at the field in the pattern. */
   fieldOf(of: Expr, f: PatternField): Expr {
@@ -651,15 +625,9 @@ class ExprParser {
       if (t.t === 'name' && t.value === 'fn') throw new ParseError('functions are defined only at the top level of a calc block, not inside { }', t.span);
       if (this.atPattern()) {
         // `{ x, y } = e` (#357): one local per name. A source that isn't a name is a hidden local, evaluated once.
-        const { open: at, fields, expr } = this.destructure(depth);
+        const { pattern, expr } = this.destructure(depth);
         this.endOfStatement();
-        let of = expr;
-        if (expr.kind !== 'ref') {
-          const hidden = `${UNREAD}pattern${defs.length}`;
-          defs.push({ name: hidden, nameSpan: expr.span, expr, span: expr.span });
-          of = { kind: 'ref', name: hidden, span: expr.span };
-        }
-        for (const f of fields) defs.push({ name: f.name, nameSpan: f.nameSpan, expr: this.fieldOf(of, f), span: join(at.span, expr.span) });
+        defs.push(...patternDefinitions(pattern, expr, join(pattern.open, expr.span), (of, f) => this.fieldOf(of, f), `${UNREAD}pattern${defs.length}`));
         continue;
       }
       if (t.t === 'name' && this.isOp(this.tokens[this.past(this.p + 1)]!, '=')) {
@@ -810,25 +778,6 @@ function definedName(tokens: Token[]): { value: string; span: Span } | undefined
     : a?.t === 'name' && b?.t === 'op' && b.value === '=' ? a : undefined;
   if (!name || RESERVED.has(name.value) || builtin(name.value)) return undefined;
   return { value: name.value, span: name.span };
-}
-
-/** The names a statement `{ … } = …` (#357) would define, read as far as its pattern is well-formed. */
-function patternNames(tokens: Token[]): { value: string; span: Span }[] {
-  const isOp = (t: Token | undefined, v: string): boolean => t?.t === 'op' && t.value === v;
-  if (!isOp(tokens[0], '{')) return [];
-  let close = -1;
-  for (let k = 0, depth = 0; k < tokens.length; k++) {
-    if (isOp(tokens[k], '{') || isOp(tokens[k], '(')) depth++;
-    else if ((isOp(tokens[k], '}') || isOp(tokens[k], ')')) && --depth === 0) { close = k; break; }
-  }
-  if (close < 0 || !isOp(tokens[close + 1], '=')) return [];
-  const names: { value: string; span: Span }[] = [];
-  for (let k = 1; k < close; k++) {
-    const t = tokens[k]!;
-    if (t.t !== 'name' || isOp(tokens[k + 1], ':') || RESERVED.has(t.value) || builtin(t.value)) continue;
-    if (!names.some(n => n.value === t.value)) names.push({ value: t.value, span: t.span });
-  }
-  return names;
 }
 
 /** Defaults are data, never computations or references to the caller. A literal
@@ -1230,12 +1179,12 @@ function assertMessage(p: ExprParser): string {
  * needs, and a name or field chain on the right costs nothing more.
  */
 function parseDestructuring(p: ExprParser): Raw[] {
-  const { open, fields, expr } = p.destructure(0);
+  const { pattern, expr } = p.destructure(0);
   if (!p.atStatementEnd()) {
     const t = p.peek();
     throw unexpectedToken(t, `after the expression`);
   }
-  return fields.map(f => ({ kind: 'value', name: f.name, nameSpan: f.nameSpan, expr: p.fieldOf(expr, f), span: join(open.span, expr.span) }));
+  return patternDefinitions(pattern, expr, join(pattern.open, expr.span), (of, f) => p.fieldOf(of, f)).map(d => ({ kind: 'value' as const, ...d }));
 }
 
 /** `fn name(params) body` (#275); `fn` has been read. The body is one expression (#356), on this line or the next (#361). */

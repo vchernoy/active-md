@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { gotoRendererFixture, expect, test } from './renderer-test';
 import type { ViteDevServer } from 'vite';
 import { createPlaygroundServer } from './playground-server';
 
@@ -30,7 +30,7 @@ y0 = { year: 0, balance: 100 }
 
 test('live values in chart titles and labels update the charts and their accessible names (#240)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
-  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
+  await gotoRendererFixture(page, server.resolvedUrls!.local[0]!);
   const paths = {
     remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
     runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname,

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { gotoRendererFixture, expect, test, type Page } from './renderer-test';
 import type { ViteDevServer } from 'vite';
 import { createPlaygroundServer } from './playground-server';
 import { readFile } from 'node:fs/promises';
@@ -8,7 +8,7 @@ test.beforeAll(async () => { server = await createPlaygroundServer(); await serv
 test.afterAll(async () => { await server?.close(); });
 
 async function show(page: Page, style = '') {
-  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
+  await gotoRendererFixture(page, server.resolvedUrls!.local[0]!);
   const source = await readFile(new URL('../examples/loan-flow.md', import.meta.url), 'utf8');
   const paths = {
     remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,

@@ -1,11 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { gotoRendererFixture, expect, test } from './renderer-test';
 import type { ViteDevServer } from 'vite';
 import { createPlaygroundServer } from './playground-server';
 let server: ViteDevServer, url: string;
 test.beforeAll(async () => { server = await createPlaygroundServer(); await server.listen(); url = server.resolvedUrls!.local[0]!; });
 test.afterAll(async () => { await server?.close(); });
 test('native select supports keyboard, numeric peers, reset, restore, independent mounts and narrow labels', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 700 }); await page.goto(url + '?playground');
+  await page.setViewportSize({ width: 320, height: 700 }); await gotoRendererFixture(page, url);
   const paths = { remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,
     runtime: '/@fs' + new URL('../packages/runtime/src/index.ts', import.meta.url).pathname };
   const initial = await page.evaluate(async paths => {
@@ -38,7 +38,7 @@ test('native select supports keyboard, numeric peers, reset, restore, independen
 test.describe('native list boxes', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
   test('exposes named list boxes, supports keyboard selection and synchronizes taps on a checkbox peer', async ({ page }) => {
-    await page.goto(url + '?playground');
+    await gotoRendererFixture(page, url);
     await page.evaluate(async paths => {
       const { renderActive } = await import(paths.remark) as typeof import('../packages/remark/src/index.js');
       const { mount } = await import(paths.runtime) as typeof import('../packages/runtime/src/index.js');

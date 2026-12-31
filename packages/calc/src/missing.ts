@@ -425,7 +425,7 @@ export class MissingAnalysis {
       let refused = false;
       for (let i = 0; i < Math.min(fn.moduleInputs ?? 0, args.length); i++) {
         // A module's input (#611) is an input: what a call gives it must be there.
-        this.need(e.args[i]!, args[i]!, env, `the input "${clip(authored(fn.params[i]!) ?? '')}" of ${clip(callName(e))} needs a value`);
+        this.need(e.args[i]!, args[i]!, env, `the input "${clip(authored(fn.binders[i]!) ?? '')}" of ${clip(callName(e))} needs a value`);
         refused ||= args[i] !== PRESENT;
       }
       const { value, problem } = this.body(fn, args);
@@ -454,9 +454,9 @@ export class MissingAnalysis {
   private own(fn: UserFunction): ReadonlySet<string> {
     let own = this.owns.get(fn);
     if (!own) {
-      const value = this.value(fn.body, { names: new Map(fn.params.map(p => [p, PRESENT])) });
+      const value = this.value(fn.body, { names: new Map(fn.binders.map(p => [p, PRESENT])) });
       own = new Set(this.sink.keys());
-      this.calls.set(this.callKey(fn, fn.params.map(() => PRESENT)), { value });
+      this.calls.set(this.callKey(fn, fn.binders.map(() => PRESENT)), { value });
       this.owns.set(fn, own);
     }
     return own;
@@ -473,7 +473,7 @@ export class MissingAnalysis {
       let done = this.calls.get(key);
       if (!done) {
         this.sink = new Map();
-        const value = this.value(fn.body, { names: new Map(fn.params.map((p, i) => [p, args[i] ?? PRESENT])) });
+        const value = this.value(fn.body, { names: new Map(fn.binders.map((p, i) => [p, args[i] ?? PRESENT])) });
         const caused = [...this.sink].find(([at]) => !own.has(at));
         this.calls.set(key, done = { value, ...(caused ? { problem: caused[1] } : {}) });
       }

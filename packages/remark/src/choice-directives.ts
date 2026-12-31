@@ -1,7 +1,7 @@
 import type { InputConstraint, Program } from '@vchernoy/calc';
 import type { Element, ElementContent, Properties } from 'hast';
 import type { ContainerDirective } from 'mdast-util-directive';
-import type { ControlLabelFn, Directive, ShowErrorFn } from './directive-context.js';
+import type { ControlLabelFn, Directive, DirectiveBaseContext, ShowErrorFn } from './directive-context.js';
 import type { ChoiceOption } from './option-rows.js';
 
 type ChoiceValue = ChoiceOption['value'];
@@ -164,4 +164,31 @@ export function createChoiceRenderers(ctx: ChoiceContext): {
   }
 
   return { choice, arrayChoice };
+}
+
+/** Shared numeric/string domain diagnostics used by choice and numeric checkbox controls (#775). */
+export function createChoiceDomainHelpers(ctx: Pick<DirectiveBaseContext, 'report' | 'at'>) {
+  const { report, at } = ctx;
+  const showChoice = (value: ChoiceValue) => typeof value === 'number' ? String(value)
+    : JSON.stringify(value.length > 64 ? value.slice(0, 64) + '…' : value);
+  const showDomain = (values: readonly ChoiceValue[]) =>
+    '[' + values.slice(0, 10).map(showChoice).join(', ') + (values.length > 10 ? `, … ${values.length - 10} more` : '') + ']';
+  /**
+   * A control's option values against an input's finite calc domain (#566): an option outside it is
+   * an error (returned), and a domain value no option offers is a warning (reported here).
+   */
+  const checkDomain = (node: Directive, kind: string, name: string, domain: readonly ChoiceValue[] | undefined, offered: ReadonlySet<ChoiceValue>): string | undefined => {
+    if (!domain) return undefined;
+    const outside = [...offered].find(value => !domain.includes(value));
+    if (outside !== undefined) return `${kind} option ${showChoice(outside)} is not in the calc domain of ${name}, ${showDomain(domain)}`;
+    const missing = domain.filter(value => !offered.has(value));
+    if (missing.length) report({ message: `${kind} offers no option for ${showDomain(missing)} in the calc domain of ${name}; readers can't choose ${missing.length === 1 ? 'it' : 'them'} here`, severity: 'warning' }, at(node));
+    return undefined;
+  };
+
+  function binaryDomain(domain: Set<ChoiceValue>): boolean {
+    return domain.size === 2 && domain.has(0) && domain.has(1);
+  }
+
+  return { showChoice, checkDomain, binaryDomain };
 }

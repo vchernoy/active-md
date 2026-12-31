@@ -27,7 +27,7 @@ import { renderPie, type PieContext } from './pie-directives.js';
 import { renderFlow, type FlowContext } from './flow-directives.js';
 import { renderTable, type TableContext } from './table-directives.js';
 import { renderControlGroup, type ControlGroupContext } from './control-group-directives.js';
-import { createChoiceRenderers } from './choice-directives.js';
+import { createChoiceRenderers, createChoiceDomainHelpers } from './choice-directives.js';
 import { createChoiceOptions } from './choice-options.js';
 import { renderValue, type ValueContext } from './value-directives.js';
 import { renderMath, type MathContext } from './math-directives.js';
@@ -515,22 +515,7 @@ function activeTransform(options: ActiveOptions) {
     const toggleDomainError = 'radio and select controls sharing a checkbox input must offer exactly 0 and 1';
     const generatedOptions = optionRows(program, session, inputDependent);
     type ChoiceValue = ChoiceOption['value'];
-    const showChoice = (value: ChoiceValue) => typeof value === 'number' ? String(value)
-      : JSON.stringify(value.length > 64 ? value.slice(0, 64) + '…' : value);
-    const showDomain = (values: readonly ChoiceValue[]) =>
-      '[' + values.slice(0, 10).map(showChoice).join(', ') + (values.length > 10 ? `, … ${values.length - 10} more` : '') + ']';
-    /**
-     * A control's option values against an input's finite calc domain (#566): an option outside it is
-     * an error (returned), and a domain value no option offers is a warning (reported here).
-     */
-    const checkDomain = (node: ControlDirective, kind: string, name: string, domain: readonly ChoiceValue[] | undefined, offered: ReadonlySet<ChoiceValue>): string | undefined => {
-      if (!domain) return undefined;
-      const outside = [...offered].find(value => !domain.includes(value));
-      if (outside !== undefined) return `${kind} option ${showChoice(outside)} is not in the calc domain of ${name}, ${showDomain(domain)}`;
-      const missing = domain.filter(value => !offered.has(value));
-      if (missing.length) report({ message: `${kind} offers no option for ${showDomain(missing)} in the calc domain of ${name}; readers can't choose ${missing.length === 1 ? 'it' : 'them'} here`, severity: 'warning' }, at(node));
-      return undefined;
-    };
+    const { showChoice, checkDomain, binaryDomain } = createChoiceDomainHelpers({ report, at });
     const choiceDomains = new Map<string, Set<ChoiceValue>>();
     const controlled = new Map<string, { lo: number | undefined; hi: number | undefined; binary: boolean; line: number | undefined }>();
     const controlLabel = createControlLabelRenderer({ file, session, options, renderLimits, textOutput, readsInput, at, report });
@@ -803,9 +788,7 @@ function activeTransform(options: ActiveOptions) {
       return recoverDirective(node, parent, index);
     }
 
-    function binaryDomain(domain: Set<ChoiceValue>): boolean {
-      return domain.size === 2 && domain.has(0) && domain.has(1);
-    }
+
 
 
 

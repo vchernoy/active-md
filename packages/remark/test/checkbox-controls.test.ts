@@ -18,6 +18,22 @@ it.each([':checkbox[Extras]{input=extras}', '::checkbox[Extras]{input=extras}'])
   expect(doc.body.textContent).toContain(markdown);
 });
 
+it.each([
+  [':checkbox[Array]{input=extras}', 'checkbox controls need the :::checkbox container form with ::option children'],
+  ['::checkbox[Ungrouped]{input=flag}', 'use :checkbox[label]{input=name} inline or place ::checkbox inside :::checkboxes'],
+])('continues rendering siblings after restoring unsupported checkbox source (%s)', (unsupported, message) => {
+  const source = '```calc\ninput flag = 0 in 0..1\ninput extras = []\n```\n\n' + unsupported + '\n\n:checkbox[Valid]{input=flag} :value[flag]';
+  const result = renderActive(source);
+  expect(result.messages).toEqual([expect.objectContaining({ message, severity: 'warning', line: 6, column: 1 })]);
+  const doc = new JSDOM(result.html).window.document;
+  expect(doc.body.textContent).toContain(unsupported);
+  const checkbox = doc.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+  expect(checkbox).toHaveLength(1);
+  expect(checkbox[0]!.dataset.activeInput).toBe('flag');
+  expect(checkbox[0]!.closest('label')?.textContent).toBe('Valid');
+  expect(doc.querySelector('output')?.textContent).toBe('0');
+});
+
 it('renders a native fieldset with a legend, safe visible labels and the calc default checked', () => {
   const result = renderActive(calc + group + '\nTotal :value[total]\n');
   expect(result.messages).toEqual([]);

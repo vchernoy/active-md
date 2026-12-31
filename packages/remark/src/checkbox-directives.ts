@@ -1,4 +1,6 @@
-import type { LeafDirective, TextDirective } from 'mdast-util-directive';
+import type { Parent } from 'mdast';
+import type { AtFn, ReportFn } from './directive-context.js';
+import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { ChoiceContext } from './choice-directives.js';
 
 /** Numeric checkboxes retain the document-owned peer validation state and callbacks (#775). */
@@ -9,6 +11,11 @@ export type CheckboxContext = Pick<ChoiceContext,
   toggleNames: Set<string>;
   toggleRangeError: string;
   stringToggle: (name: string) => string;
+  arrayInputNames: ReadonlySet<string>;
+  inputNames: ReadonlySet<string>;
+  at: AtFn;
+  report: ReportFn;
+  restoreSource: (node: TextDirective | LeafDirective, parent: Parent, index: number) => number;
 };
 
 export function renderCheckbox(node: TextDirective | LeafDirective, ctx: CheckboxContext): void {
@@ -36,4 +43,27 @@ export function renderCheckbox(node: TextDirective | LeafDirective, ctx: Checkbo
     { type: 'element', tagName: 'input', properties: { type: 'checkbox', dataActiveInput: name, ...applyProps(node), checked: def.default === 1 }, children: [] },
     { type: 'text', value: title },
   ] };
+}
+
+/** Preserve source recovery's next-sibling index instead of revisiting the replacement text (#775). */
+export function handleCheckbox(node: TextDirective | LeafDirective, parent: Parent, index: number, ctx: CheckboxContext): number | undefined {
+  const { arrayInputNames, inputNames, controlName, report, at, restoreSource,
+    brokenNote, textInputs, showError, stringToggle } = ctx;
+  const grouped = node.type === 'leafDirective' && parent.type === 'containerDirective' && ['checkboxes', 'controls'].includes((parent as ContainerDirective).name);
+  if (!grouped && arrayInputNames.has(controlName(node))) {
+    report({ message: 'checkbox controls need the :::checkbox container form with ::option children', severity: 'warning' }, at(node));
+    return restoreSource(node, parent, index);
+  }
+  if (node.type === 'textDirective' && !inputNames.has(controlName(node))) {
+    if (brokenNote(node, controlName(node))) return undefined;
+    if (textInputs.has(controlName(node))) { showError(node, stringToggle(controlName(node))); node.children = []; return undefined; }
+    report({ message: 'checkbox input= must name a declared numeric calc input', severity: 'warning' }, at(node));
+    return restoreSource(node, parent, index);
+  }
+  if (node.type === 'leafDirective' && !grouped) {
+    report({ message: 'use :checkbox[label]{input=name} inline or place ::checkbox inside :::checkboxes', severity: 'warning' }, at(node));
+    return restoreSource(node, parent, index);
+  }
+  renderCheckbox(node, ctx);
+  return undefined;
 }

@@ -32,7 +32,7 @@ import { createChoiceOptions } from './choice-options.js';
 import { renderValue, type ValueContext } from './value-directives.js';
 import { renderMath, type MathContext } from './math-directives.js';
 import { renderContainer, type ContainerContext } from './container-directives.js';
-import { renderCheckbox, type CheckboxContext } from './checkbox-directives.js';
+import { handleCheckbox, type CheckboxContext } from './checkbox-directives.js';
 import { createInputRenderer } from './input-directives.js';
 import { createControlValidators } from './control-validation.js';
 import { createWhenRenderer } from './when-directives.js';
@@ -596,7 +596,7 @@ function activeTransform(options: ActiveOptions) {
     const checkboxCtx: CheckboxContext = {
       program, textInputs, actionKeys, controlName, showError, brokenNote, controlLabel,
       checkDomain, choiceDomains, binaryDomain, toggleDomainError, applyProps, controlled,
-      toggleNames, toggleRangeError, stringToggle,
+      toggleNames, toggleRangeError, stringToggle, arrayInputNames, inputNames, at, report, restoreSource,
     };
     const input = createInputRenderer({
       program, textInputs, arrayInputNames, controlName, showError, brokenNote, applyProps,
@@ -770,25 +770,7 @@ function activeTransform(options: ActiveOptions) {
       if (node.type === 'leafDirective' && node.name === 'grid') { renderGrid(node, visualCtx); return undefined; }
       if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) { renderShape(node, node.name as ShapeKind, visualCtx); return undefined; }
       if (node.type === 'containerDirective' && (node.name === 'checkboxes' || node.name === 'controls')) { renderControlGroup(node, controlGroupCtx); return undefined; }
-      if (node.type !== 'containerDirective' && node.name === 'checkbox') {
-        const grouped = node.type === 'leafDirective' && parent.type === 'containerDirective' && ['checkboxes', 'controls'].includes((parent as ContainerDirective).name);
-        if (!grouped && arrayInputNames.has(controlName(node))) {
-          report({ message: 'checkbox controls need the :::checkbox container form with ::option children', severity: 'warning' }, at(node));
-          return restoreSource(node, parent, index);
-        }
-        if (node.type === 'textDirective' && !inputNames.has(controlName(node))) {
-          if (brokenNote(node, controlName(node))) return undefined;
-          if (textInputs.has(controlName(node))) { showError(node, stringToggle(controlName(node))); node.children = []; return undefined; }
-          report({ message: 'checkbox input= must name a declared numeric calc input', severity: 'warning' }, at(node));
-          return restoreSource(node, parent, index);
-        }
-        if (node.type === 'leafDirective' && !grouped) {
-          report({ message: 'use :checkbox[label]{input=name} inline or place ::checkbox inside :::checkboxes', severity: 'warning' }, at(node));
-          return restoreSource(node, parent, index);
-        }
-        renderCheckbox(node, checkboxCtx);
-        return undefined;
-      }
+      if (node.type !== 'containerDirective' && node.name === 'checkbox') return handleCheckbox(node, parent, index, checkboxCtx);
       if (node.type === 'containerDirective' && node.name === 'checkbox') { arrayChoice(node); return undefined; }
       if (node.type === 'containerDirective' && isChoice(node)) { choice(node); return undefined; }
       if (node.type === 'textDirective' && node.name === 'input') { validateControl.legacyInput(node, attrs); return undefined; }

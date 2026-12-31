@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Docs (#841): the documented `zip` stops at the shorter array without a warning; docs/CALC-LOOPS.md and the Calc standard library example say so and show the `assert len(a) == len(b)` guard for constant lengths, with tests. A strict built-in stays open in #841.
+
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.
 
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).

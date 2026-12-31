@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { gotoRendererFixture, expect, test, type Locator, type Page } from './renderer-test';
 import type { ViteDevServer } from 'vite';
 import { createPlaygroundServer } from './playground-server';
 
@@ -134,7 +134,7 @@ test('the lines stay visible in dark mode and with forced colors', async ({ page
 });
 
 test('the runtime rebuilds a line chart to the HTML the server renders', async ({ page }) => {
-  await page.goto(server.resolvedUrls!.local[0]! + '?playground');
+  await gotoRendererFixture(page, server.resolvedUrls!.local[0]!);
   const source = (n: number) => `\`\`\`calc\ninput n = ${n} in 0..30\ninput on = 1 in 0..1\nfn step(r) r with { i: r.i + 1, v: r.v * 1.5 - 3 }\nr0 = { i: 0, v: 1 }\n\`\`\`\n\n:edit[N]{input=n}\n\n:::line[L]{from=r0 next="step(row)" until="row.i >= n" limit=31 every=4 x="row.i * 10" xlabel=X}\n::series[V]{value=row.v show=on}\n::series[W]{value="10 / (row.i - 5)" color=6}\n:::\n`;
   const paths = {
     remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,

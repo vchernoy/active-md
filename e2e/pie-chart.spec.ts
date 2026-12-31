@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { gotoRendererFixture, expect, test } from './renderer-test';
 import type { ViteDevServer } from 'vite';
 import { createPlaygroundServer } from './playground-server';
 import { readFile } from 'node:fs/promises';
@@ -10,7 +10,7 @@ test.afterAll(async () => { await server?.close(); });
 for (const style of ['', 'chalkboard']) {
   test(`pie charts draw, update and fit at 320px${style ? ` (${style})` : ''}`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 900 });
-    await page.goto(server.resolvedUrls!.local[0]! + '?playground');
+    await gotoRendererFixture(page, server.resolvedUrls!.local[0]!);
     const source = await readFile(new URL('../examples/portfolio-pie.md', import.meta.url), 'utf8');
     const paths = {
       remark: '/@fs' + new URL('../packages/remark/src/index.ts', import.meta.url).pathname,

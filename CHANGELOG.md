@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
+
 - Extract shared chart attribute/title helpers from the remark transform with explicit session and label-renderer references; preserve rendered output and diagnostics (#775).
 
 - Remark internal (#775): isolate directive dispatch with explicit prepared renderer contexts, preserving quiz/action ordering, family traversal, mark rendering and source-recovery indexes.

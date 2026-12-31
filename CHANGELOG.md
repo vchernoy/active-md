@@ -29,6 +29,7 @@ All packages share one version.
 - Remark internal (#775): move action-binding validation and button rendering into a per-document handler, preserving the shared binding quota, seed/guard checks and traversal order.
 
 - Remark internal (#775): move conditional node rendering into a per-document module, preserving shared visibility, condition IDs, lazy diagnostics and deferred omission/error order.
+- Runtime internal (#775): split `mountQuizzes`. Planning, seeds, snapshots, answers, choice order, feedback, layout and reading saved attempts have modules with their own interfaces, and `quiz-group.ts` runs one group with them. No change in behavior or in the public API.
 
 ## 0.46.0
 

@@ -1009,7 +1009,7 @@ most twice `maxSteps` steps.
 | Source characters of one interpolated label | 4,096, or the host's smaller `maxSourceLength` | `plugin.ts` |
 | Rows of `:::controls` / `:::checkboxes` | 1–256 | `plugin.ts` |
 | Options in one checkbox group; list-box `size` | 1–256; 1–256 | `plugin.ts` |
-| Action bindings (`apply=` on buttons and controls) per document | 256 | `plugin.ts` |
+| Action bindings (`apply=` on buttons and controls) per document | 256 | `action-directives.ts` |
 | Reactive `disabled=` conditions per document | 256 | `plugin.ts` |
 | Text editors (`:edit` on a string input) per document | 64 | `plugin.ts` |
 | Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |

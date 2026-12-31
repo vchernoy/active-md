@@ -22,7 +22,6 @@ schedule = for { i, x: { left, right } } in enumerate(zip(forwardPath, reversePa
     forward: left,
     reversed: right
 }
-assert len(rates) == len(backward)
 difference = last(reversePath) - last(forwardPath)
 ```
 
@@ -38,4 +37,4 @@ difference = last(reversePath) - last(forwardPath)
 
 ## Reuse the helpers
 
-Open the source to copy any of the six functions. Each is written in Calc. `reverse` works on arrays of numbers or records. `last` needs at least one element. `zip` pairs two arrays as `{ left, right }` records and stops at the shorter one without a warning. Where the lengths are constants, add `assert len(a) == len(b)` before zipping, as the `assert` on `rates` and `backward` above does. The two paths depend on the input `withdrawal`, so an assertion on them would be rejected; their lengths follow from `rates`. `enumerate` numbers the elements as `{ i, x }`; a `for` pattern takes them apart. `path` uses `futureValue` to compound the balance before subtracting each withdrawal. Rates are percentages, so 25 means a 25% gain.
+Open the source to copy any of the six functions. Each is written in Calc. `reverse` works on arrays of numbers or records. `last` needs at least one element. `zip` pairs two arrays as `{ left, right }` records and stops at the shorter one without a warning; for constant arrays, `assert len(a) == len(b)` first. Here the paths' lengths follow from `rates`, and an assertion on them is rejected because they depend on `withdrawal`. `enumerate` numbers the elements as `{ i, x }`; a `for` pattern takes them apart. `path` uses `futureValue` to compound the balance before subtracting each withdrawal. Rates are percentages, so 25 means a 25% gain.

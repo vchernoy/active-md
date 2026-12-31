@@ -97,7 +97,7 @@ describe('functions: diagnostics', () => {
     const cases: [string, string][] = [
       ['fn (x) { x }', 'expected the function\'s name after "fn"'],
       ['fn f x { x }', 'expected "(" after "fn f"'],
-      ['fn f(1) { 1 }', 'expected a parameter name in "fn f(…)"'],
+      ['fn f(1) { 1 }', 'expected a parameter name or a pattern { … } in "fn f(…)"'],
       ['fn f(x) = x', 'write the body of f without "=": fn f(…) expression'],
       ['fn f() {}', 'an empty record has no fields'],
       ['fn = 3', '"fn" is a reserved word'],

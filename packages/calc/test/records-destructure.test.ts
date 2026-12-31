@@ -267,3 +267,73 @@ describe('destructuring: nested record patterns (#809)', () => {
     expect(value(p, 'd')).toMatchObject({ kind: 'error' });
   });
 });
+
+describe('destructuring: record patterns as function parameters (#809)', () => {
+  it('takes an argument apart into names, with renaming, nesting and plain parameters', () => {
+    const p = program('fn dist({ x, y }) sqrt(x^2 + y^2)\nfn scale({ pos: { x: px }, k }, s) px * k + s\np = { x: 3, y: 4 }\nd = dist(p)\nk = scale({ pos: { x: 2 }, k: 3 }, 1)\ng = dist({ x: 6, y: 8, label: 1 })');
+    expect(p.diagnostics).toEqual([]);
+    expect([value(p, 'd'), value(p, 'k'), value(p, 'g')]).toEqual([num(5), num(7), num(10)]);
+    // A braced body keeps its own locals after the pattern's names.
+    const block = program('fn f({ x }) { t = x * 2; t + 1 }\nd = f({ x: 5 })');
+    expect(block.diagnostics).toEqual([]);
+    expect(value(block, 'd')).toEqual(num(11));
+  });
+
+  it('stays lazy and live, and carries a missing number (#547)', () => {
+    const p = program('input n = 2 in 0..9\nfn f({ x, y }) x\nfn g({ x }) x ?? 9\nd = f({ x: n, y: 1 / 0 })\nm = g({ x: none })');
+    expect(errors(p.diagnostics)).toEqual([]);
+    expect(value(p, 'm')).toEqual(num(9));
+    const s = createSession(p);
+    expect(s.get('d')).toEqual(num(2));
+    s.set('n', 7);
+    expect(s.get('d')).toEqual(num(7));
+  });
+
+  it('reports a wrong argument at the argument', () => {
+    const cases: [string, string, string][] = [
+      ['fn dist({ x, y }) sqrt(x^2 + y^2)\nd = dist(42)', 'argument 1 of dist is a number, but a record with "x", "y" is needed', '42'],
+      ['fn dist({ x, y }) sqrt(x^2 + y^2)\nd = dist({ x: 1 })', 'argument 1 of dist has no field "y"', '{ x: 1 }'],
+      ['fn f({ pos: { x } }) x\nd = f({ pos: 5 })', 'argument 1 of f has a field "pos" that is a number, but a record with "x" is needed', '{ pos: 5 }'],
+      ['fn f({ x }) x\nfn g(q) f(q)\nd = g({ y: 1 })', 'argument 1 of g has no field "x"', '{ y: 1 }'],
+    ];
+    for (const [text, message, needle] of cases) {
+      expect(errors(program(text).diagnostics), text).toEqual([expect.objectContaining({ message, span: span(text, needle) })]);
+    }
+    expect(errors(program('fn f({ x }) x\nd = f()').diagnostics).map(d => d.message)).toEqual(['f takes 1 argument, got 0']);
+  });
+
+  it('defines each parameter name once, against plain parameters and body locals', () => {
+    const cases: [string, string, number][] = [
+      ['fn f({ x }, x) x\nd = 1', 'x', 1],
+      ['fn f(x, { x }) x\nd = 1', 'x', 1],
+      ['fn f({ x }, { a: x }) x\nd = 1', 'x', 1],
+      ['fn f({ x }) { x = 2; x }\nd = 1', 'x', 1],
+      ['fn f({ p: { x }, x }) x\nd = 1', 'x', 1],
+    ];
+    for (const [text, needle, nth] of cases) {
+      expect(errors(program(text).diagnostics), text).toEqual([expect.objectContaining({ message: '"x" is already a parameter of f', span: span(text, needle, nth) })]);
+    }
+  });
+
+  it('warns about an unused pattern name as a parameter, and never names the hidden parameter', () => {
+    const text = 'fn f({ x, y }) x\nd = f({ x: 1, y: 2 })';
+    expect(warnings(program(text).diagnostics)).toEqual([expect.objectContaining({ message: 'the parameter "y" is not used by f', span: span(text, 'y') })]);
+    const all = program('fn f({ x }) 1\nfn g({ z }) z\nd = f({ x: 1 }) + g({ z: 2 })');
+    expect(all.diagnostics.map(d => d.message)).toEqual(['the parameter "x" is not used by f']);
+    expect(JSON.stringify(program('fn dist({ x }) x\nd = dist(1)').diagnostics)).not.toMatch(/#|param0/);
+  });
+
+  it('reports a malformed parameter pattern with its position', () => {
+    const cases: [string, string, string][] = [
+      ['fn f({ x, 1 }) x', 'expected a field name in the pattern', '1'],
+      ['fn f({ }) 1', 'a pattern names at least one field: { x, y } = record', '{ }'],
+      ['fn f({ x } y) x', 'expected ")"', 'y'],
+      ['fn f(1) 1', 'expected a parameter name or a pattern { … } in "fn f(…)"', '1'],
+      ['fn f({ if }) 1', '"if" is a reserved word', 'if'],
+      ['fn f({ x: sqrt }) 1', '"sqrt" is a built-in function and can\'t be redefined', 'sqrt'],
+    ];
+    for (const [text, message, needle] of cases) {
+      expect(errors(program(text).diagnostics), text).toEqual([expect.objectContaining({ message, span: span(text, needle) })]);
+    }
+  });
+});

@@ -20,7 +20,8 @@ type Raw =
   /** `record`: the record-valued name this numeric field belongs to (#298). */
   | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string; string?: true; binding?: CalculatorLiteral }
   /** `signature`: the function's inferred types (#316), set once its records check. */
-  | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span; signature?: Signature; declaredParams?: readonly CalculatorLiteral[]; memberCount?: number }
+  /** `patternNames`: where the names of its parameter patterns are written (#809), which are its body's first locals. */
+  | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span; signature?: Signature; declaredParams?: readonly CalculatorLiteral[]; memberCount?: number; patternNames?: readonly Span[] }
   /** A record-valued name (#298). Its numeric fields follow it as `value` statements named `name.field…`. */
   | { kind: 'record'; name: string; nameSpan: Span; span: Span; shape: Shape; nested: [string, Shape][] }
   /** An array-valued name (#376): not a definition; every use reads `expr` in place. */
@@ -178,6 +179,8 @@ class ExprParser {
     fail: (message, span) => { throw new ParseError(message, span); },
     checkName,
   };
+  /** A record pattern `{ x, y: name, … }` (#357, #809), at `{`, with nothing after it. */
+  recordPattern(): RecordPattern { return readRecordPattern(this.patterns); }
   /** `{ x, y: name, … } = expr` (#357), at `{`: the pattern, and the expression its names read. */
   destructure(depth: number): { pattern: RecordPattern; expr: Expr } {
     const pattern = readRecordPattern(this.patterns);
@@ -1198,14 +1201,33 @@ function parseFunction(p: ExprParser, start: Span): Raw {
   p.next();
   const params: string[] = [];
   const paramSpans: Span[] = [];
+  // A record pattern in place of a parameter (#809) is a hidden parameter that its names read.
+  const patterns: { param: string; pattern: RecordPattern; span: Span }[] = [];
+  // Every name the parameters define, plain or in a pattern, in written order: each is defined once.
+  const taken = new Set<string>();
+  const take = (value: string, span: Span): void => {
+    if (taken.has(value)) throw new ParseError(`"${value}" is already a parameter of ${name.value}`, span);
+    taken.add(value);
+  };
   const isOp = (t: Token, v: string): boolean => t.t === 'op' && t.value === v;
   if (!isOp(p.peek(), ')')) {
     for (;;) {
-      const t = p.next();
-      if (t.t !== 'name') throw new ParseError(`expected a parameter name in "fn ${name.value}(…)"`, t.span);
-      checkName(t.value, t.span);
-      params.push(t.value);
-      paramSpans.push(t.span);
+      if (isOp(p.peek(), '{')) {
+        const pattern = p.recordPattern();
+        for (const d of patternDefinitions(pattern, { kind: 'num', value: 0, span: pattern.open }, pattern.open, of => of)) take(d.name, d.nameSpan);
+        const span = join(pattern.open, pattern.close);
+        const param = `${UNREAD}param${params.length}`;
+        patterns.push({ param, pattern, span });
+        params.push(param);
+        paramSpans.push(span);
+      } else {
+        const t = p.next();
+        if (t.t !== 'name') throw new ParseError(`expected a parameter name or a pattern { … } in "fn ${name.value}(…)"`, t.span);
+        checkName(t.value, t.span);
+        take(t.value, t.span);
+        params.push(t.value);
+        paramSpans.push(t.span);
+      }
       if (isOp(p.peek(), ',')) { p.next(); continue; }
       break;
     }
@@ -1221,8 +1243,13 @@ function parseFunction(p: ExprParser, start: Span): Raw {
     const t = p.peek();
     throw unexpectedToken(t, `after the body of ${name.value}`);
   }
-  const body = expr.kind === 'block' ? expr : p.asBlock(expr);
-  return { kind: 'function', name: name.value, nameSpan: name.span, params, paramSpans, body, span: join(start, p.prev().span) };
+  const body = expr.kind === 'block' ? expr : p.asBlock(expr) as Extract<Expr, { kind: 'block' }>;
+  if (!patterns.length) return { kind: 'function', name: name.value, nameSpan: name.span, params, paramSpans, body, span: join(start, p.prev().span) };
+  // Each pattern's names are the body's first locals, reading the hidden parameter (#809). A body
+  // local can't reuse one, as it can't reuse a plain parameter.
+  for (const d of body.defs) if (taken.has(d.name)) throw new ParseError(`"${d.name}" is already a parameter of ${name.value}`, d.nameSpan);
+  const defs = patterns.flatMap(({ param, pattern, span }) => patternDefinitions(pattern, { kind: 'ref', name: param, span }, span, (of, f) => p.fieldOf(of, f)));
+  return { kind: 'function', name: name.value, nameSpan: name.span, params, paramSpans, body: { ...body, defs: [...defs, ...body.defs] }, span: join(start, p.prev().span), patternNames: defs.map(d => d.nameSpan) };
 }
 
 function checkName(name: string, span: Span): void {
@@ -1844,12 +1871,15 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
   const localKey = (span: Span): string => JSON.stringify([span.block, span.start, span.end]);
   const usedLocals = new Set<string>();
   const unusedLocals = new Map<string, Diagnostic>();
-  const localContext = (name: string): RefContext => ({
+  // `params`: where a function's parameter patterns write their names (#809). Those are locals of
+  // its body, but the author wrote them as parameters, so an unused one is warned about as such.
+  const localContext = (name: string, params?: readonly Span[]): RefContext => ({
     onLocalUse: span => { usedLocals.add(localKey(span)); },
     onUnusedLocal: warning => {
       const key = localKey(warning.span!);
       if (unusedLocals.has(key)) return;
-      const diagnostic = { ...warning, name };
+      const param = params?.some(s => localKey(s) === key) ? /^the local "([^"]+)"/.exec(warning.message)?.[1] : undefined;
+      const diagnostic = { ...warning, ...(param !== undefined ? { message: `the parameter "${param}" is not used by ${name}` } : {}), name };
       unusedLocals.set(key, diagnostic); diagnostics.push(diagnostic);
     },
   });
@@ -2337,10 +2367,10 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     const warnings: Diagnostic[] = [];
     const calls: Call[] = [];
     const scope = r.kind === 'function' ? functionScope(r, problems) : undefined;
-    collectRefs(r.kind === 'function' ? r.body : r.expr, refs, problems, { warnings, locals, lines, calls, ...localContext(r.name), ...(scope ? { scope } : {}) });
+    collectRefs(r.kind === 'function' ? r.body : r.expr, refs, problems, { warnings, locals, lines, calls, ...localContext(r.name, r.kind === 'function' ? r.patternNames : undefined), ...(scope ? { scope } : {}) });
     if (r.kind === 'function') {
       r.params.forEach((param, i) => {
-        if (!param.startsWith('$') && !scope!.used.has(param) && scope!.names.get(param) === r.paramSpans[i])
+        if (!param.startsWith('$') && !param.startsWith(UNREAD) && !scope!.used.has(param) && scope!.names.get(param) === r.paramSpans[i])
           warnings.push({ severity: 'warning', span: r.paramSpans[i]!, message: `the parameter "${param}" is not used by ${r.name}` });
       });
     }

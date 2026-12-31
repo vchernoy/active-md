@@ -208,6 +208,7 @@ d = { { x, y } = p; sqrt(x^2 + y^2) }   // in a block the names are local
 fn norm(q) { { x, y } = q; sqrt(x^2 + y^2) }
 s = { pos: { x: 1, y: 2 }, m: 3 }
 { pos: { x: sx, y: sy }, m } = s         // nested (#809): sx = s.pos.x, sy = s.pos.y, m = s.m
+fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) is 5
 ```
 
 - **It is ordinary definitions.** The names follow single assignment and define-before-use, and
@@ -231,12 +232,20 @@ s = { pos: { x: 1, y: 2 }, m: 3 }
   defined once across the whole pattern. A missing or non-record nested field is reported at the
   field (`"s.m" is a number, not a record, so it has no field "x"`); a function argument that
   lacks one, at the argument (`argument 1 of f has a field "pos" that has no field "z"`).
+- **Parameter patterns (#809):** a pattern can stand for a function parameter, next to plain ones:
+  `fn scale({ pos: { x }, k }, s) x * k + s`. It is a hidden parameter whose names are the body's
+  first locals, so an argument may have more fields, unread fields stay lazy, and the inferred
+  signature is the same as for `fn scale(q, s) { { pos: { x }, k } = q; x * k + s }`.
+  - A wrong argument is reported at the argument: `argument 1 of dist has no field "y"`.
+  - Every parameter name, plain or in a pattern, is defined once, and a body local can't reuse
+    one: `"x" is already a parameter of f`, at the later name.
+  - An unused pattern name gets the parameter warning: `the parameter "y" is not used by f`.
+  - Messages never show the hidden parameter.
 - **A malformed pattern** is a positioned error: `{ } = p`, a missing `,`, a field that isn't a
   name, `{ x: 2 }`. Its names still exist, as errors, so their uses add no "unknown name".
 - **Recognised by `=` after the matching `}`.** A braced line with no `=` is still not a statement,
   and a block result `{ … }` keeps its meaning.
-- **Not in this version** (planned in #809):
-  - parameter patterns (`fn dist({ x, y }) …`);
+- **Not in this version** (patterns in `for`, `fold` and `scan` are planned in #809):
   - `_` placeholders;
   - array patterns (#108).
 

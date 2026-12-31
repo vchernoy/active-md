@@ -339,9 +339,13 @@ class ExprParser {
     if (t.t === 'op' && t.value === '{') return this.bracketed(() => this.block(t, depth));
     if (t.t === 'op' && t.value === '[') return this.bracketed(() => this.array(t, depth));
     if (t.t === 'name' && t.value === 'for') return this.comprehension(t, depth);
-    // `fold s = init for x in xs do e` and `scan …` (#451): only before `name =`, so both stay ordinary names elsewhere.
-    if (t.t === 'name' && (t.value === 'fold' || t.value === 'scan') && this.peek().t === 'name' && this.isOp(this.tokens[this.p + 1]!, '='))
-      return this.loop(t, t.value, depth);
+    // `fold s = init for x in xs do e` and `scan …` (#451): only before `name =` or a record pattern
+    // and `=` (#809), so both stay ordinary names elsewhere.
+    if (t.t === 'name' && (t.value === 'fold' || t.value === 'scan')) {
+      const close = patternClose(this.tokens, this.p);
+      if ((this.peek().t === 'name' && this.isOp(this.tokens[this.p + 1]!, '=')) || (close >= 0 && this.isOp(this.tokens[close + 1]!, '=')))
+        return this.loop(t, t.value, depth);
+    }
     // `if E then E else E` (#222). `if(…)` with a comma at its top level stays the call form.
     if (t.t === 'name' && t.value === 'if' && !this.ifCall()) return this.ifThenElse(t, depth);
     if (t.t === 'name') {
@@ -589,28 +593,42 @@ class ExprParser {
    * and is followed by `name =`. The body extends to the end of the expression, like a `for` body.
    */
   private loop(start: Token, mode: 'fold' | 'scan', depth: number): Expr {
-    const state = this.next() as Token & { t: 'name' };
-    checkName(state.value, state.span);
+    // The state and the element are each a name or a record pattern (#809); a pattern is a hidden
+    // name whose names are the body's first locals. No name may be both state and element.
+    const binder = (role: string, usage: string): { value: string; span: Span; pattern?: RecordPattern } => {
+      if (this.isOp(this.peek(), '{')) {
+        const pattern = this.recordPattern();
+        return { value: `${UNREAD}${role}${this.p}`, span: join(pattern.open, pattern.close), pattern };
+      }
+      const t = this.next();
+      if (t.t !== 'name') throw new ParseError(`expected a name or a pattern { … } after "${role === 'state' ? mode : 'for'}": ${usage}`, t.span);
+      checkName(t.value, t.span);
+      return t;
+    };
+    const named = (b: { value: string; span: Span; pattern?: RecordPattern }): { name: string; nameSpan: Span }[] =>
+      b.pattern ? patternDefinitions(b.pattern, { kind: 'num', value: 0, span: b.span }, b.span, of => of) : [{ name: b.value, nameSpan: b.span }];
+    const state = binder('state', `${mode} s = initial for x in array do step`);
+    const s = state.pattern ? '{ … }' : state.value;
     this.next(); // "="
     const init = this.expr(0, depth + 1);
     this.continueIf(n => this.isWord(n, 'for'));
     const forWord = this.next();
     if (!this.isWord(forWord, 'for'))
-      throw new ParseError(`expected "for" after the initial value: ${mode} ${state.value} = initial for x in array do step`, forWord.span);
+      throw new ParseError(`expected "for" after the initial value: ${mode} ${s} = initial for x in array do step`, forWord.span);
     this.continueLine();
-    const name = this.next();
-    if (name.t !== 'name') throw new ParseError(`expected a name after "for": ${mode} ${state.value} = initial for x in array do step`, name.span);
-    checkName(name.value, name.span);
-    if (name.value === state.value)
-      throw new ParseError(`the state and the element need different names: ${mode} ${state.value} = initial for x in array do step`, name.span);
+    const name = binder('item', `${mode} ${s} = initial for x in array do step`);
+    const x = name.pattern ? '{ … }' : name.value;
+    const states = new Set(named(state).map(d => d.name));
+    for (const d of named(name)) if (states.has(d.name))
+      throw new ParseError(`the state and the element need different names${state.pattern || name.pattern ? `; "${d.name}" is in both` : ''}: ${mode} ${s} = initial for x in array do step`, d.nameSpan);
     this.continueIf(n => this.isWord(n, 'in'));
     const inWord = this.next();
-    if (!this.isWord(inWord, 'in')) throw new ParseError(`expected "in" after "for ${name.value}": ${mode} ${state.value} = initial for ${name.value} in array do step`, inWord.span);
+    if (!this.isWord(inWord, 'in')) throw new ParseError(`expected "in" after "for ${x}": ${mode} ${s} = initial for ${x} in array do step`, inWord.span);
     const over = this.expr(0, depth + 1);
     this.continueIf(n => this.isWord(n, 'do'));
     const doWord = this.next();
     if (!this.isWord(doWord, 'do'))
-      throw new ParseError(`expected "do" before the step: ${mode} ${state.value} = initial for ${name.value} in array do step`, doWord.span);
+      throw new ParseError(`expected "do" before the step: ${mode} ${s} = initial for ${x} in array do step`, doWord.span);
     // Every element gives a state, so an if in the body needs its else, even inside a for body (#451).
     const outer = this.forBodies;
     this.forBodies = 0;
@@ -619,6 +637,10 @@ class ExprParser {
     finally { this.forBodies = outer; }
     checkSkips(init, false);
     checkSkips(over, false);
+    const defs = [state, name].flatMap(b => b.pattern
+      ? patternDefinitions(b.pattern, { kind: 'ref', name: b.value, span: b.span }, b.span, (of, f) => this.fieldOf(of, f)).map(d => ({ ...d, binder: mode }))
+      : []);
+    if (defs.length) body = this.node({ kind: 'block', defs, result: body, span: body.span }, ...defs.map(d => d.expr), body);
     return this.node({ kind: 'loop', mode, state: state.value, stateSpan: state.span, init, name: name.value, nameSpan: name.span, over, body, span: join(start.span, body.span) }, init, over, body);
   }
   /** `{ defs; result }` (#217). `{` has been read. */
@@ -1370,7 +1392,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       visit(expr.over);
       const scope: Scope = { names: new Map([[expr.state, expr.stateSpan], [expr.name, expr.nameSpan]]), visible: new Set([expr.state, expr.name]), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
       for (const [n, span] of [[expr.state, expr.stateSpan], [expr.name, expr.nameSpan]] as const)
-        if (context.locals && !context.locals.has(n)) { context.locals.set(n, span); loopNames.set(span, expr.mode); }
+        if (context.locals && !context.locals.has(n) && !n.startsWith(UNREAD)) { context.locals.set(n, span); loopNames.set(span, expr.mode); }
       collectRefs(expr.body, refs, problems, { ...context, scope });
       return;
     }

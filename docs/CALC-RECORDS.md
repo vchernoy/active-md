@@ -245,8 +245,9 @@ fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) i
   name, `{ x: 2 }`. Its names still exist, as errors, so their uses add no "unknown name".
 - **Recognised by `=` after the matching `}`.** A braced line with no `=` is still not a statement,
   and a block result `{ … }` keeps its meaning.
-- **Patterns in `for`** (#809): `for { x, y } in pts do x * y`; see CALC-LOOPS "Record patterns in `for`".
-- **Not in this version** (patterns in `fold` and `scan` are planned in #809):
+- **Patterns in `for`, `fold` and `scan`** (#809): `for { x, y } in pts do x * y`,
+  `fold { bal, n } = start for { y } in pts do …`; see CALC-LOOPS "Record patterns in `for`".
+- **Not in this version:**
   - `_` placeholders;
   - array patterns (#108).
 

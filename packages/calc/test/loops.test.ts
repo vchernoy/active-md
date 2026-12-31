@@ -169,7 +169,7 @@ describe('loops: newlines and syntax', () => {
 
   it('reports malformed loops', () => {
     expect(onlyError('v = fold s = 0 x in [1] do s')).toMatchObject({ message: expect.stringMatching(/^expected "for" after the initial value/) });
-    expect(onlyError('v = fold s = 0 for 1 in [1] do s')).toMatchObject({ message: expect.stringMatching(/^expected a name after "for"/) });
+    expect(onlyError('v = fold s = 0 for 1 in [1] do s')).toMatchObject({ message: expect.stringMatching(/^expected a name or a pattern \{ … \} after "for"/) });
     expect(onlyError('v = fold s = 0 for x of [1] do s')).toMatchObject({ message: expect.stringMatching(/^expected "in" after "for x"/) });
     expect(onlyError('v = fold s = 0 for x in [1] s + x')).toMatchObject({ message: expect.stringMatching(/^expected "do" before the step/) });
   });

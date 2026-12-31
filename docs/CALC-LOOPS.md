@@ -63,7 +63,7 @@ LoopE -> ("fold" | "scan") name "=" E "for" name "in" E "do" Body
 ```
 
 - `fold` and `scan` start a loop only when they are followed, on the same line, by a name and then
-  `=` (not `==`). Everywhere else they are ordinary names, like `sum` and `range`, so existing
+  `=` (not `==`), or by a record pattern `{ … }` and then `=` (#809). Everywhere else they are ordinary names, like `sum` and `range`, so existing
   documents that use `fold` or `scan` as a name keep working and the words are not reserved.
 - The first name is the **state** and the expression after `=` its **initial value**. The second
   name is the **element**, and the expression after `in` the **source** array.
@@ -176,7 +176,18 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   ```
 
   Whether `for i, x in xs` (#699) or built-in versions are still needed is open in #809.
-- **Next:** patterns for the state and the element of `fold` and `scan`.
+- **In `fold` and `scan`** the element and the state can each be a pattern:
+
+  ```calc
+  total = fold s = 0 for { x, y } in pts do s + x * y                                   // 60
+  sums = fold { bal, n } = { bal: 0, n: 0 } for { y } in pts do { bal: bal + y, n: n + 1 }
+  path = scan { bal } = { bal: 0 } for { y } in pts do { bal: bal + y }               // 10, 30, 60
+  ```
+
+  The state pattern reads the state of each step, so the step still returns a whole record of the
+  same fields. No name may be in both the state and the element:
+  `the state and the element need different names; "x" is in both: …`. A state pattern on a
+  number state is an error at the pattern.
 
 ## Implementation notes
 

@@ -417,3 +417,58 @@ describe('destructuring: record patterns in for (#809)', () => {
     }
   });
 });
+
+describe('destructuring: record patterns in fold and scan (#809)', () => {
+  const P = 'pts = [{ x: 1, y: 10 }, { x: -2, y: 20 }, { x: 3, y: 30 }]';
+  const get = (text: string, name: string) => createSession(program(text)).get(name);
+
+  it('takes the element, the state, or both apart', () => {
+    expect(get(`${P}\nd = fold s = 0 for { x, y } in pts do s + x * y`, 'd')).toEqual(num(60));
+    const both = `${P}\nd = fold { bal, n } = { bal: 0, n: 0 } for { x } in pts do { bal: bal + x, n: n + 1 }`;
+    expect(program(both).diagnostics).toEqual([]);
+    expect([get(both, 'd.bal'), get(both, 'd.n')]).toEqual([num(2), num(3)]);
+    expect(get(`${P}\nd = scan { bal, n } = { bal: 0, n: 0 } for p in pts do { bal: bal + p.y, n: n + 1 }`, 'd'))
+      .toEqual({ kind: 'array', element: 'record', items: [{ bal: 10, n: 1 }, { bal: 30, n: 2 }, { bal: 60, n: 3 }] });
+    expect(get(`${P}\nd = fold { t } = { t: 0 } for { x, y } in pts do if x > 0 then { t: t + y } else { t: t }`, 'd.t')).toEqual(num(40));
+  });
+
+  it('stays live', () => {
+    const s = createSession(program(`input k = 1 in 0..5\n${P}\nd = fold s = 0 for { x, y } in pts do s + x * k + y`));
+    expect(s.get('d')).toEqual(num(62));
+    s.set('k', 2);
+    expect(s.get('d')).toEqual(num(64));
+  });
+
+  it('keeps the state and the element apart', () => {
+    const cases: [string, string, number][] = [
+      ['d = fold { x } = { x: 0 } for { x } in pts do { x: x }', 'x', 2],
+      ['d = fold { a: x } = { a: 0 } for { y: x } in pts do { a: x }', 'x', 1],
+      ['d = fold x = 0 for { x } in pts do x', 'x', 1],
+      ['d = fold { x } = { x: 0 } for x in pts do { x: x }', 'x', 2],
+    ];
+    for (const [line, needle, nth] of cases) {
+      const text = `${P}\n${line}`;
+      const shown = line.startsWith('d = fold x') ? 'x' : '{ … }';
+      expect(errors(program(text).diagnostics), text).toEqual([expect.objectContaining({ message: `the state and the element need different names; "x" is in both: fold ${shown} = initial for x in array do step`, span: span(text, needle, nth + 3) })]);
+    }
+    // Two plain names keep the 0.27.0 message.
+    expect(errors(program(`${P}\nd = fold x = 0 for x in pts do x`).diagnostics).map(d => d.message)).toEqual(['the state and the element need different names: fold x = initial for x in array do step']);
+  });
+
+  it('reports wrong states and elements at the pattern, and unused names as the loop\'s', () => {
+    const number = `${P}\nd = fold { bal } = 0 for p in pts do bal`;
+    expect(errors(program(number).diagnostics)).toEqual([expect.objectContaining({ message: 'this value is a number, not a record, so it has no field "bal"', span: span(number, '{ bal }') })]);
+    const missing = `${P}\nd = fold { bal } = { bal: 0 } for { z } in pts do { bal: bal + z }`;
+    expect(errors(program(missing).diagnostics)).toEqual([expect.objectContaining({ message: 'the record has no field "z"; did you mean "x"? It has x, y', span: span(missing, 'z') })]);
+    const unused = `${P}\nd = fold { bal, n } = { bal: 0, n: 0 } for { x } in pts do { bal: bal + x, n: 0 }`;
+    expect(warnings(program(unused).diagnostics).map(d => d.message)).toEqual(['the name "n" in the pattern is not used by the loop']);
+    for (const text of [number, missing, unused]) expect(JSON.stringify(program(text).diagnostics)).not.toContain('#');
+    expect(errors(program(`${P}\nd = fold { bal } = { bal: 0 } for 1 in pts do { bal: bal }`).diagnostics).map(d => d.message))
+      .toEqual(['expected a name or a pattern { … } after "for": fold { … } = initial for x in array do step']);
+  });
+
+  it('leaves fold and scan usable as names', () => {
+    expect(value(program('fold = 3\nd = fold + 1'), 'd')).toEqual(num(4));
+    expect(value(program('scan = { a: 1 }\nd = scan.a'), 'd')).toEqual(num(1));
+  });
+});

@@ -189,6 +189,13 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   `the state and the element need different names; "x" is in both: …`. A state pattern on a
   number state is an error at the pattern.
 
+## Placeholders (#818)
+
+An element the body doesn't read is `_`: `for _ in range(1, n) do 100` makes n copies, and
+`fold s = 1000 for _ in range(1, years) do s * 1.05` compounds `years` times. `_` binds nothing,
+so it can't be read in the body. The state of `fold` and `scan` is read by every step, so it can't
+be `_`. In a pattern, `for { left, right: _ } in zip(a, b)` requires `right` without binding it.
+
 ## Implementation notes
 
 One new expression kind, handled everywhere `for` is:

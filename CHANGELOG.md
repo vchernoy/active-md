@@ -4,6 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc: `_` is a placeholder (#818). It stands for a parameter the body doesn't read (`fn f(_, k) k * 2`), a loop element (`for _ in range(1, n) do 100`, `fold s = 1 for _ in …`), or the value of a record pattern's field: `{ x, y: _ } = p` requires `y` without binding or evaluating it, also in parameters and loops. It may repeat. **Behavior change:** `_` is no longer an ordinary name. Defining or reading it is an error (`"_" is a placeholder; give the value a name`, `"_" is a placeholder and has no value`), as are `{ x, _ }` (write the field's name: `{ x, y: _ }`), a statement pattern of only placeholders and `fold _ = …`. Field names are unaffected: `{ _: 1 }` and `r._` still work.
 - Remark internal (#775): move text/numeric input and slider rendering into a per-document module, preserving shared range/disabled validation, text-editor quota, formatting and descriptions.
 
 - Remark internal (#775): move numeric checkbox rendering into its own module, preserving shared peer-domain/range validation, action bindings and source diagnostics.

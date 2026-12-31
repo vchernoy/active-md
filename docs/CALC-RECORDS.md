@@ -247,8 +247,11 @@ fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) i
   and a block result `{ … }` keeps its meaning.
 - **Patterns in `for`, `fold` and `scan`** (#809): `for { x, y } in pts do x * y`,
   `fold { bal, n } = start for { y } in pts do …`; see CALC-LOOPS "Record patterns in `for`".
+- **Placeholders (#818):** `{ x, y: _ } = p` requires the field `y` without binding or evaluating
+  it, in every place a pattern goes; `{ x }` alone accepts any record with `x`. A placeholder needs
+  the field's name (`{ x, _ }` is an error), and a statement pattern must bind at least one real
+  name.
 - **Not in this version:**
-  - `_` placeholders;
   - array patterns (#108).
 
 ## Host API

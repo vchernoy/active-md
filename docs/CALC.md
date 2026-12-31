@@ -330,6 +330,8 @@ five = grow(1000, 5)
 1000 grows to :value[five]{format=fixed:2} in 5 years and :value[grow(1000, 10)]{format=fixed:2} in 10.
 ````
 
+A parameter the body doesn't need can be `_` (#818, unreleased): `fn label(_, k) k * 2` still takes two arguments and never reads the first. `_` can repeat, and it is also the loop element nobody reads (`for _ in range(1, n) do 100`). It is a placeholder, not a name: it can't be read or defined.
+
 Functions are defined at the top level of a calc block and called in the definitions below them and in bindings (`:value[…]`, `when`, attributes). A body sees its parameters and the document names defined above the function (here the input `rate`), never the caller's locals. A function can call only functions defined above it, so there is no recursion. An argument the body doesn't use is never evaluated. Since 0.22.0 a function can take and return [records](#records). Changing an input a function reads recomputes exactly its callers; a call whose arguments are constant and whose function reads no input folds to a number. See [docs/CALC-FUNCTIONS.md](CALC-FUNCTIONS.md).
 
 ## Records
@@ -358,7 +360,7 @@ After 3 years: \$:value[y3.balance]{format=fixed:0}, of which \$:value[y3.balanc
 - **Derive:** `base with { f: … }` only replaces fields and `base with new { g: … }` only adds them, so a typo is an error instead of a new field. They chain and nest: `q with { state: q.state with { balance: 0 } }`.
 - **Compare:** `a == b` is 1 when two records have the same fields and every field is equal; `!=` is its opposite. Records with different fields can't be compared, and records can't be ordered with `<`.
 - **Hosts:** each numeric field is its own name (`session.get('y3.balance')`), and `session.get('y3')` returns `{ kind: 'record', fields: ['balance', 'paid'] }`.
-- **Destructuring** (0.23.0): `{ balance, paid } = y3` defines `balance = y3.balance` and `paid = y3.paid`. `{ balance: b } = y3` renames, `{ pos: { x, y } } = s` takes a nested record apart, a pattern can stand for a parameter (`fn growth({ balance, paid }) balance - paid`), and it works in blocks and function bodies too: `fn growth(s) { { balance, paid } = s; balance - paid }`. The fields of one call are computed once, however many of them are read.
+- **Destructuring** (0.23.0): `{ balance, paid } = y3` defines `balance = y3.balance` and `paid = y3.paid`. `{ balance: b } = y3` renames, `{ pos: { x, y } } = s` takes a nested record apart, a pattern can stand for a parameter (`fn growth({ balance, paid }) balance - paid`), `{ balance, paid: _ } = y3` requires `paid` without binding it (#818), and it works in blocks and function bodies too: `fn growth(s) { { balance, paid } = s; balance - paid }`. The fields of one call are computed once, however many of them are read.
 
 A pattern in place of a parameter takes the argument apart, nested records included:
 

@@ -11,7 +11,7 @@ import { refine, sameShape, arrayExtras, arrayType, asNumber, isArrayType, isArr
 import { inferFunction, type Signatures } from './infer.js';
 import { keepAnalysis, mentionsNone, missingIn, MissingAnalysis, PRESENT } from './missing.js';
 import { suggestion } from './suggest.js';
-import { bindsName, isPlaceholder, patternClose, patternDefinitions, patternNames, placeholder, PLACEHOLDER, readRecordPattern, type PatternField, type PatternReader, type RecordPattern } from './patterns.js';
+import { ARRAY_PATTERN_HINT, arrayPatternClose, bindsName, isPlaceholder, patternClose, patternDefinitions, patternNames, placeholder, PLACEHOLDER, readRecordPattern, type PatternField, type PatternReader, type RecordPattern } from './patterns.js';
 
 type Raw =
   /** `cell`: set for an array input (#86), whose default is an array literal; its uses read the input through it. */
@@ -28,7 +28,7 @@ type Raw =
   /** `record`: an array field of that document record (CALC-NESTED milestone 4b), named `record.field`. */
   | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; cell: ArrayCell; rows?: Shape; strings?: true; empty?: true; of?: ArrayType; record?: string }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
-  | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; function?: true; array?: true }
+  | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; /** The problems after the first one, reported right after it (#844). */ more?: readonly Diagnostic[]; function?: true; array?: true }
   /**
    * `assert expr` or `assert expr, "message"` (#553, #595): checked during analysis, never evaluated for
    * readers. It defines no name: `name` is a private key no document name can spell, `nameSpan` the
@@ -171,6 +171,16 @@ class ExprParser {
   atPattern(): boolean {
     const close = patternClose(this.tokens, this.p);
     return close >= 0 && this.isOp(this.tokens[this.past(close + 1)]!, '=');
+  }
+  /** True when an array pattern `[ … ] =` starts here (#844). */
+  atArrayPattern(): boolean {
+    const close = arrayPatternClose(this.tokens, this.p);
+    return close >= 0 && this.isOp(this.tokens[this.past(close + 1)]!, '=');
+  }
+  /** Where a name is expected (a loop element, a parameter), `[ … ]` is an array pattern: say it is not supported (#844). */
+  rejectArrayPattern(): void {
+    const close = arrayPatternClose(this.tokens, this.p);
+    if (close >= 0) throw new ParseError(ARRAY_PATTERN_HINT, join(this.peek().span, this.tokens[close]!.span));
   }
   /** What patterns.ts reads a pattern with: this parser's tokens, errors and name rules. */
   private readonly patterns: PatternReader = {
@@ -346,7 +356,8 @@ class ExprParser {
     // and `=` (#809), so both stay ordinary names elsewhere.
     if (t.t === 'name' && (t.value === 'fold' || t.value === 'scan')) {
       const close = patternClose(this.tokens, this.p);
-      if ((this.peek().t === 'name' && this.isOp(this.tokens[this.p + 1]!, '=')) || (close >= 0 && this.isOp(this.tokens[close + 1]!, '=')))
+      const array = arrayPatternClose(this.tokens, this.p); // `fold [s, t] = …` gets the array-pattern hint (#844)
+      if ((this.peek().t === 'name' && this.isOp(this.tokens[this.p + 1]!, '=')) || (close >= 0 && this.isOp(this.tokens[close + 1]!, '=')) || (array >= 0 && this.isOp(this.tokens[array + 1]!, '=')))
         return this.loop(t, t.value, depth);
     }
     // `if E then E else E` (#222). `if(…)` with a comma at its top level stays the call form.
@@ -531,6 +542,7 @@ class ExprParser {
       pattern = this.recordPattern();
       name = { value: `${UNREAD}item${this.p}`, span: join(pattern.open, pattern.close) };
     } else {
+      this.rejectArrayPattern();
       const t = this.next();
       if (t.t !== 'name') throw new ParseError('expected a name or a pattern { … } after "for": for x in array do expression', t.span);
       // `for _ in A` (#818): the element is not read.
@@ -604,6 +616,7 @@ class ExprParser {
         const pattern = this.recordPattern();
         return { value: `${UNREAD}${role}${this.p}`, span: join(pattern.open, pattern.close), pattern };
       }
+      this.rejectArrayPattern();
       const t = this.next();
       if (t.t !== 'name') throw new ParseError(`expected a name or a pattern { … } after "${role === 'state' ? mode : 'for'}": ${usage}`, t.span);
       if (t.value === PLACEHOLDER) {
@@ -677,6 +690,7 @@ class ExprParser {
       if (result) throw new ParseError('a block\'s result must be its last statement', t.span);
       if (t.t === 'name' && t.value === 'input') throw new ParseError('inputs are defined only at the top level of a calc block, not inside { }', t.span);
       if (t.t === 'name' && t.value === 'fn') throw new ParseError('functions are defined only at the top level of a calc block, not inside { }', t.span);
+      if (this.atArrayPattern()) this.rejectArrayPattern();
       if (this.atPattern()) {
         // `{ x, y } = e` (#357): one local per name. A source that isn't a name is a hidden local, evaluated once.
         const { pattern, expr } = this.destructure(depth);
@@ -1137,6 +1151,7 @@ function checkBound(p: ExprParser, bound: Expr, which: 'minimum' | 'maximum'): v
 
 function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule = false): Raw | Raw[] {
   if (p.atPattern()) return parseDestructuring(p);
+  if (p.atArrayPattern()) p.rejectArrayPattern();
   const first = p.next();
   const start = first.span;
   if (first.t === 'name' && first.value === 'input') {
@@ -1276,6 +1291,7 @@ function parseFunction(p: ExprParser, start: Span): Raw {
         params.push(param);
         paramSpans.push(span);
       } else {
+        p.rejectArrayPattern();
         const t = p.next();
         if (t.t !== 'name') throw new ParseError(`expected a parameter name or a pattern { … } in "fn ${name.value}(…)"`, t.span);
         // `_` (#818): an argument the body doesn't read; it may repeat.
@@ -1412,8 +1428,11 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     }
     case 'block': {
       const scope: Scope = { names: new Map(), visible: new Set(), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
+      // The statements with a redefinition error (#844): their other names are not warned about, as the error comes first.
+      const redefined = new Set<string>();
       for (const d of expr.defs) {
         const prior = scope.names.get(d.name);
+        if (prior) redefined.add(`${d.span.start}:${d.span.end}`);
         if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block${lineNote(prior, d.nameSpan, context.lines)}` });
         else scope.names.set(d.name, d.nameSpan);
         if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD) && !d.scopeOnly) {
@@ -1433,7 +1452,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
       const warned = new Set<string>();
       for (const d of expr.defs) {
         // A literal's unread fields (#298) are kept only to be checked.
-        if (d.name.startsWith(UNREAD) || d.scopeOnly) continue;
+        if (d.name.startsWith(UNREAD) || d.scopeOnly || redefined.has(`${d.span.start}:${d.span.end}`)) continue;
         const dot = d.name.indexOf('.');
         const local = dot < 0 ? d.name : d.name.slice(0, dot);
         if (warned.has(local)) continue;
@@ -1679,8 +1698,7 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
   const failed = (r: Raw, problems: Diagnostic[], array = false): void => {
     types.set(r.name, 'unknown');
     if (r.kind === 'function') signatures.set(r.name, null);
-    for (const d of problems.slice(1)) diagnostics.push({ ...d, name: r.name });
-    out.push({ kind: 'broken', name: r.name, nameSpan: r.nameSpan, error: problems[0]!, ...(r.kind === 'function' ? { function: true as const } : {}), ...(array ? { array: true as const } : {}) });
+    out.push({ kind: 'broken', name: r.name, nameSpan: r.nameSpan, error: problems[0]!, ...(problems.length > 1 ? { more: problems.slice(1) } : {}), ...(r.kind === 'function' ? { function: true as const } : {}), ...(array ? { array: true as const } : {}) });
   };
   const tooLarge = (r: Raw, exprs: readonly Expr[], problems: Diagnostic[]): void => {
     if (countNodes(exprs) > MAX_RESOLVED_NODES)
@@ -2042,7 +2060,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     const prior = names.get(r.name);
     if (prior) {
       diagnostics.push({ severity: 'error', name: r.name, message: `"${r.name}" is already defined ${linePlace(prior.span, r.nameSpan, lines)}; each name is defined once`, span: r.nameSpan });
-      if (r.kind === 'broken') diagnostics.push({ ...r.error, name: r.name });
+      if (r.kind === 'broken') for (const d of [r.error, ...(r.more ?? [])]) diagnostics.push({ ...d, name: r.name });
       continue;
     }
     if (constant(r.name) !== undefined) diagnostics.push({ severity: 'warning', name: r.name, message: `"${r.name}" shadows the built-in constant`, span: r.nameSpan });
@@ -2088,7 +2106,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
       continue;
     }
     if (r.kind === 'broken') {
-      diagnostics.push({ ...r.error, name: r.name });
+      for (const d of [r.error, ...(r.more ?? [])]) diagnostics.push({ ...d, name: r.name });
       names.set(r.name, { kind: r.function ? 'function' : r.array ? 'array' : 'value', span: r.nameSpan, index: -1 });
       broken.set(r.name, { ...r.error, name: r.name });
       continue;

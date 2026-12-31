@@ -220,9 +220,12 @@ fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) i
   evaluates only what its field needs, and its dependencies are its own field's. In a block a
   right side that is not a name is one hidden local, evaluated once. Messages never show the
   hidden local; they say "the record".
-- **Errors keep the field messages, positioned at the pattern:**
-  - a missing field, at the field: `"p" has no field "z"; did you mean "x"? It has x, y`;
-  - a number on the right: `"p" is a number, not a record, so it has no field "x"`;
+- **Errors keep the field messages.** A pattern error is positioned where its cause is written:
+  - a missing field, at the field in the pattern: `"p" has no field "z"; did you mean "x"? It has x, y`
+    (several missing fields are reported in source order, placeholders included);
+  - a number on the right, at the right side, the value that is not a record (#844):
+    `"p" is a number, not a record, so it has no field "x"`; a loop or parameter pattern has no
+    right side in the source, so there it is the pattern (`for { x } in [1, 2] do x`);
   - a parameter that lacks a destructured field, at the argument, as for `q.x`.
 
   An error in the shared right side is reported once.
@@ -252,7 +255,9 @@ fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) i
   the field's name (`{ x, _ }` is an error), and a statement pattern must bind at least one real
   name.
 - **Not in this version:**
-  - array patterns (#108).
+  - array patterns (#108; decided not now, #844). `[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`
+    and `fn f([p, q])` give one error, `array patterns are not supported; write x = a[0]`, at the
+    `[ … ]`. The names in it still count as defined, so their uses add no further errors.
 
 ## Host API
 

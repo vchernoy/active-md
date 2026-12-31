@@ -1,4 +1,4 @@
-import { cloneContent, groupControls, labelSource, labelText, labelValues, markCellDirectives, markHighlightCode, nestedLabelControl, walk } from './plugin-helpers.js';
+import { cloneContent, groupControls, labelSource, labelValues, markCellDirectives, markHighlightCode, nestedLabelControl, walk } from './plugin-helpers.js';
 import { optionRows, type ChoiceOption } from './option-rows.js';
 import { normalizeSelection } from './selection.js';
 import { captureQuizManifest, type QuizManifest } from './quiz-manifest.js';
@@ -38,6 +38,7 @@ import { createControlValidators } from './control-validation.js';
 import { createWhenRenderer } from './when-directives.js';
 import { createActionHandler } from './action-directives.js';
 import { createDirectiveRecovery } from './directive-recovery.js';
+import { createControlLabelRenderer } from './control-labels.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -530,6 +531,7 @@ function activeTransform(options: ActiveOptions) {
     };
     const choiceDomains = new Map<string, Set<ChoiceValue>>();
     const controlled = new Map<string, { lo: number | undefined; hi: number | undefined; binary: boolean; line: number | undefined }>();
+    const controlLabel = createControlLabelRenderer({ file, session, options, renderLimits, textOutput, readsInput, at, report });
     const visualCtx: VisualContext = {
       locale: options.locale,
       numberlineItems: 0,
@@ -911,66 +913,6 @@ function activeTransform(options: ActiveOptions) {
     function chartTitle(node: ContainerDirective, shown: boolean): ChartLabel {
       const label = node.children[0];
       return label?.type === 'paragraph' && label.data?.directiveLabel ? chartLabel(label, shown) : { text: '', name: '', key: '', content: [] };
-    }
-
-    /** A constant label as plain text. `copies`: how many times the page repeats it, for the budget of Calc text. */
-    function controlLabel(node: ControlDirective | Paragraph, optionValue?: ChoiceValue, copies = 1): string {
-      const directive = nestedLabelControl(node);
-      if (directive) {
-        report({
-          message: `:${directive.name} does not run inside a label. Use {{constant}} for a fixed value or put :value beside the chart or control for a live result`,
-          severity: 'warning',
-        }, at(directive));
-      }
-      const source = labelSource(node, file);
-      if (!source.includes('{{')) return labelText(node, file);
-      const literals = typeof optionValue === 'number' ? new Map([['value', optionValue]]) : undefined;
-      const limit = Math.min(4096, (options.limits ?? DEFAULT_LIMITS).maxSourceLength);
-      const fail = (message: string) => {
-        report({ message: `control label: ${message}`, severity: 'error' }, at(node));
-        return source;
-      };
-      if (source.length > limit) return fail('interpolated label exceeds the source limit');
-      let rendered = '';
-      const scan = scanPlaceholders(source, { escapes: true });
-      if (scan.unclosed !== undefined) return fail('unclosed interpolation');
-      if (scan.malformed !== undefined) return fail('malformed interpolation: inner braces must form a Calc block, as in {{ { y = 2; y } }}');
-      for (const piece of scan.parts) {
-        if (typeof piece === 'string') { rendered += piece; continue; }
-        if (++renderLimits.labelExpressions > 256) return fail('document exceeds 256 label expressions');
-        const placeholder = piece.source.trim();
-        if (!placeholder) return fail('malformed interpolation');
-        const { expression, format, problem } = numericBinding(placeholder);
-        if (problem) return fail(problem);
-        if (typeof optionValue === 'string' && expression === 'value') {
-          if (format) return fail('a string option cannot have a numeric format');
-          // Append after scanning. The option itself never becomes Calc or Markdown source.
-          const result = textOutput.accept({ kind: 'string', value: optionValue });
-          if (result.kind === 'error') return fail(result.message);
-          rendered += result.value;
-          continue;
-        }
-        const compiled = session.compileDisplay(expression, 'control-label', literals);
-        if (typeof optionValue === 'string' && compiled.sourceDeps.has('value'))
-          return fail('use {{value}} alone to show a string option');
-        const diagnostic = compiled.diagnostics[0];
-        if (diagnostic) return fail(diagnostic.message + blockSpaceHint(source, piece));
-        if (readsInput(compiled)) return fail('interpolation depends on a Calc input. Control labels use constants. Use :value beside the control to show a live result');
-        if (compiled.string) {
-          // A string that reads no input is a constant (#605): plain text, never Markdown, Calc or HTML.
-          if (format) return fail('format requires a number');
-          const result = textOutput.accept(compiled.evaluate(), undefined, copies);
-          if (result.kind !== 'string') return fail(result.kind === 'error' ? result.message : 'interpolation needs a constant');
-          rendered += result.value;
-          continue;
-        }
-        if (compiled.constant === undefined || !Number.isFinite(compiled.constant)) {
-          const result = compiled.evaluate();
-          return fail(result.kind === 'error' ? result.message : 'interpolation needs a proven finite numeric constant');
-        }
-        rendered += formatNumber(compiled.constant, format, options.locale);
-      }
-      return rendered;
     }
 
     /**

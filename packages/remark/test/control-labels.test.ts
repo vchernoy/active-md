@@ -59,6 +59,19 @@ it('limits interpolation work per document', () => {
   expect(result.messages[0]?.message).toContain('256 label expressions');
 });
 
+it.each([false, true])('shares the expression budget with live chart labels (chart first: %s)', chartFirst => {
+  const controls = Array.from({ length: 256 }, () => '::edit[{{base}}]{input=test}').join('\n\n');
+  const chart = ':::bars[Chart {{plan}}]\n::bar[A]{value=1}\n:::';
+  const source = calc + (chartFirst ? chart + '\n\n' + controls : controls + '\n\n' + chart);
+  const failedOffset = chartFirst ? source.lastIndexOf('::edit') : source.indexOf(':::bars');
+  const result = renderActive(source);
+  expect(result.messages).toEqual([expect.objectContaining({
+    severity: 'error', line: source.slice(0, failedOffset).split('\n').length,
+    message: expect.stringContaining('document exceeds 256 label expressions'),
+  })]);
+  expect(result.messages[0]!.message.startsWith(chartFirst ? 'control label:' : 'chart label:')).toBe(true);
+});
+
 it('reports option-expression errors at the option and preserves option-value validation', () => {
   const invalidLabel = renderActive(calc + ':::radio[Plan]{input=plan}\n::option[{{test}}]{value=base}\n:::');
   expect(invalidLabel.messages[0]).toMatchObject({ line: 10, column: 1, message: expect.stringContaining('depends on a Calc input') });

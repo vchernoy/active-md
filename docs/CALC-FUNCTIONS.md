@@ -111,7 +111,7 @@ preparing each call:
 
 | Item | Meaning |
 | --- | --- |
-| `params` | names, types, and whether each one is used (an unused parameter gets a warning, like an unused local) |
+| `params` | the authored parameters, one per argument: a name, `_` for a placeholder, `{ … }` for a record pattern (#842); the hidden names these lower to stay internal (`binders`). Types, and whether each one is used (an unused parameter gets a warning, like an unused local) |
 | `result` | type |
 | `free` | document names the body reads, directly or through functions it calls, split into proven constants and live names (inputs, or values that depend on inputs) |
 | `localDeps` | for each local and for the result: the parameters and live document names it depends on, directly or through other locals |

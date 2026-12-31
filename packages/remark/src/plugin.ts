@@ -1,3 +1,4 @@
+import { createChartHelpers } from './chart-helpers.js';
 import { groupControls, labelSource, labelValues, markCellDirectives, markHighlightCode, nestedLabelControl, walk } from './plugin-helpers.js';
 import { optionRows, type ChoiceOption } from './option-rows.js';
 import { normalizeSelection } from './selection.js';
@@ -16,7 +17,7 @@ import type { BarsContext } from './bar-directives.js';
 import { NOTHING_SHOWN, MISSING_TEXT, barTextHidden, shownBy, type StackLabels } from './chart.js';
 import { withinPage, pageStepsUsed, DEFAULT_LIMITS, ROW, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type ScalarResult } from '@vchernoy/calc';
 
-import type { Element, ElementContent } from 'hast';
+import type { Element } from 'hast';
 import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { InlineMath, Math } from 'mdast-util-math';
@@ -43,7 +44,6 @@ import { createChartLabelRenderers } from './chart-labels.js';
 import { createGeneratorHelpers } from './generator-helpers.js';
 import { createControlExpressions } from './control-expressions.js';
 import { createDirectiveRenderer } from './directive-renderer.js';
-import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
 import { fasterSetextHeadings } from './setext-headings.js';
@@ -525,6 +525,7 @@ function activeTransform(options: ActiveOptions) {
     const { chartLabel, repeatLabel } = createChartLabelRenderers({
       file, session, options, renderLimits, textOutput, readsInput, at, report, controlLabel, showsMissing: SHOWS_MISSING, show,
     });
+    const { liveAttribute, titleOf, formatAttribute, caption, chartTitle } = createChartHelpers({ session, controlLabel, chartLabel });
     const { toHast, generatorOf, rowsSpec, rowProperties, chainProblem, warnRowShadow, reportRows, reportRowsLength } =
       createGeneratorHelpers({ program, constantControlValue, isVisible, report, at });
     const visualCtx: VisualContext = {
@@ -747,35 +748,6 @@ function activeTransform(options: ActiveOptions) {
       const guard = applyGuard(node);
       return expression ? { dataActiveApply: expression,
         ...(guard ? { dataActiveRequire: guard.require, dataActiveMessage: guard.message } : {}) } : {};
-    }
-
-    /** A live expression from an attribute: compiled, or an error message for the directive. */
-    function liveAttribute(raw: string | null | undefined, what: string): ReturnType<typeof session.compile> | string {
-      if (!raw?.trim()) return `${what} needs a calc expression`;
-      const compiled = session.compile(raw.trim(), 'value');
-      const diagnostic = compiled.diagnostics[0];
-      return diagnostic ? `${what}: ${diagnostic.message}` : compiled;
-    }
-
-    /** A title from the bracket label of a container (its first paragraph) or a leaf. */
-    function titleOf(node: ContainerDirective | LeafDirective | TextDirective): string {
-      if (node.type !== 'containerDirective') return controlLabel(node).trim();
-      const label = node.children[0];
-      return label?.type === 'paragraph' && label.data?.directiveLabel ? controlLabel(label).trim() : '';
-    }
-
-    function formatAttribute(raw: string | null | undefined): Format | string {
-      return raw === undefined || raw === null ? { kind: 'auto' } : parseFormat(raw);
-    }
-
-    function caption(title: string | ChartLabel): ElementContent {
-      return { type: 'element', tagName: 'figcaption', properties: { className: ['active-chart-title'] }, children: typeof title === 'string' ? [{ type: 'text', value: title }] : title.content };
-    }
-
-    /** A chart's title from its container's bracket label, with live values (#240); empty without one. */
-    function chartTitle(node: ContainerDirective, shown: boolean): ChartLabel {
-      const label = node.children[0];
-      return label?.type === 'paragraph' && label.data?.directiveLabel ? chartLabel(label, shown) : { text: '', name: '', key: '', content: [] };
     }
 
     function controlName(node: ControlDirective): string {

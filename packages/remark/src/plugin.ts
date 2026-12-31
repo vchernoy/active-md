@@ -31,6 +31,7 @@ import { createChoiceRenderers } from './choice-directives.js';
 import { createChoiceOptions } from './choice-options.js';
 import { renderValue, type ValueContext } from './value-directives.js';
 import { renderMath, type MathContext } from './math-directives.js';
+import { renderContainer, type ContainerContext } from './container-directives.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -589,6 +590,7 @@ function activeTransform(options: ActiveOptions) {
       at, report, isVisible,
     };
     const mathCtx: MathContext = { file, session, locale: options.locale, showsMissing: SHOWS_MISSING, at, report, isVisible };
+    const containerCtx: ContainerContext = { titles: CALLOUTS };
     const controlGroupCtx: ControlGroupContext = { showError, controlLabel };
     const choiceOptions = createChoiceOptions({
       program, session, file, textInputs, controlLabel, constantControlValue, showChoice,
@@ -844,7 +846,7 @@ function activeTransform(options: ActiveOptions) {
         return undefined;
       }
       if (node.type === 'containerDirective' && (Object.hasOwn(CALLOUTS, node.name) || node.name === 'details')) {
-        container(node);
+        renderContainer(node, containerCtx);
         return undefined;
       }
       if (node.name === 'radio' && node.type !== 'containerDirective') {
@@ -1416,23 +1418,6 @@ function activeTransform(options: ActiveOptions) {
       return result.kind === 'none' ? MISSING_TEXT : result.kind === 'string' ? result.value : result.kind === 'value' ? cellText(result.value, format, options.locale, units) : `⚠ ${result.message}`;
     }
 
-    function container(node: ContainerDirective): void {
-      const first = node.children[0];
-      let title: Paragraph['children'] | undefined;
-      if (first?.type === 'paragraph' && first.data && (first.data as { directiveLabel?: boolean }).directiveLabel) {
-        // Keep original phrasing nodes/positions so math and live bindings use the
-        // ordinary traversal and retain their enclosing when visibility checks.
-        title = first.children;
-        node.children.shift();
-      }
-      if (node.name === 'details') {
-        node.children.unshift({ type: 'paragraph', data: { hName: 'summary' }, children: title ?? [{ type: 'text', value: 'Details' }] });
-        node.data = { hName: 'details' };
-        return;
-      }
-      node.children.unshift({ type: 'paragraph', data: { hProperties: { className: ['callout-title'] } }, children: title ?? [{ type: 'text', value: CALLOUTS[node.name]! }] });
-      node.data = { hName: 'aside', hProperties: { className: ['callout', `callout-${node.name}`], role: 'note' } };
-    }
   };
 }
 

@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): move callout and details rendering into its own module, retaining original title nodes, source positions and normal live-binding traversal.
+
 - Calc: record patterns in `fold` and `scan` (#809). The element and the state can each be a pattern: `fold { bal, n } = { bal: 0, n: 0 } for { y } in pts do { bal: bal + y, n: n + 1 }`. A name can't be in both (`the state and the element need different names; "x" is in both`). `fold` and `scan` now also start a loop before `{ … } =`.
 - Calc: record patterns in `for` (#809). `for { x, y } in pts if x > 0 then y` takes each element apart, with renaming and nesting; the names are locals of the filter and the body, a body ending in `if` without `else` still leaves the element out, and errors never show the hidden element. `zip` and `enumerate` written in Calc pair with it: `for { left, right } in zip(a, b) do left * right` (docs/CALC-LOOPS.md).
 - Calc: record patterns as function parameters (#809). `fn dist({ x, y }) sqrt(x^2 + y^2)` takes its argument apart; patterns nest and mix with plain parameters (`fn scale({ pos: { x }, k }, s) …`). A wrong argument is reported at the argument, each parameter name is defined once (`"x" is already a parameter of f`), and an unused pattern name gets the parameter warning.

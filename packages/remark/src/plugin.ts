@@ -1,4 +1,4 @@
-import { cloneContent, groupControls, labelSource, labelText, labelValues, markCellDirectives, markHighlightCode, nestedLabelControl, sourceOf, walk } from './plugin-helpers.js';
+import { cloneContent, groupControls, labelSource, labelText, labelValues, markCellDirectives, markHighlightCode, nestedLabelControl, walk } from './plugin-helpers.js';
 import { optionRows, type ChoiceOption } from './option-rows.js';
 import { normalizeSelection } from './selection.js';
 import { captureQuizManifest, type QuizManifest } from './quiz-manifest.js';
@@ -6,7 +6,7 @@ import { validateQuizGroups } from './quiz-groups.js';
 import { renderQuizNode } from './quiz-render.js';
 import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
-import { warnProseDirectives, warnUnknownDirective } from './directive-warnings.js';
+import { warnProseDirectives } from './directive-warnings.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
 import { renderGrid, renderMeter, renderNumberline, renderShape, type VisualContext } from './visual-directives.js';
 import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
@@ -37,6 +37,7 @@ import { createInputRenderer } from './input-directives.js';
 import { createControlValidators } from './control-validation.js';
 import { createWhenRenderer } from './when-directives.js';
 import { createActionHandler } from './action-directives.js';
+import { createDirectiveRecovery } from './directive-recovery.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -79,7 +80,6 @@ type ControlDirective = Directive;
 const SHOWS_MISSING = { missing: true } as const;
 /** The attributes :value reads (#635); others are reported and ignored. */
 /** Container names an author may expect after :::when; none of them exists (#635). */
-const ELSE_NAMES = new Set(['else', 'elif', 'elseif', 'otherwise']);
 const isChoice = (node: { type: string; name?: string }) => node.type === 'containerDirective' && (node.name === 'select' || node.name === 'radio' || node.name === 'checkbox');
 const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'label' || node.data?.hName === 'fieldset'
   || (node.data?.hName === 'p' && (node.data.hProperties?.className as string[] | undefined)?.includes('active-control') === true);
@@ -593,6 +593,7 @@ function activeTransform(options: ActiveOptions) {
     };
     const mathCtx: MathContext = { file, session, locale: options.locale, showsMissing: SHOWS_MISSING, at, report, isVisible };
     const containerCtx: ContainerContext = { titles: CALLOUTS };
+    const { recoverDirective, restoreSource } = createDirectiveRecovery({ file, whenExpressions, at, report });
     const checkboxCtx: CheckboxContext = {
       program, textInputs, actionKeys, controlName, showError, brokenNote, controlLabel,
       checkDomain, choiceDomains, binaryDomain, toggleDomainError, applyProps, controlled,
@@ -790,30 +791,7 @@ function activeTransform(options: ActiveOptions) {
         renderContainer(node, containerCtx);
         return undefined;
       }
-      if (node.name === 'radio' && node.type !== 'containerDirective') {
-        report({ message: `${node.name} controls need the :::${node.name} container form with ::option children`, severity: 'warning' }, at(node));
-      } else if (node.type === 'containerDirective' && ELSE_NAMES.has(node.name)) {
-        // There is no :::else (#635): say so instead of leaving its fences on the page as text.
-        const previous = parent.children.slice(0, index).reverse().find(sibling => sibling.type !== 'html');
-        const condition = previous?.type === 'containerDirective' && previous.name === 'when' ? whenExpressions.get(previous) : undefined;
-        // `:::elif[c]` keeps its own condition: the block it meant is `not (previous) and (c)`.
-        const label = node.children[0]?.type === 'paragraph' && node.children[0].data?.directiveLabel ? labelSource(node.children[0], file).trim() : '';
-        const negated = `not (${condition ?? 'condition'})`;
-        const example = `:::when[${label ? `${negated} and (${label})` : negated}]`;
-        report({ message: `there is no :::${node.name}; add a second :::when with the negated condition, such as ${example}`, severity: 'warning' }, at(node));
-      } else {
-        warnUnknownDirective(node, file, (message, place) => report({ message, severity: 'warning' }, place));
-      }
-      // Anything else (":30" in "10:30" is not a directive, but "Note:this" is) goes back to its source text.
-      return restoreSource(node, parent, index);
-    }
-
-    function restoreSource(node: Directive, parent: Parent, index: number): number {
-      const source = sourceOf(node, file);
-      const text: RootContent = { type: 'text', value: source };
-      const replacement = node.type === 'textDirective' ? text : ({ type: 'paragraph', children: [{ type: 'text', value: source }] } satisfies Paragraph);
-      parent.children.splice(index, 1, replacement as never);
-      return index + 1;
+      return recoverDirective(node, parent, index);
     }
 
     function binaryDomain(domain: Set<ChoiceValue>): boolean {

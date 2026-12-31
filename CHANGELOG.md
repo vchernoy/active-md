@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): isolate unsupported-directive warnings and source recovery, preserving condition hints, diagnostic positions and traversal indexes.
+
 - Remark internal (#775): move inline/grouped checkbox validation next to its renderer, preserving diagnostic ordering and source-recovery traversal indexes.
 
 - Remark internal (#775): isolate legacy input and edit/slider attribute validation, preserving diagnostic order, formats, labels and calls to the shared input renderer.

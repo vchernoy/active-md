@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark internal (#775): move conditional node rendering into a per-document module, preserving shared visibility, condition IDs, lazy diagnostics and deferred omission/error order.
+
 ## 0.46.0
 
 - **Calc: record patterns everywhere a name is bound, and `_`.** Patterns nest (`{ pos: { x, y } } = s`), stand for function parameters (`fn dist({ x, y })`) and take loop elements and states apart (`for { x, y } in pts`, `fold { bal, n } = … for { y } in pts`). `_` marks a parameter or loop element that isn't read, or a field that must exist but isn't used (`{ x, y: _ }`). **Behavior change:** `_` is no longer an ordinary name. Details below.

@@ -206,6 +206,8 @@ d = { { x, y } = p; sqrt(x^2 + y^2) }   // in a block the names are local
 { x: px, y: py } = p                    // renaming: field x into name px
 { x } = p                               // a partial pattern: other fields are not needed
 fn norm(q) { { x, y } = q; sqrt(x^2 + y^2) }
+s = { pos: { x: 1, y: 2 }, m: 3 }
+{ pos: { x: sx, y: sy }, m } = s         // nested (#809): sx = s.pos.x, sy = s.pos.y, m = s.m
 ```
 
 - **It is ordinary definitions.** The names follow single assignment and define-before-use, and
@@ -223,12 +225,17 @@ fn norm(q) { { x, y } = q; sqrt(x^2 + y^2) }
   - a parameter that lacks a destructured field, at the argument, as for `q.x`.
 
   An error in the shared right side is reported once.
+- **Nested patterns (#809):** `field: { … }` takes that field apart in turn. A name reads its field
+  chain (`s.pos.x`), so it still evaluates only the fields on its path and depends on that field
+  alone. Patterns nest at most 8 levels, and the whole pattern names at most 64 fields. A name is
+  defined once across the whole pattern. A missing or non-record nested field is reported at the
+  field (`"s.m" is a number, not a record, so it has no field "x"`); a function argument that
+  lacks one, at the argument (`argument 1 of f has a field "pos" that has no field "z"`).
 - **A malformed pattern** is a positioned error: `{ } = p`, a missing `,`, a field that isn't a
   name, `{ x: 2 }`. Its names still exist, as errors, so their uses add no "unknown name".
 - **Recognised by `=` after the matching `}`.** A braced line with no `=` is still not a statement,
   and a block result `{ … }` keeps its meaning.
-- **Not in this version:**
-  - nested patterns (`{ pos: { x, y } } = s`);
+- **Not in this version** (planned in #809):
   - parameter patterns (`fn dist({ x, y }) …`);
   - `_` placeholders;
   - array patterns (#108).

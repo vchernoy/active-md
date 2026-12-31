@@ -358,7 +358,7 @@ After 3 years: \$:value[y3.balance]{format=fixed:0}, of which \$:value[y3.balanc
 - **Derive:** `base with { f: … }` only replaces fields and `base with new { g: … }` only adds them, so a typo is an error instead of a new field. They chain and nest: `q with { state: q.state with { balance: 0 } }`.
 - **Compare:** `a == b` is 1 when two records have the same fields and every field is equal; `!=` is its opposite. Records with different fields can't be compared, and records can't be ordered with `<`.
 - **Hosts:** each numeric field is its own name (`session.get('y3.balance')`), and `session.get('y3')` returns `{ kind: 'record', fields: ['balance', 'paid'] }`.
-- **Destructuring** (0.23.0): `{ balance, paid } = y3` defines `balance = y3.balance` and `paid = y3.paid`. `{ balance: b } = y3` renames, and it works in blocks and function bodies too: `fn growth(s) { { balance, paid } = s; balance - paid }`. The fields of one call are computed once, however many of them are read.
+- **Destructuring** (0.23.0): `{ balance, paid } = y3` defines `balance = y3.balance` and `paid = y3.paid`. `{ balance: b } = y3` renames, `{ pos: { x, y } } = s` takes a nested record apart, and it works in blocks and function bodies too: `fn growth(s) { { balance, paid } = s; balance - paid }`. The fields of one call are computed once, however many of them are read.
 
 `with` and `new` are reserved words. Lists of values are [arrays](#arrays), and arrays can hold records too ([0.28.0](#arrays-of-records)). See [docs/CALC-RECORDS.md](CALC-RECORDS.md).
 

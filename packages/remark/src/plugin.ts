@@ -8,11 +8,11 @@ import { warnStrayFences } from './stray-fences.js';
 import { warnUnquotedAttributes } from './unquoted-attributes.js';
 import { warnProseDirectives } from './directive-warnings.js';
 import { checkWhenControls, type WhenCheck } from './when-check.js';
-import { renderGrid, renderMeter, renderNumberline, renderShape, type VisualContext } from './visual-directives.js';
+import type { VisualContext } from './visual-directives.js';
 import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
 import { renderGeneratedBars, type GeneratedBarsContext } from './generated-bar-directives.js';
-import { renderLine, type LineContext } from './line-directives.js';
-import { renderBars, type BarsContext } from './bar-directives.js';
+import type { LineContext } from './line-directives.js';
+import type { BarsContext } from './bar-directives.js';
 import { NOTHING_SHOWN, MISSING_TEXT, barTextHidden, shownBy, type StackLabels } from './chart.js';
 import { withinPage, pageStepsUsed, DEFAULT_LIMITS, ROW, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type ScalarResult } from '@vchernoy/calc';
 
@@ -23,16 +23,16 @@ import type { InlineMath, Math } from 'mdast-util-math';
 import type { Processor } from 'unified';
 import type { VFile } from 'vfile';
 import { scanPlaceholders } from './tex.js';
-import { renderPie, type PieContext } from './pie-directives.js';
-import { renderFlow, type FlowContext } from './flow-directives.js';
-import { renderTable, type TableContext } from './table-directives.js';
-import { renderControlGroup, type ControlGroupContext } from './control-group-directives.js';
+import type { PieContext } from './pie-directives.js';
+import type { FlowContext } from './flow-directives.js';
+import type { TableContext } from './table-directives.js';
+import type { ControlGroupContext } from './control-group-directives.js';
 import { createChoiceRenderers, createChoiceDomainHelpers } from './choice-directives.js';
 import { createChoiceOptions } from './choice-options.js';
-import { renderValue, type ValueContext } from './value-directives.js';
+import type { ValueContext } from './value-directives.js';
 import { renderMath, type MathContext } from './math-directives.js';
-import { renderContainer, type ContainerContext } from './container-directives.js';
-import { handleCheckbox, type CheckboxContext } from './checkbox-directives.js';
+import type { ContainerContext } from './container-directives.js';
+import type { CheckboxContext } from './checkbox-directives.js';
 import { createInputRenderer } from './input-directives.js';
 import { createControlValidators } from './control-validation.js';
 import { createWhenRenderer } from './when-directives.js';
@@ -42,6 +42,7 @@ import { createControlLabelRenderer } from './control-labels.js';
 import { createChartLabelRenderers } from './chart-labels.js';
 import { createGeneratorHelpers } from './generator-helpers.js';
 import { createControlExpressions } from './control-expressions.js';
+import { createDirectiveRenderer } from './directive-renderer.js';
 import type { ChartLabel } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { limitNesting } from './nesting.js';
@@ -617,6 +618,11 @@ function activeTransform(options: ActiveOptions) {
       controlName, showError, brokenNote, controlLabel, choiceOptions, checkDomain, binaryDomain,
       toggleDomainError, applyProps, setControl, showChoice,
     });
+    const directive = createDirectiveRenderer({
+      quizNodes, isChoice, actionKeys, showError, handleAction, renderWhen, visualCtx,
+      pieCtx, barsCtx, tableCtx, lineCtx, flowCtx, controlGroupCtx, checkboxCtx, choice, arrayChoice,
+      validateControl, valueCtx, containerCtx, recoverDirective,
+    });
     walk(tree, (node, parent, index) => {
       if (node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective') {
         return directive(node as Directive, parent, index);
@@ -742,57 +748,6 @@ function activeTransform(options: ActiveOptions) {
       return expression ? { dataActiveApply: expression,
         ...(guard ? { dataActiveRequire: guard.require, dataActiveMessage: guard.message } : {}) } : {};
     }
-
-    function directive(node: Directive, parent: Parent, index: number): number | undefined {
-      if (quizNodes?.has(node)) return undefined;
-      const attrs = node.attributes ?? {};
-      if (node.type === 'containerDirective' && isChoice(node)) {
-        for (const option of node.children) {
-          if (option.type === 'leafDirective' && option.name === 'option' && actionKeys.some(key => option.attributes?.[key] !== undefined)) {
-            showError(node, `put apply= and its guard on :::${node.name}, not on ::option`, option);
-            node.children = [];
-            return undefined;
-          }
-        }
-      }
-      if (!handleAction(node, attrs)) return undefined;
-      if (node.type === 'containerDirective' && node.name === 'when') { renderWhen(node, parent); return undefined; }
-      if (node.type === 'containerDirective' && node.name === 'pie') { renderPie(node, pieCtx); return undefined; }
-      if (node.type === 'containerDirective' && node.name === 'bars') { renderBars(node, barsCtx); return undefined; }
-      if (node.type === 'containerDirective' && node.name === 'table') { renderTable(node, tableCtx); return undefined; }
-      if (node.type === 'containerDirective' && node.name === 'line') { renderLine(node, lineCtx); return undefined; }
-      if (node.type === 'containerDirective' && node.name === 'flow') { renderFlow(node, flowCtx); return undefined; }
-      if (node.type === 'containerDirective' && node.name === 'numberline') { renderNumberline(node, visualCtx); return undefined; }
-      if ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter') { renderMeter(node, visualCtx); return undefined; }
-      if (node.type === 'leafDirective' && node.name === 'grid') { renderGrid(node, visualCtx); return undefined; }
-      if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) { renderShape(node, node.name as ShapeKind, visualCtx); return undefined; }
-      if (node.type === 'containerDirective' && (node.name === 'checkboxes' || node.name === 'controls')) { renderControlGroup(node, controlGroupCtx); return undefined; }
-      if (node.type !== 'containerDirective' && node.name === 'checkbox') return handleCheckbox(node, parent, index, checkboxCtx);
-      if (node.type === 'containerDirective' && node.name === 'checkbox') { arrayChoice(node); return undefined; }
-      if (node.type === 'containerDirective' && isChoice(node)) { choice(node); return undefined; }
-      if (node.type === 'textDirective' && node.name === 'input') { validateControl.legacyInput(node, attrs); return undefined; }
-      if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {
-        validateControl.editOrSlider(node, attrs);
-        return undefined;
-      }
-      if (node.type === 'textDirective' && node.name === 'value') { renderValue(node, attrs, valueCtx); return undefined; }
-      if (node.type === 'textDirective' && node.name === 'mark') {
-        const colors = ['red', 'green', 'blue', 'orange', 'purple', 'gray'];
-        if (Object.keys(attrs).some(key => key !== 'color')) showError(node, 'mark accepts only the color attribute');
-        else if (!attrs.color || !colors.includes(attrs.color)) showError(node, 'mark color must be red, green, blue, orange, purple or gray');
-        else node.data = { hName: 'span', hProperties: { className: ['active-mark', `active-mark-${attrs.color}`] } };
-        return undefined;
-      }
-      if (node.type === 'containerDirective' && (Object.hasOwn(CALLOUTS, node.name) || node.name === 'details')) {
-        renderContainer(node, containerCtx);
-        return undefined;
-      }
-      return recoverDirective(node, parent, index);
-    }
-
-
-
-
 
     /** A live expression from an attribute: compiled, or an error message for the directive. */
     function liveAttribute(raw: string | null | undefined, what: string): ReturnType<typeof session.compile> | string {

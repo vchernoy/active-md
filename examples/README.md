@@ -76,7 +76,7 @@ Every example is rendered in CI (`packages/remark/test/examples.test.ts`) and mu
 | [Readable edit and slider controls](readable-controls.md) | Accessible names, inline and standalone controls, and the legacy `:input` spelling | 0.18.2 (`format=fixed:2` box) |
 | [Build a watchlist](string-controls.md) | String edits, single and multiple selection | 0.36.0 (#598) |
 | [Pick a ticker and a label color](ticker-choice.md) | String and record choices with atomic button actions | 0.36.0 (string inputs) |
-| [Build a small Calc library](calc-standard-library.md) | Reuse six local functions, `zip` and `enumerate` among them, to measure the effect of return order on withdrawals | 0.46.0 (record patterns, #809) |
+| [Build a small Calc library](calc-standard-library.md) | Reuse six local functions, `zipExact` and `enumerate` among them, to measure the effect of return order on withdrawals | 0.46.0 (record patterns, #809) |
 | [Delivery select](select-control.md) | A numeric select list synchronized with a number box | 0.10.0 (option labels) |
 | [Which deposit term?](deposit-terms.md) | A finite input domain (`input term = 12 in terms`) bound to a radio, so only listed terms are accepted, and two assertions that check the rate table at render | 0.39.0 (`all`, #699) |
 | [Delivery radio](radio-control.md) | Radio options with named constants and `{{value}}` labels | 0.10.0 (option labels) |

@@ -5,7 +5,7 @@ What happens if a bad year comes first? Start with $10,000 and withdraw the same
 ```calc
 fn reverse(xs) for i in range(1, len(xs)) do xs[len(xs) - i]
 fn last(xs) xs[len(xs) - 1]
-fn zip(a, b) for i in range(0, min(len(a), len(b)) - 1) do { left: a[i], right: b[i] }
+fn zipExact(a, b) for i in range(0, max(len(a), len(b)) - 1) do { left: a[i], right: b[i] }
 fn enumerate(xs) for i in range(0, len(xs) - 1) do { i: i, x: xs[i] }
 fn futureValue(principal, rate, years) principal * (1 + rate / 100) ^ years
 fn path(initial, rates, withdrawal)
@@ -17,7 +17,7 @@ rates = [-20, 0, 25]
 backward = reverse(rates)
 forwardPath = path(initial, rates, withdrawal)
 reversePath = path(initial, backward, withdrawal)
-schedule = for { i, x: { left, right } } in enumerate(zip(forwardPath, reversePath)) do {
+schedule = for { i, x: { left, right } } in enumerate(zipExact(forwardPath, reversePath)) do {
     year: i + 1,
     forward: left,
     reversed: right
@@ -37,4 +37,4 @@ difference = last(reversePath) - last(forwardPath)
 
 ## Reuse the helpers
 
-Open the source to copy any of the six functions. Each is written in Calc. `reverse` works on arrays of numbers or records. `last` needs at least one element. `zip` pairs two arrays as `{ left, right }` records and stops at the shorter one without a warning; for constant arrays, `assert len(a) == len(b)` first. Here the paths' lengths follow from `rates`, and an assertion on them is rejected because they depend on `withdrawal`. `enumerate` numbers the elements as `{ i, x }`; a `for` pattern takes them apart. `path` uses `futureValue` to compound the balance before subtracting each withdrawal. Rates are percentages, so 25 means a 25% gain.
+Open the source to copy any of the six functions. Each is written in Calc. `reverse` works on arrays of numbers or records. `last` needs at least one element. `zipExact` pairs two arrays of the same length as `{ left, right }` records; with different lengths, using a missing element is an error. `enumerate` numbers the elements as `{ i, x }`; a `for` pattern takes them apart. `path` uses `futureValue` to compound the balance before subtracting each withdrawal. Rates are percentages, so 25 means a 25% gain.

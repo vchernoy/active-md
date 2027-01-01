@@ -1,10 +1,10 @@
 import { parseFormat, type Format } from '@vchernoy/calc';
-import type { ChoiceContext } from './choice-directives.js';
+import type { ControlContext } from './control-context.js';
 import type { Directive as ControlDirective } from './directive-context.js';
 import type { createInputRenderer } from './input-directives.js';
 
 /** Shared helpers and the original document-scoped input renderer (#775). */
-export type ControlValidationContext = Pick<ChoiceContext,
+export type ControlValidationContext = Pick<ControlContext,
   'showError' | 'controlLabel' | 'controlName' | 'actionKeys'> & {
   input: ReturnType<typeof createInputRenderer>;
 };

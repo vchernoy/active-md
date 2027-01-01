@@ -183,9 +183,9 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   assert len(a) == len(b), "a and b must have the same length"
   ```
 
-  An unequal pair is then a positioned error. `assert` needs lengths that no input changes.
-  `zipExact` works for any: it loops to the **longer** array, so the shorter one is read outside its
-  range.
+  An unequal pair is then a positioned error. `assert` needs lengths that Calc can work out without
+  any input. `zipExact` works for all others too: it loops to the **longer** array, so the shorter one
+  is read outside its range.
 
   ```calc
   fn zipExact(a, b) for i in range(0, max(len(a), len(b)) - 1) do { left: a[i], right: b[i] }

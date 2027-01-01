@@ -1,7 +1,8 @@
 import { parseFormat, type Format } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { ContainerDirective } from 'mdast-util-directive';
-import { MAX_SLICES, PIE_LABELS, parseSliceColor, pieState, pieTexts, shownBy, sliceColor, type NumberResult, type PieLabels } from './chart.js';
+import { evaluateShow, readChartItem, type ChartItem } from './chart-items.js';
+import { MAX_SLICES, PIE_LABELS, pieState, pieTexts, sliceColor, type NumberResult, type PieLabels } from './chart.js';
 import type { CaptionFn, ChartLabel, ChartTitleFn, DirectiveBaseContext, LiveAttrFn, Session, ShowErrorFn } from './directive-context.js';
 import type { LeafDirective } from 'mdast-util-directive';
 import type { Paragraph } from 'mdast';
@@ -58,44 +59,25 @@ export function renderPie(node: ContainerDirective, ctx: PieContext): void {
   if (!heading.content.length) return fail('pie needs a nonempty bracket title, e.g. :::pie[Portfolio]');
   const slices = node.children.slice(1);
   if (!slices.length || slices.length > MAX_SLICES) return fail(`pie needs 1 to ${MAX_SLICES} slices`);
-  const items: { label: string; content: ElementContent[]; expression: string; result: NumberResult; color: number; show?: string; showCompiled?: ReturnType<typeof ctx.session.compile>; node: LeafDirective }[] = [];
+  const items: (ChartItem & { result: NumberResult; color: number })[] = [];
   for (const slice of slices) {
     if (slice.type !== 'leafDirective' || slice.name !== 'slice') return fail('pie children must be ::slice[label]{value=expression}');
-    const raw = slice.attributes?.value;
-    if (!raw?.trim() || Object.keys(slice.attributes ?? {}).some(key => !['value', 'color', 'show'].includes(key))) return fail('each slice needs value= with a calc expression, and optionally color= and show=');
-    const rawColor = slice.attributes?.color;
-    const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor);
-    if (typeof explicit === 'string') return fail(explicit);
-    const sliceLabel = ctx.chartLabel(slice, shown);
-    const name = sliceLabel.name;
-    if (!sliceLabel.content.length) return fail('each slice needs a nonempty bracket label');
-    const compiled = ctx.session.compile(raw.trim(), 'value', undefined, ctx.showsMissing);
-    const diagnostic = compiled.diagnostics[0];
-    if (diagnostic && shown) return fail(`slice "${name}": ${diagnostic.message}`);
-    // show= (#364): a falsy value leaves the slice out of the pie, the legend and the text.
-    const rawShow = slice.attributes?.show;
-    const checked = rawShow === undefined ? undefined : ctx.liveAttribute(rawShow, `slice "${name}" show`);
-    if (typeof checked === 'string' && (shown || !rawShow?.trim())) return fail(checked);
-    // Hidden `when`: keep an invalid expression for the runtime to ctx.report when revealed (#366 review).
-    const show = typeof checked === 'string' ? ctx.session.compile(rawShow!.trim(), 'value') : checked;
-    items.push({ label: name, content: sliceLabel.content, expression: raw.trim(), result: shown ? compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, explicit), ...(show && typeof show !== 'string' ? { show: rawShow!.trim(), showCompiled: show } : {}), node: slice });
+    const item = readChartItem(slice, 'slice', shown, ctx);
+    if ('problem' in item) return fail(item.problem);
+    items.push({ ...item, result: shown ? item.compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, item.color) });
   }
-  const shows = items.map(item => {
-    const r = shown ? item.showCompiled?.evaluate() : undefined;
-    if (r?.kind !== 'error') return { hidden: !shownBy(r) };
-    ctx.report({ message: `slice "${item.label}": show: ${r.message}`, severity: 'error' }, ctx.at(item.node));
-    return { hidden: false, problem: `show: ${r.message}` };
-  });
+  // show= (#364): a falsy value leaves the slice out of the pie, the legend and the text.
+  const shows = items.map(item => evaluateShow(item.show, item.name, item.node, shown, ctx));
   const visible = shows.map(s => !s.hidden);
   const state = shown ? pieState(items.map(item => item.result), visible) : { kind: 'empty' as const };
   const text = shown ? pieTexts(state, items.length, labels, share, format, ctx.locale, visible) : { texts: items.map(() => ''), status: '' };
-  if (state.kind === 'error') ctx.report({ message: `slice "${items[state.index]!.label}": ${state.message}`, severity: 'error' }, ctx.at(slices[state.index]!));
+  if (state.kind === 'error') ctx.report({ message: `${items[state.index]!.name}: ${state.message}`, severity: 'error' }, ctx.at(slices[state.index]!));
   node.children = [];
   const legend: ElementContent[] = items.map((item, i) => {
     const failed = state.kind === 'error' && state.index === i;
     const problem = !failed && shows[i]!.problem;
     return {
-      type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveSlice: item.expression, ...(item.show !== undefined ? { dataActiveShow: item.show } : {}), ...(shows[i]!.hidden ? { hidden: true } : {}) }, children: [
+      type: 'element', tagName: 'li', properties: { className: ['active-chart-item'], dataActiveSlice: item.expression, ...(item.show ? { dataActiveShow: item.show.source } : {}), ...(shows[i]!.hidden ? { hidden: true } : {}) }, children: [
         { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${item.color}`] }, children: [] },
         { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: item.content },
         { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(failed || problem ? ['active-error'] : [])] }, children: [{ type: 'text', value: problem ? `⚠ ${problem}` : text.texts[i]! }] },

@@ -42,6 +42,8 @@ All packages share one version.
 
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.
 
+- Remark internal (#775): split `renderBars` and `renderFlow`. The options of a chart, the options of its lines, the legend of stacked bars, plain bars, stacked bars, and the labels, graph and figure of a flowchart are modules with their own interfaces and tests. Written and generated bar charts read their options with the same code, and so do the lines of pies and bar charts. No change in output, messages or the public API.
+
 - Remark internal (#775): isolate constant control-label rendering while retaining shared expression/text budgets, dependency checks, string-option handling and diagnostic order.
 
 - Remark internal (#775): isolate unsupported-directive warnings and source recovery, preserving condition hints, diagnostic positions and traversal indexes.

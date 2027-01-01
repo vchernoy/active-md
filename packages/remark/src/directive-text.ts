@@ -56,7 +56,7 @@ function literalText(node: Child, previous: Child | undefined, parent: Parent, c
 /** `- [ ] text`: the checkbox is taken out of the paragraph, and no block starts after it on its line. */
 function followsCheckbox(paragraph: Parent, container: Parent | undefined, before: string | undefined): boolean {
   return container?.type === 'listItem' && typeof (container as ListItem).checked === 'boolean'
-    && container.children[0] === paragraph && before !== '\n';
+    && container.children.find(child => child.type === 'paragraph') === paragraph && before !== '\n';
 }
 
 /** `:slider[S]{input=x max=a * 2}`: the directive parsed without its attributes, which follow as text. */

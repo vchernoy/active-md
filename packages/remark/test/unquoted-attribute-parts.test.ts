@@ -154,6 +154,7 @@ describe('the text that can hold a failed directive', () => {
     expect(starts(':::note[a]\nb\n:::')).toEqual(['b\n:::']);
     expect(starts('- [ ] a')).toEqual([]);
     expect(starts('- [x] a\n  b\n\n  c')).toEqual(['b\n\n  c', 'c']);
+    expect(starts('- [a]: b\n  [ ] a')).toEqual([]);
     // The checkbox has a line of its own, and an item or a footnote without one.
     for (const source of ['- [ ]\n  a', '- a', '1. a', '[^1]: a\n\n[^1]']) expect(starts(source)[0]).toMatch(/^a/);
   });
@@ -322,5 +323,7 @@ describe('the hints of a document', () => {
     expect(hints('- [ ] :::when[x] y\n  :::when[z] y')).toEqual(['2:3 when opener']);
     const messages = (source: string) => renderActive(source).messages.map(m => `${m.line}:${m.column} ${m.message.split(';')[0]}`);
     expect(messages('- [ ] :::when[x] y')).toEqual(['1:7 misplaced :::when in prose']);
+    // The hint that is left knows the longer fences of containers in containers too.
+    expect(messages('- [ ] :::::when[x]\n  text\n  :::::')).toEqual(['1:7 misplaced :::::when in prose']);
   });
 });

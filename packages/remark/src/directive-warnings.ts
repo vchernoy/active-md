@@ -31,7 +31,7 @@ const RENDERER_ATTRS = new Set([
 
 const MAX_WARNINGS = 50;
 const BOUNDARY_BEFORE = /[\p{L}\p{N}_)\]"'`}\\]/u;
-const MISPLACED_BLOCK = /(?<![\w:`\\])(:{2,3})([a-z][a-z0-9_-]*)\[/gi;
+const MISPLACED_BLOCK = /(?<![\w:`\\])(:{2,})([a-z][a-z0-9_-]*)\[/gi;
 const PROSE_TEMPLATE = /(?<![\\`])\{\{([^}\r\n]{1,120})\}\}/g;
 
 function warn(file: VFile, message: string, line: number, column: number): void {

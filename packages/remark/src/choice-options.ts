@@ -100,7 +100,7 @@ export function createChoiceOptions(ctx: ChoiceOptionsContext): ChoiceOptions {
       if (first === undefined) spelled.set(key, index);
       else if (options[first]!.value !== value) {
         lookAlike = true;
-        report({ message: `${kind} options ${first + 1} and ${index + 1} have values that are the same text after Unicode normalization (NFC) but are stored differently, so a reader can't tell them apart; keep one spelling`, severity: 'warning' }, at(node));
+        report({ message: `${kind} options ${first + 1} and ${index + 1} have values that are the same text after Unicode normalization (NFC) but are stored differently, so a reader can't tell them apart; keep one spelling`, severity: 'warning' }, at(where));
       }
     }
     return options;

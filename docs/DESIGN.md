@@ -1546,7 +1546,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 
 ### Pie charts (#143)
 
-An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867); so does a child that is no slice or bar. Chart-wide option errors still point at the chart. A line that a plugin adds without a position isn't in the document, so a problem that rendering finds in it is reported at the directive that holds it, here and in every other directive with lines of its own (#877).
+An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867); so does a child that is no slice or bar. Chart-wide option errors still point at the chart. A line that a plugin adds without a position isn't in the document, so a problem that rendering finds in it is reported at the directive that holds it, here and in every other directive that reads its own lines (#877). Controls in a `:::controls` or `:::checkboxes` group are directives themselves, so the group's position doesn't stand in for theirs.
 
 ```markdown
 :::pie[Title]{labels=both share=percent:0 format=auto}
@@ -3155,7 +3155,7 @@ Authoring diagnostics (#603):
   not the constant's value silences the warning.
 - Option values of one control, and the values of a string domain, that are
   equal after Unicode normalization (NFC) but stored differently get a
-  warning. They stay distinct values.
+  warning, at the second of two options (#872). They stay distinct values.
 - A checkbox on a string input says `t is a string input; use :::radio or
   :::select for a choice` and shows a note in place, as a slider does.
 - A control whose `input=` names a declaration that has an error, and a choice

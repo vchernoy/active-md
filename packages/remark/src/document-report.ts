@@ -31,13 +31,14 @@ export function createDirectiveReporter(report: ReportFn) {
   let holder: Place;
   return {
     report: ((d, place) => report(d, place ?? holder)) satisfies ReportFn,
-    /** Renders a directive. Nothing else can fall back to its position. */
+    /** Renders a directive. Nothing after it can fall back to its position. */
     within<T>(directive: NodePosition, render: () => T): T {
-      holder = at(directive);
+      const outer = holder;
+      holder = at(directive) ?? outer;
       try {
         return render();
       } finally {
-        holder = undefined;
+        holder = outer;
       }
     },
   };

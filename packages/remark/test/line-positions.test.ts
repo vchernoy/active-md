@@ -124,7 +124,13 @@ describe('a mistake in an ::option is at its line (#872)', () => {
     expect(errorsOf(choice(kind, 'u', option('a'), option('long'), option('longer')))).toEqual([[2, 1, expect.stringContaining('string length')]]);
   });
 
+  it('so is the warning about two spellings of one text: at the second', () => {
+    const { messages } = renderActive(CALC + choice('radio', 'u', option('a'), option('"\u00e9"'), option('b'), option('"e\u0301"'), option('"\u00e9 "')), { locale: 'en-US' });
+    expect(messages.map(m => [m.line! - HEAD, m.column, m.severity, m.message])).toEqual([[4, 1, 'warning', expect.stringContaining('radio options 2 and 4 have values that are the same text')]]);
+  });
+
   it('and only the first one is reported', () => {
+    check(choice('select', 'd', option('1'), option('8'), option('9')), 2, 'select option 8 is not in the calc domain of d, [1, 2]');
     check(choice('select', 'n', option('3'), option('nope'), 'text', option('3')), 2, 'option value needs a finite numeric constant (unknown name "nope")');
     // Every option is read before their values are compared.
     check(choice('select', 'n', option('3'), option('3'), option('99'), 'text'), 4, 'select children must be ::option[label]{value=number}');
@@ -139,14 +145,13 @@ describe('a mistake in an ::option is at its line (#872)', () => {
     [choice('select', 'n', option('nope')).replace('[T]', '[]'), 0, 'select needs a nonempty bracket label'],
   ])('a mistake in the control itself stays at its first line (%#)', check);
 
-  it('controls that disagree, a value that no option offers and two spellings of one text stay at the control', () => {
+  it('controls that disagree and a value that no option offers stay at the control', () => {
     const select = (...values: string[]) => choice('select', 'n', ...values.map(value => option(value)));
     expect(errorsOf(`${select('3', '4')}\n${select('3', '5')}`)).toEqual([[5, 1, 'selects sharing an input must have the same option values']]);
     expect(errorsOf(`${choice('checkbox', 'ks', option('1'))}\n${choice('checkbox', 'ks', option('1'), option('2'))}`)).toEqual([[4, 1, 'checkbox groups sharing an input must have the same option values']]);
     expect(errorsOf(`${select('3', '9')}\n::edit[N]{input=n max=5}\n`)).toEqual([[0, 1, 'select options must fit the range of numeric controls sharing its input']]);
     expect(errorsOf(`:checkbox[H]{input=hidden}\n\n${choice('radio', 'hidden', option('0'))}`)).toEqual([[2, 1, 'radio and select controls sharing a checkbox input must offer exactly 0 and 1']]);
     expect(errorsOf(choice('radio', 't', option('a')))).toEqual([[0, 1, 'radio offers no option for ["b"] in the calc domain of t; readers can\'t choose it here']]);
-    expect(errorsOf(choice('radio', 'u', option('a'), option('"\u00e9"'), option('"e\u0301"')))).toEqual([[0, 1, expect.stringContaining('radio options 2 and 3 have values that are the same text')]]);
   });
 });
 

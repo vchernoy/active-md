@@ -71,7 +71,7 @@ levels, around the cap itself. If the stack runs out first anyway (a smaller sta
 raises `maxDepth`), the entry points (`evaluateDisplay`, `evaluateArray`, `evaluateChanges`,
 `evaluateRows`) return the same "nested too deeply" error value and the pass goes on: evaluation
 never throws a `RangeError`. The simplifier and the length analysis bound their own nesting
-separately (`MAX_VISIT_LEVELS` in `simplify-visits.ts`, `MAX_LIVE` in `lengths.ts`).
+separately (`MAX_VISIT_LEVELS` in `simplify-visits.ts`, `MAX_LIVE` in `length-nesting.ts`).
 
 One step of a recurrence such as
 `fn bal(y) { if(y == 0, start, bal(y - 1) * g + c) }` costs about 5 levels. That allows 40 years

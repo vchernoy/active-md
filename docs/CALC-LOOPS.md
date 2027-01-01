@@ -238,7 +238,7 @@ One new expression kind, handled everywhere `for` is:
   substitution with both names bound.
 - **resolve-loops.ts / infer-arrays.ts:** initial value and body numbers or records of one shape (#482), source an
   array of numbers, the state bound as a run-time record; the result a number, a record or an array.
-- **expr-nesting.ts, static-cost.ts, lengths.ts, expr-children.ts, free-names.ts:** nesting, cost, array length
+- **expr-nesting.ts, static-cost.ts, length-arrays.ts, expr-children.ts, free-names.ts:** nesting, cost, array length
   (`scan` = its source's), children, free references (both names bound in the body).
 - **simplify-arrays.ts:** the simplifier visits the body with both names local.
 - **evaluate.ts:** as above, charging one step per element.

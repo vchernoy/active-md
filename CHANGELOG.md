@@ -4,7 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
-- Remark (#867): invalid options, labels, values and show conditions of plain bar and pie items report the item’s source line, rather than the chart opening; the chart still displays the same inline error.
+- Remark (#867): invalid options, labels, values and show conditions of plain bar and pie items report the item’s source line, rather than the chart opening; the chart still displays the same inline error. A child that is no `::bar` or `::slice` is reported at its own line too, and a line without a position, as a plugin makes it, at the chart.
 
 - Calc (#844): several missing fields of a pattern are reported in source order, placeholders included, in a statement, block, loop or `fn`; a redefinition error no longer brings an unused-local warning for the other names of the same statement; an array pattern (`[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`, `fn f([p, q])`) gets the hint `array patterns are not supported; bind the array to a name and read x = a[0]` and a statement's names still count as defined, instead of `a line must start with a name` or `expected a name or a pattern`. Docs: a number on the right of a statement pattern is reported at the right side, as before.
 

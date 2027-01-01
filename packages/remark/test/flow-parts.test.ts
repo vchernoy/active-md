@@ -160,6 +160,15 @@ describe('the figure of a flow', () => {
     ]);
   });
 
+  it('puts the label of an edge from a node to itself beside the node, as that of an edge back', () => {
+    const [, scroll, steps] = figure([A, '::node[B]{id=b}', '::edge[go]{from=a to=b}', '::edge[again]{from=b to=b active=n}']).hChildren as Element[];
+    expect((scroll!.children[0] as Element).children.slice(2).map(node => [textOf(node), classesOf(node)])).toEqual([
+      ['go', 'active-flow-label active-flow-g1 active-flow-c1 active-flow-p4'],
+      ['again', 'active-flow-label active-flow-r2 active-flow-s1 active-flow-back-label active-flow-on'],
+    ]);
+    expect(steps!.children.map(textOf)).toEqual(['A → go: B', 'B → again: B (current)']);
+  });
+
   it('lists every node with its outgoing edges as the text alternative', () => {
     const steps = figure(LINES).hChildren[2] as Element;
     expect(steps.properties).toMatchObject({ role: 'list', ariaLabel: 'Flowchart steps: T' });

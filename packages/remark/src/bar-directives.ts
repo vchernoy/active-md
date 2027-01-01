@@ -5,7 +5,7 @@ import { barsFigure, type BarsBody } from './bar-figure.js';
 import { BARS_OPTIONS, barsOptionProperties, readBarsOptions } from './bar-options.js';
 import type { ChartProblem } from './chart-items.js';
 import { MAX_BARS, MAX_BAR_ITEMS } from './chart.js';
-import type { CaptionFn, ChartLabelFn, ChartTitleFn, ConstantControlValueFn, Directive, DirectiveBaseContext, LiveAttrFn, Session, ShowErrorFn } from './directive-context.js';
+import type { CaptionFn, ChartLabelFn, ChartTitleFn, ConstantControlValueFn, DirectiveBaseContext, LiveAttrFn, NodePosition, Session, ShowErrorFn } from './directive-context.js';
 import { GENERATOR_KEYS } from './generator.js';
 import { drawPlainBars, readPlainBars } from './plain-bars.js';
 import { drawStackedBars } from './stacked-bars-view.js';
@@ -37,8 +37,9 @@ export function renderBars(node: ContainerDirective, ctx: BarsContext): void {
   const attrs = node.attributes ?? {};
   // Generated rows (#365): one ::bar line (and its segments) is the template of every row.
   if (Object.keys(attrs).some(key => GENERATOR_KEYS.includes(key))) return ctx.generatedBarsChart(node);
-  // A problem in one child line is reported at that line; the chart shows it in place of the bars.
-  const fail = (message: string, where: Directive = node) => { ctx.showError(node, message, where); node.children = []; };
+  // A problem in one child line is reported at that line; the chart shows it in place of the bars. A line that a plugin
+  // made has no position, so its problem is at the chart.
+  const fail = (message: string, where: NodePosition = node) => { ctx.showError(node, message, where.position ? where : node); node.children = []; };
   if (Object.keys(attrs).some(key => !BARS_OPTIONS.includes(key))) return fail('bars accepts only labels, format, max, direction and stack');
   const segmented = node.children.some(child => child.type === 'leafDirective' && child.name === 'segment');
   const options = readBarsOptions(attrs, segmented, 'each ::bar', ctx.constantControlValue);
@@ -84,7 +85,7 @@ function groupLines(rows: readonly RootContent[]): BarLines[] | ChartProblem {
       continue;
     }
     if (row.type === 'containerDirective' && row.name === 'bar') return { problem: 'write a stacked bar as a ::bar[Label] line followed by its ::segment lines, not as a :::bar container', where: row };
-    if (row.type !== 'leafDirective' || row.name !== 'bar') return { problem: 'bars children must be ::bar[label]{value=expression}' };
+    if (row.type !== 'leafDirective' || row.name !== 'bar') return { problem: 'bars children must be ::bar[label]{value=expression}', where: row };
     bars.push({ bar: row, segments: [] });
   }
   return bars.length && bars.length <= MAX_BARS ? bars : { problem: `bars needs 1 to ${MAX_BARS} bars` };

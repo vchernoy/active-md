@@ -2,7 +2,7 @@ import type { CompiledMissingExpression } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { LeafDirective } from 'mdast-util-directive';
 import { parseSliceColor, shownBy } from './chart.js';
-import type { ChartLabelFn, CompiledExpr, Directive, DirectiveBaseContext, LiveAttrFn, Session } from './directive-context.js';
+import type { ChartLabelFn, CompiledExpr, DirectiveBaseContext, LiveAttrFn, NodePosition, Session } from './directive-context.js';
 
 /** What the lines of a pie or a written bar chart need to be read and evaluated. */
 export type ChartItemContext = Pick<DirectiveBaseContext, 'at' | 'report'> & {
@@ -13,7 +13,7 @@ export type ChartItemContext = Pick<DirectiveBaseContext, 'at' | 'report'> & {
 };
 
 /** Why a chart can't be rendered. `where`: the line with the problem; without it, the problem is the chart's. */
-export type ChartProblem = { problem: string; where?: Directive };
+export type ChartProblem = { problem: string; where?: NodePosition };
 
 export type ItemValue = { expression: string; compiled: CompiledMissingExpression };
 /** A show= condition (#364): its source, for the runtime, and the compiled expression. */

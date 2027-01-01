@@ -1,6 +1,10 @@
 import { parseFormat, type Format } from '@vchernoy/calc';
 
-export type NumericBinding = { expression: string; format?: Format; problem?: string };
+/**
+ * What is inside a `{{expression | format}}`. `spec` is the format as written, for the browser, which reads it again.
+ * Take it from here: a `|` in the source may also be part of the expression (#866).
+ */
+export type NumericBinding = { expression: string; format?: Format; spec?: string; problem?: string };
 
 /** A single optional format separator; pipes are not calc operators. */
 export function numericBinding(source: string): NumericBinding {
@@ -20,5 +24,5 @@ export function numericBinding(source: string): NumericBinding {
   const spec = parts[1]!.trim();
   if (!expression || !spec) return { expression, problem: 'expected expression | format' };
   const format = parseFormat(spec);
-  return typeof format === 'string' ? { expression, problem: format } : { expression, format };
+  return typeof format === 'string' ? { expression, problem: format } : { expression, format, spec };
 }

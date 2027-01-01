@@ -12,6 +12,17 @@ describe('formatted math placeholders', () => {
     expect(substitute('{{final | fixed:2}}', value(43178.5), 'ru-RU')).toBe('{43\\,178{,}50}');
     expect(placeholders('{{final | fixed:2}} + {{round(final, 2)}}')).toEqual(['final', 'round(final, 2)']);
   });
+  it('gives the format as written, and leaves a | inside braces to the expression (#866)', () => {
+    const block = '{ s = "a|b"; if s == "a|b" then n else 0 }';
+    expect(mathBinding('n')).toEqual({ expression: 'n' });
+    expect(mathBinding(' n |  fixed:2 ')).toEqual({ expression: 'n', format: { kind: 'fixed', digits: 2 }, spec: 'fixed:2' });
+    expect(mathBinding('n | auto')).toEqual({ expression: 'n', format: { kind: 'auto' }, spec: 'auto' });
+    expect(mathBinding(`${block} | pct`)).toEqual({ expression: block, format: { kind: 'pct', digits: 0 }, spec: 'pct' });
+    expect(mathBinding(block)).toEqual({ expression: block });
+  });
+  it.each([['n |', 'expected expression | format'], ['| int', 'expected expression | format'], ['n | int | int', 'use one | format separator'], ['n | nope', expect.stringMatching(/^unknown format "nope"/)]])('has no format for %s', (source, problem) => {
+    expect(mathBinding(source)).toEqual({ expression: source.split('|')[0]!.trim(), problem });
+  });
   it('formats fixed exactly like fixed:0 in math and prose', () => {
     expect(substitute('{{final | fixed}}', value(43178.5), 'en-US')).toBe('{43{,}179}');
     const result = renderActive(doc('{{final | fixed}}') + '\n\n:value[final]{format=fixed}', { locale: 'en-US' });

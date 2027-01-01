@@ -191,6 +191,20 @@ describe('generated :::bars', () => {
     expect([...d.querySelectorAll<HTMLElement>('.active-bars-key li')].map(li => [li.dataset.activeSegment, li.dataset.activeColor])).toEqual([['row.paid', '1'], ['row.balance - row.paid', '3']]);
   });
 
+  it('takes the format of a label after the block, not after a | in a text of the block (#866)', () => {
+    const block = '{ s = "a|b"; if s == "a|b" then row.year else 0 }';
+    const labels = (label: string) => {
+      const r = render(BARS('from=y0 next="step(row)" until="row.year >= 1" limit=5', `::bar[Y {{ ${label} }}]{value=row.paid}`));
+      expect(r.messages).toEqual([]);
+      const d = dom(r.html);
+      return [JSON.parse(d.querySelector<HTMLElement>('figure')!.dataset.activeRowLabel!), [...d.querySelectorAll('.active-chart-label')].map(el => el.textContent)];
+    };
+    expect(labels(`${block} | fixed:2`)).toEqual([['Y ', { expression: block, format: 'fixed:2' }], ['Y 0.00', 'Y 1.00']]);
+    expect(labels(block)).toEqual([['Y ', { expression: block }], ['Y 0', 'Y 1']]);
+    // A label that is a text takes no format, and this one has none.
+    expect(labels('{ s = "a|b"; s }')).toEqual([['Y ', { expression: '{ s = "a|b"; s }' }], ['Y a|b', 'Y a|b']]);
+  });
+
   it('renders plain generated bars from one ::bar line with value=', () => {
     const r = render(BARS(undefined, '::bar[Y{{row.year | int}} ({{row.paid | fixed:1}})]{value=row.balance color=4}'));
     expect(r.messages).toEqual([]);

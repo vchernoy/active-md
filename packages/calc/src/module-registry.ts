@@ -2,7 +2,7 @@ import { MAX_ARRAY_LENGTH } from './builtins.js';
 import { tokenize } from './lexer.js';
 import { parse } from './parser.js';
 import { validText } from './record-input.js';
-import { MAX_FIELDS } from './records.js';
+import { MAX_FIELDS } from './record-limits.js';
 import { DEFAULT_LIMITS, MAX_HOST_ITEMS, type Diagnostic, type Limits } from './types.js';
 
 /** Ordered, host-selected snapshots. Source is a module body, including its export list. */

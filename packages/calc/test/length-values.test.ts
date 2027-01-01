@@ -57,6 +57,24 @@ describe('the union of two values', () => {
     expect(hull({ ...record({}), picked: true }, record({}), work, true)).toMatchObject({ picked: true });
   });
 
+  it('reads a field once, however many unions hold it: a chain of `if`s with the same record in both branches', () => {
+    for (const value of [point(1), undefined]) {
+      let reads = 0, v: Value | undefined = { k: 'rec', safe: true, fields: new Map([['a', { force: () => { reads++; return value; } }]]) };
+      for (let i = 0; i < 12; i++) v = hull(v, v, work);
+      expect([field(v, 'a'), field(v, 'a')]).toEqual([value, value]);
+      // By both sides of the innermost union.
+      expect(reads).toBe(2);
+    }
+  });
+
+  it('reads a field again after an exception, which puts the analysis off', () => {
+    let reads = 0;
+    const late: Rec = { k: 'rec', safe: true, fields: new Map([['a', { force: () => { if (!reads++) throw new Error('later'); return point(1); } }]]) };
+    const both = hull(late, record({ a: point(5) }), work);
+    expect(() => field(both, 'a')).toThrow('later');
+    expect(field(both, 'a')).toMatchObject({ lo: 1, hi: 5 });
+  });
+
   it('is unknown past 4,000 unions read inside one another, and is known again after that', () => {
     const own = new Work(1_000_000);
     const nested = (levels: number): Value | undefined => { let v: Value | undefined = record({ a: point(1) }); for (let i = 0; i < levels; i++) v = hull(v, record({ a: point(2) }), own, true); return v; };

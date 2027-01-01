@@ -5,7 +5,7 @@
 //
 // STDIN_JSON: { "1": ["first line", "second line"] }, the lines an example reads. ROWS_JSON holds the programs' output: keep it local.
 import { Worker } from 'node:worker_threads';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ if (!rowsFile) throw new Error('usage: node run.mjs PYTHON_ZIP EXAMPLES_DIR NATI
 const guest = new URL('../../../experimental/python-wasi/guest.mjs', import.meta.url).href;
 const stdin = stdinFile ? JSON.parse(readFileSync(stdinFile, 'utf8')) : {};
 const bytes = readFileSync(zip);
-const THIRD_PARTY = new Set(['PIL', 'bs4', 'cryptography', 'gtts', 'openpyxl', 'psutil', 'pyautogui', 'requests', 'selenium', 'tqdm']);
+const stdlib = new Set(JSON.parse(execFileSync(native, ['-S', '-c', 'import json,sys; print(json.dumps(sorted(sys.stdlib_module_names)))'], { encoding: 'utf8' })));
 /** The guest's own arguments are visible as sys.argv. The second variant hides them; the program itself is unchanged, so it may start with a `__future__` import. */
 const VARIANTS = {
   asIs: text => text,
@@ -48,9 +48,14 @@ function inNative(source, fixture) {
     const wrapper = `import sys\nn=int(sys.argv[1])\nwith open(${JSON.stringify(path)}, encoding='utf-8') as f: source=f.read()\nexec(compile(source,'lesson.py','exec'), {'__name__':'__main__','n':n})\n`;
     const r = spawnSync(native, ['-B', '-S', '-c', wrapper, '0', '0'], { cwd, input: fixture, timeout: 20_000, env: { LC_ALL: 'C.UTF-8' } });
     if (r.error || r.status === null) throw r.error ?? new Error(`native Python ended with ${r.signal}`);
-    return { exit: r.status, output: String(r.stdout), stderr: String(r.stderr) };
+    // The guest's working directory is `/`.
+    const text = stream => String(stream).replaceAll(cwd, '');
+    return { exit: r.status, output: text(r.stdout), stderr: text(r.stderr) };
   } finally { for (const d of [files, cwd]) rmSync(d, { recursive: true, force: true }); }
 }
+
+/** The error a traceback ends with, or the message a program exits with. WASI numbers the same errors differently. */
+const lastLine = stderr => stderr.replace(/\x1b\[[0-9;]*m/g, '').replace(/\[Errno \d+\] /g, '').trim().split('\n').at(-1) ?? '';
 
 /** How a run ended, from its first failure: a program stopped by one thing may need another one too. */
 function outcome(run, reference) {
@@ -59,13 +64,16 @@ function outcome(run, reference) {
   if (truncated) return 'output truncated';
   if (error) return `guest stopped: ${error}`;
   if (exit === 0) return reference.exit !== 0 ? 'different' : output === reference.output && stderr === reference.stderr ? 'same output' : 'runs, output differs';
-  const last = stderr.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').at(-1) ?? '';
+  const last = lastLine(stderr);
   const missing = /No module named '([\w.]+)'/.exec(last)?.[1].split('.')[0];
-  if (missing) return THIRD_PARTY.has(missing) ? 'needs a third-party package' : `standard library without ${missing}`;
+  if (missing) return stdlib.has(missing) ? `standard library without ${missing}` : 'needs a third-party package';
   if (last.includes('temporary directory')) return 'writes files';
   if (last.includes('getaddrinfo')) return 'needs the network';
   if (exit === 2 && last.includes('error:')) return 'needs command-line arguments';
-  if (/FileNotFoundError|(valid|existing) directory/.test(last)) return 'needs input files';
+  if (/^(FAILED|NO TESTS RAN)/.test(last)) return 'unittest finds no tests';
+  if (reference.exit === exit && lastLine(reference.stderr) === last) return 'fails as native does';
+  // Native CPython got past this point: the guest has no directory that a program can write to.
+  if (last.includes('FileNotFoundError')) return 'writes files';
   return `other: ${last}`;
 }
 
@@ -86,6 +94,6 @@ for (const variant of Object.keys(VARIANTS)) {
   const tally = new Map(), results = rows.flatMap(r => r[variant].run.result ?? []);
   for (const r of rows) tally.set(r[variant].outcome, (tally.get(r[variant].outcome) ?? 0) + 1);
   const most = pick => Math.max(...results.map(pick));
-  console.log(variant, { examples: rows.length, ran: results.filter(r => r.exit === 0).length, ...Object.fromEntries([...tally].sort((a, b) => b[1] - a[1])) });
+  console.log(variant, { examples: rows.length, ran: results.filter(r => r.exit === 0 && !r.truncated && !r.error).length, ...Object.fromEntries([...tally].sort((a, b) => b[1] - a[1])) });
   console.log('  most', { outputBytes: most(r => Buffer.byteLength(r.output + r.stderr)), memoryPages: most(r => r.finalPages), runMs: Math.round(most(r => r.runMs)), hostCalls: most(r => r.hostCalls) });
 }

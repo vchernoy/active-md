@@ -13,27 +13,27 @@ How many programs of the Python example collection could run in the bounded CPyt
 | The commit named in #686 and #845 (`84a0519`) | 65 | 27 (42%) | 26 | 27 (42%) |
 | The lessons as they are now (`aefc949`) | 63 | 36 (57%) | 35 | 39 (62%) |
 
-In each corpus one more program ran to the end but prints something new on every run (a random value, a measured time), so its output can't be compared. **No other program that ran differed from native CPython.** In the old corpus, one of the 27 only says that it needs Windows. In the current one, the lessons about windows, devices and network services run an offline demonstration with made-up data by default, and that is what ran.
+In each corpus one more program ran to the end with another output, because it prints a random value or a measured time. **No other program that ran differed from native CPython.** One of the 27 only says that it needs Windows. Some current lessons run an offline demonstration with made-up data unless told otherwise, and that is what ran.
 
 What stopped the others. Each program is counted once, by its first failure, so a program may need more than what it is listed under. The last column is for a clean `sys.argv`.
 
 | First failure | Old, 65 | Now, 63 |
 | --- | ---: | ---: |
 | A third-party package (Pillow, requests, openpyxl, cryptography and others) | 19 | 13 |
-| Reads files the reader would supply | 11 | 0 |
-| Writes files, in a temporary directory | 0 | 7 |
+| Stops without the files or folders it asks for, as native CPython does too | 8 | 0 |
+| Writes files | 3 | 7 |
 | Needs command-line arguments | 3 | 2 |
 | `tkinter` is not in the build | 3 | 0 |
 | `sqlite3` is not in the build | 1 | 1 |
 | Looks up a host name | 1 | 0 |
 | `unittest.main()` finds no tests, because the guest runs the text with `exec` | 0 | 1 |
 
-The limits of the guest stopped nothing: no timeout (3 s; the slowest run took 1.7 s on a busy 4-core machine), no truncated output (4 KiB; the longest was 1.6 KiB), no memory growth beyond the initial 40 MiB, and every source fits in 8 KiB.
+The limits of the guest stopped nothing: no timeout (3 s; no run took 2 s, even on a busy 4-core machine), no truncated output (4 KiB; the longest was under 2 KiB), no memory growth beyond the initial 40 MiB, and every source fits in 8 KiB.
 
 Three things a future host could change without weakening the boundary:
 
 - **`sys.argv`.** The guest passes its own two arguments, and the program sees them. Three current lessons fail only because of that.
-- **A writable in-memory directory.** It is what the seven lessons lack first. Whether they then run is not tested.
+- **A writable in-memory directory.** It is what seven current lessons lack first. Whether they then run is not tested.
 - **`unittest`.** One lesson needs the program to be the real `__main__` module.
 
 ## Reading it against the decision rule
@@ -52,7 +52,7 @@ Three things a future host could change without weakening the boundary:
 - **Reference:** native CPython 3.14.11 from the same build, with the same wrapper, arguments and stdin, in an empty directory and without site-packages.
 - **Programs:** extracted by the corpus's own tool and run unchanged. The second variant sets `sys.argv=['example.py']` and then runs the program.
 - **Same output** means the same stdout and stderr, not truncated.
-- **Stdin:** the first input the corpus's own tests give a program. Files, arguments and mocks of those tests were not supplied, so "needs input files" means that the guest has no way to receive them, not that Python can't do the work.
+- **Stdin:** the first input the corpus's own tests give a program. Files, arguments and mocks of those tests were not supplied: the guest has no way to receive them. So a program that stops without its files says nothing about what Python can do there.
 
 Not covered: a browser run of the corpus (the guest's browser behaviour is measured in [708-opaque-wasi](../708-opaque-wasi/README.md)), phones, WebKit, and programs changed to fit the sandbox.
 

@@ -1,0 +1,85 @@
+// Research harness for #845: runs every NN_name.py of a directory in the bounded CPython/WASI guest of
+// experimental/python-wasi and in native CPython, and reports how each ended. See README.md.
+//
+//   node run.mjs PYTHON_ZIP EXAMPLES_DIR NATIVE_PYTHON ROWS_JSON [STDIN_JSON]
+//
+// STDIN_JSON: { "1": ["first line", "second line"] }, the lines an example reads. ROWS_JSON holds the programs' output: keep it local.
+import { Worker } from 'node:worker_threads';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LIMITS } from '../../../experimental/python-wasi/limits.mjs';
+
+const [zip, dir, native, rowsFile, stdinFile] = process.argv.slice(2);
+if (!rowsFile) throw new Error('usage: node run.mjs PYTHON_ZIP EXAMPLES_DIR NATIVE_PYTHON ROWS_JSON [STDIN_JSON]');
+const guest = new URL('../../../experimental/python-wasi/guest.mjs', import.meta.url).href;
+const stdin = stdinFile ? JSON.parse(readFileSync(stdinFile, 'utf8')) : {};
+const bytes = readFileSync(zip);
+const THIRD_PARTY = new Set(['PIL', 'bs4', 'cryptography', 'gtts', 'openpyxl', 'psutil', 'pyautogui', 'requests', 'selenium', 'tqdm']);
+/** The guest's own arguments are visible as sys.argv. The second variant hides them; the program itself is unchanged. */
+const VARIANTS = { asIs: '', cleanArgv: "import sys; sys.argv=['example.py']\n" };
+
+/** The guest with the time limits of the browser host: one for starting, one for running. */
+function inGuest(input) {
+  return new Promise(resolve => {
+    const archive = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
+    const worker = new Worker(new URL('./worker.mjs', import.meta.url), { workerData: { guest, archive, input } });
+    const finish = value => { clearTimeout(timer); void worker.terminate(); resolve(value); };
+    let timer = setTimeout(() => finish({ failure: 'timeout: startup' }), LIMITS.startupMs);
+    worker.on('message', m => {
+      if (!m.compiled) return finish(m);
+      clearTimeout(timer);
+      timer = setTimeout(() => finish({ failure: 'timeout: executing' }), LIMITS.runMs);
+    });
+    worker.on('error', e => finish({ failure: String(e) }));
+  });
+}
+
+/** Native CPython as the reference: the guest's wrapper, arguments and stdin, in an empty directory, without site-packages. */
+function inNative(source, fixture) {
+  const files = mkdtempSync(join(tmpdir(), 'source-')), cwd = mkdtempSync(join(tmpdir(), 'empty-'));
+  try {
+    const path = join(files, 'source.py');
+    writeFileSync(path, source);
+    const wrapper = `import sys\nn=int(sys.argv[1])\nwith open(${JSON.stringify(path)}, encoding='utf-8') as f: source=f.read()\nexec(compile(source,'lesson.py','exec'), {'__name__':'__main__','n':n})\n`;
+    const r = spawnSync(native, ['-B', '-S', '-c', wrapper, '0', '0'], { cwd, input: fixture, timeout: 20_000, env: { LC_ALL: 'C.UTF-8' } });
+    return { exit: r.status, output: String(r.stdout), stderr: String(r.stderr) };
+  } finally { for (const d of [files, cwd]) rmSync(d, { recursive: true, force: true }); }
+}
+
+/** How a run ended, from its first failure: a program stopped by one thing may need another one too. */
+function outcome(run, reference) {
+  if (!run.result) return run.failure;
+  const { exit, output, stderr } = run.result;
+  if (exit === 0) return reference.exit !== 0 ? 'different' : output === reference.output ? 'same output' : 'runs, output differs';
+  const last = stderr.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').at(-1) ?? '';
+  const missing = /No module named '([\w.]+)'/.exec(last)?.[1].split('.')[0];
+  if (missing) return THIRD_PARTY.has(missing) ? 'needs a third-party package' : `standard library without ${missing}`;
+  if (last.includes('temporary directory')) return 'writes files';
+  if (last.includes('getaddrinfo')) return 'needs the network';
+  if (exit === 2 && last.includes('error:')) return 'needs command-line arguments';
+  if (/FileNotFoundError|(valid|existing) directory/.test(last)) return 'needs input files';
+  return `other: ${last}`;
+}
+
+const rows = [];
+for (const file of readdirSync(dir).filter(f => /^\d\d_.*\.py$/.test(f)).sort()) {
+  const id = Number(file.slice(0, 2)), fixture = (stdin[id] ?? []).map(line => `${line}\n`).join('');
+  const row = { id, file };
+  for (const [variant, prefix] of Object.entries(VARIANTS)) {
+    const source = prefix + readFileSync(join(dir, file), 'utf8');
+    const reference = inNative(source, fixture);
+    const run = Buffer.byteLength(source) > LIMITS.sourceBytes ? { failure: 'source too large' } : await inGuest({ source, fixture, n: 0 });
+    row[variant] = { outcome: outcome(run, reference), run, reference };
+  }
+  rows.push(row);
+}
+writeFileSync(rowsFile, JSON.stringify(rows, null, 1));
+for (const variant of Object.keys(VARIANTS)) {
+  const tally = new Map(), results = rows.flatMap(r => r[variant].run.result ?? []);
+  for (const r of rows) tally.set(r[variant].outcome, (tally.get(r[variant].outcome) ?? 0) + 1);
+  const most = pick => Math.max(...results.map(pick));
+  console.log(variant, { examples: rows.length, ran: results.filter(r => r.exit === 0).length, ...Object.fromEntries([...tally].sort((a, b) => b[1] - a[1])) });
+  console.log('  most', { outputBytes: most(r => Buffer.byteLength(r.output + r.stderr)), memoryPages: most(r => r.finalPages), runMs: Math.round(most(r => r.runMs)), hostCalls: most(r => r.hostCalls) });
+}

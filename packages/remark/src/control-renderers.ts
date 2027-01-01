@@ -12,8 +12,10 @@ import type { ConstantControlValueFn, Directive, DirectiveBaseContext, Session }
 import type { createDirectiveRecovery } from './directive-recovery.js';
 import type { createErrorNotes } from './error-notes.js';
 import { createInputRenderer, type InputContext } from './input-directives.js';
+import { createDisabledConditions } from './input-disabled.js';
 import { optionRows } from './option-rows.js';
 import type { ProgramInputs } from './program-inputs.js';
+import { createSharedRanges } from './shared-ranges.js';
 import type { WhenCheck } from './when-check.js';
 
 export type ControlRenderersContext = DirectiveBaseContext & ReturnType<typeof createErrorNotes> & {
@@ -40,10 +42,9 @@ const TOGGLE_DOMAIN = 'radio and select controls sharing a checkbox input must o
 export function createControlRenderers(ctx: ControlRenderersContext) {
   const { file, program, session, locale, inputs, seeds, controlLabel, constantControlValue, restoreSource, showError, brokenNote, at, report, isVisible } = ctx;
   const choiceDomains: ChoiceContext['choiceDomains'] = new Map();
-  /** The range of the first numeric control of each input; later controls of the same input must match it. */
-  const controlled: InputContext['controlled'] = new Map();
+  const sharedRanges = createSharedRanges();
   const toggleNames = new Set<string>();
-  const disabledChecks = new Map<Directive, WhenCheck>();
+  const disabledConditions = createDisabledConditions(session);
 
   const { numbers: inputNames, arrays: arrayInputNames, texts: textInputs, single: controlInputs } = inputs;
   const controlName = (node: Directive) => controlNameIn(node, file);
@@ -59,12 +60,12 @@ export function createControlRenderers(ctx: ControlRenderersContext) {
   });
   const input = createInputRenderer({
     program, textInputs, arrayInputNames, controlName, showError, brokenNote, applyProps,
-    setControl, session, locale, controlInputs, controlled, toggleNames, toggleRangeError: TOGGLE_RANGE,
-    constantControlValue, disabledChecks, at, report, isVisible,
+    setControl, session, locale, controlInputs, sharedRanges, toggleNames, toggleRangeError: TOGGLE_RANGE,
+    constantControlValue, disabledConditions, at, report, isVisible,
   });
   const checkboxCtx: CheckboxContext = {
     program, textInputs, actionKeys: ACTION_KEYS, controlName, showError, brokenNote, controlLabel,
-    checkDomain, choiceDomains, binaryDomain, toggleDomainError: TOGGLE_DOMAIN, applyProps, controlled,
+    checkDomain, choiceDomains, binaryDomain, toggleDomainError: TOGGLE_DOMAIN, applyProps, sharedRanges,
     toggleNames, toggleRangeError: TOGGLE_RANGE, stringToggle, arrayInputNames, inputNames, at, report, restoreSource,
   };
 
@@ -81,12 +82,12 @@ export function createControlRenderers(ctx: ControlRenderersContext) {
       arrayChoice,
     },
     /** The condition of disabled=, for a control that has one. */
-    disabledCheck: (node: Directive): WhenCheck | undefined => disabledChecks.get(node),
+    disabledCheck: (node: Directive): WhenCheck | undefined => disabledConditions.checkOf(node),
     /** After the walk: a numeric control that comes later may narrow the range, and every option must still fit. */
     checkOptionRanges(controls: readonly Directive[]): void {
       for (const node of controls) {
         if (!isChoice(node) || !isRenderedControl(node)) continue;
-        const name = controlName(node), range = controlled.get(name);
+        const name = controlName(node), range = sharedRanges.get(name);
         if (range && [...(choiceDomains.get(name) ?? [])].some(value => typeof value === 'number' && (
           (range.lo !== undefined && value < range.lo) || (range.hi !== undefined && value > range.hi)))) {
           showError(node, `${node.name} options must fit the range of numeric controls sharing its input`);

@@ -13,8 +13,8 @@ const SOURCE = ':::question{type=number}\nTwo plus two?\n\n:answer[4]\n:::\n\n' 
   '::quiz-submit[Check]{start="Begin" retake="Again"}\n';
 
 /** The parts of one planned group, without a mounted quiz around them. */
-function setup() {
-  const rendered = renderActive(SOURCE, { quizManifest: true });
+function setup(source = SOURCE) {
+  const rendered = renderActive(source, { quizManifest: true });
   const doc = document.createElement('div');
   doc.innerHTML = rendered.html;
   const planned = planQuizzes(doc, rendered.quiz, createSession(parse([]))).groups[0]!;
@@ -36,6 +36,8 @@ it('reads, saves, locks and clears answers', () => {
 
   field.value = 'four';
   expect(answers.read()).toEqual({ problem: field });
+  field.value = '  ';
+  expect(answers.read()).toEqual({ responses: new Map([[multiple, [ids[1], ids[3]]]]) });
   answers.lock();
   expect(answers.controls().every(control => control.disabled)).toBe(true);
   answers.clear();
@@ -56,6 +58,15 @@ it('shuffles choices by the seed alone and puts them back', () => {
   expect(doc.innerHTML).toBe(html);
 });
 
+it('shuffles each question on its own', () => {
+  const question = ':::question{type=single}\nPick.\n\n::choice[A]{correct}\n::choice[B]\n::choice[C]\n::choice[D]\n:::\n\n';
+  const { planned } = setup(question + question + '::quiz-submit[Check]\n');
+  const order = createChoiceOrder(planned);
+  const shown = () => planned.questions.map(el => [...el.querySelectorAll('label')].map(label => label.textContent?.trim()).join());
+  const same = Array.from({ length: 8 }, (_, seed) => { order.shuffle(seed); const [a, b] = shown(); return a === b; });
+  expect(same).toContain(false);
+});
+
 it('gives each question a verdict and takes all of them away', () => {
   const { doc, planned, number, multiple } = setup();
   const feedback = createQuizFeedback(planned);
@@ -64,11 +75,23 @@ it('gives each question a verdict and takes all of them away', () => {
     { questionId: number, correct: false, points: 1, earned: 0 }, { questionId: multiple, correct: true, points: 1, earned: 1 }] });
   expect(planned.questions.map(el => el.querySelector('.active-question-feedback')?.textContent)).toEqual(['Not correct (0 of 1)', 'Correct (1 of 1)']);
   expect(planned.answers.get(number)!.getAttribute('aria-invalid')).toBe('true');
+  expect(planned.choices.get(multiple)!.some(el => el.hasAttribute('aria-invalid'))).toBe(false);
   expect(planned.status.textContent).toBe('Score: 1 of 2');
   feedback.clear();
   planned.status.textContent = '';
   // Removing a class leaves an empty attribute behind on an element that had none.
   expect(doc.innerHTML.replaceAll(' class=""', '')).toBe(html.replaceAll(' class=""', ''));
+});
+
+it('marks a wrong number, not a right one', () => {
+  const { planned, number } = setup();
+  const feedback = createQuizFeedback(planned);
+  const marked = (correct: boolean) => {
+    feedback.clear();
+    feedback.show({ kind: 'checked', groupId: planned.group.id, earned: 0, max: 1, results: [{ questionId: number, correct, points: 1, earned: correct ? 1 : 0 }] });
+    return planned.answers.get(number)!.hasAttribute('aria-invalid');
+  };
+  expect([marked(false), marked(true)]).toEqual([true, false]);
 });
 
 it('moves the button between the intro and its authored place', () => {

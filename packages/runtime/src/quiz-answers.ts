@@ -18,7 +18,7 @@ export type QuizAnswers = {
   lock(): void;
 };
 
-export function createQuizAnswers({ group, questions, answers, choices }: PlannedGroup): QuizAnswers {
+export function createQuizAnswers({ group, questions, answers, choices }: Pick<PlannedGroup, 'group' | 'questions' | 'answers' | 'choices'>): QuizAnswers {
   const choiceEls = (id: string) => choices.get(id) ?? [];
   const controls = (): HTMLInputElement[] => group.questions.flatMap((question, index) => question.type === 'number'
     ? [answers.get(question.id)].filter((el): el is HTMLInputElement => !!el)

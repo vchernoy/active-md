@@ -3,15 +3,21 @@ import type { PlannedGroup } from './quiz-plan.js';
 
 const points = (value: number): string => String(Number(value.toFixed(6)));
 
-/** What Check says: a verdict under each question, and the score. */
+/** What Check says: a verdict under each question, the score in the group's status line, and the answers marked invalid. */
 export type QuizFeedback = {
   show(result: Extract<QuizGroupCheck, { kind: 'checked' }>): void;
-  /** Take the verdicts away; the score is the group's status, which its owner sets. */
+  /** Nothing is graded: `field` holds text that is not a number. */
+  showNotANumber(field: HTMLInputElement | undefined): void;
+  /** Take the verdicts and marks away; the status line keeps its text. */
   clear(): void;
 };
 
-export function createQuizFeedback({ group, questions, answers, status }: PlannedGroup): QuizFeedback {
+export function createQuizFeedback({ group, questions, answers, status }: Pick<PlannedGroup, 'group' | 'questions' | 'answers' | 'status'>): QuizFeedback {
   return {
+    showNotANumber: field => {
+      status.textContent = 'Enter a number for each numeric answer, or leave it empty.';
+      field?.setAttribute('aria-invalid', 'true');
+    },
     show: result => {
       for (const row of result.results) {
         const el = questions[group.questions.findIndex(question => question.id === row.questionId)];

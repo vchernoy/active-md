@@ -19,7 +19,7 @@ export type ChoiceOrder = {
   restore(): void;
 };
 
-export function createChoiceOrder({ group, questions, choices }: PlannedGroup): ChoiceOrder {
+export function createChoiceOrder({ group, questions, choices }: Pick<PlannedGroup, 'group' | 'questions' | 'choices'>): ChoiceOrder {
   const choiceEls = (id: string) => choices.get(id) ?? [];
   /** Where each question's labels stood, in document order. */
   const slots = group.questions.map((question, index) => {

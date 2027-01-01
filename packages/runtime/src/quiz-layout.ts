@@ -18,7 +18,7 @@ export type QuizLayout = {
   destroy(): void;
 };
 
-export function createQuizLayout({ group, submit, button, questions }: PlannedGroup): QuizLayout {
+export function createQuizLayout({ group, submit, button, questions }: Pick<PlannedGroup, 'group' | 'submit' | 'button' | 'questions'>): QuizLayout {
   const doc = submit.ownerDocument;
   // A comment marks the submit block's authored place, where it returns at Start.
   const marker = doc.createComment(' active-quiz-submit ');

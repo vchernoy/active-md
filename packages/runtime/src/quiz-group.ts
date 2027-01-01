@@ -119,8 +119,7 @@ export function mountQuizGroup(planned: PlannedGroup, manifest: unknown, host: Q
   const grade = (notify: boolean): boolean => {
     const given = answers.read();
     if ('problem' in given) {
-      status.textContent = 'Enter a number for each numeric answer, or leave it empty.';
-      given.problem?.setAttribute('aria-invalid', 'true');
+      feedback.showNotANumber(given.problem);
       if (notify) given.problem?.focus();
       return false;
     }

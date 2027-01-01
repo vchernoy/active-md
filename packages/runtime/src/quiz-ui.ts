@@ -43,6 +43,7 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
   const groups: MountedQuizGroup[] = [];
   // Mounting, restoring and a reset of every group are not reported one by one.
   let quiet = true;
+  let destroyed = false;
   const state = (): QuizState => Object.freeze({ version: 1, groups: Object.freeze(groups.map(group => group.capture())) });
   const emit = (): void => {
     if (quiet || !host.onState) return;
@@ -66,6 +67,9 @@ export function mountQuizzes(plan: QuizPlan, host: QuizHost, restore?: unknown):
       emit();
     },
     destroy: () => {
+      // A second call must not touch what was mounted on the same DOM since.
+      if (destroyed) return;
+      destroyed = true;
       quiet = true;
       for (const group of groups) group.destroy();
       unsubscribe();

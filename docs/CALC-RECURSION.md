@@ -36,7 +36,7 @@ itself, with a record or array state and with `:::table rows=` for every row
 - **Calls point only upward.** A function calls only functions defined above it
   (CALC-FUNCTIONS rule 4), so the call graph has no cycles. A self-call is an error:
   `"f" can't call itself; a function can call only functions defined above it` (`parser.ts`).
-- **The static passes assume no cycles** (`simplify.ts`). With a self-call:
+- **The static passes assume no cycles** (`simplify-functions.ts`, `static-cost.ts`, `expr-nesting.ts`). With a self-call:
   - preparing a function would prepare itself again;
   - specialising a constant call such as `bal(40)` would unroll on the JS stack, bounded only by
     `MAX_SPECIALISATIONS` (64) per expression;
@@ -71,7 +71,7 @@ levels, around the cap itself. If the stack runs out first anyway (a smaller sta
 raises `maxDepth`), the entry points (`evaluateDisplay`, `evaluateArray`, `evaluateChanges`,
 `evaluateRows`) return the same "nested too deeply" error value and the pass goes on: evaluation
 never throws a `RangeError`. The simplifier and the length analysis bound their own nesting
-separately (`MAX_VISIT_LEVELS` in `simplify.ts`, `MAX_LIVE` in `lengths.ts`).
+separately (`MAX_VISIT_LEVELS` in `simplify-visits.ts`, `MAX_LIVE` in `lengths.ts`).
 
 One step of a recurrence such as
 `fn bal(y) { if(y == 0, start, bal(y - 1) * g + c) }` costs about 5 levels. That allows 40 years

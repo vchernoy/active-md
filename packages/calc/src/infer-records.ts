@@ -1,9 +1,10 @@
+import { fieldHint } from './field-hint.js';
 import { named } from './infer-operands.js';
 import { show, type RecordTerm, type Term } from './infer-types.js';
 import { occurs, unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
 import { builtField } from './record-value.js';
-import { describe, distance, fieldList, unknownDerive } from './records.js';
+import { describe, fieldList, unknownDerive } from './records.js';
 import type { ExprOf, Span } from './types.js';
 
 type With = ExprOf<'with'>;
@@ -12,12 +13,6 @@ export function inferRecord(e: ExprOf<'record'>, { walk }: Inference): Walked {
   const fields = new Map<string, Term>();
   const exprs = e.fields.map(f => { const w = walk(f.expr); fields.set(f.name, w.t); return { ...f, expr: w.e }; });
   return { t: { k: 'rec', fields }, e: { ...e, fields: exprs } };
-}
-
-/** What follows a field name that a record doesn't have: the closest name it has. */
-function suggested(fields: ReadonlyMap<string, Term>, name: string): string {
-  const close = [...fields.keys()].filter(k => distance(k, name) <= 2).sort((a, b) => distance(a, name) - distance(b, name))[0];
-  return close ? `; did you mean "${close}"?` : ';';
 }
 
 /** `r.x`: a field of a record, or one that an open type now needs. */
@@ -33,7 +28,7 @@ export function inferField(e: ExprOf<'field'>, { store, walk, fail }: Inference)
     type = t.fields.get(e.name);
     if (!type) {
       const label = describe(e.of);
-      return broken(e.nameSpan, `${label ? `"${label}"` : 'the record'} has no field "${e.name}"${suggested(t.fields, e.name)} It has ${fieldList(new Map([...t.fields.keys()].map(k => [k, 'number' as const])))}`);
+      return broken(e.nameSpan, `${label ? `"${label}"` : 'the record'} has no field "${e.name}"${fieldHint(t.fields.keys(), e.name)} It has ${fieldList(new Map([...t.fields.keys()].map(k => [k, 'number' as const])))}`);
     }
   } else if (t.k === 'var') {
     const needs = store.needsOf(t);
@@ -99,7 +94,7 @@ function replaced(e: With, base: Term, rec: RecordTerm, { store, fail }: Inferen
     let old: Term | undefined;
     if (b.k === 'rec') {
       old = b.fields.get(name);
-      if (!old) { fail(writtenAt(e, name), `${baseName(e)} has no field "${name}"${suggested(b.fields, name)} Use with new to add a field`); return undefined; }
+      if (!old) { fail(writtenAt(e, name), `${baseName(e)} has no field "${name}"${fieldHint(b.fields.keys(), name)} Use with new to add a field`); return undefined; }
     } else if (b.k === 'var') {
       const needs = store.needsOf(b);
       old = needs.get(name);

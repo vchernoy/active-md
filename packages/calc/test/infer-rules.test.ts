@@ -55,6 +55,15 @@ describe('operators', () => {
 });
 
 describe('arrays and loops', () => {
+  it('a loop says how many fields of its state each step copies', () => {
+    const loop = (text: string) => { const { body } = parse([{ id: 'b', text: `fn f(a, b) ${text}` }]).functions!.get('f')!; return body.kind === 'block' ? body.result : body; };
+    expect(loop('fold s = { u: a, v: { w: 1 } } for x in b do { u: s.u + x, v: { w: 2 } }')).toMatchObject({ kind: 'loop', stateFields: 3 });
+    expect(loop('scan s = { u: a } for x in b do { u: s.u + x }')).toMatchObject({ kind: 'loop', stateFields: 1 });
+    const plain = loop('fold s = a for x in b do s + x');
+    expect(plain.kind).toBe('loop');
+    expect(plain).not.toHaveProperty('stateFields');
+  });
+
   it.each([
     ['[a, b, 1]', '(number, number) -> array'],
     ['[a, { x: b }]', '({ x: T1 }, T1) -> [{ x: T1 }]'],

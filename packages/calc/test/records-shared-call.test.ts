@@ -4,6 +4,7 @@
  * one shared call, which the evaluator runs once per pass.
  */
 import { describe, expect, it } from 'vitest';
+import { Budget, evaluateDisplay } from '../src/evaluate.js';
 import { createSession, DEFAULT_LIMITS, evaluate, parse, type Program } from '../src/index.js';
 
 const program = (text: string) => parse([{ id: 'b', text }]);
@@ -32,6 +33,29 @@ describe('a record-valued call runs once per document record (#351)', () => {
     const five = minSteps(recordOf(['a', 'b', 'c', 'd', 'e']));
     // Before #351 every field ran the call again: five fields cost about five times as much.
     expect(five).toBeLessThan(one * 1.5);
+  });
+
+  it('runs the prepared call once, not the source alone', () => {
+    // At the fewest steps every field reads the source (above). With steps to spare each reads what was prepared for it.
+    const steps = (fields: string[]): number => {
+      const p = program(recordOf(fields)), budget = new Budget(DEFAULT_LIMITS.maxSteps);
+      for (const f of fields) expect(evaluateDisplay(exprOf(p, `r.${f}`), () => ({ kind: 'value', value: 1 }), budget)).toMatchObject({ kind: 'value' });
+      return DEFAULT_LIMITS.maxSteps - budget.remaining();
+    };
+    expect(steps(['a', 'b', 'c'])).toBeLessThan(steps(['a']) * 1.5);
+  });
+
+  it('gives the error of a source that a host stops, though the field was prepared without it', () => {
+    // 40 levels that fold away, for a host that allows 5 * 4.
+    const deep = `${'-('.repeat(40)}1${')'.repeat(40)}`;
+    const host = (text: string) => { const p = program(`input n = 1 in 0..10\n${text}`); expect(p.diagnostics).toEqual([]); return createSession(p, { ...DEFAULT_LIMITS, maxDepth: 4 }); };
+    const error = { kind: 'error', message: expect.stringContaining('nested too deeply') };
+    const own = host(`fn rec(x) { d = ${deep}; { a: x + d, b: x * d } }\nr = rec(n)`);
+    expect([own.get('r.a'), own.get('r.b')]).toMatchObject([error, error]);
+    // The same for a constant that a field read: here only `c` is too deep.
+    const read = host(`fn one(x) { d = ${deep}; d + x }\nc = one(1)\nfn rec(x, y) { { a: x + y, b: x * y } }\nr = rec(n, c)`);
+    const through = { kind: 'error', message: 'depends on an error in c' };
+    expect([read.get('c'), read.get('r.a'), read.get('r.b')]).toMatchObject([error, through, through]);
   });
 
   it('shares the call through a destructuring and through nested records', () => {

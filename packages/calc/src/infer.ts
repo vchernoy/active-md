@@ -15,7 +15,6 @@ import type { DocTypes, Type } from './records.js';
 import type { ArrayCell, Diagnostic, Expr, Signature, Span } from './types.js';
 
 export { checkCall, showSignature } from './infer-signature.js';
-export { MAX_TYPE_DEPTH, MAX_TYPE_PARTS } from './infer-types.js';
 export type { Signatures } from './inference.js';
 export { recordFromFields } from './record-value.js';
 

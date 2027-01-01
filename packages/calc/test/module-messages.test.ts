@@ -229,6 +229,9 @@ describe('parse time', () => {
     expect(outside('fn g(x) i.at(x) + i.far(x - 5)\nb = g(7)')).toEqual(['in i.at(…): xs[i]']);
     expect(outside('b = i.two(9)[7]')).toEqual(['this index']);
     expect(outside('b = m({ p: 2 }).xs[7]')).toEqual(['this index']);
+    // The simplifier puts a constant argument into a copy of the function, which then reads only the input.
+    expect(outside('input q = 1\nfn row(n) [n, q]\nb = row(2)[7]')).toEqual(['row(2)[7]']);
+    expect(outside('input q = 1\nfn f(z) [z, q]\nfn g(z) [q, z]\nfn h(x) f(x)[7 + x * 0] + g(x)[7 + x * 0]\nb = h(3)')).toEqual(['in h(…): f(3)[7]', 'in h(…): g(3)[7]']);
   });
 
   it('does not call a value unused that a helper with an error reads', () => {

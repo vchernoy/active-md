@@ -1,6 +1,6 @@
 import type { ExpressionContext } from './compile-expression.js';
 import { invalidExpression } from './compile-expression.js';
-import { evaluateRows, type RowsResult } from './evaluate.js';
+import { evaluateRows, type RowsResult } from './evaluate-rows.js';
 import { possibleLength, type LengthRange } from './lengths.js';
 import { missingIn, PRESENT } from './missing.js';
 import { parseRowExpression } from './parser.js';

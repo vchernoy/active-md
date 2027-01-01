@@ -1,6 +1,6 @@
 /** Resolves the records in an input statement: finds the input's type and splits a structured default into its leaves (#578). */
 import { constant } from './builtins.js';
-import { checkSize, type DocumentTypes } from './document-types.js';
+import { checkDefinitionSize, type DocumentTypes } from './document-types.js';
 import { constraintType, replaceLists, type ListConstraint, type WrittenConstraint } from './input-constraints.js';
 import { inputTemplate } from './input-template.js';
 import { arrayType, isRows, refine, sameShape, tooManyFields, type Resolved, type Type } from './records.js';
@@ -90,7 +90,7 @@ function stringInput(r: Input, value: Expr, from: Domain | undefined, types: Doc
   if (r.range || (r.constraint && r.constraint.kind !== 'string'))
     problems.push({ severity: 'error', span: r.default.span, message: 'a string input needs a string constraint or a list of strings' });
   const domain = domainOf('string', from, problems);
-  checkSize(r, [value, ...(domain ? [domain] : [])], problems);
+  checkDefinitionSize(r, [value, ...(domain ? [domain] : [])], problems);
   if (problems.length) return { problems };
   types.define(r.name, 'string');
   return { ...r, text: true, default: value, ...(domain ? { domain } : {}) };
@@ -121,8 +121,8 @@ function structuredInput(r: Input, result: Resolved, allowed: Allowed, from: Dom
 
 /** A list of numbers, with a range or a domain for its members (#86). Undefined with a problem. */
 function numberListInput(r: Input, value: Expr, { constraint, lists, typed }: Allowed, types: DocumentTypes, problems: Diagnostic[]): Input | undefined {
-  const bounds = numberBounds(r, types, problems);
-  checkSize(r, [value, ...boundsOf(bounds), ...lists], problems);
+  const bounds = resolveBounds(r, types, problems);
+  checkDefinitionSize(r, [value, ...boundsOf(bounds), ...lists], problems);
   if (problems.length) return undefined;
   const cell: ArrayCell = {};
   types.defineArray(r.name, typed ? 'array' : 'unknown', cell);
@@ -139,7 +139,7 @@ function templateInput(r: Input, result: Structure, refined: Structure, { constr
     message: record ? 'a numeric range cannot constrain a record input' : 'a numeric range cannot constrain a structured array input' });
   const template = !problems.length && inputTemplate(r.name, refined, typed ? constraint : undefined, problems);
   if (!template || problems.length) return undefined;
-  checkSize(r, [...template.leaves.map(([, e]) => e), ...(domain ? [domain] : []), ...lists], problems);
+  checkDefinitionSize(r, [...template.leaves.map(([, e]) => e), ...(domain ? [domain] : []), ...lists], problems);
   if (problems.length) return undefined;
   types.define(r.name, typed ? template.type : 'unknown');
   if (typed) for (const [path, entry] of template.arrays) types.defineArray(path, entry.type, entry.cell);
@@ -152,8 +152,8 @@ function numberInput(r: Input, result: Resolved, types: DocumentTypes, problems:
   const computed = result.t === 'array';
   if (computed) problems.push({ severity: 'error', span: r.default.span, message: 'an array input\'s default is written as a list of constants, such as [10, 20] or []' });
   const value = computed ? r.default : types.number(r.default, problems);
-  const bounds = numberBounds(r, types, problems);
-  checkSize(r, [value, ...boundsOf(bounds)], problems);
+  const bounds = resolveBounds(r, types, problems);
+  checkDefinitionSize(r, [value, ...boundsOf(bounds)], problems);
   if (problems.length) return { problems, array: computed };
   types.define(r.name, 'number');
   return { ...r, default: value, ...bounds };
@@ -162,7 +162,7 @@ function numberInput(r: Input, result: Resolved, types: DocumentTypes, problems:
 type NumberBounds = Pick<Input, 'range' | 'domain'>;
 const boundsOf = ({ range, domain }: NumberBounds): Expr[] => [...(range ? [range.min, range.max] : []), ...(domain ? [domain] : [])];
 
-function numberBounds(r: Input, types: DocumentTypes, problems: Diagnostic[]): NumberBounds {
+function resolveBounds(r: Input, types: DocumentTypes, problems: Diagnostic[]): NumberBounds {
   const range = r.range && { min: types.number(r.range.min, problems), max: types.number(r.range.max, problems) };
   const domain = r.domain && numberDomain(r.domain, types, problems);
   return { ...(range ? { range } : {}), ...(domain ? { domain } : {}) };

@@ -19,7 +19,7 @@ import type { Diagnostic, Limits, ModuleCalls } from './types.js';
 /** `line`: the document line where the text starts. `module`: the host's module that the block holds (#783). */
 export type SourceBlock = { readonly id: string; readonly text: string; readonly line?: number; readonly module?: string };
 
-export type ParsedDocument = {
+type ParsedDocument = {
   readonly statements: readonly Statement[];
   /** The errors of the statements that define no name; the others are `broken` statements. */
   readonly diagnostics: readonly Diagnostic[];

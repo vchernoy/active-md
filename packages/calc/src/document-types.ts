@@ -63,7 +63,7 @@ export function createDocumentTypes(lines: BlockLines): DocumentTypes {
 }
 
 /** Records can make an expression much larger than its text: report a definition past the limit. */
-export function checkSize(r: { name: string; nameSpan: Span }, exprs: readonly Expr[], problems: Diagnostic[]): void {
+export function checkDefinitionSize(r: { name: string; nameSpan: Span }, exprs: readonly Expr[], problems: Diagnostic[]): void {
   if (countNodes(exprs) > MAX_RESOLVED_NODES)
     problems.push({ severity: 'error', span: r.nameSpan, message: `"${r.name}" is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
 }

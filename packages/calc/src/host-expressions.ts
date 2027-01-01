@@ -26,7 +26,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
   const { result, problems } = resolveRecords(read, documentTypes(program, constants), { sigs: signaturesOf(program), arrays: arraysOf(program, constants) });
   const string = display && result.t === 'string';
   let expr = string ? result.expr : asNumber(result, problems);
-  checkSize(expr, problems);
+  checkExpressionSize(expr, problems);
   if (problems.length) return fail(problems);
   // Hosts show a binding's first diagnostic as its error, so unused-local warnings are not returned here.
   const diagnostics: Diagnostic[] = [];
@@ -49,7 +49,7 @@ export function parseExpression(program: Program, text: string, id = 'expression
 /** What a row expression is (#365): a number, a record of this shape, or unknown (it reads a name with an error). */
 export type RowType = 'number' | 'unknown' | Shape;
 
-export type RowOptions = {
+type RowOptions = {
   id?: string;
   limits?: Limits;
   /** Binds a name (`row`) to a value of this type at run time. `conflict`: the message for reading it where it can't be read. */
@@ -86,7 +86,7 @@ export function parseRowExpression(program: Program, text: string, options: RowO
   if (options.array && result.t === 'array' && arrayType(result) === 'strings')
     return fail([{ severity: 'error', span: read.span, message: 'rows needs numbers or records; wrap each string in a record' }]);
   const { expr, type, string } = options.array ? rowSource(result, read.span, problems) : rowValue(result, options, problems);
-  checkSize(expr, problems);
+  checkExpressionSize(expr, problems);
   if (problems.length) return fail(problems);
   const diagnostics: Diagnostic[] = [];
   const reads = readNames(expr, diagnostics);
@@ -167,7 +167,7 @@ const arraysOf = (program: Program, constants?: ReadonlyMap<string, number>) => 
 /** The signatures of a program's functions. */
 const signaturesOf = (program: Program): Signatures => fn => program.functions?.get(fn)?.signature ?? (program.names.get(fn)?.kind === 'function' ? null : undefined);
 
-function checkSize(expr: Expr, problems: Diagnostic[]): void {
+function checkExpressionSize(expr: Expr, problems: Diagnostic[]): void {
   if (!problems.length && countNodes([expr]) > MAX_RESOLVED_NODES)
     problems.push({ severity: 'error', span: expr.span, message: `the expression is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
 }

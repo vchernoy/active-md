@@ -4,7 +4,7 @@
  * whose records don't check becomes `broken`, and carries its other problems (`more`), which are reported right after the
  * first.
  */
-import { checkSize, createDocumentTypes, type DocumentTypes } from './document-types.js';
+import { checkDefinitionSize, createDocumentTypes, type DocumentTypes } from './document-types.js';
 import { inferFunction } from './infer.js';
 import { arrayType, fieldsOf, literalLength, sameShape, tooManyFields, type BlockLines, type Resolved } from './records.js';
 import { resolveInput, type Failure } from './resolve-input.js';
@@ -17,7 +17,7 @@ type Findings = {
   /** The values whose type is unknown because they read a name with an error (#331). */
   readonly untyped: Set<string>;
 };
-export type ResolvedDocument = { readonly statements: readonly Statement[]; readonly diagnostics: readonly Diagnostic[]; readonly untyped: ReadonlySet<string> };
+type ResolvedDocument = { readonly statements: readonly Statement[]; readonly diagnostics: readonly Diagnostic[]; readonly untyped: ReadonlySet<string> };
 
 export function resolveStatements(statements: readonly Statement[], lines: BlockLines): ResolvedDocument {
   const types = createDocumentTypes(lines);
@@ -69,7 +69,7 @@ function resolveRepeated(s: Statement, types: DocumentTypes): Statement {
 function resolveAssertion(s: StatementOf<'assert'>, types: DocumentTypes, { diagnostics }: Findings): Statement {
   const problems: Diagnostic[] = [];
   const expr = types.number(s.expr, problems);
-  checkSize(s, [expr], problems);
+  checkDefinitionSize(s, [expr], problems);
   diagnostics.push(...problems);
   return problems.length ? { ...s, failed: true } : { ...s, expr };
 }
@@ -78,7 +78,7 @@ function resolveAssertion(s: StatementOf<'assert'>, types: DocumentTypes, { diag
 function resolveFunction(s: StatementOf<'function'>, types: DocumentTypes): Statement[] | Failure {
   const { signature, body, problems: found } = inferFunction(s.name, s.nameSpan, s.params, s.body, types.typeOf, types.signatureOf, types.cellOf, s.declaredParams?.map(types.literalType));
   const problems = [...found];
-  checkSize(s, [body], problems);
+  checkDefinitionSize(s, [body], problems);
   if (problems.length || !signature) return { problems };
   types.defineFunction(s.name, signature);
   return [{ ...s, body, signature }];
@@ -91,7 +91,7 @@ function resolveValue(s: StatementOf<'value'>, types: DocumentTypes, { diagnosti
   if (mismatch) return { problems: [mismatch] };
   const problems = [...found];
   if (result.t === 'record') return resolveRecord(s, result, types, problems);
-  checkSize(s, [result.expr], problems);
+  checkDefinitionSize(s, [result.expr], problems);
   if (problems.length) return { problems };
   // An array-valued name (#376) never becomes a result: its uses evaluate it (an arrayRef).
   if (result.t === 'array') return [arrayStatement(s, s.name, result.expr, result, types)];
@@ -115,7 +115,7 @@ function checkBinding(s: StatementOf<'value'>, result: Resolved, types: Document
 function resolveRecord(s: StatementOf<'value'>, result: Extract<Resolved, { t: 'record' }>, types: DocumentTypes, problems: Diagnostic[]): Statement[] | Failure {
   const nested: [string, Shape][] = [];
   const fields = problems.length || tooManyFields(s.name, result, problems) ? [] : fieldsOf(s.name, result, nested);
-  checkSize(s, fields.map(([, e]) => e), problems);
+  checkDefinitionSize(s, fields.map(([, e]) => e), problems);
   if (problems.length) return { problems };
   types.define(s.name, result.shape);
   return [

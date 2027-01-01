@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDocument } from '../src/document-parser.js';
-import { checkSize, createDocumentTypes } from '../src/document-types.js';
+import { checkDefinitionSize, createDocumentTypes } from '../src/document-types.js';
 import { resolveStatements } from '../src/resolve-statements.js';
 import type { Statement } from '../src/statement.js';
 import { DEFAULT_LIMITS, type Diagnostic, type Expr } from '../src/types.js';
@@ -110,9 +110,9 @@ describe('the types of a document', () => {
     let e = num(1);
     for (let i = 0; i < 20; i++) e = { kind: 'bin', op: '+', left: e, right: e, span: e.span };
     const problems: Diagnostic[] = [];
-    checkSize({ name: 'x', nameSpan: e.span }, [num(1)], problems);
+    checkDefinitionSize({ name: 'x', nameSpan: e.span }, [num(1)], problems);
     expect(problems).toEqual([]);
-    checkSize({ name: 'x', nameSpan: e.span }, [e], problems);
+    checkDefinitionSize({ name: 'x', nameSpan: e.span }, [e], problems);
     expect(problems.map(d => d.message)).toEqual([expect.stringMatching(/^"x" is too large once its record fields are resolved/)]);
   });
 });

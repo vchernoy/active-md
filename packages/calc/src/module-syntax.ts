@@ -13,7 +13,7 @@ import { parseStatement } from './statement-parser.js';
 import { isOp, isWord } from './token-cursor.js';
 import type { Calculator, CalculatorLiteral, Expr, Span } from './types.js';
 
-export type ModuleMember = StatementOf<'function' | 'value' | 'input'>;
+type ModuleMember = StatementOf<'function' | 'value' | 'input'>;
 
 /** A module as written. */
 export type ModuleSource = {

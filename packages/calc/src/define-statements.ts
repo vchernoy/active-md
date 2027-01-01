@@ -15,14 +15,14 @@ import { StatementCheck, type Reads } from './statement-check.js';
 import type { Statement, StatementOf } from './statement.js';
 import type { ArrayNormalizer, Diagnostic, Expr, Limits, Span } from './types.js';
 
-export type DefinedDocument = {
+type DefinedDocument = {
   readonly program: DraftProgram;
   readonly diagnostics: readonly Diagnostic[];
   /** The assertions whose names and calls are right, to check once the program is complete. */
   readonly assertions: readonly Assertion[];
 };
 
-export type DefineOptions = {
+type DefineOptions = {
   readonly limits: Limits;
   readonly lines: BlockLines;
   readonly bindings: ReadonlyMap<string, ArrayNormalizer> | undefined;

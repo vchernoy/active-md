@@ -9,7 +9,7 @@ import type { Calculator, Expr, ModuleCalls, Span } from './types.js';
  * `qualifier`: the module a call names, when its function has another name. `authored`: the helper as written and how many
  * inputs were added before its arguments. `moduleKeys`: the inputs, when the record that gives them is known only later.
  */
-export type ResolvedCall = { fn: string; args: Expr[]; qualifier?: string | undefined; authored?: { name: string; hidden: number }; moduleKeys?: string[] };
+type ResolvedCall = { fn: string; args: Expr[]; qualifier?: string | undefined; authored?: { name: string; hidden: number }; moduleKeys?: string[] };
 
 /** One argument per input of a module: a value the call gives, or else the input's default or binding. */
 export function calculatorArgs(defaults: Calculator['defaults'], values: ReadonlyMap<string, Expr>, span: Span): Expr[] {

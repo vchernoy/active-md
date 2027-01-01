@@ -142,7 +142,7 @@ function defineText(r: Input, { values: [value], domain, constraint }: Metadata,
 }
 
 function defineNumber(r: Input, { values: [value], range: written, domain }: Metadata, problems: Diagnostic[], tools: DefinitionTools): void {
-  const bounds = numberBounds(r, written, domain?.numbers, problems);
+  const bounds = constantBounds(r, written, domain?.numbers, problems);
   const { range, domain: numbers } = bounds;
   const def = value as number | undefined;
   if (def !== undefined && numbers) { if (!numbers.includes(def)) problems.push({ severity: 'error', span: r.default.span, message: `the default ${def} is not in the domain ${formatDomain(numbers)}` }); }
@@ -152,7 +152,7 @@ function defineNumber(r: Input, { values: [value], range: written, domain }: Met
 }
 
 /** A domain's hull is its range (#566): analyses that read ranges see its smallest and largest value. */
-function numberBounds(r: Input, written: Range | undefined, domain: readonly number[] | undefined, problems: Diagnostic[]): { range?: Range; domain?: readonly number[] } {
+function constantBounds(r: Input, written: Range | undefined, domain: readonly number[] | undefined, problems: Diagnostic[]): { range?: Range; domain?: readonly number[] } {
   if (written && written.min > written.max) problems.push({ severity: 'error', span: r.range!.min.span, message: `the range ${written.min}..${written.max} is empty` });
   const range = written ?? (domain && hullOf(domain));
   return { ...(range ? { range } : {}), ...(domain ? { domain } : {}) };
@@ -161,7 +161,7 @@ function numberBounds(r: Input, written: Range | undefined, domain: readonly num
 /** A list of numbers (#86), whose `members` are written at these places. */
 function defineNumberList(r: Input, cell: ArrayCell, members: readonly Expr[], { values, range, domain, constraint }: Metadata, problems: Diagnostic[], tools: DefinitionTools): void {
   const { draft, bindings } = tools;
-  const bounds = numberBounds(r, range, domain?.numbers, problems);
+  const bounds = constantBounds(r, range, domain?.numbers, problems);
   const normalize = bindings?.get(r.name);
   // Check constraints in source order before a selection binding sorts the members.
   if (!problems.length && constraint) {

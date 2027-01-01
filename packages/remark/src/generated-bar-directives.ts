@@ -74,7 +74,7 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
       if (!inner) return fail('malformed {{…}} in the bar label', template);
       const binding = numericBinding(inner);
       if (binding.problem) return fail(`in {{${inner}}}: ${binding.problem}`, template);
-      label.push({ expression: binding.expression, ...(inner.includes('|') ? { format: inner.slice(inner.indexOf('|') + 1).trim() } : {}) });
+      label.push({ expression: binding.expression, ...(binding.spec !== undefined ? { format: binding.spec } : {}) });
     }
     if (!label.some(p => typeof p !== 'string' || p.trim())) return fail('the ::bar line needs a nonempty bracket label, e.g. ::bar[Year {{row.year}}]', template);
   }

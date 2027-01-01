@@ -8,11 +8,11 @@ const OPENER = /^[ \t>]*(:{3,}when[[{])/;
  * The `:::when[` and `:::when{` lines in the paragraph text from `from`, where a line starts, to `to`. Such a line is an
  * opener that failed to parse, so the content it should guard is always shown (#595). An unbalanced `[` or `]` in a
  * quoted literal is the usual cause: it ends the directive label early, or never ends it.
+ * Yield each candidate as it is read, so a caller can stop scanning when its hint budget is exhausted.
  */
-export function findFailedWhens(source: string, from: number, to: number): FailedWhen[] {
+export function* findFailedWhens(source: string, from: number, to: number): Generator<FailedWhen> {
   const text = source.slice(from, to);
-  if (!text.includes(':::when')) return [];
-  const found: FailedWhen[] = [];
+  if (!text.includes(':::when')) return;
   let start = 0;
   while (start < text.length) {
     const opener = OPENER.exec(text.slice(start, start + 64));
@@ -23,11 +23,10 @@ export function findFailedWhens(source: string, from: number, to: number): Faile
       const line = source.slice(at, eol < 0 ? source.length : eol);
       const attributes = line.indexOf(']{');
       const condition = line.slice(0, attributes < 0 ? line.length : attributes);
-      found.push({ at, literal: opener[1]!.endsWith('[') && condition.includes('"') });
+      yield { at, literal: opener[1]!.endsWith('[') && condition.includes('"') };
     }
     start = text.indexOf('\n', start) + 1 || text.length;
   }
-  return found;
 }
 
 /**

@@ -6,19 +6,25 @@ export const MAX_HINTS = 50;
 
 /**
  * Reports hints about what Markdown didn't read as the author meant, and counts them: all kinds share one limit.
- * The result says whether there was room. `text` is called only then, so a hint may read the rest of its line:
- * a page with thousands of mistakes does that 50 times at most.
+ * `report` says whether there was room and calls `text` only then. A caller can check `hasRoom`
+ * before scanning for another hint; it need not read even one more candidate after the limit.
  */
-export type ReportHint = (place: SourcePlace, text: () => string) => boolean;
+export type HintReport = {
+  hasRoom: () => boolean;
+  report: (place: SourcePlace, text: () => string) => boolean;
+};
 
-export function createHintReport(file: VFile): ReportHint {
+export function createHintReport(file: VFile): HintReport {
   let left = MAX_HINTS;
-  return (place, text) => {
-    if (left <= 0) return false;
-    left--;
-    const message = file.message(text(), { place });
-    message.source = 'active-md';
-    message.ruleId = 'error';
-    return true;
+  return {
+    hasRoom: () => left > 0,
+    report: (place, text) => {
+      if (left <= 0) return false;
+      left--;
+      const message = file.message(text(), { place });
+      message.source = 'active-md';
+      message.ruleId = 'error';
+      return true;
+    },
   };
 }

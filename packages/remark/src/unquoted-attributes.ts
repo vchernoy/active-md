@@ -18,7 +18,7 @@ import { createSourcePlaces } from './source-places.js';
 export function warnUnquotedAttributes(tree: Root, file: VFile): void {
   const source = String(file.value);
   const placeOf = createSourcePlaces(source);
-  const report = createHintReport(file);
+  const { hasRoom, report } = createHintReport(file);
   visitDirectiveText(tree, source, ({ text, start, detached, firstLine }) => {
     const hintedLines = new Set<number>();
     const blocks = findAttributeBlocks(text, start);
@@ -30,11 +30,15 @@ export function warnUnquotedAttributes(tree: Root, file: VFile): void {
         hintedLines.add(place.line);
       }
     }
-    if (firstLine === undefined) return;
+    if (firstLine === undefined || !hasRoom()) return;
     for (const when of findFailedWhens(source, firstLine, start + text.length)) {
       const place = placeOf(when.at);
       const hint = failedWhenHint(when, hintedLines.has(place.line));
-      if (hint && !report(place, () => hint)) return;
+      if (hint) {
+        report(place, () => hint);
+        // Return before asking the iterator to read the next line.
+        if (!hasRoom()) return;
+      }
     }
   });
 }

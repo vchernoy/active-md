@@ -1,13 +1,14 @@
 import type { Parent } from 'mdast';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { VFile } from 'vfile';
 import { findAttributeBlocks } from '../src/attribute-blocks.js';
 import { attributeHint } from '../src/attribute-hint.js';
 import { unquoted, withWholeBlock } from '../src/attribute-problems.js';
 import { visitDirectiveText, type DirectiveText } from '../src/directive-text.js';
 import { failedWhenHint, findFailedWhens } from '../src/failed-when.js';
+import * as failedWhenScan from '../src/failed-when.js';
 import { createHintReport, MAX_HINTS } from '../src/hint-report.js';
-import { createProcessor } from '../src/index.js';
+import { createProcessor, renderActive } from '../src/index.js';
 import { createSourcePlaces } from '../src/source-places.js';
 import { warnUnquotedAttributes } from '../src/unquoted-attributes.js';
 
@@ -158,7 +159,7 @@ describe('the text that can hold a failed directive', () => {
 });
 
 describe('a :::when line that failed to parse', () => {
-  const find = (source: string, from = 0, to = source.length) => findFailedWhens(source, from, to);
+  const find = (source: string, from = 0, to = source.length) => Array.from(findFailedWhens(source, from, to));
 
   it('is found at the start of any line, after quote marks and indentation', () => {
     expect(find(':::when[x] y\na\n> \t::::when{.a}}\n')).toEqual([{ at: 0, literal: false }, { at: 18, literal: false }]);
@@ -183,6 +184,23 @@ describe('a :::when line that failed to parse', () => {
     expect(literal(':::when{a="b"c}')).toEqual([false]);
   });
 
+  it('reads matching lines only as the consumer asks for them', () => {
+    const line = ':::when[x] y\n';
+    const source = line.repeat(10_000);
+    // Track accesses to the whole source's lines, without patching String.prototype
+    // or relying on a timing threshold. The slice of the search range is separate.
+    const slice = vi.fn((from: number, to?: number) => source.slice(from, to));
+    const tracked = { length: source.length, slice, indexOf: source.indexOf.bind(source) } as unknown as string;
+    const matches = findFailedWhens(tracked, 0, source.length);
+    expect(slice.mock.calls.length).toBe(0);
+    const iterator = matches[Symbol.iterator]();
+    expect(iterator.next().value).toEqual({ at: 0, literal: false });
+    expect(slice.mock.calls).toEqual([[0, source.length], [0, line.length - 1]]);
+    expect(iterator.next().value).toEqual({ at: line.length, literal: false });
+    expect(slice.mock.calls.at(-1)).toEqual([line.length, 2 * line.length - 1]);
+    expect(slice).toHaveBeenCalledTimes(3);
+  });
+
   it('has a hint, unless another one on its line says what to fix', () => {
     const string = 'Malformed when condition. Move the string comparison to a named Calc value and use :::when[name].';
     expect(failedWhenHint({ at: 0, literal: true }, false)).toBe(string);
@@ -195,11 +213,13 @@ describe('a :::when line that failed to parse', () => {
 describe('the report of hints', () => {
   it('adds an error at the place, up to the limit, and then writes no more texts', () => {
     const file = new VFile('');
-    const report = createHintReport(file);
+    const { hasRoom, report } = createHintReport(file);
+    expect(hasRoom()).toBe(true);
     let written = 0;
     const results = Array.from({ length: MAX_HINTS + 2 }, (_, i) => report({ line: i + 1, column: 2 }, () => `hint ${++written}`));
     expect(results).toEqual([...Array(MAX_HINTS).fill(true), false, false]);
     expect(written).toBe(MAX_HINTS);
+    expect(hasRoom()).toBe(false);
     expect(file.messages).toHaveLength(MAX_HINTS);
     expect(file.messages[2]).toMatchObject({ reason: 'hint 3', line: 3, column: 2, source: 'active-md', ruleId: 'error' });
   });
@@ -223,6 +243,36 @@ describe('the hints of a document', () => {
     expect(hints(attributes(49) + when + attributes(1)).at(-1)).toBe('99:1 when opener');
     expect(hints(attributes(50) + when)).toEqual(hints(attributes(50)));
     expect(hints(when.repeat(49) + attributes(2)).slice(-2)).toEqual(['97:1 when opener', '99:4 a']);
+  });
+
+  it('stops taking failed-when lines at the shared cap, even in a single long paragraph', () => {
+    const original = failedWhenScan.findFailedWhens;
+    let read = 0;
+    const scan = vi.spyOn(failedWhenScan, 'findFailedWhens').mockImplementation(function* (...args) {
+      for (const match of original(...args)) {
+        read++;
+        yield match;
+      }
+    });
+    const when = ':::when[x] y\n';
+    const many = when.repeat(1000);
+    try {
+      const messages = renderActive(many).messages.filter(m => m.message.startsWith('Malformed when opener'));
+      expect(messages.map(m => [m.line, m.column])).toEqual(Array.from({ length: MAX_HINTS }, (_, i) => [i + 1, 1]));
+      expect(read).toBe(MAX_HINTS);
+
+      // Exhaust the shared budget with attribute hints before reaching the
+      // malformed paragraph. Do not even start the failed-when search there.
+      read = 0;
+      scan.mockClear();
+      const attributes = ':v{a=1 + 2}\n\n'.repeat(MAX_HINTS);
+      expect(hints(attributes + many)).toEqual(hints(attributes));
+      expect(read).toBe(0);
+      const firstWhen = attributes.length;
+      expect(scan.mock.calls.some(([, from]) => from >= firstWhen)).toBe(false);
+    } finally {
+      scan.mockRestore();
+    }
   });
 
   it('leave out a failed :::when only for a hint in the same text', () => {

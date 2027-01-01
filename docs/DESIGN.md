@@ -1008,7 +1008,7 @@ most twice `maxSteps` steps.
 | Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
 | Source characters of one interpolated label | 4,096, or the host's smaller `maxSourceLength` | `control-labels.ts`, `chart-labels.ts` |
 | Rows of `:::controls` / `:::checkboxes` | 1–256 | `control-group-directives.ts` |
-| Options in one checkbox group; list-box `size` | 1–256; 1–256 | `choice-options.ts`; `choice-directives.ts` |
+| Options in one checkbox group; list-box `size` | 1–256; 1–256 | `choice-options.ts`; `choice-attributes.ts` (`MAX_SIZE`) |
 | Action bindings (`apply=` on buttons and controls) per document | 256 | `action-directives.ts` |
 | Reactive `disabled=` conditions per document | 256 | `input-disabled.ts` (`MAX_DISABLED_CONDITIONS`) |
 | Text editors (`:edit` on a string input) per document | 64 | `input-text.ts` (`MAX_TEXT_BOXES`) |

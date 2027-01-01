@@ -338,6 +338,11 @@ describe('length analysis of long chains', () => {
     const text = ['input k = 1 in 0..10', 'xs = [1, 2, 3]', 'a0 = [{ v: 0 }]', ...lines(5000, i => `a${i + 1} = if k > ${i % 9} then a${i} else [{ v: ${i % 3} }]`), 'r = xs[a5000[0].v]'].join('\n');
     expect(() => parse([{ id: 'calc', text }], big)).not.toThrow();
   });
+
+  it('reads each choice between records once, so that checks after them have steps left (#902)', () => {
+    const text = ['input k = 1 in 0..3', 'xs = [1, 2, 3]', 'a0 = [{ v: 1 }]', ...lines(21, i => `a${i + 1} = if k then a${i} else a${i}`), 'r = a21[0].v + 1', 'bad = xs[5]'].join('\n');
+    expect(problems(text)).toEqual([expect.stringContaining('error: xs[5] is always outside xs')]);
+  });
 });
 
 /**

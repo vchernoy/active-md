@@ -82,12 +82,21 @@ function recordUnion(a: Rec, b: Rec, work: Work): Rec | undefined {
   }
   return { k: 'rec', fields, safe: a.safe && b.safe, ...(a.picked || b.picked ? { picked: true } : {}) };
 }
-/** Unions nest thousands deep, each inside the `force` of the next: one more argument or local here is stack for each of them. */
+/**
+ * Read once: in a chain of `if`s whose branches hold the same record, each union is read by both sides of the next one.
+ * Unions nest thousands deep, each inside the `force` of the next: one more argument or local there is stack for each of them.
+ */
 function fieldUnion(x: Lazy, y: Lazy, work: Work): Lazy {
+  let read = false;
+  let v: Value | undefined;
   return {
     force: guards => {
-      if (!work.openUnion()) return undefined;
-      try { return hull(x.force(guards), y.force(guards), work); } finally { work.closeUnion(); }
+      if (read || !work.openUnion()) return v;
+      try {
+        v = hull(x.force(guards), y.force(guards), work);
+        read = true;
+      } finally { work.closeUnion(); }
+      return v;
     },
   };
 }

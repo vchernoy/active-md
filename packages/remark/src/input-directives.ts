@@ -1,7 +1,7 @@
-import type { ChoiceContext } from './choice-directives.js';
+import type { ControlContext } from './control-context.js';
 import type { ConstantControlValueFn, Directive, DirectiveBaseContext, Session } from './directive-context.js';
 import type { DisabledConditions } from './input-disabled.js';
-import { numberProperties, textBoxProperties, type ActionProperties, type InputBinding } from './input-element.js';
+import { numberProperties, textBoxProperties, type InputBinding } from './input-element.js';
 import { readBoxFormat } from './input-format.js';
 import { inputMarkup, type InputView } from './input-markup.js';
 import { elementStep, readRange, startProblem } from './input-range.js';
@@ -10,13 +10,14 @@ import { createTextBoxReader, type TextInput } from './input-text.js';
 import type { SharedRanges } from './shared-ranges.js';
 
 /** Document-owned state shared with checkbox/choice validation and disabled-condition analysis (#775). */
-export type InputContext = Pick<ChoiceContext,
-  'program' | 'textInputs' | 'arrayInputNames' | 'toggleNames' | 'controlName' | 'showError' | 'brokenNote' | 'setControl'> & DirectiveBaseContext & {
-  applyProps: (node: Directive) => ActionProperties;
+export type InputContext = Pick<ControlContext,
+  'program' | 'textInputs' | 'arrayInputNames' | 'controlName' | 'showError' | 'brokenNote' | 'applyProps' | 'setControl'> & DirectiveBaseContext & {
   session: Session;
   locale: string | undefined;
   controlInputs: ReadonlySet<string>;
   sharedRanges: SharedRanges;
+  /** The inputs that have a checkbox so far. */
+  toggleNames: ReadonlySet<string>;
   toggleRangeError: string;
   constantControlValue: ConstantControlValueFn;
   disabledConditions: DisabledConditions;

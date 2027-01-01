@@ -1,8 +1,8 @@
 /*
- * The documented `zip` (docs/CALC-LOOPS.md, examples/calc-standard-library.md) stops at the shorter
- * array without a diagnostic (#841). These tests pin that behaviour and the two documented guards:
- * an `assert` on the lengths, which works where the lengths are known before any reader input, and
- * `zipExact`, which reads outside the shorter array.
+ * The documented `zip` (docs/CALC-LOOPS.md) stops at the shorter array without a diagnostic (#841).
+ * These tests pin that behaviour and the two documented guards: an `assert` on the lengths, which
+ * works where the lengths are known before any reader input, and `zipExact` (also in
+ * examples/calc-standard-library.md), which reads outside the shorter array.
  */
 import { describe, expect, it } from 'vitest';
 import { createSession, parse } from '../src/index.js';

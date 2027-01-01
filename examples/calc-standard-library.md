@@ -5,7 +5,6 @@ What happens if a bad year comes first? Start with $10,000 and withdraw the same
 ```calc
 fn reverse(xs) for i in range(1, len(xs)) do xs[len(xs) - i]
 fn last(xs) xs[len(xs) - 1]
-fn zip(a, b) for i in range(0, min(len(a), len(b)) - 1) do { left: a[i], right: b[i] }
 fn zipExact(a, b) for i in range(0, max(len(a), len(b)) - 1) do { left: a[i], right: b[i] }
 fn enumerate(xs) for i in range(0, len(xs) - 1) do { i: i, x: xs[i] }
 fn futureValue(principal, rate, years) principal * (1 + rate / 100) ^ years
@@ -38,4 +37,4 @@ difference = last(reversePath) - last(forwardPath)
 
 ## Reuse the helpers
 
-Open the source to copy any of the seven functions. Each is written in Calc. `reverse` works on arrays of numbers or records. `last` needs at least one element. `zip` pairs two arrays as `{ left, right }` records and stops at the shorter one without a warning. `zipExact` is for arrays that must have the same length: if they don't, using the pairs is an error. The table above uses it, as both paths must have one balance per year. `enumerate` numbers the elements as `{ i, x }`; a `for` pattern takes them apart. `path` uses `futureValue` to compound the balance before subtracting each withdrawal. Rates are percentages, so 25 means a 25% gain.
+Open the source to copy any of the six functions. Each is written in Calc. `reverse` works on arrays of numbers or records. `last` needs at least one element. `zipExact` pairs two arrays of the same length as `{ left, right }` records; with different lengths, using the pairs is an error. `enumerate` numbers the elements as `{ i, x }`; a `for` pattern takes them apart. `path` uses `futureValue` to compound the balance before subtracting each withdrawal. Rates are percentages, so 25 means a 25% gain.

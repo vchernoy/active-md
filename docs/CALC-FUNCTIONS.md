@@ -233,6 +233,8 @@ All positioned:
   An error travels to what reads it, and the document can have a healthy name that is equal to a private one. So a value
   that an error or a constant depends on has its module or instance in front: `depends on an error in rates.base` for a
   private `base` of the module `rates`, and `cheap.qty` for the input `qty` of the instance `cheap`.
+  One exception is left (#875): an exported value that only repeats a private one of the same name, `export { base }`, says
+  `depends on an error in base`.
 
 ## Decisions
 

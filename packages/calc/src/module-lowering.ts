@@ -8,7 +8,7 @@ import { allowsModuleName, arrayFunction, builtin, constant } from './builtins.j
 import type { Declarations } from './declarations.js';
 import type { ModuleSource } from './module-syntax.js';
 import { ParseError } from './parse-error.js';
-import { MAX_FIELDS } from './records.js';
+import { MAX_FIELDS } from './record-limits.js';
 import { functionAsValue, functionScope } from './references.js';
 import { rewriteNames, type NameRewrite } from './rewrite-names.js';
 import type { Statement, StatementOf } from './statement.js';

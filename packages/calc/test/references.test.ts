@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { bindCalls, checkCalls, checkNesting, freeNames } from '../src/calls.js';
 import { parseDocument } from '../src/document-parser.js';
+import { MAX_NESTING } from '../src/expr-nesting.js';
 import { parse } from '../src/parser.js';
 import { collectRefs, functionScope, unknownName, type Call, type RefContext } from '../src/references.js';
-import { MAX_NESTING } from '../src/simplify.js';
 import type { StatementOf } from '../src/statement.js';
 import { DEFAULT_LIMITS, type Diagnostic, type Expr, type Span } from '../src/types.js';
 

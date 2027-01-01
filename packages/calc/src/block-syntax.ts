@@ -1,10 +1,11 @@
 /** Reads what starts with `{`: a block of local definitions and its result (#217), or a record (#298). */
 import { RESERVED } from './builtins.js';
+import { UNREAD } from './expr-facts.js';
 import type { ExprParser } from './expression-parser.js';
 import type { Token } from './lexer.js';
 import { checkName, join, ParseError, unexpectedToken } from './parse-error.js';
 import { patternDefinitions } from './patterns.js';
-import { MAX_FIELDS, UNREAD } from './records.js';
+import { MAX_FIELDS } from './record-limits.js';
 import { isOp } from './token-cursor.js';
 import type { Expr, LocalDefinition, RecordField, Span } from './types.js';
 

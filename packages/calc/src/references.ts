@@ -1,7 +1,8 @@
 /** The names an expression reads and the functions it calls, and the scope rules of blocks, loops and parameters (#217, #275, #376). */
 import { arrayFunction, builtin, takes, wrongCount } from './builtins.js';
+import { UNREAD } from './expr-facts.js';
+import { type BlockLines, lineNote, linePlace } from './line-names.js';
 import { PLACEHOLDER } from './patterns.js';
-import { lineNote, linePlace, UNREAD, type BlockLines } from './records.js';
 import type { StatementOf } from './statement.js';
 import { suggestion } from './suggest.js';
 import type { Diagnostic, Expr, NameInfo, Span, UserFunction } from './types.js';

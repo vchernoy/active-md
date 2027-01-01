@@ -1,8 +1,8 @@
 /** Reads `fn name(params) body` (#275), whose parameters can be record patterns (#809). */
+import { UNREAD } from './expr-facts.js';
 import type { ExprParser } from './expression-parser.js';
 import { checkName, join, ParseError, unexpectedToken } from './parse-error.js';
 import { patternDefinitions, PLACEHOLDER, placeholder, type RecordPattern } from './patterns.js';
-import { UNREAD } from './records.js';
 import type { StatementOf } from './statement.js';
 import { isOp } from './token-cursor.js';
 import type { Expr, LocalDefinition, Span } from './types.js';

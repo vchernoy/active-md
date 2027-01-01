@@ -5,9 +5,14 @@
  * first.
  */
 import { checkDefinitionSize, createDocumentTypes, type DocumentTypes } from './document-types.js';
+import { literalLength } from './expr-facts.js';
 import { inferFunction } from './infer.js';
-import { arrayType, fieldsOf, literalLength, sameShape, tooManyFields, type BlockLines, type Resolved } from './records.js';
+import type { BlockLines } from './line-names.js';
+import { fieldsOf } from './record-form.js';
+import { tooManyFields } from './record-limits.js';
 import { resolveInput, type Failure } from './resolve-input.js';
+import { arrayType, type Resolved } from './resolved.js';
+import { sameShape } from './shape-match.js';
 import type { Statement, StatementOf } from './statement.js';
 import type { ArrayCell, Diagnostic, Expr, Shape } from './types.js';
 

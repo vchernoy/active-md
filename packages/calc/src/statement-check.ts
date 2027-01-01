@@ -1,7 +1,7 @@
 /** Checks the names and calls in the expressions of one statement against the definitions above it, and collects what is wrong. */
 import { constant } from './builtins.js';
 import { checkCalls, checkNesting } from './calls.js';
-import { lineNote } from './records.js';
+import { lineNote } from './line-names.js';
 import { collectRefs, functionAsValue, unknownName, type Call, type DefinedNames, type RefContext, type Scope } from './references.js';
 import type { Diagnostic, Expr, Span } from './types.js';
 

@@ -1,4 +1,5 @@
 /** Parses an expression that a host evaluates against a finished program: a binding such as `:value[expr]`, or a part of a row generator. */
+import { asNumber } from './as-number.js';
 import { constant } from './builtins.js';
 import { bindCalls, checkCalls, checkNesting, freeNames } from './calls.js';
 import { ExprParser } from './expression-parser.js';
@@ -6,9 +7,14 @@ import type { Signatures } from './infer.js';
 import { tokenize } from './lexer.js';
 import { missingIn, PRESENT } from './missing.js';
 import { ParseError } from './parse-error.js';
-import { arrayType, asNumber, countNodes, isArrays, isRows, MAX_RESOLVED_NODES, resolveRecords, toExpr, type DocTypes, type Resolved, type Type } from './records.js';
+import { toExpr } from './record-form.js';
+import { countNodes, MAX_RESOLVED_NODES } from './record-limits.js';
+import { resolveRecords } from './records.js';
 import { collectRefs, functionAsValue, unknownName, type Call } from './references.js';
+import type { DocTypes } from './resolve-scope.js';
+import { arrayType, type Resolved } from './resolved.js';
 import { rewriteNames } from './rewrite-names.js';
+import { isArrays, isRows, type Type } from './shapes.js';
 import { simplifyExpression } from './simplify.js';
 import { DEFAULT_LIMITS, type Diagnostic, type Expr, type Limits, type Program, type Shape, type Span } from './types.js';
 

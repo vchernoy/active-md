@@ -7,7 +7,7 @@ import type { Token } from './lexer.js';
 import { lowerModule } from './module-lowering.js';
 import { parseInstance } from './module-instance.js';
 import { checkName, join, ParseError } from './parse-error.js';
-import { MAX_FIELDS } from './records.js';
+import { MAX_FIELDS } from './record-limits.js';
 import type { Statement, StatementOf } from './statement.js';
 import { parseStatement } from './statement-parser.js';
 import { isOp, isWord } from './token-cursor.js';

@@ -1,8 +1,8 @@
 /** Calls to the document's functions (#275): checking them, linking them with their definitions, and what they add to an expression. */
 import { ARRAY_FUNCTIONS, arrayFunction, builtin, takes, wrongCount } from './builtins.js';
-import { lineNote } from './records.js';
+import { MAX_NESTING, nesting } from './expr-nesting.js';
+import { lineNote } from './line-names.js';
 import type { Call, DefinedNames } from './references.js';
-import { MAX_NESTING, nesting } from './simplify.js';
 import { suggestion } from './suggest.js';
 import type { Diagnostic, Expr } from './types.js';
 

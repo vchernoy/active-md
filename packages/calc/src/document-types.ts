@@ -1,6 +1,11 @@
 /** The types of the names above a statement while records are resolved (#298), with what else their uses need: arrays' expressions and lengths, functions' signatures. */
+import { asNumber } from './as-number.js';
 import type { Signatures } from './infer.js';
-import { asNumber, countNodes, MAX_RESOLVED_NODES, resolveRecords, type BlockLines, type DocTypes, type Type } from './records.js';
+import type { BlockLines } from './line-names.js';
+import { countNodes, MAX_RESOLVED_NODES } from './record-limits.js';
+import { resolveRecords } from './records.js';
+import type { DocTypes } from './resolve-scope.js';
+import type { Type } from './shapes.js';
 import type { ArrayCell, CalculatorLiteral, Diagnostic, Expr, Signature, Span } from './types.js';
 
 type Resolution = ReturnType<typeof resolveRecords>;

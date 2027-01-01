@@ -3,8 +3,11 @@ import { constant } from './builtins.js';
 import { checkDefinitionSize, type DocumentTypes } from './document-types.js';
 import { constraintType, replaceLists, type ListConstraint, type WrittenConstraint } from './input-constraints.js';
 import { inputTemplate } from './input-template.js';
-import { arrayType, isRows, refine, sameShape, tooManyFields, type Resolved, type Type } from './records.js';
+import { tooManyFields } from './record-limits.js';
 import { collectRefs } from './references.js';
+import { arrayType, type Resolved } from './resolved.js';
+import { refine, sameShape } from './shape-match.js';
+import { isRows, type Type } from './shapes.js';
 import type { StatementOf } from './statement.js';
 import type { ArrayCell, Diagnostic, Expr, Shape, Span } from './types.js';
 

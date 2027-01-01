@@ -4,8 +4,8 @@
  */
 import { bindCalls } from './calls.js';
 import { inputMembers } from './record-input.js';
-import { isArrays, isRows } from './records.js';
 import type { DefinedNames } from './references.js';
+import { isArrays, isRows } from './shapes.js';
 import { MAX_ARRAY_INPUT_TOTAL, type ArrayCell, type ArrayInput, type ArrayType, type Definition, type Diagnostic, type Expr, type InputValue, type NameInfo, type Program, type RecordInput, type Shape, type Span, type TextInput, type UserFunction } from './types.js';
 
 type ScalarInput = Extract<Definition, { kind: 'input' }>;

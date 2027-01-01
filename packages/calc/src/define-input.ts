@@ -7,7 +7,7 @@ import type { LocalUses } from './local-uses.js';
 import type { MissingAnalysis } from './missing.js';
 import type { ProgramDraft } from './program-draft.js';
 import { checkedValue, sameInput } from './record-input.js';
-import { isArrayType } from './records.js';
+import { isArrayType } from './shapes.js';
 import type { StatementCheck } from './statement-check.js';
 import type { StatementOf } from './statement.js';
 import { MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_CONSTRAINT_VALUES, MAX_STRING_BYTES, type ArrayCell, type ArrayNormalizer, type Diagnostic, type Expr, type InputArray, type InputRecord, type InputValue, type Range, type Span } from './types.js';

@@ -1069,7 +1069,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
 | Nesting of records in an inferred type | 64 levels | `infer.ts` (`MAX_TYPE_DEPTH`) |
 | Steps to find where a number can be missing, for the document / one page expression | 500,000 / 100,000 | `missing.ts` |
-| Inputs / exported values of one module | 64 / 64 | `parser.ts` (the `MAX_FIELDS` record limit) |
+| Inputs / exported values of one module | 64 / 64 | `module-syntax.ts` / `module-lowering.ts` (the `MAX_FIELDS` record limit) |
 
 **Proposed** with features that don't exist yet: a recursion depth (§4.7). Generated rows (#365) have their own limits, listed above.
 

@@ -230,10 +230,12 @@ One new expression kind, handled everywhere `for` is:
     name: string; nameSpan: Span; source: Expr; body: Expr; span: Span }
 ```
 
-- **parser.ts:** the atom `fold`/`scan` followed by `name =`; the reference check (both names in
-  one scope around the body only; a clear error when they are equal; the unknown-name hint names
-  the loop); `bind`; constant substitution with both names bound; `checkSkips` (the body is read
-  with `for`-body skipping turned off, so an `if` without `else` in it is the ordinary error).
+- **The parser** (`loop-syntax.ts`): the atom `fold`/`scan` followed by `name =`, with a clear error
+  when both names are equal; `checkSkips` (the body is read with `for`-body skipping turned off, so
+  an `if` without `else` in it is the ordinary error).
+- **Names** (`references.ts`, `calls.ts`, `rewrite-names.ts`): the reference check (both names in one
+  scope around the body only; the unknown-name hint names the loop); linking calls; constant
+  substitution with both names bound.
 - **records.ts / infer.ts:** initial value and body numbers or records of one shape (#482), source an
   array of numbers, the state bound as a run-time record; the result a number, a record or an array.
 - **simplify.ts:** nesting, cost, array length (`scan` = its source's), children, free references

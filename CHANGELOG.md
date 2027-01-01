@@ -16,6 +16,8 @@ All packages share one version.
 
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 
+- Calc (#858): the name of a function in an array (`xs = [1, f]`) is reported when the document is parsed, `"f" is a function; call it as f(…)`, also when nothing reads the array. Messages about a loop over `_` say `for _`, and a helper of a module `takes 1 argument`, not `1 arguments`.
+
 - Calc internal (#854): split `inferFunction` and `simplify`. In type inference, the types of one function and what is known of them, unification, signatures, the names in scope, costs and the checks that wait for the whole body are modules with one owner each, and every kind of expression has its own rule. In the simplifier, so are proofs, folding, visits of document arrays, copies of functions and calls that definitions share, and cost, nesting and free names are modules of their own. No behaviour changes.
 
 - Calc internal (#849): split `createSession`. The input values, transactions, the graph of definitions, pass budgets, batches, computed arrays, action checks and the compiling of expressions and row generators are modules with small interfaces and direct tests. Results, change sets, messages and step budgets stay the same.

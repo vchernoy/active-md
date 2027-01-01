@@ -237,6 +237,16 @@ describe('the hints of a document', () => {
     expect(hints(source)).toEqual(['1:1 when opener', '2:4 a', '4:7 b', '4:17 c', '4:32 d', '6:3 when condition', '8:10 f']);
   });
 
+  it('begin with the block that belongs to the directive before the text', () => {
+    expect(hints(':s[S]{a=b * 2} ::z{c=1 + 2}')).toEqual(['1:7 a', '1:20 c']);
+  });
+
+  it('quote each cut block as it is at its own place, also when an earlier one starts alike', () => {
+    const file = new VFile(':s{max={ a = { b: 1 }; a.b }}\n\n:s{max={ a = { b: 1 }; a.b + 1 }}');
+    warnUnquotedAttributes(parse(String(file)), file);
+    expect(file.messages.map(m => /max="[^"]*"/.exec(m.reason)?.[0])).toEqual(['max="{ a = { b: 1 }; a.b }"', 'max="{ a = { b: 1 }; a.b + 1 }"']);
+  });
+
   it('share one limit', () => {
     const attributes = (n: number) => ':v{a=1 + 2}\n\n'.repeat(n);
     const when = ':::when[x] y\n\n';

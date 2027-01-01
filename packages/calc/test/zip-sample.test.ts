@@ -30,7 +30,10 @@ describe('the documented zip', () => {
     const ok = run(guard, 'r');
     expect(ok.errors).toEqual([]);
     expect(ok.value).toEqual({ kind: 'array', items: [11, 22, 33] });
-    const bad = run(guard.replace('[10, 20, 30]', '[10, 20]'), 'r');
-    expect(bad.errors.map(d => d.message)).toEqual(expect.arrayContaining([expect.stringContaining('a and b must have the same length')]));
+    const unequal = guard.replace('[10, 20, 30]', '[10, 20]'), at = unequal.indexOf('len(a) == len(b)');
+    expect(run(unequal, 'r').errors).toEqual([expect.objectContaining({
+      message: 'assertion failed: a and b must have the same length (the left side is 3, the right side is 2)',
+      span: { block: 'r', start: at, end: at + 'len(a) == len(b)'.length, line: 4, column: 8 },
+    })]);
   });
 });

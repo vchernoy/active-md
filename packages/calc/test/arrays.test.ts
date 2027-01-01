@@ -453,6 +453,22 @@ describe('arrays: errors at the author, with positions', () => {
     expect(program('fn f(x) x\nxs = for f in [1, 2] do f\nys = { f = 3; [f] }\nzs = [f(1)]').diagnostics).toEqual([]);
   });
 
+  it('reports it also where the array gave a result without it, as for a value (#858)', () => {
+    const at = (text: string) => program(text).diagnostics.map(d => [d.message, d.span.line]);
+    // `e` is a constant too: the array took 2.718….
+    expect(at('fn e(x) x\nxs = [1, e]')).toEqual([['"e" shadows the built-in constant', 1], ['"e" is a function; call it as e(…)', 2]]);
+    for (const unread of ['xs = if 1 > 0 then [1] else [f]\nn = sum(xs)', 'rows = [{ a: 1, b: f }]\nn = rows[0].a', 'v = if 1 > 0 then 1 else f']) {
+      expect(at(`fn f(x) x\n${unread}`), unread).toEqual([['"f" is a function; call it as f(…)', 2]]);
+    }
+  });
+
+  it('reports the function of a module in an array of it, and in one bound to it (#858)', () => {
+    const at = (text: string) => program(text).diagnostics.map(d => [d.message, d.span.line]);
+    expect(at('module m {\n  fn p(x) x\n  xs = [1, p]\n  export { xs }\n}\nn = m.xs[0]')).toEqual([['"p" is a function; call it as p(…)', 3]]);
+    expect(at('fn f(x) x\nmodule order {\n  input xs = [1, 2]\n  total = sum(xs)\n  export { total }\n}\nmodule cheap = order with { xs: [1, f] }\nn = cheap.total'))
+      .toEqual([['"f" is a function; call it as f(…)', 7]]);
+  });
+
   it('checks names inside arrays and the order of definitions', () => {
     expect(onlyError('xs = [1, nope]')).toMatchObject({ message: 'unknown name "nope"', line: 1, column: 10 });
     expect(onlyError('v = sum(xs)\nxs = [1]')).toMatchObject({ message: '"xs" is used before it is defined (line 2)', line: 1, column: 9 });

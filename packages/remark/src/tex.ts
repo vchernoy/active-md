@@ -26,6 +26,49 @@ export type PlaceholderScan = {
   malformed?: number;
 };
 
+const BRACE = 1, BLOCK = 2, NOT_CALC = 4, TOP_SEP = 8, STRING = 16, STRING_CONTEXT = 32;
+
+/**
+ * Index the first depth-zero closing brace and the intervening shape from every offset.
+ * Work backwards: jump over nested groups and (for Calc) closed strings, never rescan
+ * a failed TeX candidate (#873). A raw index is needed only for an ambiguous math group.
+ */
+function placeholderIndex(text: string, calcStrings: boolean) {
+  const closeAt = new Int32Array(text.length + 1).fill(-1);
+  const shape = new Uint8Array(text.length + 1);
+  const quoteAt = calcStrings ? new Int32Array(text.length + 2).fill(-1) : undefined;
+  // `{ name :` opens a record literal (#298). Exclude Cyrillic non-letters U+0482–U+0489 to match lexer.ts (#742, #748).
+  const recordOpen = /\{\s*[A-Za-z_\u0400-\u0481\u048A-\u04FF][A-Za-z0-9_\u0400-\u0481\u048A-\u04FF]*\s*:/y;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text[i]!;
+    // First unescaped quote before the next newline, as read from within a Calc string.
+    if (quoteAt) quoteAt[i] = ch === '"' ? i : ch === '\n' ? -1
+      : ch === '\\' ? (text[i + 1] === '\n' ? -1 : quoteAt[i + 2]!) : quoteAt[i + 1]!;
+    if (ch === '}') { closeAt[i] = i; continue; }
+    let next = i + 1, flags = ch === ';' ? BLOCK | TOP_SEP : ch === '\\' ? NOT_CALC : 0;
+    // A math binding must produce a number. A Calc string has no numeric use by itself
+    // or through arithmetic; it needs comparison/membership, a call, a collection, or
+    // a binding that can store or ignore it. Conservatively count these syntax forms as
+    // possible context; this is only used to select an already balanced raw TeX group.
+    if (quoteAt && ('=([:'.includes(ch) || (ch === 'i' && text[i + 1] === 'n'))) flags |= STRING_CONTEXT;
+    if (ch === '{') {
+      const inner = closeAt[next]!;
+      if (inner < 0) continue;
+      recordOpen.lastIndex = i;
+      flags |= BRACE | (shape[next]! & ~TOP_SEP) | (recordOpen.test(text) ? BLOCK : 0);
+      next = inner + 1;
+    } else if (ch === '"' && quoteAt && quoteAt[next]! >= 0) {
+      flags |= STRING;
+      next = quoteAt[next]! + 1;
+    }
+    // An unterminated string has no end to jump over. Keep its braces available so Calc
+    // can diagnose an invalid string in an otherwise closed placeholder.
+    closeAt[i] = closeAt[next]!;
+    shape[i] = flags | shape[next]!;
+  }
+  return { closeAt, shape };
+}
+
 /**
  * Find `{{…}}` placeholders, the same way for math and labels (#217, D1 option A).
  * - In a run of opening braces the placeholder opens at the last two; braces before them are text,
@@ -38,6 +81,7 @@ export type PlaceholderScan = {
  *   grouping, as before blocks, so `\sqrt{{a^{2}}}` and `\frac{{x_{1}}}{2}` stay TeX (labels: malformed).
  * - In math, a `}` at depth zero that doesn't start `}}` means the braces are TeX grouping, not a
  *   placeholder (`{{x}^2}}`), as before. In labels it leaves the placeholder unclosed.
+ *   Literal quotes in separate balanced TeX groups do not swallow their closing braces.
  * - `escapes` (labels): `\{{` is a literal `{{`, and the literal text reads Markdown's backslash escapes as a
  *   label without placeholders does (#605): `\$` is `$` and `\\` is one backslash, so `\\{{x}}` is a backslash
  *   and a placeholder. The source of a placeholder is never unescaped.
@@ -45,41 +89,22 @@ export type PlaceholderScan = {
 export function scanPlaceholders(text: string, { escapes = false }: { escapes?: boolean } = {}): PlaceholderScan {
   const parts: (string | PlaceholderMatch)[] = [];
   const matches: PlaceholderMatch[] = [];
-  // For every starting offset, index the first closing brace at depth zero and the shape
-  // of the intervening expression. Work backwards: a nested brace or closed Calc string
-  // jumps over its indexed end, never rescanning a failed TeX candidate (#873). Quotes in
-  // literal text outside a candidate don't affect it (e.g. `"{{n}}"`).
-  const closeAt = new Int32Array(text.length + 1).fill(-1);
-  const shape = new Uint8Array(text.length + 1);
-  const quoteAt = new Int32Array(text.length + 2).fill(-1);
-  const BRACE = 1, BLOCK = 2;
-  // `{ name :` opens a record literal (#298). Exclude Cyrillic non-letters U+0482–U+0489 to match lexer.ts (#742, #748).
-  const recordOpen = /\{\s*[A-Za-z_\u0400-\u0481\u048A-\u04FF][A-Za-z0-9_\u0400-\u0481\u048A-\u04FF]*\s*:/y;
-  for (let i = text.length - 1; i >= 0; i--) {
-    const ch = text[i]!;
-    // First unescaped quote before the next newline, as read from within a Calc string.
-    quoteAt[i] = ch === '"' ? i : ch === '\n' ? -1
-      : ch === '\\' ? (text[i + 1] === '\n' ? -1 : quoteAt[i + 2]!) : quoteAt[i + 1]!;
-    if (ch === '}') { closeAt[i] = i; continue; }
-    let next = i + 1, flags = ch === ';' ? BLOCK : 0;
-    if (ch === '{') {
-      const inner = closeAt[next]!;
-      if (inner < 0) continue;
-      recordOpen.lastIndex = i;
-      flags |= BRACE | shape[next]! | (recordOpen.test(text) ? BLOCK : 0);
-      next = inner + 1;
-    } else if (ch === '"' && quoteAt[next]! >= 0) {
-      next = quoteAt[next]! + 1;
-    }
-    // An unterminated string has no end to jump over. Keep its braces available so Calc
-    // can diagnose an invalid string in an otherwise closed placeholder.
-    closeAt[i] = closeAt[next]!;
-    shape[i] = flags | shape[next]!;
-  }
+  const hasQuotes = text.includes('"');
+  const { closeAt, shape } = placeholderIndex(text, hasQuotes);
+  let raw: ReturnType<typeof placeholderIndex> | undefined;
   const nonSpace = new Int32Array(text.length + 1).fill(text.length);
   for (let i = text.length - 1; i >= 0; i--) nonSpace[i] = /\s/.test(text[i]!) ? nonSpace[i + 1]! : i;
-  const blockShaped = (from: number): boolean =>
-    !(shape[from]! & BRACE) || text[nonSpace[from]!] === '{' || !!(shape[from]! & BLOCK);
+  const blockShaped = (from: number, flags = shape[from]!): boolean =>
+    !(flags & BRACE) || text[nonSpace[from]!] === '{' || !!(flags & BLOCK);
+  // A balanced pair of raw TeX groups that the original shape rules would leave as TeX.
+  // Literal quotes can sit in unrelated TeX groups, so an apparent Calc string may skip
+  // their closers. Recover those groups without consuming anything after the candidate.
+  const rawTexGrouping = (from: number): boolean => {
+    raw ??= placeholderIndex(text, false);
+    const close = raw.closeAt[from]!;
+    return close >= 0 && raw.closeAt[close + 1]! >= 0
+      && (text[close + 1] !== '}' || !blockShaped(from, raw.shape[from]!));
+  };
   let cursor = 0, from = 0;
   const literal = (end: number, extra = ''): void => {
     const t = (escapes ? unescapeMarkdown(text.slice(cursor, end)) : text.slice(cursor, end)) + extra;
@@ -102,14 +127,25 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
     let open = run;
     while (text[open + 2] === '{') open++;
     // The `}` matching the second brace is the first `}` at depth zero inside the placeholder.
-    const close = closeAt[open + 2]!;
+    const start = open + 2;
+    const close = closeAt[start]!;
+    // A raw TeX grouping wins if quote-aware matching lost its close, or if the candidate
+    // contains evidence incompatible with a numeric Calc expression (a TeX escape,
+    // a depth-zero statement separator, or a string without any possible numeric use).
+    // Labels have no such fallback. Genuine Calc strings can contain braces and escapes.
+    const flags = shape[start]!;
+    const nonNumericString = (flags & STRING) && !(flags & STRING_CONTEXT);
+    if (!escapes && hasQuotes && (close < 0 || (flags & (NOT_CALC | TOP_SEP)) || nonNumericString) && rawTexGrouping(start)) {
+      from = open + 1;
+      continue;
+    }
     if (close < 0 || text[close + 1] !== '}') {
       // In math a stray `}` means TeX grouping; a label has no grouping, so it is an unclosed placeholder.
       if (close < 0 || escapes) { literal(text.length); return { parts, matches, unclosed: open }; }
       from = open + 1;
       continue;
     }
-    if (!blockShaped(open + 2)) {
+    if (!blockShaped(start)) {
       if (escapes) { literal(text.length); return { parts, matches, malformed: open }; }
       from = open + 1;
       continue;

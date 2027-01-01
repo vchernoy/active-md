@@ -1,8 +1,11 @@
+import { Budget } from './budget.js';
 import { constant } from './builtins.js';
 import { createChangeBatch } from './change-batch.js';
 import { createComputedArrays } from './computed-arrays.js';
 import { createDefinitionGraph } from './definition-graph.js';
-import { Budget, DocumentArrayStore, evaluate, evaluateDefinition, withArrays, type Lookup } from './evaluate.js';
+import { DocumentArrayStore } from './document-array-store.js';
+import { evaluate, evaluateDefinition, withArrays } from './evaluate.js';
+import type { Lookup } from './evaluation.js';
 import type { InputStore } from './input-store.js';
 import { createPassBudget } from './pass-budget.js';
 import { sameScalar } from './same-result.js';

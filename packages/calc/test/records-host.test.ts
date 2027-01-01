@@ -4,7 +4,8 @@
  * bindings and `evaluate()` are unchanged.
  */
 import { describe, expect, it } from 'vitest';
-import { Budget, evaluateExpr } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
+import { evaluateExpr } from '../src/evaluate-expression.js';
 import { createSession, evaluate, parse, parseExpression, type NameResult, type RecordResult } from '../src/index.js';
 
 const program = (text: string) => parse([{ id: 'r', text }]);

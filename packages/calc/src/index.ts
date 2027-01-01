@@ -1,11 +1,14 @@
 export { parse, parseExpression } from './parser.js';
-export { withinPage, pageStepsUsed, evaluate, evaluateExpr, evaluateDisplay, checkInputValue, canonicalArrayInputs, canonicalStructuredInput, canonicalStructuredInputs } from './evaluate.js';
+export { withinPage, pageStepsUsed } from './page-steps.js';
+export { evaluate } from './evaluate.js';
+export { evaluateExpr, evaluateDisplay } from './evaluate-expression.js';
+export { checkInputValue, canonicalArrayInputs, canonicalStructuredInput, canonicalStructuredInputs } from './input-values.js';
 export { createSession, type Session } from './session.js';
 export { arrayInputsRead, structuredInputsRead } from './inputs-read.js';
 export { type ApplyGuard } from './action-check.js';
 export { type CompiledExpression, type CompiledDisplayExpression, type CompiledMissingExpression, type AllowMissing } from './compile-expression.js';
 export { ROW, type CompiledRows, type RowsSpec, type RowsPart } from './compile-rows.js';
-export { pickRows, type RowsResult, type RowsEnd } from './evaluate.js';
+export { pickRows, type RowsResult, type RowsEnd } from './evaluate-rows.js';
 export { lengthOf, possibleLength, type LengthRange } from './lengths.js';
 export { axisFormat, formatNumber, parseFormat, parseUserNumber, type Format } from './format.js';
 export { BUILTINS } from './builtins.js';

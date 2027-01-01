@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Budget } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
 import { createSession, evaluateExpr, parse, type Expr } from '../src/index.js';
 import { simplifyExpression } from '../src/simplify.js';
 import { written } from './expression-helpers.js';

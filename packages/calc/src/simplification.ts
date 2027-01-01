@@ -1,4 +1,4 @@
-import type { Budget } from './evaluate.js';
+import type { Budget } from './budget.js';
 import type { Facts, Locals } from './simplify-facts.js';
 import type { FunctionCopies } from './simplify-functions.js';
 import type { Visits } from './simplify-visits.js';

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkAssertion } from '../src/assertion-check.js';
-import { withinPage, Budget } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
+import { withinPage } from '../src/page-steps.js';
 import { parse } from '../src/parser.js';
 import { parseDocument } from '../src/document-parser.js';
 import { defineStatements } from '../src/define-statements.js';

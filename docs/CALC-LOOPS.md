@@ -241,7 +241,7 @@ One new expression kind, handled everywhere `for` is:
 - **expr-nesting.ts, static-cost.ts, lengths.ts, expr-children.ts, free-names.ts:** nesting, cost, array length
   (`scan` = its source's), children, free references (both names bound in the body).
 - **simplify-arrays.ts:** the simplifier visits the body with both names local.
-- **evaluate.ts:** as above, charging one step per element.
+- **evaluate-loop.ts, loop-state.ts:** as above, charging one step per element.
 
 No other package switches on expression kinds, so remark and runtime need no change.
 

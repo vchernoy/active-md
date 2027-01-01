@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSession, DEFAULT_LIMITS, evaluate, evaluateExpr, parse, parseExpression, type Expr, type Program, type NameResult, type Result } from '../src/index.js';
-import { Budget } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
 
 // User functions with block bodies (#275, docs/CALC-FUNCTIONS.md).
 const prog = (...texts: string[]) => parse(texts.map((text, i) => ({ id: `b${i}`, text })));

@@ -2,8 +2,9 @@
  * The constant values in the metadata of inputs (#673): defaults, ranges and domains. Each can read the definitions above its
  * input, but not another input. All inputs of a document share one budget of steps.
  */
+import { Budget } from './budget.js';
 import { constant } from './builtins.js';
-import { Budget, evaluateArray, evaluateExpr } from './evaluate.js';
+import { evaluateArray, evaluateExpr } from './evaluate-expression.js';
 import type { ProgramDraft } from './program-draft.js';
 import { notConstant, provenConstant } from './proven-constants.js';
 import { growingProgram, simplifyExpression } from './simplify.js';

@@ -1186,7 +1186,7 @@ function resolveBlock(e: Extract<Expr, { kind: 'block' }>, cx: Context): Resolve
         cx.problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block${lineNote(declared.get(d.name)!, d.nameSpan, cx.lines)}` });
       recordLocals.set(d.name, d.nameSpan);
       if (tooManyFields(d.name, r, cx.problems)) continue;
-      for (const [name, expr] of fieldsOf(d.name, r)) defs.push({ name, nameSpan: d.nameSpan, expr, span: d.span });
+      for (const [name, expr] of fieldsOf(d.name, r)) defs.push({ name, nameSpan: d.nameSpan, expr, span: d.span, ...(d.binder ? { binder: d.binder } : {}) });
       layer.vars.set(d.name, r.shape);
     } else {
       if (recordLocals.has(d.name))

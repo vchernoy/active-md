@@ -6,6 +6,10 @@ All packages share one version.
 
 - Calc internal (#849): split `createSession`. The input values, transactions, the graph of definitions, pass budgets, batches, computed arrays, action checks and the compiling of expressions and row generators are modules with small interfaces and direct tests. Results, change sets, messages and step budgets stay the same.
 
+- Docs (#841): the documented `zip` stops at the shorter array without a warning; docs/CALC-LOOPS.md and the Calc standard library example say so and show the `assert len(a) == len(b)` guard for constant lengths, with tests. A strict built-in stays open in #841.
+
+- Calc (#843): a `fold`/`scan` state pattern that binds no readable name (`fold { t: _ } = …`) is rejected like `fold _ = …`, at the pattern. An unused name in a loop pattern over record elements now warns `the name "x" in the pattern is not used by the loop`, like every other loop pattern (it said `the local "x" is not used by the block's result`).
+
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.

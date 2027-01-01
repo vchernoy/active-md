@@ -160,7 +160,7 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   `for r in rows do xs[r.i]` does.
 - **Patterns nest and rename** as in statements: `for { p: { x }, k } in qs do x * k`.
 - **Names** are visible only in the filter and the body. An unused one gets
-  `the name "y" in the pattern is not used by the loop`; a missing field is reported at the field
+  `the name "y" in the pattern is not used by the loop` (also when the element is a record, #843); a missing field is reported at the field
   (`the record has no field "z"`), and a function argument that lacks it, at the argument. The
   hidden name never appears in a message.
 - **Pairs and positions without new syntax.** `zip` and `enumerate` can be written in Calc, and a
@@ -175,6 +175,18 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   tagged = for { i, x } in enumerate(a) do i * 100 + x        // [1, 102, 203]
   ```
 
+  **This `zip` stops at the shorter array, silently (#841).** Above, `b` has four elements and the
+  result has three: the extra `40` is dropped without a warning. Misaligned series are an easy
+  mistake, so where the lengths are constants, say what you mean with an assertion before the loop:
+
+  ```calc
+  assert len(a) == len(b), "a and b must have the same length"
+  ```
+
+  An unequal pair is then a positioned error. `assert` needs lengths known without reader input,
+  so for an array that depends on an input it can't check; there the truncation stays silent. A
+  strict built-in `zip` or a length-equality rule is open in #841.
+
   Whether `for i, x in xs` (#699) or built-in versions are still needed is open in #809.
 - **In `fold` and `scan`** the element and the state can each be a pattern:
 
@@ -187,7 +199,9 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   The state pattern reads the state of each step, so the step still returns a whole record of the
   same fields. No name may be in both the state and the element:
   `the state and the element need different names; "x" is in both: …`. A state pattern on a
-  number state is an error at the pattern.
+  number state is an error at the pattern. A state pattern that binds no readable name, as
+  `fold { t: _ } = …`, is rejected like `fold _ = …` (#843): `the state is read by each step, so it
+  needs a name`. Bind at least one field to a name; the others may be `_`.
 
 ## Placeholders (#818)
 

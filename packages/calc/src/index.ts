@@ -1,5 +1,6 @@
 export { parse, parseExpression } from './parser.js';
-export { withinPage, pageStepsUsed, evaluate, evaluateExpr, evaluateDisplay, checkInputValue, canonicalArrayInputs, canonicalStructuredInput, canonicalStructuredInputs } from './evaluate.js';
+export { withinPage, pageStepsUsed, evaluate, evaluateExpr, evaluateDisplay } from './evaluate.js';
+export { checkInputValue, canonicalArrayInputs, canonicalStructuredInput, canonicalStructuredInputs } from './input-values.js';
 export { createSession, type Session } from './session.js';
 export { arrayInputsRead, structuredInputsRead } from './inputs-read.js';
 export { type ApplyGuard } from './action-check.js';

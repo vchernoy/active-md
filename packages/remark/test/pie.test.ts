@@ -136,7 +136,7 @@ it.each([
   [':::pie\n::slice[A]{value=1}\n:::\n', 'bracket title', 6],
   [':::pie[T]\n:::\n', '1 to 24', 6],
   [pie(Array.from({ length: 25 }, (_, i) => `::slice[S${i}]{value=1}`).join('\n')), '1 to 24', 6],
-  [pie('::option[A]{value=1}'), 'children must be', 6],
+  [pie('::option[A]{value=1}'), 'children must be', 7],
   [pie('::slice[A]{value=1 size=2}'), 'optionally color=', 7],
   [pie('::slice[A]{value=1 color=red}'), 'whole number from 1 to 8', 7],
   [pie('::slice[A]{value=1 color=9}'), 'whole number from 1 to 8', 7],

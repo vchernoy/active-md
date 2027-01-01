@@ -217,6 +217,13 @@ describe('stacked and vertical bars in the plugin (#364)', () => {
     expect(d.querySelector('.active-pie svg circle')).not.toBeNull();
   });
 
+  it('names a segment by the current text of its label in the ⚠ note of a failed show=, and by its source in the message', () => {
+    const result = renderActive('```calc\ninput n = 3 in 0..10\n```\n\n' + chart('', '::bar[A]\n::segment[X]{value=1}\n::segment[Y {{n | fixed:1}}]{value=2 show="1 / (n - 3)"}'), { locale: 'en-US' });
+    expect(result.messages.map(m => [m.line, m.message])).toEqual([[8, 'bar "A", segment "Y {{n | fixed:1}}": show: division by zero']]);
+    const row = doc(result.html).querySelector('.active-bars-list > li')!;
+    expect(row.querySelector('.active-chart-share.active-error')!.textContent).toBe('⚠ Y 3.0: show: division by zero');
+  });
+
   it.each([
     ['{stack=sum}', '::bar[A]{value=1}', 6, 'stack needs stacked bars'],
     ['{stack=grouped}', stacked, 6, 'unknown stack "grouped" (use sum or percent)'],

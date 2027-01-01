@@ -1546,7 +1546,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 
 ### Pie charts (#143)
 
-An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867). Chart-wide option errors still point at the chart.
+An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867); so does a child that is no slice or bar. Chart-wide option errors still point at the chart.
 
 ```markdown
 :::pie[Title]{labels=both share=percent:0 format=auto}
@@ -1604,7 +1604,7 @@ An invalid option, label, value or show condition on a written pie slice or plai
   so every track starts at the same x and has the same width; the label column takes at most 40% of the width.
   Without subgrid (before Chrome 117 / Safari 16) each row is its own grid with fixed fractions, which keeps the
   tracks aligned. The list has `role="list"`, since WebKit drops list semantics from unbulleted lists. Errors in a
-  bar's attributes are reported at the chart, like pies; evaluation errors at the bar.
+  bar's line are reported at that line, like in pies (#867); errors in the chart's own attributes at the chart.
   Bars inside a hidden `when` are not evaluated until shown.
 - **Colors:** every bar is `--active-chart-1` unless it has its own `color=1`…`8`, to highlight one bar.
 - **Later:** grouped bars (`stack=none`) and axis ticks. Bars generated from rows are in #365 (below).

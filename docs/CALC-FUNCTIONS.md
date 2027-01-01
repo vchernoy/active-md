@@ -75,7 +75,8 @@ calc block for `fn` (F1).
    function summaries are computed in one pass in document order, and inlining always ends.
 5. **Names:** a function can't be named after a built-in, a reserved word or another document
    name. Functions and values share one namespace: `x = f2` is "`f2` is a function; call it as
-   `f2(…)`", and `rate(2)` is "`rate` is not a function". There is no overloading by arity.
+   `f2(…)`", also in an array (`xs = [1, f2]`, #858), and `rate(2)` is "`rate` is not a function". There is
+   no overloading by arity.
 
 ## Types
 

@@ -261,6 +261,7 @@ assert free.fee(1) > 1`;
   fn mix({ a, b }, _) rates.cost(a / b)
   fn shares(sum) for { a, b } in rows do { q = a / b; q + sum + mix(r, 1) }
   top = rows[k]
+  steps = scan s = 0 for _ in rows do s + k
   export { shares, top, mix }
 }`;
   const WORDS = ['none', '0', '"s"', '[1, 2]', '[]', '{ a: 1 }', 'nope', 'rates', 'inverse', 'inverse(0)', 'base', 'gross', 'per', 'mix', 'rows', 'r', 'k', 'sum', 'max', 'len', 'isNone', 'order', 'x', 'a', '>', '/', '+', 'with', '.', ',', '(', ')', '{', '}', 'if', 'then', 'else', 'for', 'in', 'do', 'fn'];

@@ -102,7 +102,7 @@ describe('a call to a module', () => {
   it('rejects what the module doesn\'t take', () => {
     expect(message(() => call('order', [expr('{ cost: 1 }')]))).toBe('unknown input "cost" of module "order"');
     expect(message(() => call('order', [expr('r'), expr('s')]))).toBe('order accepts one record or no arguments');
-    expect(message(() => call('cheap.taxed', [], 'cheap'))).toBe('cheap.taxed takes 1 arguments, got 0');
+    expect(message(() => call('cheap.taxed', [], 'cheap'))).toBe('cheap.taxed takes 1 argument, got 0');
     expect(message(() => call('order.taxed', [expr('1')], 'order'))).toBe('order.taxed requires a binding for "rate"');
   });
 });

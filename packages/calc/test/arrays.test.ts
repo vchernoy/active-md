@@ -439,6 +439,36 @@ describe('arrays: errors at the author, with positions', () => {
     for (const [text, message, column] of cases) expect(onlyError(text), text).toEqual({ message, line: 1, column });
   });
 
+  it('reports the name of a function in an array, which is no value (#858)', () => {
+    const message = '"f" is a function; call it as f(…)';
+    const cases: [string, number][] = [
+      ['xs = [1, f]', 10], ['xs = [[f]]', 8], ['xs = [1, f + 1]', 10], ['xs = range(1, f)', 15], ['xs = [1, sum([f])]', 15],
+      ['xs = for x in [1] do f', 22], ['xs = scan s = 0 for x in [1] do f + s + x', 33], ['rows = [{ a: 1, b: f }]', 20],
+      ['r = { xs: [1, f] }', 15], ['xs = if 1 then [1] else [f]', 26],
+    ];
+    for (const [text, column] of cases) expect(onlyError(`fn f(x) x\n${text}`), text).toEqual({ message, line: 2, column });
+    // Its readers say that the array has an error, and a local of that name is a value.
+    const s = createSession(program('fn f(x) x\nxs = [1, f]\nn = len(xs)'));
+    expect(s.get('n')).toMatchObject({ kind: 'error', message: 'depends on an error in xs' });
+    expect(program('fn f(x) x\nxs = for f in [1, 2] do f\nys = { f = 3; [f] }\nzs = [f(1)]').diagnostics).toEqual([]);
+  });
+
+  it('reports it also where the array gave a result without it, as for a value (#858)', () => {
+    const at = (text: string) => program(text).diagnostics.map(d => [d.message, d.span.line]);
+    // `e` is a constant too: the array took 2.718….
+    expect(at('fn e(x) x\nxs = [1, e]')).toEqual([['"e" shadows the built-in constant', 1], ['"e" is a function; call it as e(…)', 2]]);
+    for (const unread of ['xs = if 1 > 0 then [1] else [f]\nn = sum(xs)', 'rows = [{ a: 1, b: f }]\nn = rows[0].a', 'v = if 1 > 0 then 1 else f']) {
+      expect(at(`fn f(x) x\n${unread}`), unread).toEqual([['"f" is a function; call it as f(…)', 2]]);
+    }
+  });
+
+  it('reports the function of a module in an array of it, and in one bound to it (#858)', () => {
+    const at = (text: string) => program(text).diagnostics.map(d => [d.message, d.span.line]);
+    expect(at('module m {\n  fn p(x) x\n  xs = [1, p]\n  export { xs }\n}\nn = m.xs[0]')).toEqual([['"p" is a function; call it as p(…)', 3]]);
+    expect(at('fn f(x) x\nmodule order {\n  input xs = [1, 2]\n  total = sum(xs)\n  export { total }\n}\nmodule cheap = order with { xs: [1, f] }\nn = cheap.total'))
+      .toEqual([['"f" is a function; call it as f(…)', 7]]);
+  });
+
   it('checks names inside arrays and the order of definitions', () => {
     expect(onlyError('xs = [1, nope]')).toMatchObject({ message: 'unknown name "nope"', line: 1, column: 10 });
     expect(onlyError('v = sum(xs)\nxs = [1]')).toMatchObject({ message: '"xs" is used before it is defined (line 2)', line: 1, column: 9 });

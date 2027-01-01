@@ -1,6 +1,6 @@
 /** Reads the loops: `for x in xs do e` (#376), and `fold`/`scan` with a state (#451). Each can take records apart with a pattern (#809). */
 import type { ExprParser } from './expression-parser.js';
-import { PLACEHOLDER, placeholder, UNREAD } from './internal-names.js';
+import { PLACEHOLDER, placeholder, shownName, UNREAD } from './internal-names.js';
 import type { Token } from './lexer.js';
 import { checkName, join, ParseError } from './parse-error.js';
 import { bindsName, patternDefinitions, type RecordPattern } from './patterns.js';
@@ -61,7 +61,7 @@ function readBinder(p: ExprParser, role: 'item' | 'state', keyword: string, usag
   checkName(t.value, t.span);
   return t;
 }
-const shown = (b: Binder): string => b.pattern ? '{ … }' : b.value;
+const shown = (b: Binder): string => shownName(b.value);
 /** The names of a binder that the author wrote. */
 function namesOf(b: Binder): { name: string; nameSpan: Span }[] {
   return b.pattern ? patternDefinitions(b.pattern, { kind: 'num', value: 0, span: b.span }, b.span, of => of) : [{ name: b.value, nameSpan: b.span }];

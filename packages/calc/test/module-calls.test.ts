@@ -126,3 +126,23 @@ it('counts input and value declarations against the shared definition budget', (
   const p = parse([{ id: 'library', text: loan }], { ...DEFAULT_LIMITS, maxDefinitions: 3 });
   expect(p.diagnostics[0]?.message).toMatch(/too many definitions/);
 });
+
+it('says how many arguments a helper takes, "1 argument" for one (#858)', () => {
+  const p = parse([{ id: 'page', text: `module order {
+  input price = 10
+  total = price
+  fn zero() price
+  fn one(x) price * x
+  fn two(x, y) price * x + y
+  export {total, zero, one, two}
+}
+module cheap = order with {price: 2}
+a = cheap.zero(1)
+b = cheap.one()
+c = cheap.one(1, 2)
+d = cheap.two(1)` }]);
+  expect(p.diagnostics.map(d => [d.message, d.span.line])).toEqual([
+    ['cheap.zero takes 0 arguments, got 1', 10], ['cheap.one takes 1 argument, got 0', 11],
+    ['cheap.one takes 1 argument, got 2', 12], ['cheap.two takes 2 arguments, got 1', 13],
+  ]);
+});

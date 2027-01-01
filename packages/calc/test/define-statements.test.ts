@@ -184,14 +184,12 @@ describe('the program while it is made', () => {
 it('checks a statement against the names above it', () => {
   const names = createProgramDraft({ firstAt: new Map([['late', at(9)], ['me', at(0)]]), lines: new Map() });
   names.addFunction({ name: 'f', params: ['x'], binders: ['x'], paramSpans: [at(0)], body: ref('x'), span: at(0), free: new Set(), depth: 1 }, at(0));
-  const problems = (name: string, array = false): string[] => {
+  const problems = (name: string): string[] => {
     const check = new StatementCheck('me', names, new Map());
-    const reads = check.read(ref(name));
-    if (array) check.checkArrayNames(reads); else check.checkNames(reads);
+    check.checkNames(check.read(ref(name)));
     return check.problems.map(d => d.message);
   };
-  expect(['me', 'late', 'f', 'pi'].flatMap(n => problems(n))).toEqual(['"me" can\'t refer to itself', '"late" is used before it is defined (line 1)', '"f" is a function; call it as f(…)']);
-  expect(problems('f', true)).toEqual([]);
+  expect(['me', 'late', 'f', 'pi'].flatMap(problems)).toEqual(['"me" can\'t refer to itself', '"late" is used before it is defined (line 1)', '"f" is a function; call it as f(…)']);
 });
 
 it('reports an unused local once, as the author wrote it, and takes the warning back when a copy reads it', () => {

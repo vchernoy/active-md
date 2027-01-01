@@ -28,7 +28,7 @@ function helperCall(calculators: ModuleCalls | undefined, fn: string, args: Expr
   const instance = calculators?.get(qualifier);
   const helper = instance?.helpers?.get(fn.slice(qualifier.length + 1));
   if (!instance || !helper) return { fn, args, qualifier };
-  if (args.length !== helper.arity) throw new ParseError(`${fn} takes ${helper.arity} arguments, got ${args.length}`, start);
+  if (args.length !== helper.arity) throw new ParseError(`${fn} takes ${helper.arity} argument${helper.arity === 1 ? '' : 's'}, got ${args.length}`, start);
   const captures = helper.inputs.map((input): Expr => {
     const name = instance.defaults.get(input);
     if (typeof name !== 'string') throw new ParseError(`${fn} requires a binding for "${input}"`, start);

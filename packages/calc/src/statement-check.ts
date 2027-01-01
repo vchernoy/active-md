@@ -26,12 +26,7 @@ export class StatementCheck {
   }
 
   checkNames({ refs }: Reads): void {
-    for (const [ref, span] of refs) this.checkName(ref, span, this.defined.names.get(ref)?.kind === 'function');
-  }
-
-  /** The same for the names in an array, where the name of a function is not reported. */
-  checkArrayNames({ refs }: Reads): void {
-    for (const [ref, span] of refs) this.checkName(ref, span, false);
+    for (const [ref, span] of refs) this.checkName(ref, span);
   }
 
   /** `inFunction`: the calls are in the body of a function, which can't call itself. */
@@ -44,8 +39,8 @@ export class StatementCheck {
     if (!this.problems.length) checkNesting(bound, calls, this.problems);
   }
 
-  private checkName(ref: string, span: Span, isFunction: boolean): void {
-    const { names, firstAt, lines } = this.defined;
+  private checkName(ref: string, span: Span): void {
+    const { names, firstAt, lines } = this.defined, isFunction = names.get(ref)?.kind === 'function';
     if (names.has(ref) && !isFunction) return;
     const later = firstAt?.get(ref);
     if (!isFunction && !later && constant(ref) !== undefined) return;

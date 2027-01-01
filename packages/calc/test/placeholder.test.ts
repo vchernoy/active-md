@@ -37,6 +37,17 @@ describe('_ as a parameter', () => {
 });
 
 describe('_ as a loop element', () => {
+  it('stays "_" in the messages about the loop (#858)', () => {
+    const cases: [string, string, string, number?][] = [
+      ['d = for _ of [1] do 1', 'expected "in" after "for _": for _ in array do expression', 'of'],
+      ['d = for _ in [1] 1', 'expected "do": for _ in array do expression, or for _ in array { … }', '1', 1],
+      ['d = for _ in { [1] } { 2 }', 'expected "do": "{" right after "}" needs it, for _ in array do { … }', '{', 1],
+      ['d = fold s = 1 for _ of [1] do s', 'expected "in" after "for _": fold s = initial for _ in array do step', 'of'],
+      ['d = scan { a } = { a: 1 } for _ in [1] { a: 1 }', 'expected "do" before the step: scan { … } = initial for _ in array do step', '{', 2],
+    ];
+    for (const [text, message, needle, nth] of cases) onlyError(text, message, needle, nth);
+  });
+
   it('repeats for each element of the source', () => {
     expect(get('d = for _ in range(1, 3) do 100')).toEqual({ kind: 'array', items: [100, 100, 100] });
     expect(get('d = fold s = 1000 for _ in range(1, 3) do s * 2')).toEqual(num(8000));

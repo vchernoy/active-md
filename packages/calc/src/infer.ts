@@ -10,6 +10,7 @@ import { inferField, inferRecord, inferWith } from './infer-records.js';
 import { createTypeScopes } from './infer-scopes.js';
 import { createSignature } from './infer-signature.js';
 import { LIMIT_MESSAGE, NUM, STR, TooLarge, TypeStore } from './infer-types.js';
+import { ownName } from './internal-names.js';
 import type { Fail, Inference, Rule, Signatures, Walked } from './inference.js';
 import type { DocTypes } from './resolve-scope.js';
 import type { Type } from './shapes.js';
@@ -56,7 +57,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
     return { signature: createSignature(store, types, result.t, numbers), body: result.e, problems };
   } catch (e) {
     if (!(e instanceof TooLarge)) throw e;
-    return { body, problems: [{ severity: 'error', span: at, message: `the types in ${name} are too large (${LIMIT_MESSAGE})` }] };
+    return { body, problems: [{ severity: 'error', span: at, message: `the types in ${ownName(name)} are too large (${LIMIT_MESSAGE})` }] };
   }
 }
 

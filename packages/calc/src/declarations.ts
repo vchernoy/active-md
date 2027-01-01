@@ -7,6 +7,8 @@ export type Declarations = {
   readonly names: ReadonlySet<string>;
   /** The modules that take inputs, and the instances that bind them, by the name that calls them. */
   readonly calculators: ModuleCalls;
+  /** The modules and instances, in order. */
+  readonly modules: readonly string[];
   readonly moduleCount: number;
   isModule(name: string): boolean;
   /** True when a function of the document has the name of the array built-in `name`, and so takes its place. */
@@ -24,6 +26,7 @@ export function createDeclarations(): Declarations {
   return {
     names,
     calculators,
+    get modules() { return [...modules]; },
     get moduleCount() { return modules.size; },
     isModule: name => modules.has(name),
     isShadowed: name => shadowed.has(name),

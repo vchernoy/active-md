@@ -1,5 +1,6 @@
 import { asNumber } from './as-number.js';
 import type { Signatures } from './infer.js';
+import { shownName } from './internal-names.js';
 import type { BlockLines } from './line-names.js';
 import { resolveArray, resolveIndex } from './resolve-array.js';
 import { resolveBlock } from './resolve-block.js';
@@ -32,7 +33,6 @@ import type { Diagnostic, Expr } from './types.js';
  * make a circle of imports (test/import-cycles.test.ts).
  */
 
-export { UNREAD } from './expr-facts.js';
 export { fieldsOf, toExpr } from './record-form.js';
 export { MAX_FIELDS, MAX_LEAVES } from './record-limits.js';
 export { arrayType, type Resolved } from './resolved.js';
@@ -49,7 +49,7 @@ export function resolveRecords(e: Expr, doc: DocTypes, options: ResolveOptions =
   const scope = createScope(doc, options);
   const result = createResolver(scope, report, options)(e);
   const self = scope.selfRead();
-  if (self && result.t === 'record') report.error(self, `"${options.current}" can't refer to itself`);
+  if (self && result.t === 'record') report.error(self, `"${shownName(options.current!)}" can't refer to itself`);
   return { result, problems: report.problems, warnings: report.warnings };
 }
 

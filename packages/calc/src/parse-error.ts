@@ -1,7 +1,7 @@
 /** How the modules that read a calc block report a problem: a message and the place in the source it is about. */
 import { builtin, RESERVED } from './builtins.js';
+import { PLACEHOLDER } from './internal-names.js';
 import type { Token } from './lexer.js';
-import { PLACEHOLDER } from './patterns.js';
 import type { Span } from './types.js';
 
 /** `resumeAt`: the token to look for the statement's end from, when it is not the one at `span`. */

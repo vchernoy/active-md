@@ -1,9 +1,9 @@
 /** Reads the loops: `for x in xs do e` (#376), and `fold`/`scan` with a state (#451). Each can take records apart with a pattern (#809). */
-import { UNREAD } from './expr-facts.js';
 import type { ExprParser } from './expression-parser.js';
+import { PLACEHOLDER, placeholder, UNREAD } from './internal-names.js';
 import type { Token } from './lexer.js';
 import { checkName, join, ParseError } from './parse-error.js';
-import { bindsName, patternDefinitions, PLACEHOLDER, placeholder, type RecordPattern } from './patterns.js';
+import { bindsName, patternDefinitions, type RecordPattern } from './patterns.js';
 import { isOp, isWord } from './token-cursor.js';
 import type { Expr, LocalDefinition, Span } from './types.js';
 

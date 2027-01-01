@@ -5,8 +5,9 @@
  * parameters, loop binders) can grow here without growing the parser.
  */
 import { builtin, RESERVED } from './builtins.js';
-import { MAX_FIELDS, UNREAD } from './records.js';
+import { isPlaceholder, PLACEHOLDER, placeholder } from './internal-names.js';
 import type { Token } from './lexer.js';
+import { MAX_FIELDS } from './records.js';
 import type { Expr, LocalDefinition, Span } from './types.js';
 
 /**
@@ -19,15 +20,6 @@ export type RecordPattern = { open: Span; close: Span; fields: PatternField[] };
 
 /** How deep record patterns nest (#809): `{ a: { b: { c } } }` is three levels. */
 export const MAX_PATTERN_DEPTH = 8;
-
-/**
- * `_` (#818) stands where the rules need a name and binds nothing: "a value is here, I don't use it".
- * Each one becomes its own hidden name, so it is never shown, never warned about and never collides.
- */
-export const PLACEHOLDER = '_';
-export const placeholder = (at: Span): string => `${UNREAD}skip:${at.block}:${at.start}`;
-/** True for a placeholder's hidden name. */
-export const isPlaceholder = (name: string): boolean => name.startsWith(`${UNREAD}skip:`);
 
 /** True when the pattern binds at least one name, not only placeholders (#818). */
 export function bindsName(p: RecordPattern): boolean {

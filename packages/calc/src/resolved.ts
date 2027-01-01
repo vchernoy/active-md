@@ -1,4 +1,4 @@
-import { UNREAD } from './expr-facts.js';
+import { authored } from './internal-names.js';
 import { elementType, isArrays, isArrayType, isRows, isShape, type Type } from './shapes.js';
 import { arrayTypeName, fieldList } from './type-names.js';
 import type { ArrayCell, ArrayType, Expr, LocalDefinition, Shape, Span } from './types.js';
@@ -62,7 +62,10 @@ export const placeholder = (span: Span): Expr => ({ kind: 'num', value: 0, span 
 /** A value whose error is already reported: its readers say nothing more. */
 export const unresolved = (span: Span): Resolved => ({ t: 'unknown', expr: placeholder(span) });
 /** A record's name for messages; a hidden local (#357) has none, so messages say "the record". */
-export const labelOf = (name: string): { label?: string } => (name.startsWith(UNREAD) ? {} : { label: name });
+export function labelOf(name: string): { label?: string } {
+  const label = authored(name);
+  return label === undefined ? {} : { label };
+}
 
 /** A value in a message: "a number", "a record { a, b }", "an array"; `plural` for an array's elements. */
 export function typeName(r: Resolved, plural = false): string {

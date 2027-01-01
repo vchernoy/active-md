@@ -1,6 +1,7 @@
 /** Calls to the document's functions (#275): checking them, linking them with their definitions, and what they add to an expression. */
 import { ARRAY_FUNCTIONS, arrayFunction, builtin, takes, wrongCount } from './builtins.js';
 import { MAX_NESTING, nesting } from './expr-nesting.js';
+import { calleeName, fullName, shownName } from './internal-names.js';
 import { lineNote } from './line-names.js';
 import type { Call, DefinedNames } from './references.js';
 import { suggestion } from './suggest.js';
@@ -12,7 +13,7 @@ import type { Diagnostic, Expr } from './types.js';
  */
 export function checkCalls(calls: readonly Call[], { names, functions, firstAt, lines }: DefinedNames, problems: Diagnostic[], self?: string): void {
   for (const c of calls) {
-    const info = names.get(c.name);
+    const info = names.get(c.name), name = shownName(c.name);
     const array = arrayFunction(c.name);
     // An array function (#376), unless a function of that name is defined above.
     if (array && !(info?.kind === 'function')) {
@@ -21,14 +22,14 @@ export function checkCalls(calls: readonly Call[], { names, functions, firstAt, 
     }
     if (!info) {
       const later = firstAt?.get(c.name);
-      problems.push({ severity: 'error', span: c.span, message: c.name === self ? `"${c.name}" can't call itself; a function can call only functions defined above it`
-        : later ? `"${c.name}" is defined later${lineNote(later, c.span, lines)}; a function must be defined above its calls` : `unknown function "${c.name}"${suggestion(c.name, names, true)}` });
+      problems.push({ severity: 'error', span: c.span, message: c.name === self ? `"${name}" can't call itself; a function can call only functions defined above it`
+        : later ? `"${name}" is defined later${lineNote(later, c.span, lines)}; a function must be defined above its calls` : `unknown function "${name}"${suggestion(c.name, names, true)}` });
       continue;
     }
-    if (info.kind !== 'function') { problems.push({ severity: 'error', span: c.span, message: `"${c.name}" is not a function` }); continue; }
+    if (info.kind !== 'function') { problems.push({ severity: 'error', span: c.span, message: `"${name}" is not a function` }); continue; }
     const fn = functions?.get(c.name);
     if (fn && fn.params.length !== c.args)
-      problems.push({ severity: 'error', span: c.span, message: `${c.name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${c.args}` });
+      problems.push({ severity: 'error', span: c.span, message: `${name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${c.args}` });
   }
 }
 
@@ -65,19 +66,27 @@ const failedFunction = (name: string, { names, functions }: DefinedNames): boole
  * Link each call to a user function with its definition (#275). Built-in calls are unchanged. A call to a function
  * with an error never runs the array built-in of the same name (#675): it becomes a read of that name, whose
  * result is `depends on an error in text`, as evaluation gives for a call to any other function with an error.
+ *
+ * What `e` reads of a library's private names gets the name that messages show (#869): evaluation knows no modules.
+ * `name`: the value that `e` defines. `rates.worst` only reads the private one, and isn't told that it depends on itself.
  */
-export function bindCalls(e: Expr, defined: DefinedNames): Expr {
-  if (!defined.functions?.size && !Object.keys(ARRAY_FUNCTIONS).some(name => failedFunction(name, defined))) return e;
-  return link(e, defined);
+export function bindCalls(e: Expr, defined: DefinedNames, name?: string): Expr {
+  if (!defined.functions?.size && !defined.modules?.length && !Object.keys(ARRAY_FUNCTIONS).some(name => failedFunction(name, defined))) return e;
+  return link(e, defined, name);
 }
 
-function link(e: Expr, defined: DefinedNames): Expr {
-  const bind = (x: Expr): Expr => link(x, defined);
+function link(e: Expr, defined: DefinedNames, name: string | undefined): Expr {
+  const bind = (x: Expr): Expr => link(x, defined, name);
+  /** `x`, which reads `key`, with the name to show if that isn't `written`, what messages show without it. */
+  const shown = <E extends Extract<Expr, { shown?: string }>>(x: E, key: string, written = shownName(key)): E => {
+    const full = fullName(key, defined.modules);
+    return full === written ? x : { ...x, shown: full };
+  };
   switch (e.kind) {
     case 'str': case 'num': case 'none':
-    case 'ref':
-    case 'skip':
-    case 'arrayRef': return e; // bound at the array's definition (#376)
+    case 'skip': return e;
+    case 'ref': return fullName(e.name, defined.modules) === name ? e : shown(e, e.name);
+    case 'arrayRef': return shown(e, e.name); // an array is bound at its definition (#376)
     case 'coalesce': return { ...e, left: bind(e.left), right: bind(e.right) };
     case 'neg':
     case 'not': return { ...e, arg: bind(e.arg) };
@@ -94,7 +103,9 @@ function link(e: Expr, defined: DefinedNames): Expr {
     case 'call': {
       if (failedFunction(e.fn, defined)) return { kind: 'ref', name: e.fn, span: e.span };
       const target = builtin(e.fn) ? undefined : defined.functions?.get(e.fn);
-      return { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
+      const call = { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
+      // Without a definition it is an error, which travels like that of a value. `cheap.fee` is a full name already.
+      return target || calleeName(e).includes('.') ? call : shown(call, e.fn, calleeName(e));
     }
   }
 }

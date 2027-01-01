@@ -20,6 +20,8 @@ All packages share one version.
 
 - Calc internal (#849): split `createSession`. The input values, transactions, the graph of definitions, pass budgets, batches, computed arrays, action checks and the compiling of expressions and row generators are modules with small interfaces and direct tests. Results, change sets, messages and step budgets stay the same.
 
+- Calc (#869): messages name the private functions, values and inputs of a module as its author wrote them: `division by zero (in inverse, called on line 4)`, where it said `(in @0:inverse, …)`, and `"parts"` for `"$parts"`. A helper of a calculator is named as the call writes it (`cheap.fee`). What a document can have too keeps its module or instance: `depends on an error in cheap.qty` for `cheap::qty`, and `rates.base` for the `base` of a library. `UserFunction.params` lists the inputs of a module the same way (`price`, not `$price`). The keys of a program stay as they are.
+
 - Calc internal (#854): split `parser.ts`. Each kind of statement, expressions, loops, blocks, modules, error recovery, name and call checks, record resolution, input metadata, assertions and host expressions are modules with small interfaces and direct tests; `parse` composes them. Programs, diagnostics (text, order and positions), limits and step counts stay the same.
 
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.

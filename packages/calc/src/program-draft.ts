@@ -15,8 +15,8 @@ export type ProgramDraft = { readonly [K in keyof DefinedNames]-?: NonNullable<D
   readonly definitions: readonly Definition[];
   readonly arrayInputs: readonly ArrayInput[];
   isBroken(name: string): boolean;
-  /** `expr` with its calls linked to the functions above it. */
-  bind(expr: Expr): Expr;
+  /** `expr` with its calls linked to the functions above it. `name`: the value that it defines. */
+  bind(expr: Expr, name?: string): Expr;
 
   /** `name` exists, with an error, the first of `problems`, which its uses then give. `parts`: names of its own, such as the fields of a record input, with the same error. */
   addBroken(name: string, kind: NameInfo['kind'], span: Span, problems: readonly Diagnostic[], parts?: Iterable<readonly [string, NameInfo['kind']]>): void;
@@ -40,7 +40,7 @@ export type ProgramDraft = { readonly [K in keyof DefinedNames]-?: NonNullable<D
 };
 export type DraftProgram = Omit<Program, 'diagnostics'>;
 
-export function createProgramDraft({ firstAt, lines }: Pick<ProgramDraft, 'firstAt' | 'lines'>): ProgramDraft {
+export function createProgramDraft({ firstAt, lines, modules = [] }: Pick<ProgramDraft, 'firstAt' | 'lines'> & Partial<Pick<ProgramDraft, 'modules'>>): ProgramDraft {
   const names = new Map<string, NameInfo>();
   const broken = new Map<string, Diagnostic>();
   const definitions: Definition[] = [];
@@ -70,7 +70,7 @@ export function createProgramDraft({ firstAt, lines }: Pick<ProgramDraft, 'first
     }
     return deps;
   };
-  const defined: DefinedNames = { names, functions };
+  const defined: DefinedNames = { names, functions, modules };
   const setArray = (name: string, span: Span, type: ArrayType, cell: ArrayCell, expr: Expr): void => {
     names.set(name, { kind: 'array', span, index: -1 });
     arrays.set(name, expr);
@@ -81,9 +81,9 @@ export function createProgramDraft({ firstAt, lines }: Pick<ProgramDraft, 'first
     else if (type === 'empty') emptyArrays.add(name);
   };
   return {
-    names, functions, definitions, arrayInputs, firstAt, lines,
+    names, functions, definitions, arrayInputs, firstAt, lines, modules,
     isBroken: name => broken.has(name),
-    bind: expr => bindCalls(expr, defined),
+    bind: (expr, name) => bindCalls(expr, defined, name),
     addBroken(name, kind, span, problems, parts = []) {
       const error = { ...problems[0]!, name };
       names.set(name, { kind, span, index: -1 });
@@ -136,6 +136,7 @@ export function createProgramDraft({ firstAt, lines }: Pick<ProgramDraft, 'first
       const textInputs = whole.filter((d): d is TextInput => !!d.text);
       return {
         definitions, names, broken, functions,
+        ...(modules.length ? { modules } : {}),
         inputs: whole.filter((d): d is Exclude<ScalarInput, TextInput> => !d.text),
         ...(textInputs.length ? { textInputs } : {}),
         ...(records.size ? { records } : {}), ...(strings.size ? { strings } : {}),

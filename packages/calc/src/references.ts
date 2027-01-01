@@ -1,8 +1,7 @@
 /** The names an expression reads and the functions it calls, and the scope rules of blocks, loops and parameters (#217, #275, #376). */
 import { arrayFunction, builtin, takes, wrongCount } from './builtins.js';
-import { UNREAD } from './expr-facts.js';
+import { ownName, PLACEHOLDER, shownName, UNREAD } from './internal-names.js';
 import { type BlockLines, lineNote, linePlace } from './line-names.js';
-import { PLACEHOLDER } from './patterns.js';
 import type { StatementOf } from './statement.js';
 import { suggestion } from './suggest.js';
 import type { Diagnostic, Expr, NameInfo, Span, UserFunction } from './types.js';
@@ -16,6 +15,8 @@ export type DefinedNames = {
   readonly firstAt?: ReadonlyMap<string, Span>;
   /** Where each block starts in the document, for the lines that messages name (#772). */
   readonly lines?: BlockLines;
+  /** See `Program.modules`. */
+  readonly modules?: readonly string[];
 };
 
 /** One block's names while its references are checked: all its locals, and those defined so far. */
@@ -55,8 +56,8 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
         const at = s.names.get(expr.name);
         // A block that defines a name never reads an outer one with that name (rules 5 and 6).
         if (at) {
-          problems.push({ severity: 'error', span: expr.span, message: s.current === expr.name ? `"${expr.name}" can't refer to itself`
-            : `"${expr.name}" is used before its definition in this block${lineNote(at, expr.span, context.lines)}` });
+          problems.push({ severity: 'error', span: expr.span, message: s.current === expr.name ? `"${shownName(expr.name)}" can't refer to itself`
+            : `"${shownName(expr.name)}" is used before its definition in this block${lineNote(at, expr.span, context.lines)}` });
           return;
         }
       }
@@ -108,13 +109,13 @@ function collectCall(expr: Extract<Expr, { kind: 'call' }>, problems: Diagnostic
   if (!b) {
     let local = false;
     for (let s = context.scope; s && !expr.qualifier && !local; s = s.parent) local = s.names.has(expr.fn);
-    if (local) problems.push({ severity: 'error', message: `"${expr.fn}" is a number here, not a function`, span: expr.span });
+    if (local) problems.push({ severity: 'error', message: `"${shownName(expr.fn)}" is a number here, not a function`, span: expr.span });
     // An array function (#376) is checked with the user's functions: a function of the same name, defined above, wins.
     else if (context.calls) context.calls.push({ name: expr.fn, span: expr.span, args: expr.args.length });
     else if (array) {
       if (!takes(array, expr.args.length)) problems.push({ severity: 'error', message: wrongCount(expr.fn, array, expr.args.length), span: expr.span });
     }
-    else problems.push({ severity: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
+    else problems.push({ severity: 'error', message: `unknown function "${shownName(expr.fn)}"`, span: expr.span });
   } else if (expr.args.length < b.min || expr.args.length > b.max) {
     const want = b.min === b.max ? `${b.min}` : b.max === Infinity ? `at least ${b.min}` : `${b.min} or ${b.max}`;
     problems.push({ severity: 'error', message: `${expr.fn} takes ${want} argument${b.max === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
@@ -129,7 +130,7 @@ function collectBlock(expr: Extract<Expr, { kind: 'block' }>, refs: Map<string, 
   for (const d of expr.defs) {
     const prior = scope.names.get(d.name);
     if (prior) redefined.add(`${d.span.start}:${d.span.end}`);
-    if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already defined in this block${lineNote(prior, d.nameSpan, context.lines)}` });
+    if (prior) problems.push({ severity: 'error', span: d.nameSpan, message: `"${shownName(d.name)}" is already defined in this block${lineNote(prior, d.nameSpan, context.lines)}` });
     else scope.names.set(d.name, d.nameSpan);
     if (context.locals && !context.locals.has(d.name) && !d.name.startsWith(UNREAD) && !d.scopeOnly) {
       context.locals.set(d.name, d.nameSpan);
@@ -155,7 +156,7 @@ function collectBlock(expr: Extract<Expr, { kind: 'block' }>, refs: Map<string, 
     const used = dot < 0 ? scope.used.has(d.name) : expr.defs.some(x => x.name.startsWith(`${local}.`) && scope.used.has(x.name));
     if (used) continue;
     warned.add(local);
-    const warning: Diagnostic = { severity: 'warning', span: d.nameSpan, message: d.binder ? `the name "${local}" in the pattern is not used by the loop` : `the local "${local}" is not used by the block's result` };
+    const warning: Diagnostic = { severity: 'warning', span: d.nameSpan, message: d.binder ? `the name "${shownName(local)}" in the pattern is not used by the loop` : `the local "${shownName(local)}" is not used by the block's result` };
     if (context.onUnusedLocal) context.onUnusedLocal(warning); else context.warnings?.push(warning);
   }
 }
@@ -168,11 +169,11 @@ export function functionScope(r: StatementOf<'function'>, problems: Diagnostic[]
   const names = new Map<string, Span>();
   r.params.forEach((param, i) => {
     const prior = names.get(param);
-    if (prior) problems.push({ severity: 'error', span: r.paramSpans[i]!, message: `"${param}" is already a parameter of ${r.name}` });
+    if (prior) problems.push({ severity: 'error', span: r.paramSpans[i]!, message: `"${shownName(param)}" is already a parameter of ${ownName(r.name)}` });
     else names.set(param, r.paramSpans[i]!);
   });
   if (r.body.kind === 'block') for (const d of r.body.defs) {
-    if (names.has(d.name)) problems.push({ severity: 'error', span: d.nameSpan, message: `"${d.name}" is already a parameter of ${r.name}` });
+    if (names.has(d.name)) problems.push({ severity: 'error', span: d.nameSpan, message: `"${shownName(d.name)}" is already a parameter of ${ownName(r.name)}` });
   }
   return { names, visible: new Set(names.keys()), used: new Set() };
 }
@@ -183,10 +184,13 @@ const loopNames = new WeakMap<Span, string>();
 /** The unknown-name message, with a hint when the name exists only inside a block or a `for`, or a known name is close (#613). */
 export function unknownName(ref: string, at: Span, locals: ReadonlyMap<string, Span>, { names, lines }: DefinedNames): string {
   if (ref === PLACEHOLDER) return '"_" is a placeholder and has no value';
-  const local = locals.get(ref);
-  if (!local || (local.block !== at.block && lines?.modules?.has(local.block))) return `unknown name "${ref}"${suggestion(ref, names)}`;
-  return `unknown name "${ref}"; "${ref}" is local to the ${loopNames.get(local) ?? 'block'}${lines ? ` ${linePlace(local, at, lines)}` : ''}`;
+  const local = locals.get(ref), name = shownName(ref);
+  if (!local || (local.block !== at.block && lines?.modules?.has(local.block))) return `unknown name "${name}"${suggestion(ref, names)}`;
+  return `unknown name "${name}"; "${name}" is local to the ${loopNames.get(local) ?? 'block'}${lines ? ` ${linePlace(local, at, lines)}` : ''}`;
 }
 
 /** A function name used without a call (#275). */
-export function functionAsValue(ref: string): string { return `"${ref}" is a function; call it as ${ref}(…)`; }
+export function functionAsValue(ref: string): string {
+  const name = shownName(ref);
+  return `"${name}" is a function; call it as ${name}(…)`;
+}

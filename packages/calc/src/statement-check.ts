@@ -1,6 +1,7 @@
 /** Checks the names and calls in the expressions of one statement against the definitions above it, and collects what is wrong. */
 import { constant } from './builtins.js';
 import { checkCalls, checkNesting } from './calls.js';
+import { shownName } from './internal-names.js';
 import { lineNote } from './line-names.js';
 import { collectRefs, functionAsValue, unknownName, type Call, type DefinedNames, type RefContext, type Scope } from './references.js';
 import type { Diagnostic, Expr, Span } from './types.js';
@@ -49,7 +50,7 @@ export class StatementCheck {
     const later = firstAt?.get(ref);
     if (!isFunction && !later && constant(ref) !== undefined) return;
     this.problems.push({ severity: 'error', span, message: isFunction ? functionAsValue(ref)
-      : ref === this.name ? `"${ref}" can't refer to itself`
-      : later ? `"${ref}" is used before it is defined${lineNote(later, span, lines)}` : unknownName(ref, span, this.locals, this.defined) });
+      : ref === this.name ? `"${shownName(ref)}" can't refer to itself`
+      : later ? `"${shownName(ref)}" is used before it is defined${lineNote(later, span, lines)}` : unknownName(ref, span, this.locals, this.defined) });
   }
 }

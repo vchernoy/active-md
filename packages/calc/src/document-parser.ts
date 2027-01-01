@@ -25,6 +25,7 @@ type ParsedDocument = {
   readonly diagnostics: readonly Diagnostic[];
   readonly glues: readonly Glue[];
   readonly calculators: ModuleCalls;
+  readonly modules: readonly string[];
 };
 
 const firstLine = (b: SourceBlock): number | undefined => Number.isSafeInteger(b.line) && b.line! >= 1 ? b.line : undefined;
@@ -41,10 +42,10 @@ export function blockLines(blocks: readonly SourceBlock[]): BlockLines {
 export function parseDocument(blocks: readonly SourceBlock[], limits: Limits, locale: string | undefined): ParsedDocument {
   const scope = createDeclarations();
   const parsed = blocks.map(b => readBlock(b, scope, limits, locale));
-  return { statements: parsed.flatMap(b => b.statements), diagnostics: parsed.flatMap(b => b.diagnostics), glues: parsed.flatMap(b => b.glues), calculators: scope.calculators };
+  return { statements: parsed.flatMap(b => b.statements), diagnostics: parsed.flatMap(b => b.diagnostics), glues: parsed.flatMap(b => b.glues), calculators: scope.calculators, modules: scope.modules };
 }
 
-function readBlock(block: SourceBlock, scope: Declarations, limits: Limits, locale: string | undefined): Omit<ParsedDocument, 'calculators'> {
+function readBlock(block: SourceBlock, scope: Declarations, limits: Limits, locale: string | undefined): Omit<ParsedDocument, 'calculators' | 'modules'> {
   const line = firstLine(block) ?? 1;
   const p = new ExprParser(tokenize(block.id, block.text), { maxDepth: limits.maxDepth, firstLine: line, calculators: scope.calculators, locale, module: block.module });
   const statements: Statement[] = [], diagnostics: Diagnostic[] = [], glues: Glue[] = [];

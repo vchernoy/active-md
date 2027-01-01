@@ -1,5 +1,6 @@
 import { arrayFunction, builtin } from './builtins.js';
 import { checkCall, type Signatures } from './infer.js';
+import { calleeName } from './internal-names.js';
 import { moduleArguments } from './module-arguments.js';
 import { whole } from './record-form.js';
 import { resolveBuiltin } from './resolve-builtin.js';
@@ -32,7 +33,7 @@ function resolveUserCall(e: Call, sigs: Signatures, resolve: Resolve, report: Re
   // A function with an error, or a wrong number of arguments: other checks report it.
   if (!sig || sig.params.length !== args.length) return { t: 'unknown', expr };
   // `[]` fits an array of any element type, so it is checked as one (#507).
-  const { result, problems } = checkCall(e.authored?.name ?? e.fn, sig, args.map(a => a.t), e.authored?.hidden);
+  const { result, problems } = checkCall(calleeName(e), sig, args.map(a => a.t), e.authored?.hidden);
   for (const p of problems) report.error(p.index === undefined ? e.span : e.args[e.moduleKeys ? 0 : p.index]!.span, p.message);
   if (problems.length) return unresolved(e.span);
   // A result's fields are counted only where they become names (`tooManyFields`): reading one stays cheap.

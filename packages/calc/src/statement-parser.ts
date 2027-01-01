@@ -2,9 +2,10 @@
 import type { ExprParser } from './expression-parser.js';
 import { parseFunction } from './function-syntax.js';
 import { parseInput } from './input-syntax.js';
+import { isPlaceholder } from './internal-names.js';
 import type { Token } from './lexer.js';
 import { checkName, join, ParseError, unexpectedToken } from './parse-error.js';
-import { isPlaceholder, patternDefinitions } from './patterns.js';
+import { patternDefinitions } from './patterns.js';
 import type { Statement, StatementOf } from './statement.js';
 import { isOp, isWord } from './token-cursor.js';
 import { MAX_ASSERT_MESSAGE, type Span } from './types.js';

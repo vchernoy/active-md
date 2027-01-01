@@ -228,6 +228,13 @@ All positioned:
 - Runtime errors inside a body keep the body position and name the call: `(in f, called on line 4)`
   for a call in a calc block (its document line when the host gives block lines), `(in f)` in a binding (#286)
   and `(in f, called in module rates)` for a call inside a host's module (#783).
+  A module's function has the name its author gave it, private ones too: `(in inverse, called on line 4)`; a helper of a
+  calculator has the name the call uses, `(in cheap.fee, called on line 9)` (#869).
+  An error travels to what reads it, and the document can have a healthy name that is equal to a private one. So a value
+  that an error or a constant depends on has its module or instance in front: `depends on an error in rates.base` for a
+  private `base` of the module `rates`, and `cheap.qty` for the input `qty` of the instance `cheap`.
+  One exception is left (#875): an exported value that only repeats a private one of the same name, `export { base }`, says
+  `depends on an error in base`.
 
 ## Decisions
 

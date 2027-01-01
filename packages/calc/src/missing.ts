@@ -1,5 +1,5 @@
 import { isStackOverflow } from './evaluate.js';
-import { UNREAD } from './records.js';
+import { authored, calleeName, fullName, UNREAD } from './internal-names.js';
 import type { Diagnostic, Expr, Program, Span, UserFunction } from './types.js';
 
 /**
@@ -64,11 +64,6 @@ class Cache<K, V> {
 /** Whether source text can hold a `none`; a document and an expression without one have nothing to analyse. */
 export const mentionsNone = (text: string): boolean => /\bnone\b/.test(text);
 
-/** A name as its author wrote it: private module names (#611) lose their prefix. Undefined for a name the author never wrote. */
-export function authored(name: string): string | undefined {
-  if (name.startsWith(UNREAD) || name === '@overrides') return undefined;
-  return name.replace(/^.*::/, '').replace(/^@(\d+:)?/, '').replace(/^\$/, '');
-}
 /** A name, or fields and elements read from one, as text. */
 function nameOf(e: Expr): string | undefined {
   if (e.kind === 'ref' || e.kind === 'arrayRef') return authored(e.name);
@@ -82,8 +77,9 @@ function nameOf(e: Expr): string | undefined {
   const of = nameOf(e.of);
   return of && (e.kind === 'field' ? `${of}.${e.name}` : `${of}[…]`);
 }
-const callName = (e: Extract<Expr, { kind: 'call' }>): string => e.authored?.name
-  ?? (e.qualifier && !e.fn.startsWith(`${e.qualifier}.`) ? e.qualifier : authored(e.fn) ?? e.fn);
+/** The function of a call as it was written: an instance of a module by its own name. */
+const callName = (e: Extract<Expr, { kind: 'call' }>): string =>
+  (!e.authored && e.qualifier && !e.fn.startsWith(`${e.qualifier}.`) ? e.qualifier : calleeName(e));
 /** The first place in a value that can be missing: `''` for itself, `.a`, `[…].b`. */
 function firstPath(v: Missing): string {
   if (v.k === 'arr') return `[…]${firstPath(v.of)}`;
@@ -116,6 +112,9 @@ export class MissingAnalysis {
   private left = DOCUMENT_STEPS;
   private gaveUp = false;
   private sink = new Map<string, Problem>();
+
+  /** `modules`: see `Program.modules`. */
+  constructor(private readonly modules?: readonly string[]) {}
 
   /** A value of the document. `need`: it must be present, and why (a binding of a module's input). */
   define(name: string, expr: Expr, need?: string): Diagnostic[] {
@@ -272,9 +271,9 @@ export class MissingAnalysis {
     const base = e && nameOf(e), path = clip(firstPath(v)), name = base && clip(base + path);
     const what = name ? `"${name}"` : e?.kind === 'field' && !path ? `the field "${clip(e.name)}"` : path.startsWith('.') ? `the field "${path.slice(1)}"` : path ? 'an element' : 'this number';
     if (v === UNSURE) return `calc can't tell whether ${what} can be missing, and ${need}`;
-    let from = e && !base ? this.source(e, env) : undefined;
-    if (e?.kind === 'ref' && !this.local(e.name, env)) from = this.causes.get(e.name);
-    const written = from === undefined ? undefined : authored(from), cause = written && clip(written);
+    const read = e?.kind === 'ref' && !this.local(e.name, env) ? e.name : undefined;
+    const from = read !== undefined ? this.causes.get(read) : e && !base ? this.source(e, env) : undefined;
+    const cause = from === undefined ? undefined : clip(fullName(from, this.modules, read ?? from));
     return `${what} can be missing${cause && cause !== name ? ` because "${cause}" can be missing` : ''}, and ${need}; `
       + (name && !name.includes('[') ? `use ${name} ?? 0, or test isNone(${name}) first` : 'give it a value with ??, or name it and test isNone(name) first');
   }
@@ -521,7 +520,7 @@ export function keepAnalysis(program: Program, analysis: MissingAnalysis): void 
 function analysisOf(program: Program): MissingAnalysis {
   let a = analyses.get(program);
   if (a) return a;
-  a = new MissingAnalysis();
+  a = new MissingAnalysis(program.modules);
   if (program.optional) {
     const definitions = new Map((program.source ?? program).definitions.map(d => [d.name, d]));
     for (const [name, info] of program.names) {

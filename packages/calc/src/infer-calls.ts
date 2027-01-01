@@ -5,6 +5,7 @@ import { instantiate } from './infer-signature.js';
 import { ARR, NUM, show, STR, type Term } from './infer-types.js';
 import { unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
+import { calleeName } from './internal-names.js';
 import { moduleArguments } from './module-arguments.js';
 import { formatProblem, joinProblem } from './text.js';
 import type { ExprOf, Signature } from './types.js';
@@ -38,9 +39,9 @@ function fitted(e: Call, sig: Signature, args: readonly Walked[], { store, pendi
   const copy = instantiate(store, sig);
   copy.params.forEach((p, i) => {
     const why = unify(store, p, args[i]!.t);
-    if (why) fail(at[i]!.span, `argument ${i + 1 - (e.authored?.hidden ?? 0)} of ${e.authored?.name ?? e.fn} ${why}`);
+    if (why) fail(at[i]!.span, `argument ${i + 1 - (e.authored?.hidden ?? 0)} of ${calleeName(e)} ${why}`);
   });
-  pending.call({ fn: e.fn, sig, copy, span: e.span, args: at });
+  pending.call({ fn: calleeName(e), sig, copy, span: e.span, args: at });
   return copy.result;
 }
 

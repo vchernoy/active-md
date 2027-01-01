@@ -52,7 +52,7 @@ export function createInputConstants(draft: ProgramDraft, limits: Limits): Input
       const evaluated = !deps.size ? evaluateExpr(closed as Expr, () => undefined, budget) : undefined;
       if (evaluated?.kind === 'value' && proved()) return evaluated.value;
       problems.push({ severity: 'error', span: evaluated?.kind === 'error' ? evaluated.span ?? expr.span : expr.span,
-        message: evaluated?.kind === 'error' ? evaluated.message : spent() ? tooManySteps : notConstant(role, deps, expr, draft.names, found.program.definitions) });
+        message: evaluated?.kind === 'error' ? evaluated.message : spent() ? tooManySteps : notConstant(role, deps, expr, draft.names, found.program.definitions, draft.modules) });
       return undefined;
     },
     text(expr, problems) {
@@ -79,7 +79,7 @@ export function createInputConstants(draft: ProgramDraft, limits: Limits): Input
       if (spent()) return fail(tooManySteps);
       if (deps.size) {
         const arrayInput = [...deps].find(d => draft.arrayInputs.some(i => i.name === d));
-        return fail(arrayInput !== undefined ? `the domain depends on input "${arrayInput}"; input metadata must be a constant` : notConstant('domain', deps, expr, draft.names, found.program.definitions));
+        return fail(arrayInput !== undefined ? `the domain depends on input "${arrayInput}"; input metadata must be a constant` : notConstant('domain', deps, expr, draft.names, found.program.definitions, draft.modules));
       }
       // Evaluate the proven expression (a branch the analysis decided is gone), reading constants' values.
       const { source: _source, sourceCost: _cost, guards: _guards, sourceDepth, ...proven } = simplified;

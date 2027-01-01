@@ -7,6 +7,7 @@
 import { checkDefinitionSize, createDocumentTypes, type DocumentTypes } from './document-types.js';
 import { literalLength } from './expr-facts.js';
 import { inferFunction } from './infer.js';
+import { ownName } from './internal-names.js';
 import type { BlockLines } from './line-names.js';
 import { fieldsOf } from './record-form.js';
 import { tooManyFields } from './record-limits.js';
@@ -113,7 +114,7 @@ function checkBinding(s: StatementOf<'value'>, result: Resolved, types: Document
   if (expected === 'unknown' || result.t === 'unknown') return undefined;
   const actual = result.t === 'record' ? result.shape : result.t === 'array' ? arrayType(result) : result.t;
   const why = sameShape(new Map([['value', expected]]), new Map([['value', actual]]));
-  return why ? { severity: 'error', span: s.span, message: `binding "${s.name}" must match its default: ${why}` } : undefined;
+  return why ? { severity: 'error', span: s.span, message: `binding "${ownName(s.name)}" must match its default: ${why}` } : undefined;
 }
 
 /** The record itself, then one statement for each field. */

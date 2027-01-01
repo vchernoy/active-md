@@ -12,7 +12,8 @@ export type Expr = Preparation & (
   | { kind: 'none'; span: Span }
   /** `left ?? right` (#547): `left`, or `right` when `left` is missing. `right` is evaluated only then. */
   | { kind: 'coalesce'; left: Expr; right: Expr; span: Span }
-  | { kind: 'ref'; name: string; span: Span }
+  /** `shown`, here and below: what messages call a private name of a library, which the document can have too (#869). */
+  | { kind: 'ref'; name: string; shown?: string; span: Span }
   | { kind: 'neg'; arg: Expr; span: Span }
   | { kind: 'not'; arg: Expr; span: Span }
   | { kind: 'if'; args: Expr[]; span: Span }
@@ -29,7 +30,7 @@ export type Expr = Preparation & (
   /** A built-in call, or a user function call (#275) when `target` is set. */
   /** `site`: the call's document line, when it is in a calc block whose line the host gave to `parse` (#286), or the name of the host's module it is in (#783). */
   /** `locale`: what a call to `text` (#551) prints its number with; en-US when absent. */
-  | { kind: 'call'; locale?: string; fn: string; moduleKeys?: readonly string[]; qualifier?: string; authored?: { name: string; hidden: number }; args: Expr[]; span: Span; target?: UserFunction; site?: number | string }
+  | { kind: 'call'; locale?: string; fn: string; moduleKeys?: readonly string[]; qualifier?: string; authored?: { name: string; hidden: number }; args: Expr[]; span: Span; target?: UserFunction; shown?: string; site?: number | string }
   /** `{ defs; result }` (#217): immutable locals visible from their definition to the end of the block. */
   | { kind: 'block'; defs: LocalDefinition[]; result: Expr; span: Span }
   /**
@@ -75,7 +76,7 @@ export type Expr = Preparation & (
    * and calls in it keep the functions visible at its definition. An empty cell means the array
    * has an error.
    */
-  | { kind: 'arrayRef'; name: string; cell: ArrayCell; span: Span }
+  | { kind: 'arrayRef'; name: string; shown?: string; cell: ArrayCell; span: Span }
 );
 
 /** The expressions of one kind. */
@@ -142,12 +143,12 @@ export type UserFunction = {
   name: string;
   /**
    * The authored parameters, one per argument (#842): a name, `_` for a placeholder and `{ … }` for a
-   * record pattern. Hidden binder names (`#param0`, `#skip:…`) never appear here.
+   * record pattern. Hidden binder names (`#param0`, `#skip:…`; `$rate` and `@sum` in a module) never appear here.
    */
   params: readonly string[];
   /**
    * What the body reads for each argument, one per `params` entry (#842): the same as `params`, but a
-   * pattern or a placeholder has a hidden name. Internal, for lowering and evaluation; hosts use `params`.
+   * pattern, a placeholder, and some parameters in a module, have a hidden name. Internal, for lowering and evaluation; hosts use `params`.
    */
   binders: readonly string[];
   paramSpans: readonly Span[];
@@ -237,6 +238,8 @@ export type ModuleCalls = ReadonlyMap<string, Calculator>;
 
 export type Program = {
   moduleCalls?: ModuleCalls;
+  /** The modules and instances in order, for messages: a private name `@0:base` belongs to the first (#869). */
+  modules?: readonly string[];
   /** The locale given to `parse`, for the `text` calls (#551) of expressions compiled later. */
   locale?: string;
   /** Original dependency graph, retained for restrictive host evaluation budgets. */

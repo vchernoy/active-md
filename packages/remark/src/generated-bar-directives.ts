@@ -1,9 +1,10 @@
-import { parseFormat, type Format } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Paragraph, Root } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
-import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, MAX_BAR_ITEMS, MAX_SEGMENTS, STACK_LABELS, parseSliceColor, sliceColor, type BarDirection, type BarLabels, type BarStack, type StackLabels } from './chart.js';
+import { BARS_OPTIONS, barsOptionProperties, readBarsOptions } from './bar-options.js';
+import { readColor } from './chart-items.js';
+import { MAX_BAR_ITEMS, MAX_SEGMENTS, sliceColor } from './chart.js';
 import type { CaptionFn, ChartTitleFn, ConstantControlValueFn, RowsDirectiveContext } from './directive-context.js';
 import { MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { GENERATOR_KEYS, barsCells, barsLabelCells, barsMissingCells, generatedBars, rowCapacity, type BarsTemplate, type LabelPart, type Piece, type StringOutput } from './generator.js';
@@ -37,7 +38,7 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
     node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
     node.children = [];
   };
-  if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, 'labels', 'format', 'max', 'direction', 'stack'].includes(key))) return fail('a generated bars chart accepts only from, next, rows, until, limit, every, labels, format, max, direction and stack');
+  if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, ...BARS_OPTIONS].includes(key))) return fail('a generated bars chart accepts only from, next, rows, until, limit, every, labels, format, max, direction and stack');
   const gen = ctx.generatorOf(attrs, 'bars chart');
   if (typeof gen === 'string') return fail(gen);
   const rest = node.children.slice(1);
@@ -51,30 +52,9 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
     segments.push(row);
   }
   const segmented = segments.length > 0;
-  const direction = (attrs.direction ?? 'right') as BarDirection;
-  if (!BAR_DIRECTIONS.includes(direction)) return fail(`unknown direction "${attrs.direction ?? ''}" (use right or up)`);
-  if (attrs.stack !== undefined && !segmented) return fail('stack needs stacked bars: ::segment lines after the ::bar line');
-  const stack = (attrs.stack ?? 'sum') as BarStack;
-  if (!BAR_STACKS.includes(stack)) return fail(`unknown stack "${attrs.stack ?? ''}" (use sum or percent)`);
-  const labels = (attrs.labels ?? (segmented ? 'total' : 'value')) as BarLabels | StackLabels;
-  if (segmented ? !STACK_LABELS.includes(labels as StackLabels) : !BAR_LABELS.includes(labels as BarLabels)) {
-    if (labels === 'total') return fail('labels=total needs stacked bars (::segment lines); a plain bar shows its value with labels=value');
-    return fail(`unknown labels "${attrs.labels ?? ''}" (use ${segmented ? 'total, value or none' : 'value or none'})`);
-  }
-  let format: Format = { kind: 'auto' };
-  if (attrs.format !== undefined) {
-    const parsed = parseFormat(attrs.format ?? undefined);
-    if (typeof parsed === 'string') return fail(parsed);
-    format = parsed;
-  }
-  let max: number | undefined;
-  if (attrs.max !== undefined) {
-    if (segmented && stack === 'percent') return fail('max has no effect with stack=percent: every bar fills the scale');
-    const parsed = ctx.constantControlValue((attrs.max ?? '').trim(), 'max');
-    if (typeof parsed === 'string') return fail(parsed);
-    if (!(parsed > 0)) return fail('max must be greater than 0');
-    max = parsed;
-  }
+  const options = readBarsOptions(attrs, segmented, 'the ::bar line', ctx.constantControlValue);
+  if (typeof options === 'string') return fail(options);
+  const { stack, labels, format, max } = options;
   const heading = ctx.chartTitle(node, shown);
   // The title in messages is a live title's source (#392); the list's aria-label has its current text.
   const title = heading.name;
@@ -103,7 +83,7 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
   if (ta.show !== undefined && !ta.show?.trim()) return fail("the bar's show needs a calc expression", template);
   if (!segmented) {
     if (!ta.value?.trim() || Object.keys(ta).some(key => !['value', 'color', 'show'].includes(key))) return fail('the ::bar line needs value= with a calc expression over row, and optionally color= and show=', template);
-    const explicit = ta.color === undefined || ta.color === null ? undefined : parseSliceColor(ta.color, 'bar');
+    const explicit = readColor(ta.color, 'bar');
     if (typeof explicit === 'string') return fail(explicit, template);
     Object.assign(t, { value: ta.value.trim(), color: explicit ?? 1 });
   } else {
@@ -118,7 +98,7 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
       const name = ctx.controlLabel(seg, undefined, 1 + rowCapacity(gen.limit, gen.every)).trim();
       if (!name) return fail('each segment needs a nonempty bracket label', seg);
       if (list.some(x => x.label === name)) return fail(`segment "${name}" appears twice; the segments of a bar need different labels`, seg);
-      const explicit = a.color === undefined || a.color === null ? undefined : parseSliceColor(a.color, 'segment');
+      const explicit = readColor(a.color, 'segment');
       if (typeof explicit === 'string') return fail(explicit, seg);
       if (a.show !== undefined && !a.show?.trim()) return fail(`segment "${name}" show needs a calc expression`, seg);
       list.push({ label: name, value: a.value.trim(), color: sliceColor(s, explicit), ...(a.show !== undefined ? { show: (a.show ?? '').trim() } : {}) });
@@ -173,11 +153,7 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
   node.data = {
     hName: 'figure',
     hProperties: {
-      className: ['active-chart', 'active-bars', ...(segmented ? ['active-bars-stacked'] : []), ...(direction === 'up' ? ['active-bars-up'] : [])], dataActiveChart: 'bars',
-      ...(attrs.labels !== undefined ? { dataActiveBarLabels: labels } : {}),
-      ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
-      ...(max !== undefined ? { dataActiveBarMax: String(max) } : {}),
-      ...(direction === 'up' ? { dataActiveBarDirection: 'up' } : {}),
+      ...barsOptionProperties(attrs, options),
       ...(segmented ? { dataActiveBarStack: stack } : { dataActiveBar: t.value!, dataActiveBarColor: String(t.color) }),
       ...ctx.rowProperties(gen), dataActiveRowLabel: JSON.stringify(label), ...(t.show !== undefined ? { dataActiveRowShow: t.show } : {}),
       ...(built?.values !== undefined ? { dataActiveBarValues: built.values } : {}),

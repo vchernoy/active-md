@@ -2,7 +2,8 @@ import type { Format } from '@vchernoy/calc';
 import type { Element, ElementContent } from 'hast';
 import type { Root } from 'mdast';
 import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
-import { parseSliceColor, sliceColor } from './chart.js';
+import { readColor } from './chart-items.js';
+import { sliceColor } from './chart.js';
 import type { CaptionFn, ChartLabel, ChartLabelFn, ChartTitleFn, ConstantControlValueFn, FormatAttrFn, LiveAttrFn, RowsDirectiveContext } from './directive-context.js';
 import { GENERATOR_KEYS, MAX_SERIES, MAX_TABLE_CELLS, generatedLine, lineCells, rowCapacity, type LineTemplate, type Piece } from './generator.js';
 
@@ -67,7 +68,7 @@ export function renderLine(node: ContainerDirective, ctx: LineContext): void {
     const name = seriesLabel.name;
     if (!seriesLabel.content.length) return fail('each series needs a nonempty bracket label, e.g. ::series[Balance]{value=row.balance}', child);
     if (series.some(x => x.key === seriesLabel.key)) return fail(`series "${name}" appears twice; the series of a line chart need different labels`, child);
-    const explicit = a.color === undefined || a.color === null ? undefined : parseSliceColor(a.color, 'series');
+    const explicit = readColor(a.color, 'series');
     if (typeof explicit === 'string') return fail(explicit, child);
     let showCompiled: ReturnType<typeof ctx.session.compile> | undefined;
     if (a.show !== undefined) {

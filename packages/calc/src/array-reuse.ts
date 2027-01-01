@@ -14,8 +14,8 @@ export type ArrayBuild = {
 
 /**
  * One pass's use of a session's store of document arrays (#481). An array is taken from the store only where the pass
- * ends up with the steps and the nesting that evaluating it would have left, so a limit stops a pass with the store
- * exactly where it stops one without. `done`: the arrays that the pass has a value for.
+ * ends up with the steps that evaluating it would have left, and where the nesting it needs fits. So a limit on steps
+ * stops a pass with the store exactly where it stops one without. `done`: the arrays that the pass has a value for.
  */
 export class ArrayReuse {
   /** Arrays that are paid for, as parts of those taken from the store. */

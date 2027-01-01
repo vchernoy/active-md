@@ -81,12 +81,12 @@ describe('the cost of a part of a pass', () => {
     budget.enter();
     nest(budget, 7, 1);
     const outer = budget.mark();
-    nest(budget, 2, 3);
+    nest(budget, 6, 3);
     const inner = budget.mark();
     nest(budget, 4, 5);
     expect(budget.since(inner)).toEqual({ steps: 5, work: 5, peakDepth: 4 });
     budget.step(10, 1);
-    expect(budget.since(outer)).toEqual({ steps: 18, work: 9, peakDepth: 4 });
+    expect(budget.since(outer)).toEqual({ steps: 18, work: 9, peakDepth: 6 });
   });
 
   it('can be charged in place of evaluating the part, where it fits', () => {

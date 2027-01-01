@@ -55,6 +55,17 @@ describe('arrays of one pass in the next', () => {
     expect([next.evaluated, next.took()]).toEqual([['b', 'c'], 30]);
   });
 
+  it('are evaluated where one taken before has paid for an array that they read', () => {
+    const store = new DocumentArrayStore();
+    pass(store, chain).read('c');
+    pass(store, chain).read('d');
+    expect(store.get('d')).toMatchObject({ steps: 30 });
+    const next = pass(store, chain);
+    next.read('c');
+    next.read('d');
+    expect([next.evaluated, next.took()]).toEqual([['d'], 40]);
+  });
+
   it('are evaluated where a limit would stop the pass, so that the limit is reached where it was', () => {
     const store = new DocumentArrayStore();
     pass(store, chain).read('c');
@@ -70,6 +81,15 @@ describe('what the store keeps', () => {
     first.read('a');
     first.read('c');
     expect(['a', 'b', 'c'].map(name => store.has(name))).toEqual([true, false, false]);
+  });
+
+  it('leaves out an array that read one which another had paid for', () => {
+    const store = new DocumentArrayStore();
+    pass(store, chain).read('c');
+    const next = pass(store, chain);
+    next.read('c');
+    next.read('d');
+    expect([next.evaluated, store.has('d')]).toEqual([['d'], false]);
   });
 
   it('keeps an array that reads one twice, first inside another', () => {

@@ -82,7 +82,7 @@ export function createChartLabelRenderers(ctx: ChartLabelContext) {
         if (++renderLimits.labelExpressions > 256) return 'document exceeds 256 label expressions';
         const placeholder = piece.source.trim();
         if (!placeholder) return 'malformed interpolation';
-        const { expression, format, problem } = numericBinding(placeholder);
+        const { expression, format, spec, problem } = numericBinding(placeholder);
         if (problem) return problem;
         const compiled = session.compileDisplay(expression, 'value', undefined, SHOWS_MISSING);
         const diagnostic = compiled.diagnostics[0];
@@ -97,7 +97,6 @@ export function createChartLabelRenderers(ctx: ChartLabelContext) {
           const result = compiled.evaluate();
           return result.kind === 'error' ? result.message : 'interpolation needs a proven finite numeric constant';
         }
-        const spec = placeholder.includes('|') ? placeholder.slice(placeholder.indexOf('|') + 1).trim() : undefined;
         parts.push(live(expression, spec, format ?? { kind: 'auto' }, compiled, node));
       }
       return undefined;

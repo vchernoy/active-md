@@ -39,6 +39,12 @@ describe('the label of a node or an edge', () => {
     ] });
   });
 
+  it('takes the format after the block, not after a | in a text of the block (#866)', () => {
+    const block = '{ s = "a|b"; if s == "a|b" then n else 0 }';
+    expect(read(`{{ ${block} | fixed:2 }}`).label).toMatchObject([{ expression: block, spec: 'fixed:2', format: { kind: 'fixed', digits: 2 }, result: { value: 3 } }]);
+    expect(read(`{{ ${block} }}`).label).toMatchObject([{ expression: block, spec: undefined, format: { kind: 'auto' }, result: { value: 3 } }]);
+  });
+
   it('is not evaluated in a hidden flow, but is counted and checked', () => {
     expect(read('{{1 / off}}', false)).toMatchObject({ used: 1, label: [{ result: { kind: 'value', value: 0 } }] });
     expect(read('{{nope}}', false).label).toBe('in {{nope}}: unknown name "nope"');

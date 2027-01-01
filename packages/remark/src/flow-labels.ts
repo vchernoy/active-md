@@ -52,8 +52,7 @@ function readValue(piece: PlaceholderMatch, source: string, shown: boolean, ctx:
   const compiled = ctx.session.compile(binding.expression, 'value', undefined, ctx.showsMissing);
   const diagnostic = compiled.diagnostics[0];
   if (diagnostic) return `in {{${inner}}}: ${diagnostic.message}${blockSpaceHint(source, piece)}`;
-  const spec = inner.includes('|') ? inner.slice(inner.indexOf('|') + 1).trim() : undefined;
-  return { expression: binding.expression, spec, format: binding.format ?? { kind: 'auto' }, result: shown ? compiled.evaluate() : { kind: 'value', value: 0 } };
+  return { expression: binding.expression, spec: binding.spec, format: binding.format ?? { kind: 'auto' }, result: shown ? compiled.evaluate() : { kind: 'value', value: 0 } };
 }
 
 /** The label's markup. Each placeholder is the markup :value uses, so the runtime's value views update it. */

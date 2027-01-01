@@ -183,19 +183,20 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   assert len(a) == len(b), "a and b must have the same length"
   ```
 
-  An unequal pair is then a positioned error. `assert` needs lengths known without reader input,
-  so it can't check an array that depends on an input. `zipExact` can: it loops to the **longer**
-  array, so the shorter one is read outside its range.
+  An unequal pair is then a positioned error. `assert` needs lengths that no input changes.
+  `zipExact` works for any: it loops to the **longer** array, so the shorter one is read outside its
+  range.
 
   ```calc
   fn zipExact(a, b) for i in range(0, max(len(a), len(b)) - 1) do { left: a[i], right: b[i] }
   ```
 
-  Use it wherever the series must line up. For equal lengths it is the same as `zip`. Otherwise the
-  result is an error, `index 3 is outside the array: it has 3 elements, indexes 0 to 2`, as soon as
-  the lengths differ, and for constant lengths there is a warning at the call too. Record fields are
-  read only when used, so a loop that uses only one side, `for { left, right: _ } in …`, doesn't
-  notice a mismatch. There is no built-in strict `zip` (#841).
+  Use it wherever the series must line up. For equal lengths the result is the same as with `zip`.
+  Otherwise, using an element that the shorter array doesn't have is an error, `index 3 is outside the
+  array: it has 3 elements, indexes 0 to 2`. Where Calc can see that the lengths may differ, there is
+  a warning at the call too. A loop that never uses the missing element doesn't notice a mismatch: one
+  that reads only one side, `for { left, right: _ } in …`, or skips that pair with a filter or an `if`.
+  There is no built-in strict `zip` (#841).
 
   Whether `for i, x in xs` (#699) or built-in versions are still needed is open in #809.
 - **In `fold` and `scan`** the element and the state can each be a pattern:

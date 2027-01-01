@@ -37,4 +37,4 @@ difference = last(reversePath) - last(forwardPath)
 
 ## Reuse the helpers
 
-Open the source to copy any of the six functions. Each is written in Calc. `reverse` works on arrays of numbers or records. `last` needs at least one element. `zipExact` pairs two arrays of the same length as `{ left, right }` records; with different lengths, using the pairs is an error. `enumerate` numbers the elements as `{ i, x }`; a `for` pattern takes them apart. `path` uses `futureValue` to compound the balance before subtracting each withdrawal. Rates are percentages, so 25 means a 25% gain.
+Open the source to copy any of the six functions. Each is written in Calc. `reverse` works on arrays of numbers or records. `last` needs at least one element. `zipExact` pairs two arrays of the same length as `{ left, right }` records; with different lengths, using a missing element is an error. `enumerate` numbers the elements as `{ i, x }`; a `for` pattern takes them apart. `path` uses `futureValue` to compound the balance before subtracting each withdrawal. Rates are percentages, so 25 means a 25% gain.

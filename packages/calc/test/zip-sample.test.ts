@@ -73,9 +73,12 @@ describe('the documented zipExact', () => {
     expect(session.get('r')).toEqual({ kind: 'value', value: 26 });
   });
 
-  it('does not notice a mismatch on a side that is never read', () => {
+  it('does not notice a mismatch when the missing element is never used', () => {
     const { p, value } = run(`${EXACT}\nr = for { left, right: _ } in zipExact([1, 2], [5]) do left`, 'r');
     expect(p.diagnostics).toEqual([]);
     expect(value).toEqual({ kind: 'array', items: [1, 2] });
+    const filtered = run(`${EXACT}\nr = for { left, right } in zipExact([1, 2, -3], [5, 6]) if left > 0 then left * right`, 'r');
+    expect(filtered.p.diagnostics).toEqual([expect.objectContaining({ severity: 'warning' })]);
+    expect(filtered.value).toEqual({ kind: 'array', items: [5, 12] });
   });
 });

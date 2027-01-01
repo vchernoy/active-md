@@ -33,7 +33,7 @@ Paste the document into Edit, switch to View and check the defaults, boundaries 
 - [Investment scenarios](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/investment-scenarios.md) saves and restores a baseline record to compare compound growth (0.36.0+).
 - [Matrix calculator](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/matrix-calculator.md) applies a two-by-two matrix from a nested array input to a point (0.36.0+).
 - [Asset allocation](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/asset-allocation.md) compares fixed-length allocation presets and applies a cash deposit (0.36.0+).
-- [Calc standard library](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/calc-standard-library.md) reuses six local functions, `zip` and `enumerate` among them, to compare return orders for withdrawals (0.46.0+).
+- [Calc standard library](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/calc-standard-library.md) reuses six local functions, `zipExact` and `enumerate` among them, to compare return orders for withdrawals (0.46.0+).
 - [Watchlist](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/string-controls.md) uses string edits and single and multiple string selection (0.36.0+).
 - [Ticker and label color](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/ticker-choice.md) uses string and record inputs with finite domains, changed by buttons (0.36.0+).
 - [Plan labels](https://raw.githubusercontent.com/vchernoy/active-md/main/examples/plan-labels.md) shows bilingual string labels in values and a sorted table (0.36.0+).

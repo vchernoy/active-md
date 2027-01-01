@@ -10,6 +10,8 @@ All packages share one version.
 
 - Calc (#843): a `fold`/`scan` state pattern that binds no readable name (`fold { t: _ } = …`) is rejected like `fold _ = …`, at the pattern. An unused name in a loop pattern over record elements now warns `the name "x" in the pattern is not used by the loop`, like every other loop pattern (it said `the local "x" is not used by the block's result`).
 
+- Calc internal (#854): split `records.ts`. The types of values, how they match, their sizes, names and limits, records kept apart until a field is read, the names in scope, the reports, and the rules for each kind of expression (calls, comparisons, `if`, arrays, loops, records, `with`, blocks) are modules with small interfaces and direct tests. Results, messages and limits stay the same.
+
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 
 - Calc internal (#854): split `inferFunction` and `simplify`. In type inference, the types of one function and what is known of them, unification, signatures, the names in scope, costs and the checks that wait for the whole body are modules with one owner each, and every kind of expression has its own rule. In the simplifier, so are proofs, folding, visits of document arrays, copies of functions and calls that definitions share, and cost, nesting and free names are modules of their own. No behaviour changes.

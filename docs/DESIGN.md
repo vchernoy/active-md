@@ -1059,7 +1059,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 
 | Limit | Value | Where |
 |---|---|---|
-| Fields in one record literal / leaf fields in one record, nested ones included | 64 / 2,000 | `records.ts` (`MAX_FIELDS`, `MAX_LEAVES`) |
+| Fields in one record literal / leaf fields in one record, nested ones included | 64 / 2,000 | `record-limits.ts` (`MAX_FIELDS`, `MAX_LEAVES`) |
 | Members of one array input / of all array inputs together (slots in records included) | 256 / 2,000 | `types.ts` (`MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`) |
 | Values in a finite domain, or in one list inside a constraint | 256 | `types.ts` (`MAX_DOMAIN_VALUES`) |
 | Values in all the lists inside one input's constraint, a named list counted at each use (#578) | 1,024 | `types.ts` (`MAX_CONSTRAINT_VALUES`) |

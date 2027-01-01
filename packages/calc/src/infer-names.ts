@@ -2,8 +2,8 @@ import { constant } from './builtins.js';
 import { fromType } from './infer-convert.js';
 import { ARR, NUM, STR } from './infer-types.js';
 import type { Inference, Walked } from './inference.js';
-import { isArrayType } from './records.js';
 import { recordFromFields } from './record-value.js';
+import { isArrayType } from './shapes.js';
 import type { ExprOf, LocalDefinition } from './types.js';
 
 /** A name: a parameter or local of the body, otherwise a name of the document. */

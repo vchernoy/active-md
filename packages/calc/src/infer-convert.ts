@@ -1,6 +1,6 @@
 /** Types as the resolver (records.ts) has them, to and from the types of inference. */
 import { ARR, MAX_TYPE_DEPTH, NUM, STR, tooLarge, type TypeStore, type Term } from './infer-types.js';
-import { isArrayType, isRows, isUnknown, markUnknown, type Type } from './records.js';
+import { isArrayType, isRows, isUnknown, markUnknown, type Type } from './shapes.js';
 import type { ArraysOf, ArrayType, FieldType, Shape } from './types.js';
 
 /** A resolver shape as a store type; a field left open by an error elsewhere is a fresh variable. */

@@ -3,7 +3,7 @@ import type { Operands } from './infer-operands.js';
 import type { PendingChecks } from './infer-pending.js';
 import type { TypeScopes } from './infer-scopes.js';
 import type { Term, TypeStore } from './infer-types.js';
-import type { DocTypes } from './records.js';
+import type { DocTypes } from './resolve-scope.js';
 import type { ArrayCell, Expr, ExprOf, Signature, Span } from './types.js';
 
 /** The signature of a document function; null for one with an error, whose calls have an unknown type (#675); undefined for any other name. */

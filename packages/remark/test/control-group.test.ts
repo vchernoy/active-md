@@ -39,6 +39,17 @@ it('keeps prose, links and charts inside the fieldset without relabelling prose'
   expect(group.querySelector('a[href^="javascript:"]')).toBeNull();
 });
 
+it('groups controls that stand next to each other only after a hidden block is gone', () => {
+  const slider = '::slider[A]{input=x min=0 max=9 step=1}';
+  const groupSizes = (body: string) => {
+    const result = renderActive(calc + body);
+    expect(result.messages).toEqual([]);
+    return [...new JSDOM(result.html).window.document.querySelectorAll('.active-control-group')].map(group => group.querySelectorAll('input').length);
+  };
+  expect(groupSizes(`${slider}\n\n:::when[0]\nhidden\n:::\n\n${slider}`)).toEqual([2]);
+  expect(groupSizes(`${slider}\n\n:::when[1]\nshown\n:::\n\n${slider}`)).toEqual([]);
+});
+
 it('keeps chart validation at the original child position', () => {
   const result = renderActive(calc + '::::controls[Cost]\n::edit[X]{input=x}\n\n:::pie[P]\n::slice[A]{value=missingName}\n:::\n::::');
   expect(result.messages).toContainEqual(expect.objectContaining({

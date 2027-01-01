@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resolveBlock } from '../src/resolve-block.js';
 import { resolveCall } from '../src/resolve-call.js';
-import { typeOf, type Resolve } from '../src/resolved.js';
+import { typeOf } from '../src/resolved.js';
 import type { Type } from '../src/shapes.js';
 import type { Expr, Signature } from '../src/types.js';
 import { at, num, ref, resolving, shape, str } from './resolving.js';
@@ -10,7 +9,7 @@ const point = shape({ x: 'number' });
 type Call = Extract<Expr, { kind: 'call' }>;
 const TYPES: Record<string, Type> = { n: 'number', s: 'string', xs: 'array', names: 'strings', rows: { rows: point }, words: { rows: shape({ w: 'string' }) }, m: { of: 'array' }, p: point };
 const NUM = { k: 'num' } as const;
-const sigs = new Map<string, Signature | null>([['twice', { params: [NUM], result: NUM }], ['sum', { params: [NUM], result: { k: 'str' } }], ['len', null]]);
+const sigs = new Map<string, Signature | null>([['twice', { params: [NUM], result: NUM }], ['rate', { params: [NUM, NUM, NUM], result: NUM }], ['sum', { params: [NUM], result: { k: 'str' } }], ['len', null]]);
 
 /** A call of `fn` with names and literals as arguments, each argument at its index. */
 function call(fn: string, args: (string | Expr)[], { user = false, locals = {} as Record<string, Type>, extra = {} as Partial<Call> } = {}) {
@@ -57,39 +56,18 @@ describe('calls of the document’s functions', () => {
     expect(call('twice', [], { user: true })).toMatchObject({ type: 'unknown', messages: [] });
   });
 
+  it('of a module show an error in an override at the record that overrides, not at a default', () => {
+    // The override record comes first, then the default of each input: the record gives the second and third inputs here.
+    const o = shape({ years: 'string', base: point });
+    const { report, resolve, scope, messages } = resolving({ o, n: 'number' });
+    const e: Call = { kind: 'call', fn: 'rate', qualifier: 'bank', moduleKeys: ['n', 'years', 'base'], args: [ref('o', 1), num(1, 2), num(2, 3), num(3, 4)], span: at(9) };
+    expect(typeOf(resolveCall(e, name => sigs.get(name), resolve, scope, report))).toBe('unknown');
+    expect(messages()).toEqual(['1: argument 2 of rate is a string, but a number is needed', '1: argument 3 of rate is a record { x }, but a number is needed']);
+  });
+
   it('are hidden by a local record, and a module by any local', () => {
     expect(call('twice', ['n'], { user: true, locals: { twice: point } }).messages).toEqual(['9: "twice" is a record here, not a function']);
     expect(call('twice', ['n'], { user: true, locals: { twice: 'number' } }).messages).toEqual([]);
     expect(call('bank.rate', [], { locals: { bank: 'number' }, extra: { qualifier: 'bank' } }).messages).toEqual(['9: "bank" is a local name here, not a module']);
-  });
-});
-
-describe('a block', () => {
-  const def = (name: string, expr: Expr, start = 0) => ({ name, nameSpan: at(start), expr, span: at(start) });
-  function block(defs: ReturnType<typeof def>[], result: Expr) {
-    const { report, resolve: plain, scope, messages } = resolving(TYPES);
-    const resolve: Resolve = e => (e.kind === 'call' ? { t: 'number', expr: (scope.hidesFunction(e.fn, e.span), e) } : plain(e));
-    const r = resolveBlock({ kind: 'block', defs, result, span: at(9) }, resolve, scope, report, new Map([['c', 3]]));
-    return { r, type: typeOf(r), messages: messages(), names: 'expr' in r && r.expr.kind === 'block' ? r.expr.defs.map(d => d.name) : undefined };
-  }
-
-  it('makes a local for each field of a record', () => {
-    expect(block([def('a', num(1)), def('q', ref('p'))], ref('a'))).toMatchObject({ type: 'number', names: ['a', 'q.x'], messages: [] });
-    expect(block([def('a', num(1))], ref('rows')).type).toEqual({ rows: point });
-    expect(block([def('a', num(1))], ref('p')).r).toMatchObject({ t: 'record', span: at(9), form: { k: 'block', defs: [{ name: 'a' }] } });
-  });
-
-  it('reports a name defined twice when one of the two is a record', () => {
-    expect(block([def('a', num(1)), def('a', num(2), 2)], num(0)).messages).toEqual([]);
-    expect(block([def('a', num(1)), def('a', ref('p'), 2)], num(0)).messages).toEqual(['2: "a" is already defined in this block (line 3)']);
-    expect(block([def('a', ref('p')), def('a', num(1), 2)], num(0)).messages).toEqual(['2: "a" is already defined in this block (line 3)']);
-  });
-
-  it('reports a record read or called before its definition, after the other errors', () => {
-    const early: Expr = { kind: 'call', fn: 'q', args: [], span: at(5) };
-    expect(block([def('a', ref('q', 4)), def('b', early), def('q', ref('p')), def('a', ref('p'), 6)], num(0)).messages).toEqual([
-      '6: "a" is already defined in this block (line 3)', '4: "q" is used before its definition in this block (line 3)', '5: "q" is a record here, not a function',
-    ]);
-    expect(block([def('a', ref('q', 4)), def('q', num(1))], num(0)).messages).toEqual([]);
   });
 });

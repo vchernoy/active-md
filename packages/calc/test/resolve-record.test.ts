@@ -78,6 +78,12 @@ describe('with', () => {
     expect(r.field('a')).toMatchObject({ result: { kind: 'block', defs: [{ name: '#0', expr: ref('nosuch', 3) }], result: num(5) } });
   });
 
+  it('numbers what it keeps through all the fields, so no two kept values have one name', () => {
+    const r = derive(literal({ a: ref('first', 3), b: ref('second', 4), c: num(1) }), literal({ a: num(5), b: num(6) }));
+    const kept = fieldsOf('r', r.result as ResolvedRecord).map(([name, expr]) => [name, expr.kind === 'block' ? expr.defs.map(d => [d.name, d.expr]) : []]);
+    expect(kept).toEqual([['r.a', [['#0', ref('first', 3)]]], ['r.b', [['#1', ref('second', 4)]]], ['r.c', []]]);
+  });
+
   it('keeps a replaced record around the first field of the new one only', () => {
     const r = derive(literal({ a: ref('p', 3) }), literal({ a: literal({ x: num(1), y: num(2) }) }));
     const values = fieldsOf('r', r.result as ResolvedRecord).map(([name, expr]) => [name, expr.kind === 'block' ? [expr.defs.length, expr.result] : expr]);

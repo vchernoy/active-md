@@ -1,5 +1,5 @@
 import { UNREAD } from './expr-facts.js';
-import { recordFromFields } from './infer.js';
+import { recordFromFields } from './record-value.js';
 import { labelOf, ofType, toArray, type Form, type Resolved, type ResolvedArray, type ResolvedRecord } from './resolved.js';
 import { isShape } from './shapes.js';
 import type { Expr, FieldType, LocalDefinition, Shape, Span } from './types.js';
@@ -55,6 +55,16 @@ export function within(defs: LocalDefinition[], r: Resolved, span?: Span): Resol
 /** Locals that keep `exprs` for checking only, never evaluated, numbered from `first`. */
 export const unreadLocals = (exprs: readonly Expr[], first = 0): LocalDefinition[] =>
   exprs.map((expr, i) => ({ name: `${UNREAD}${first + i}`, nameSpan: expr.span, expr, span: expr.span }));
+
+/** Preserve both sides of a `with` for source checking, but evaluate the side whose type is unknown from an error (#331). */
+export function unknownDerive(base: Expr, rec: Expr, baseUnknown: boolean, span: Span): Expr {
+  const other = baseUnknown ? rec : base;
+  return {
+    kind: 'block', span,
+    defs: [{ name: `${UNREAD}derive`, nameSpan: other.span, expr: other, span: other.span }],
+    result: baseUnknown ? base : rec,
+  };
+}
 
 /**
  * The whole value as one expression: a number's own expression, or a record as one record

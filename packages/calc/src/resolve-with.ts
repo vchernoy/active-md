@@ -1,6 +1,6 @@
-import { describe, UNREAD } from './expr-facts.js';
+import { describe } from './expr-facts.js';
 import { fieldHint } from './field-hint.js';
-import { literalFields, project, toExpr, unreadLocals, whole, within } from './record-form.js';
+import { literalFields, project, toExpr, unknownDerive, unreadLocals, whole, within } from './record-form.js';
 import type { Report } from './resolve-report.js';
 import { typeName, type Resolved, type ResolvedRecord } from './resolved.js';
 import { refine, sameShape, whyDifferent } from './shape-match.js';
@@ -45,16 +45,6 @@ export function resolveWith(e: With, base: Resolved, rec: Resolved, report: Repo
     kept += exprs.length;
   }
   return { t: 'record', shape, form: { k: 'lit', fields }, span: e.span };
-}
-
-/** Preserve both sides for source checking, but evaluate the side whose type is unknown from an error (#331). */
-export function unknownDerive(base: Expr, rec: Expr, baseUnknown: boolean, span: Span): Expr {
-  const other = baseUnknown ? rec : base;
-  return {
-    kind: 'block', span,
-    defs: [{ name: `${UNREAD}derive`, nameSpan: other.span, expr: other, span: other.span }],
-    result: baseUnknown ? base : rec,
-  };
 }
 
 /** Why the right side's field `name` can't be given to `base`, or undefined. */

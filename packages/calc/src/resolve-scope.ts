@@ -27,7 +27,7 @@ export type Read = { type: Type; from: 'document' | 'block' | 'value' };
 export type EarlyRead = { name: string; span: Span; self: boolean; call?: boolean };
 
 /** The locals of one block, defined or not yet (rules 5 and 6 of CALC-BLOCKS). */
-export type BlockScope = {
+type BlockScope = {
   /** The local whose definition is being resolved; undefined for the block's result. */
   defining(name: string | undefined): void;
   define(name: string, type: Type): void;
@@ -42,7 +42,7 @@ export type Scope = {
   document: DocTypes;
   readonly arrays: ScopeOptions['arrays'];
   read(name: string, span: Span): Read;
-  /** Whether a call of `name` finds a record instead of a function. */
+  /** Whether a call of `name` finds a record instead of a function. Like `read`, it records a call before the local is defined as an early read. */
   hidesFunction(name: string, span: Span): boolean;
   /** Whether `name` is a local, or a name the host binds. */
   isLocal(name: string): boolean;

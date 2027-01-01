@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fromType, toType } from '../src/infer-convert.js';
 import { MAX_TYPE_DEPTH, NUM, TooLarge, TypeStore, type Term } from '../src/infer-types.js';
-import { isUnknown, markUnknown, type Type } from '../src/records.js';
+import { isUnknown, markUnknown, type Type } from '../src/shapes.js';
 import type { ArrayType, FieldType, Shape } from '../src/types.js';
 
 const shape = (fields: Record<string, FieldType>): Shape => new Map(Object.entries(fields));

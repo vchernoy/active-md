@@ -52,6 +52,8 @@ describe('the content of a question', () => {
     [':mark[:value[total]]{color=red}', ['1: a']],
     ['**:value[total]** and :value[broken +]', ['1: a']],
     [':meter[M]{value=total min=0 max=9}', ['1: a']],
+    // Strange, but what is inside the name of an :input is still content.
+    [':input[n :value[total]]', ['1: a']],
     ['::meter[M]{value=total}\n\n::grid[G]{total=9 filled=total}\n\n::circle[C]{r=total}\n\n::rect[R]{width=n height=total}', ['1: a', '3: a', '5: a', '7: a']],
   ])('reads the values that it shows: %s', (content, expected) => {
     expect(lines(content)).toEqual(expected);
@@ -80,6 +82,7 @@ describe('the content of a question', () => {
     [':other[:value[total]]', []],
     ['::other[:value[total]]\n\n::radio[:value[total]]{input=t}', []],
     ['::choice[A :value[total]]', ['1: a']],
+    ['::quiz-submit[Check :value[total]]', ['1: a']],
   ])('follows what each container and label shows: %s', (content, expected) => {
     expect(lines(content)).toEqual(expected);
   });
@@ -90,6 +93,8 @@ describe('the content of a question', () => {
     [block('line', 'rows=rows limit=3', '::series[A {{total}}]{value=row.value show="total > 1"}'), ['1: a', '2: a', '2: a']],
     [block('numberline', 'min=0 max=9', '::point[P {{total}}]{value=total}', '::range[R]{from=n to=total}'), ['2: a', '3: a']],
     [block('flow', '', '::node[N {{total}}]{id=a active=\'t == "x"\'}', '::edge[E {{n}}]{from=a to=b active="total > 1"}'), ['2: t', '2: a', '3: a']],
+    // A pie makes no rows, so its slices are read as written, and their labels as ordinary content: {{total}} is text there.
+    [block('pie', 'from=start', '::slice[A {{total}} :value[t]]{value=total}'), ['2: a', '2: t']],
     // An item outside its chart is unknown, so its source is shown.
     ['::slice[A]{value=total}\n\n::series[A :value[total]]{show=total}\n\n::node[A {{total}}]{active=total}', []],
   ])('reads the items of charts: %s', (content, expected) => {

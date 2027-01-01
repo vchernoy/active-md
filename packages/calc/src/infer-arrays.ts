@@ -1,7 +1,8 @@
+import { endsInNone } from './expr-facts.js';
 import { show, type Term } from './infer-types.js';
 import { unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
-import { endsInNone, onlyNumbers } from './records.js';
+import { onlyNumbers } from './resolved.js';
 import type { ExprOf } from './types.js';
 
 /** A list: every element has the same type, numbers, records of one shape (#507) or arrays of one type (milestone 4c). */

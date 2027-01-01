@@ -1,5 +1,5 @@
 /** A document record as a value, so a function's body can pass it on or return it (#316). */
-import { isArrayType } from './records.js';
+import { isArrayType } from './shapes.js';
 import type { ArrayCell, Expr, FieldType, Shape, Span } from './types.js';
 
 /** Record expressions built by `recordFromFields`. */

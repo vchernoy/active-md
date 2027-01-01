@@ -28,6 +28,8 @@ All packages share one version.
 
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.
 
+- Calc internal (#880): split `evaluate.ts`. The steps of a pass and of a page, the errors of evaluation, values, frames, arrays kept for the next pass, each kind of expression, values from and for a host, the check of values that a host sets, and generated rows are modules with direct tests. Results, messages, positions, limits and step counts stay the same.
+
 - Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.
 
 - Fix (#866): a live label of a chart or a flowchart keeps its format when its `{ … }` block has a text with a `|`, as in `{{ { s = "a|b"; if s == "a|b" then n else 0 } | fixed:2 }}`. The browser got a piece of the expression as the format, so the value turned into `⚠ unknown format` at the first change of an input; generated bars ignored the format from the start and refused such a label if it was a text.

@@ -124,7 +124,7 @@ it.each(['set', 'setMany', 'apply'] as const)('counts the members that a host va
   // A plain set lets the nested write in, which leaves no room for its own. The others refuse the nested write.
   if (write === 'set') expect([nested, outer]).toEqual([undefined, 'array inputs can hold at most 2000 values in one document']);
   else expect([nested, outer]).toEqual(['an action is already in progress', undefined]);
-  expect([...s.allInputValues().values()].reduce((n, v) => n + inputMembers(v), 0)).toBe(2000);
+  expect([...s.allInputValues().values()].reduce<number>((n, v) => n + inputMembers(v), 0)).toBe(2000);
 });
 
 it('accepts valid property names and zero values, with own record fields', () => {

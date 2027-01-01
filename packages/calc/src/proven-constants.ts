@@ -1,5 +1,5 @@
 /** Which names a prepared program proves constant, and, for an expression that must be constant, what makes it live. */
-import { authored, shownName } from './internal-names.js';
+import { authored, fullName } from './internal-names.js';
 import { collectRefs } from './references.js';
 import type { Definition, Expr, NameInfo, ScalarResult, Span } from './types.js';
 
@@ -14,9 +14,9 @@ export function provenConstant(name: string, names: ReadonlyMap<string, NameInfo
 
 /**
  * Why input metadata isn't a constant: name the input it depends on (and the block local it goes
- * through, #217), or the live name, before falling back to the general message.
+ * through, #217), or the live name, before falling back to the general message. `modules`: see `Program.modules`.
  */
-export function notConstant(role: string, deps: ReadonlySet<string>, expr: Expr, names: ReadonlyMap<string, NameInfo>, definitions: readonly Definition[]): string {
+export function notConstant(role: string, deps: ReadonlySet<string>, expr: Expr, names: ReadonlyMap<string, NameInfo>, definitions: readonly Definition[], modules?: readonly string[]): string {
   const input = [...deps].find(d => names.get(d)?.kind === 'input');
   if (input) {
     const local = throughLocal(expr, input);
@@ -26,7 +26,7 @@ export function notConstant(role: string, deps: ReadonlySet<string>, expr: Expr,
   if (live) {
     // Name the input behind the live value too, through the simplified dependencies so a discarded branch is never blamed.
     const cause = inputBehind(live, names, definitions);
-    return `the ${role} depends on "${shownName(live)}"${cause ? `, which depends on input "${cause}"` : ', which is not a proven constant'}; input metadata must be a constant`;
+    return `the ${role} depends on "${fullName(live, modules)}"${cause ? `, which depends on input "${cause}"` : ', which is not a proven constant'}; input metadata must be a constant`;
   }
   return 'input metadata needs a finite numeric constant proven within calc limits';
 }

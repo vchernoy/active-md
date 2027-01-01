@@ -75,15 +75,80 @@ describe('run time', () => {
     });
   });
 
-  it('names the input of a binding whose value is an error', () => {
+  it('names the input of an instance whose value is an error, with the instance', () => {
     const errors = failures(parse(blocks(ORDER, 'd = 1 / 0\nmodule free = order with { price: 1, qty: d }\na = free.per(1)\nb = free.total')));
-    expect([errors['free::qty'], errors['free.total'], errors.a]).toEqual(['depends on an error in d', 'depends on an error in qty', 'depends on an error in qty']);
+    expect([errors['free::qty'], errors['free.total'], errors.a]).toEqual(['depends on an error in d', 'depends on an error in free.qty', 'depends on an error in free.qty']);
   });
 
   it('names the place in an array of a module', () => {
     const s = createSession(parse(blocks('module m {\n  n = 1 / 0\n  rows = [{ b: n }]\n  export { rows }\n}')));
     expect(['@0:rows', 'm.rows'].map(name => s.get(name))).toMatchObject([
-      { kind: 'error', message: 'rows[0].b: depends on an error in n' }, { kind: 'error', message: 'm.rows[0].b: depends on an error in n' }]);
+      { kind: 'error', message: 'm.rows[0].b: depends on an error in m.n' }, { kind: 'error', message: 'm.rows[0].b: depends on an error in m.n' }]);
+  });
+});
+
+describe('a healthy name of the document', () => {
+  /** A module whose private names are all broken, and a document with the same names. */
+  const BROKEN = 'module m {\n  n = 1 / 0\n  w = "s" + 1\n  xs = [n]\n  ys = [w]\n  fn bad(x) x + "s"\n  fn f(x) x + n\n  fn g(x) bad(x)\n  export { xs, ys, f, g }\n}';
+  const HEALTHY = 'n = 3\nw = 1\nfn bad(x) x';
+
+  it('is not blamed for the input of an instance', () => {
+    const p = parse(blocks(ORDER, 'bad = 1 / 0\nqty = 3\nmodule cheap = order with { price: 1, qty: bad }\ny = cheap.per(qty)\ninput z = cheap.per(1)\nassert cheap.per(1) > 0\nw = order({ qty: bad }).total'));
+    expect(problems(p)).toEqual([
+      'the default depends on "cheap.qty", which is not a proven constant; input metadata must be a constant',
+      'assert needs a constant expression; this one depends on "cheap.qty", which is not a proven constant',
+    ]);
+    const { y, w, qty } = failures(p);
+    expect([y, w, qty]).toEqual(['depends on an error in cheap.qty', 'depends on an error in bad', undefined]);
+  });
+
+  it('is not blamed for a field of a record input', () => {
+    const module = 'module m {\n  input r = { b: 1, c: 1 }\n  input p = 1\n  fn f(x) x / r.b + p\n  v = f(1)\n  export { f, v }\n}';
+    const errors = failures(parse(blocks(module, 'r = { b: 3 }\np = 2\nbad = 1 / 0\nmodule i = m with { r: { b: bad, c: 1 }, p: 2 }\na = i.f(1)\nb = i.v\nc = m({ p: bad }).v')));
+    expect([errors.a, errors.b, errors.c]).toEqual(['depends on an error in i.r.b', 'depends on an error in i.v', 'depends on an error in bad']);
+  });
+
+  it('is not blamed for a private value or function of a library', () => {
+    const p = parse(blocks(BROKEN, `${HEALTHY}\na = m.xs[0]\nb = m.f(1)\nc = m.ys[0]\nd = m.g(1)\nfn twice(x) m.xs[0] * x\ne1 = twice(n)`));
+    const { a, b, c, d, e1, n, w } = failures(p);
+    expect([a, b, c, d, e1, n, w]).toEqual([
+      'depends on an error in m.n', 'depends on an error in m.n (in m.f, called on line 5)', 'depends on an error in m.w',
+      'depends on an error in m.bad (in m.g, called on line 7)', 'depends on an error in m.n', undefined, undefined]);
+  });
+
+  it('is not blamed for a broken array that a module exports', () => {
+    const s = createSession(parse(blocks('module m {\n  xs = [1, "s"]\n  export { xs }\n}', 'xs = [1]\na = m.xs[0]\nys = m.xs')));
+    expect(['a', 'ys'].map(name => s.get(name))).toMatchObject(Array(2).fill({ kind: 'error', message: 'depends on an error in m.xs' }));
+  });
+
+  it('is not blamed where a constant is needed', () => {
+    expect(within('n = 1 / 0\nxs = [n]\nfn f(x) x + n', 'n = 3\ninput z = m.xs[0]\ninput j = 1 in 0..m.f(1)\ninput k = 1 in m.xs\nassert m.f(1) > 0', 'xs, f')).toEqual([
+      'the default depends on "m.n", which is not a proven constant; input metadata must be a constant',
+      'the range end depends on "m.n", which is not a proven constant; input metadata must be a constant',
+      'the domain depends on "m.n", which is not a proven constant; input metadata must be a constant',
+      'assert needs a constant expression; this one depends on "m.n", which is not a proven constant',
+    ]);
+  });
+
+  it('is not blamed for a broken helper of a calculator', () => {
+    const module = 'module m {\n  input p = 1\n  fn bad(x) x + "s"\n  fn f(x) bad(x) + p\n  v = f(1)\n  export { bad, f, v }\n}';
+    const { a, b } = failures(parse(blocks(module, 'fn bad(x) x\nmodule i = m with { p: 2 }\na = i.f(1)\nb = i.bad(1)')));
+    expect([a, b]).toEqual(['depends on an error in m.bad (in i.f, called on line 3)', 'depends on an error in i.bad']);
+  });
+
+  it('is not blamed for a number that can be missing', () => {
+    const MODULE = 'q = none\nr = q + 1';
+    expect(within(MODULE, 'q = 1\na = m.r > 1\nb = m.r + 1\nc = b > 1', 'r')).toEqual([
+      expect.stringMatching(/^"m\.r" can be missing because "m\.q" can be missing, /), expect.stringMatching(/^"b" can be missing because "m\.q" can be missing, /)]);
+    // In the module itself, `q` can only be its own.
+    expect(within(`${MODULE}\ns = r > 1`, '', 'r, s')).toEqual([expect.stringMatching(/^"r" can be missing because "q" can be missing, /)]);
+    expect(within(`${MODULE}\ns = r + q > 1`, '', 'r, s')).toEqual([expect.stringMatching(/^this number can be missing because "r" can be missing, /)]);
+  });
+
+  it('is not taken for a value of another module', () => {
+    const errors = failures(parse(blocks('module one {\n  n = 1 / 0\n  xs = [n]\n  export { xs }\n}', 'module two {\n  import one\n  n = 2\n  ys = [one.xs[0], n]\n  export { ys }\n}',
+      'n = 3\na = two.ys[0]\nmodule three {\n  n = 1 / 0\n  zs = [n]\n  export { zs }\n}\nb = three.zs[0]')));
+    expect([errors.a, errors.b]).toEqual(['depends on an error in one.n', 'depends on an error in three.n']);
   });
 });
 

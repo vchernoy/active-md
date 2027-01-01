@@ -5,7 +5,7 @@ import { freeNames } from './calls.js';
 import { defineInput, type DefinitionTools } from './define-input.js';
 import { MAX_NESTING, nesting } from './expr-nesting.js';
 import { createInputConstants } from './input-constants.js';
-import { shownName, UNREAD } from './internal-names.js';
+import { ownName, shownName, UNREAD } from './internal-names.js';
 import { type BlockLines, linePlace } from './line-names.js';
 import { createLocalUses } from './local-uses.js';
 import type { MissingAnalysis } from './missing.js';
@@ -25,14 +25,16 @@ type DefinedDocument = {
 type DefineOptions = {
   readonly limits: Limits;
   readonly lines: BlockLines;
+  /** See `Program.modules`. */
+  readonly modules?: readonly string[];
   readonly bindings: ReadonlyMap<string, ArrayNormalizer> | undefined;
   /** Finds name by name, in document order, where numbers can be missing (#547). Undefined when nothing can be. */
   readonly missing: MissingAnalysis | undefined;
 };
 
-export function defineStatements(statements: readonly Statement[], { limits, lines, bindings, missing }: DefineOptions): DefinedDocument {
+export function defineStatements(statements: readonly Statement[], { limits, lines, modules = [], bindings, missing }: DefineOptions): DefinedDocument {
   const diagnostics: Diagnostic[] = [];
-  const draft = createProgramDraft({ firstAt: firstPlaces(statements), lines });
+  const draft = createProgramDraft({ firstAt: firstPlaces(statements), lines, modules });
   const uses = createLocalUses(warning => { diagnostics.push(warning); });
   const tools: DefinitionTools = {
     draft, missing, uses, bindings, constants: createInputConstants(draft, limits),
@@ -122,7 +124,7 @@ function defineValue(s: StatementOf<'value'>, check: StatementCheck, tools: Defi
   report(check.warnings, s.name);
   check.checkNames(reads);
   check.checkCalls(reads);
-  const expr = draft.bind(s.expr);
+  const expr = draft.bind(s.expr, s.name);
   check.checkNesting(expr, reads);
   if (check.problems.length) return addBroken(s, 'value', check.problems, tools);
   draft.addValue({ ...s, expr }, documentReads(reads, draft));
@@ -144,7 +146,7 @@ function defineFunction(s: StatementOf<'function'>, check: StatementCheck, tools
   check.checkCalls(reads, true);
   const body = draft.bind(s.body);
   const depth = nesting(body, new Map(s.params.map(param => [param, 0])));
-  if (!check.problems.length && depth > MAX_NESTING) check.problems.push({ severity: 'error', span: s.nameSpan, message: `${shownName(s.name)} nests too deeply with the functions it calls (${depth} levels, limit ${MAX_NESTING})` });
+  if (!check.problems.length && depth > MAX_NESTING) check.problems.push({ severity: 'error', span: s.nameSpan, message: `${ownName(s.name)} nests too deeply with the functions it calls (${depth} levels, limit ${MAX_NESTING})` });
   if (check.problems.length) return addBroken(s, 'function', check.problems, tools);
   const fn = {
     name: s.name, params: s.params.map(shownName), binders: s.params, paramSpans: s.paramSpans, body, span: s.span, free: documentReads(reads, draft), depth,
@@ -159,6 +161,6 @@ function unusedParameters(s: StatementOf<'function'>, scope: Scope): Diagnostic[
   return s.params.flatMap((param, i) => {
     const span = s.paramSpans[i]!;
     if (param.startsWith('$') || param.startsWith(UNREAD) || scope.used.has(param) || scope.names.get(param) !== span) return [];
-    return [{ severity: 'warning' as const, span, message: `the parameter "${shownName(param)}" is not used by ${shownName(s.name)}` }];
+    return [{ severity: 'warning' as const, span, message: `the parameter "${shownName(param)}" is not used by ${ownName(s.name)}` }];
   });
 }

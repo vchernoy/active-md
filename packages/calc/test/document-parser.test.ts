@@ -75,5 +75,6 @@ it('declares names, functions that hide a built-in, and modules', () => {
   expect(['sum', 'len', 'x'].map(d.isShadowed)).toEqual([true, false, false]);
   expect(['m', 'order', 'x'].map(d.isModule)).toEqual([true, true, false]);
   expect(d.moduleCount).toBe(2);
+  expect(d.modules).toEqual(['m', 'order']);
   expect([...d.calculators.keys()]).toEqual(['order']);
 });

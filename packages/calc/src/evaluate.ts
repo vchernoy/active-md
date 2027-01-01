@@ -7,6 +7,8 @@ import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
+/** A document name that `expr` reads, for a message. */
+const readName = (expr: Node<'ref' | 'arrayRef'>): string => expr.shown ?? shownName(expr.name);
 /** For a read of a name, or a call of a function, whose own error is already reported. `name`: as a message shows it. */
 const dependsOnError = (name: string, span: Span): EvalError => new EvalError({ kind: 'error', message: `depends on an error in ${name}`, span });
 
@@ -444,7 +446,7 @@ function plainArraySize(v: Value, maxElements: number, maxBytes: number): { elem
 
 /** Evaluates a named document array using the per-pass cache and optional session-level store (#481). */
 function evalArrayRef(expr: Node<'arrayRef'>, lookup: Lookup, budget: Budget): Value {
-  if (!expr.cell.expr) throw dependsOnError(shownName(expr.name), expr.span);
+  if (!expr.cell.expr) throw dependsOnError(readName(expr), expr.span);
   // A document array is evaluated in document scope, never in the frame of the code reading it.
   if (budget.failedArrays) return metadataArray(expr.name, expr.cell.expr, lookup, budget, budget.failedArrays);
   const done = budget.documentArrays.get(expr.name);
@@ -616,10 +618,10 @@ function evalRef(expr: Node<'ref'>, lookup: Lookup, budget: Budget, frame: Frame
   }
   const value = constant(expr.name);
   const r = lookup(expr.name) ?? (value === undefined ? undefined : { kind: 'value' as const, value });
-  if (!r) throw new EvalError({ kind: 'error', message: `unknown name "${shownName(expr.name)}"`, span: expr.span });
-  if (r.kind === 'error') throw dependsOnError(shownName(expr.name), expr.span);
+  if (!r) throw new EvalError({ kind: 'error', message: `unknown name "${readName(expr)}"`, span: expr.span });
+  if (r.kind === 'error') throw dependsOnError(readName(expr), expr.span);
   // The parser reads a record name through its fields; only a hand-built tree gets here.
-  if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${shownName(expr.name)}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
+  if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${readName(expr)}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
   if (r.kind === 'none') return NONE;
   // An array name never comes back computed here: only an array input's own value does (#86), and it holds no null.
   if (r.kind === 'array') return fromInput(r.items as HostArray, expr, budget);
@@ -723,7 +725,7 @@ function builtinCall(expr: Node<'call'>, lookup: Lookup, budget: Budget, frame: 
   const b = builtin(expr.fn);
   if (!b) {
     // A call to a function whose definition has an error (#275) carries that error.
-    if (lookup(expr.fn)?.kind === 'error') throw dependsOnError(calleeName(expr), expr.span);
+    if (lookup(expr.fn)?.kind === 'error') throw dependsOnError(expr.shown ?? calleeName(expr), expr.span);
     throw new EvalError({ kind: 'error', message: `unknown function "${calleeName(expr)}"`, span: expr.span });
   }
   // Every argument is evaluated, so an error in any is the result; then a missing one makes the result missing (#547).

@@ -2,7 +2,7 @@
  * The warnings about block locals that nothing reads. One block of the source can be in several expressions, such as the
  * flattened fields of a record (#325): a use in any copy counts, and a local that none of them reads is warned about once.
  */
-import { shownName } from './internal-names.js';
+import { ownName } from './internal-names.js';
 import type { RefContext } from './references.js';
 import type { Diagnostic, Span } from './types.js';
 
@@ -30,7 +30,7 @@ export function createLocalUses(report: (warning: Diagnostic) => void): LocalUse
         const key = spanKey(warning.span);
         if (unused.has(key)) return;
         const param = params?.some(s => spanKey(s) === key) ? /^the local "([^"]+)"/.exec(warning.message)?.[1] : undefined;
-        const diagnostic = { ...warning, ...(param !== undefined ? { message: `the parameter "${param}" is not used by ${shownName(name)}` } : {}), name };
+        const diagnostic = { ...warning, ...(param !== undefined ? { message: `the parameter "${param}" is not used by ${ownName(name)}` } : {}), name };
         unused.set(key, diagnostic);
         report(diagnostic);
       },

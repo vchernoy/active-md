@@ -115,6 +115,15 @@ describe('calls to functions', () => {
     expect(bindCalls(e, { names: new Map() })).toBe(e);
   });
 
+  it('carries what messages show for a private name, but not into the value that exports it', () => {
+    const defined = { names: new Map(), modules: ['m'] }, key = (name: string): Expr => ({ ...expr('x'), name } as Expr);
+    expect(bindCalls(key('@0:n'), defined)).toEqual({ ...key('@0:n'), shown: 'm.n' });
+    expect([key('@0:n'), key('n')].map(e => bindCalls(e, defined, 'm.n'))).toEqual([key('@0:n'), key('n')]);
+    const calls = ['@0:f', 'm::f', 'f'].map(fn => bindCalls({ ...expr('f(1)'), fn } as Expr, defined));
+    expect(calls).toMatchObject([{ shown: 'm.f' }, { shown: 'm.f' }, { fn: 'f' }]);
+    expect(calls[2]).not.toHaveProperty('shown');
+  });
+
   it('may nest only so deep together', () => {
     const f = { ...program.functions!.get('f')!, depth: MAX_NESTING - 3 };
     const problems = (text: string): string[] => {

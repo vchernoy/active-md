@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authored, calleeName, isPlaceholder, placeholder, shownName } from '../src/internal-names.js';
+import { authored, calleeName, fullName, isPlaceholder, ownName, placeholder, shownName } from '../src/internal-names.js';
 import type { Expr } from '../src/types.js';
 
 const span = { block: 'calc', start: 7, end: 8, line: 1, column: 8 };
@@ -13,10 +13,10 @@ describe('internal names in messages (#869)', () => {
     ['@12:conf.hi.a', 'conf.hi.a'],
     ['$price', 'price'],
     ['$parts.net', 'parts.net'],
-    ['order::fee', 'fee'],
-    ['cheap::price', 'price'],
-    ['order::default::price', 'price'],
-    ['cheap::opts.a', 'opts.a'],
+    ['order::fee', 'order.fee'],
+    ['cheap::price', 'cheap.price'],
+    ['order::default::price', 'order.price'],
+    ['cheap::opts.a', 'cheap.opts.a'],
     ['@sum', 'sum'],
   ])('%s is shown as %s', (name, shown) => {
     expect([authored(name), shownName(name)]).toEqual([shown, shown]);
@@ -31,6 +31,27 @@ describe('internal names in messages (#869)', () => {
     [placeholder({ block: 'module:rates', start: 41 }), '_'],
   ])('%s stands for no name of the author and is shown as %s', (name, shown) => {
     expect([authored(name), shownName(name)]).toEqual([undefined, shown]);
+  });
+
+  it.each([
+    ['@0:base', 'rates.base'],
+    ['@1:conf.hi', 'fees.conf.hi'],
+    ['@2:base', 'base'], // no such module: a program that a host made
+    ['rates.cost', 'rates.cost'],
+    ['cheap::price', 'cheap.price'],
+    ['#param0', '{ … }'],
+    ['rent', 'rent'],
+  ])('%s is %s where the document can have the same name', (name, full) => {
+    expect(fullName(name, ['rates', 'fees'])).toBe(full);
+  });
+
+  it('needs no module beside another private name of it', () => {
+    expect(['@0:worst', '@1:worst', 'rates.worst'].map(beside => fullName('@0:base', ['rates', 'fees'], beside))).toEqual(['base', 'rates.base', 'rates.base']);
+    expect(fullName('@0:base')).toBe('base');
+  });
+
+  it('names a function or a binding in a message about it alone', () => {
+    expect(['order::fee', 'cheap::price', 'cheap::opts.a', '@0:inverse', 'rates.cost', 'f'].map(ownName)).toEqual(['fee', 'price', 'opts.a', 'inverse', 'rates.cost', 'f']);
   });
 
   it('tells a placeholder from other hidden names and from a name that begins alike', () => {

@@ -1,7 +1,7 @@
 /** Calls to the document's functions (#275): checking them, linking them with their definitions, and what they add to an expression. */
 import { ARRAY_FUNCTIONS, arrayFunction, builtin, takes, wrongCount } from './builtins.js';
 import { MAX_NESTING, nesting } from './expr-nesting.js';
-import { shownName } from './internal-names.js';
+import { calleeName, fullName, shownName } from './internal-names.js';
 import { lineNote } from './line-names.js';
 import type { Call, DefinedNames } from './references.js';
 import { suggestion } from './suggest.js';
@@ -66,19 +66,27 @@ const failedFunction = (name: string, { names, functions }: DefinedNames): boole
  * Link each call to a user function with its definition (#275). Built-in calls are unchanged. A call to a function
  * with an error never runs the array built-in of the same name (#675): it becomes a read of that name, whose
  * result is `depends on an error in text`, as evaluation gives for a call to any other function with an error.
+ *
+ * What `e` reads of a library's private names gets the name that messages show (#869): evaluation knows no modules.
+ * `name`: the value that `e` defines. `rates.worst` only reads the private one, and isn't told that it depends on itself.
  */
-export function bindCalls(e: Expr, defined: DefinedNames): Expr {
-  if (!defined.functions?.size && !Object.keys(ARRAY_FUNCTIONS).some(name => failedFunction(name, defined))) return e;
-  return link(e, defined);
+export function bindCalls(e: Expr, defined: DefinedNames, name?: string): Expr {
+  if (!defined.functions?.size && !defined.modules?.length && !Object.keys(ARRAY_FUNCTIONS).some(name => failedFunction(name, defined))) return e;
+  return link(e, defined, name);
 }
 
-function link(e: Expr, defined: DefinedNames): Expr {
-  const bind = (x: Expr): Expr => link(x, defined);
+function link(e: Expr, defined: DefinedNames, name: string | undefined): Expr {
+  const bind = (x: Expr): Expr => link(x, defined, name);
+  /** `x`, which reads `key`, with the name to show if that is another one. */
+  const shown = <E extends Extract<Expr, { shown?: string }>>(x: E, key: string): E => {
+    const full = fullName(key, defined.modules);
+    return full === key ? x : { ...x, shown: full };
+  };
   switch (e.kind) {
     case 'str': case 'num': case 'none':
-    case 'ref':
-    case 'skip':
-    case 'arrayRef': return e; // bound at the array's definition (#376)
+    case 'skip': return e;
+    case 'ref': return fullName(e.name, defined.modules) === name ? e : shown(e, e.name);
+    case 'arrayRef': return shown(e, e.name); // an array is bound at its definition (#376)
     case 'coalesce': return { ...e, left: bind(e.left), right: bind(e.right) };
     case 'neg':
     case 'not': return { ...e, arg: bind(e.arg) };
@@ -95,7 +103,9 @@ function link(e: Expr, defined: DefinedNames): Expr {
     case 'call': {
       if (failedFunction(e.fn, defined)) return { kind: 'ref', name: e.fn, span: e.span };
       const target = builtin(e.fn) ? undefined : defined.functions?.get(e.fn);
-      return { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
+      const call = { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
+      // Without a definition it is an error, which travels like that of a value. `cheap.fee` is a full name already.
+      return target || calleeName(e).includes('.') ? call : shown(call, e.fn);
     }
   }
 }

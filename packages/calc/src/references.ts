@@ -1,6 +1,6 @@
 /** The names an expression reads and the functions it calls, and the scope rules of blocks, loops and parameters (#217, #275, #376). */
 import { arrayFunction, builtin, takes, wrongCount } from './builtins.js';
-import { PLACEHOLDER, shownName, UNREAD } from './internal-names.js';
+import { ownName, PLACEHOLDER, shownName, UNREAD } from './internal-names.js';
 import { type BlockLines, lineNote, linePlace } from './line-names.js';
 import type { StatementOf } from './statement.js';
 import { suggestion } from './suggest.js';
@@ -15,6 +15,8 @@ export type DefinedNames = {
   readonly firstAt?: ReadonlyMap<string, Span>;
   /** Where each block starts in the document, for the lines that messages name (#772). */
   readonly lines?: BlockLines;
+  /** See `Program.modules`. */
+  readonly modules?: readonly string[];
 };
 
 /** One block's names while its references are checked: all its locals, and those defined so far. */
@@ -167,11 +169,11 @@ export function functionScope(r: StatementOf<'function'>, problems: Diagnostic[]
   const names = new Map<string, Span>();
   r.params.forEach((param, i) => {
     const prior = names.get(param);
-    if (prior) problems.push({ severity: 'error', span: r.paramSpans[i]!, message: `"${shownName(param)}" is already a parameter of ${shownName(r.name)}` });
+    if (prior) problems.push({ severity: 'error', span: r.paramSpans[i]!, message: `"${shownName(param)}" is already a parameter of ${ownName(r.name)}` });
     else names.set(param, r.paramSpans[i]!);
   });
   if (r.body.kind === 'block') for (const d of r.body.defs) {
-    if (names.has(d.name)) problems.push({ severity: 'error', span: d.nameSpan, message: `"${shownName(d.name)}" is already a parameter of ${shownName(r.name)}` });
+    if (names.has(d.name)) problems.push({ severity: 'error', span: d.nameSpan, message: `"${shownName(d.name)}" is already a parameter of ${ownName(r.name)}` });
   }
   return { names, visible: new Set(names.keys()), used: new Set() };
 }

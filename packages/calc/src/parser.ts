@@ -42,8 +42,8 @@ export function parse(blocks: readonly SourceBlock[], limits: Limits = DEFAULT_L
   if (count > limits.maxDefinitions) return rejected(`too many definitions (${count}, limit ${limits.maxDefinitions})`, early);
 
   // Without a `none` in the text, nothing can be missing (#547).
-  const missing = blocks.some(b => mentionsNone(b.text)) ? new MissingAnalysis() : undefined;
-  const defined = defineStatements(statements, { limits, lines, bindings, missing });
+  const missing = blocks.some(b => mentionsNone(b.text)) ? new MissingAnalysis(source.modules) : undefined;
+  const defined = defineStatements(statements, { limits, lines, modules: source.modules, bindings, missing });
   const assertions = statements.filter((s): s is StatementOf<'assert'> => s.kind === 'assert').map(s => s.span);
   const program = simplifyProgram({
     ...defined.program, ...given,

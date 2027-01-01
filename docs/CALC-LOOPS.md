@@ -160,7 +160,7 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   `for r in rows do xs[r.i]` does.
 - **Patterns nest and rename** as in statements: `for { p: { x }, k } in qs do x * k`.
 - **Names** are visible only in the filter and the body. An unused one gets
-  `the name "y" in the pattern is not used by the loop`; a missing field is reported at the field
+  `the name "y" in the pattern is not used by the loop` (also when the element is a record, #843); a missing field is reported at the field
   (`the record has no field "z"`), and a function argument that lacks it, at the argument. The
   hidden name never appears in a message.
 - **Pairs and positions without new syntax.** `zip` and `enumerate` can be written in Calc, and a
@@ -199,7 +199,9 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   The state pattern reads the state of each step, so the step still returns a whole record of the
   same fields. No name may be in both the state and the element:
   `the state and the element need different names; "x" is in both: …`. A state pattern on a
-  number state is an error at the pattern.
+  number state is an error at the pattern. A state pattern that binds no readable name, as
+  `fold { t: _ } = …`, is rejected like `fold _ = …` (#843): `the state is read by each step, so it
+  needs a name`. Bind at least one field to a name; the others may be `_`.
 
 ## Placeholders (#818)
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSession, DEFAULT_LIMITS, evaluate, evaluateExpr, parse } from '../src/index.js';
-import { Budget, isStackOverflow } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
+import { isStackOverflow } from '../src/evaluation-error.js';
 
 /**
  * Long chains of definitions, each built from the one before. A document array reads the array

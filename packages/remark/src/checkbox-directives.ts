@@ -2,12 +2,13 @@ import type { Parent } from 'mdast';
 import type { AtFn, ReportFn } from './directive-context.js';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { ChoiceContext } from './choice-directives.js';
+import type { SharedRanges } from './shared-ranges.js';
 
 /** Numeric checkboxes retain the document-owned peer validation state and callbacks (#775). */
 export type CheckboxContext = Pick<ChoiceContext,
   'program' | 'textInputs' | 'actionKeys' | 'controlName' | 'showError' | 'brokenNote' |
   'controlLabel' | 'checkDomain' | 'choiceDomains' | 'binaryDomain' | 'toggleDomainError' | 'applyProps'> & {
-  controlled: ReadonlyMap<string, { binary: boolean }>;
+  sharedRanges: Pick<SharedRanges, 'get'>;
   toggleNames: Set<string>;
   toggleRangeError: string;
   stringToggle: (name: string) => string;
@@ -20,7 +21,7 @@ export type CheckboxContext = Pick<ChoiceContext,
 
 export function renderCheckbox(node: TextDirective | LeafDirective, ctx: CheckboxContext): void {
   const { program, textInputs, actionKeys, controlName, showError, brokenNote, controlLabel,
-    checkDomain, choiceDomains, binaryDomain, toggleDomainError, applyProps, controlled,
+    checkDomain, choiceDomains, binaryDomain, toggleDomainError, applyProps, sharedRanges,
     toggleNames, toggleRangeError, stringToggle } = ctx;
   const name = controlName(node);
   const fail = (message: string) => { showError(node, message); node.children = []; };
@@ -36,7 +37,7 @@ export function renderCheckbox(node: TextDirective | LeafDirective, ctx: Checkbo
   if (def.range && (def.range.min > 0 || def.range.max < 1)) return fail('checkbox input range must include both 0 and 1');
   const domain = choiceDomains.get(name);
   if (domain && !binaryDomain(domain)) return fail(toggleDomainError);
-  if (controlled.get(name)?.binary === false) return fail(toggleRangeError);
+  if (sharedRanges.get(name)?.binary === false) return fail(toggleRangeError);
   toggleNames.add(name);
   node.children = [];
   node.data = { hName: 'label', hProperties: { className: ['active-toggle'] }, hChildren: [

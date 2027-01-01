@@ -1,5 +1,5 @@
-import { canonicalStructuredInput, checkInputValue } from './evaluate.js';
 import { naming, type InputStore } from './input-store.js';
+import { canonicalStructuredInput, checkInputValue } from './input-values.js';
 import { inputMembers } from './record-input.js';
 import { MAX_ARRAY_INPUT_TOTAL, type InputValue, type Program } from './types.js';
 

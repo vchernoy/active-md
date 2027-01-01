@@ -653,7 +653,7 @@ Status: proposal (it needs §4.6 functions first).
 
 User functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), 0.20.0) keep recursion out: a function calls only functions defined above it, so the call graph has no cycles. Options for adding it, measured against the code and real documents, are in [CALC-RECURSION.md](CALC-RECURSION.md).
 
-A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `expr-nesting.ts`). Most documents should not need recursion: arrays with `for`, `fold … for` and `scan … for` cover loops ([CALC-LOOPS.md](CALC-LOOPS.md)).
+A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `budget.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `expr-nesting.ts`). Most documents should not need recursion: arrays with `for`, `fold … for` and `scan … for` cover loops ([CALC-LOOPS.md](CALC-LOOPS.md)).
 
 ### 4.8 Lists (v2)
 
@@ -954,7 +954,7 @@ Status: proposal. The original v1–v3 lists, without the entries that the table
 | Steps per full evaluation (`maxSteps`): one pass over the definitions, or one expression on the page | 1,000,000 |
 | Steps of the whole page (`maxPageSteps`, optional), in one render or one update (#661) | 10 × `maxSteps`, and at least 10,000,000 |
 | Expression nesting depth (`maxDepth`) | 200 |
-| Evaluation nesting (block locals, calls), derived from `maxDepth` | 5 × `maxDepth` (1000 by default; `Budget` in `evaluate.ts`) |
+| Evaluation nesting (block locals, calls), derived from `maxDepth` | 5 × `maxDepth` (1000 by default; `Budget` in `budget.ts`) |
 
 **The whole page (#661).** `maxPageSteps` adds up every expression, generated row and array read in one render, in
 `mount`'s first pass, or in one update after an input changes. Past it, each further expression shows `the page took
@@ -1010,8 +1010,8 @@ most twice `maxSteps` steps.
 | Rows of `:::controls` / `:::checkboxes` | 1–256 | `control-group-directives.ts` |
 | Options in one checkbox group; list-box `size` | 1–256; 1–256 | `choice-options.ts`; `choice-directives.ts` |
 | Action bindings (`apply=` on buttons and controls) per document | 256 | `action-directives.ts` |
-| Reactive `disabled=` conditions per document | 256 | `input-directives.ts` |
-| Text editors (`:edit` on a string input) per document | 64 | `input-directives.ts` |
+| Reactive `disabled=` conditions per document | 256 | `input-disabled.ts` (`MAX_DISABLED_CONDITIONS`) |
+| Text editors (`:edit` on a string input) per document | 64 | `input-text.ts` (`MAX_TEXT_BOXES`) |
 | Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |
 | `prefix` / `suffix` of one `::col` | 16 characters each | `generator.ts` (`MAX_UNIT_LENGTH`) |
 | Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `generator.ts` (`StringOutput`) |

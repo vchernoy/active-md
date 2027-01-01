@@ -1,4 +1,5 @@
-import { Budget, isStackOverflow } from './evaluate.js';
+import { Budget } from './budget.js';
+import { isStackOverflow } from './evaluation-error.js';
 import { callsFunction, nesting } from './expr-nesting.js';
 import { references } from './free-names.js';
 import { arrayInputDeclarations } from './length-world.js';

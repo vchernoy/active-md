@@ -1,4 +1,4 @@
-import { isStackOverflow } from './evaluate.js';
+import { isStackOverflow } from './evaluation-error.js';
 import { authored, calleeName, fullName, UNREAD } from './internal-names.js';
 import type { Diagnostic, Expr, Program, Span, UserFunction } from './types.js';
 

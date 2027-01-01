@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createComputedArrays } from '../src/computed-arrays.js';
-import { Budget, evaluate, withArrays } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
+import { evaluate, withArrays } from '../src/evaluate.js';
 import { parse } from '../src/parser.js';
 import { DEFAULT_LIMITS, type InputArray, type Program } from '../src/types.js';
 

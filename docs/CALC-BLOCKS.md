@@ -141,7 +141,7 @@ Checked on the baseline with `micromark-extension-directive`:
 
 - **Quoted attributes keep braces intact:** `max="{ u = 10; u * 100 }"` arrives as written.
 - **Unquoted attributes stop at `}`:** `max={1}` arrives as `{1`. The quoting hint (#163, #172)
-  also fires for `{` and `}` since #234 and quotes the whole block (`unquoted-attributes.ts`).
+  also fires for `{` and `}` since #234 and quotes the whole block (`attribute-problems.ts`).
 - **Bracket contents keep braces:** `:::when[{ a = x + 2; a > 5 }]` and `:value[{ y = 2; y * 3 }]`
   arrive intact.
 

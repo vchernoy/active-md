@@ -4,10 +4,10 @@ import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import type { AtFn, ConstantControlValueFn, Directive, ReportFn, Session } from './directive-context.js';
 import { labelText } from './plugin-helpers.js';
-import type { ChoiceOption } from './option-rows.js';
+import type { ChoiceOption, ChoiceProblem } from './option-rows.js';
 
 type ChoiceValue = ChoiceOption['value'];
-type ChoiceOptions = (node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint, domain?: readonly ChoiceValue[]) => ChoiceOption[] | string | undefined;
+export type ChoiceOptions = (node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint, domain?: readonly ChoiceValue[]) => ChoiceOption[] | ChoiceProblem | undefined;
 
 /** The same document-owned helpers and counters used by every choice control (#775). */
 export type ChoiceOptionsContext = {
@@ -19,7 +19,7 @@ export type ChoiceOptionsContext = {
   constantControlValue: ConstantControlValueFn;
   showChoice: (value: ChoiceValue) => string;
   brokenNote: (node: Directive, name: string) => boolean;
-  generatedOptions: (node: ContainerDirective, strings: boolean) => ChoiceOption[] | string;
+  generatedOptions: (node: ContainerDirective, strings: boolean) => ChoiceOption[] | ChoiceProblem;
   at: AtFn;
   report: ReportFn;
 };
@@ -29,7 +29,7 @@ export function createChoiceOptions(ctx: ChoiceOptionsContext): ChoiceOptions {
   const { program, session, file, textInputs, controlLabel, constantControlValue, showChoice,
     brokenNote, generatedOptions, at, report } = ctx;
 
-  /** String options are literal directive values, even when they look like numbers or Calc names. */
+  /** One ::option line, or a message. String options are literal directive values, even when they look like numbers or Calc names. */
   function readOption(option: ContainerDirective['children'][number], kind: string, strings: boolean, choices?: ReadonlySet<string>): ChoiceOption | string {
     if (option.type !== 'leafDirective' || option.name !== 'option') return `${kind} children must be ::option[label]{value=${strings ? 'text' : 'number'}}`;
     const raw = option.attributes?.value;
@@ -42,11 +42,11 @@ export function createChoiceOptions(ctx: ChoiceOptionsContext): ChoiceOptions {
       warnLiteralName(option, raw, choices);
       const label = controlLabel(option, raw);
       if (!label.trim()) return 'each option needs a nonempty label';
-      return { value: raw, label };
+      return { value: raw, label, node: option };
     }
     const value = constantControlValue(raw, 'option value');
     if (typeof value === 'string') return value;
-    return { value: value === 0 ? 0 : value, label: controlLabel(option, value) };
+    return { value: value === 0 ? 0 : value, label: controlLabel(option, value), node: option };
   }
 
   /**
@@ -67,34 +67,34 @@ export function createChoiceOptions(ctx: ChoiceOptionsContext): ChoiceOptions {
     report({ message: `option value ${raw} is the literal text "${raw}", not the Calc value ${raw} (${showChoice(result.value)}); write value="${raw}" if the text is meant`, severity: 'warning' }, at(option));
   }
 
-  /** The options of a choice control; a string is a problem, and undefined means a note is already in place. */
-  function choiceOptions(node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint, domain?: readonly ChoiceValue[]): ChoiceOption[] | string | undefined {
+  /** The options of a choice control, or the first problem: one in an option is at its line. Undefined means that a note is already in place. */
+  function choiceOptions(node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint, domain?: readonly ChoiceValue[]): ChoiceOption[] | ChoiceProblem | undefined {
     const options: ChoiceOption[] = [];
     if (node.attributes?.options !== undefined) {
       const source = node.attributes.options?.trim() ?? '';
       if (!program.rowShapes?.has(source) && brokenNote(node, source)) return undefined;
       const generated = generatedOptions(node, strings);
-      if (typeof generated === 'string') return generated;
+      if ('problem' in generated) return generated;
       options.push(...generated);
     } else {
       const children = node.children.slice(1);
-      if (!children.length || children.length > MAX_ARRAY_INPUT_LENGTH) return `${kind} needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options`;
+      if (!children.length || children.length > MAX_ARRAY_INPUT_LENGTH) return { problem: `${kind} needs 1 to ${MAX_ARRAY_INPUT_LENGTH} options` };
       const choices = strings && domain ? new Set(domain as readonly string[]) : undefined;
       for (const child of children) {
         const option = readOption(child, kind, strings, choices);
-        if (typeof option === 'string') return option;
+        if (typeof option === 'string') return { problem: option, where: child };
         options.push(option);
       }
     }
     // Values that differ only in Unicode normalization look the same to a reader (#603): one warning per control.
-    // Exact duplicates are an error at the control.
+    // Exact duplicates are an error at the second one.
     const spelled = new Map<string, number>();
     let lookAlike = false;
-    for (const [index, { value }] of options.entries()) {
+    for (const [index, { value, node: where }] of options.entries()) {
       if (typeof value !== 'string') continue;
-      if (!validText(value) || value.includes('\0') || /[\r\n]/.test(value)) return 'option needs a valid single-line string up to 4096 UTF-8 bytes';
+      if (!validText(value) || value.includes('\0') || /[\r\n]/.test(value)) return { problem: 'option needs a valid single-line string up to 4096 UTF-8 bytes', where };
       const problem = constraint && checkConstraint('option', value, constraint);
-      if (problem) return problem;
+      if (problem) return { problem, where };
       if (lookAlike) continue;
       const key = value.normalize('NFC'), first = spelled.get(key);
       if (first === undefined) spelled.set(key, index);

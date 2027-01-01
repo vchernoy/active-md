@@ -363,7 +363,7 @@ input toppings = [] in [5, 10, 20]   // an array input: every member is one of t
   (`initialInputs`, the Playground's saved state) keeps the default. `checkApply` rejects a constant field outside
   the domain at render (`{h: 12}`: `"h" takes one of [10, 15, 20], not 12`), as it does one outside a range, a
   length or a string domain (#563); a live field is checked when the action runs. A numeric domain keeps the values numbers, so the numeric snapshot format doesn't change.
-- **Controls** (ActiveMD). A `:::radio` or `:::select` option outside the domain is an error at the control; a
+- **Controls** (ActiveMD). A `:::radio` or `:::select` option outside the domain is an error at that option (#872); a
   domain value that no option offers is a warning ("radio offers no option for [15] in the calc domain of h;
   readers can't choose it here"). The same holds for a numeric `:checkbox` (which offers 0 and 1) and, member by
   member, for checkbox groups and multiple selects on an array input. `:edit`, `:slider` and `:input` on a domain
@@ -2750,7 +2750,9 @@ zero/negative/decimal values allowed and numeric duplicates (including ±0) reje
 The select accepts `input`, `options`, `size` (#566), `multiple`, `apply`, `require` and `message` (radio: the same
 without `size` and `multiple`); see [CONTROLS.md](CONTROLS.md). Options accept only `value`. Empty groups,
 non-option children, out-of-model-range values and a missing calc default are
-positioned errors. Defaults/reset belong in calc; no first-option inference or
+positioned errors. A mistake in one option is reported at its line, a repeated value at the second option; what
+concerns all the options (their number, a missing calc default, other controls of the input) at the control (#872).
+So it is in radio and checkbox groups. Defaults/reset belong in calc; no first-option inference or
 mount-time default writes. Native single-select HTML works before runtime mount.
 
 Selects sharing a binding must have identical value sets, though labels/order may
@@ -3169,6 +3171,9 @@ The author supplies a named, input-independent array of records and one
 two direct fields with the bounded row evaluator. It emits plain text and
 reuses ordinary validation of exact values, defaults and peer controls.
 The value matches the input or member type. Labels are nonempty strings.
+As in generated charts, a problem with what the template says or reads from a
+record, such as a repeated value or one outside the domain, is reported at the
+template; one with the array itself, its size or the limits at the control (#872).
 Limit each control to 1–256 options and the document to 64 generated controls,
 2,048 generated options and 256 KiB of generated label and value text.
 Source order sets visual order. No extra runtime or network lookup is needed.

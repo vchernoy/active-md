@@ -42,19 +42,19 @@ it('shares an ordered set of selected strings between checkbox and multiple sele
   expect([...doc.querySelector('select')!.selectedOptions].map(o => o.value)).toEqual(['VOO', 'SPY']);
 });
 
-it.each([
-  ['"x"', group('radio', ['x', 'x']), 'unique'],
+it.each<[value: string, control: string, message: string, line?: number]>([
+  ['"x"', group('radio', ['x', 'x']), 'unique', 7],
   ['"x"', group('select', ['X']), 'default'],
-  ['"x" in ["x", "y"]', group('radio', ['x', 'Y']), 'not in the calc domain'],
-  ['"x" in string[1]', group('select', ['x', 'yy']), 'string length'],
-  ['[] in array of string[1]', group('checkbox', ['😊', 'xx']), 'string length'],
-  ['[] in ["x", "y"]', group('select', ['y', 'X'], ' multiple'), 'not in the calc domain'],
+  ['"x" in ["x", "y"]', group('radio', ['x', 'Y']), 'not in the calc domain', 7],
+  ['"x" in string[1]', group('select', ['x', 'yy']), 'string length', 7],
+  ['[] in array of string[1]', group('checkbox', ['😊', 'xx']), 'string length', 7],
+  ['[] in ["x", "y"]', group('select', ['y', 'X'], ' multiple'), 'not in the calc domain', 7],
   ['["x"]', group('checkbox', ['X']), 'is missing'],
-  ['"x"', group('radio', ['x', 'a'.repeat(4097)]), '4096'],
-  ['"x"', group('select', ['x', 'a&#10;b']), 'single-line'],
-])('reports invalid string options at the container (%#)', (value, control, message) => {
+  ['"x"', group('radio', ['x', 'a'.repeat(4097)]), '4096', 7],
+  ['"x"', group('select', ['x', 'a&#10;b']), 'single-line', 7],
+])('reports invalid string options at the option, or at the container (%#)', (value, control, message, line = 5) => {
   const result = renderActive(calc(value) + control);
-  expect(result.messages).toEqual([expect.objectContaining({ severity: 'error', line: 5, column: 1, message: expect.stringContaining(message) })]);
+  expect(result.messages).toEqual([expect.objectContaining({ severity: 'error', line, column: 1, message: expect.stringContaining(message) })]);
   expect(result.html).not.toMatch(/<select|<fieldset/);
 });
 

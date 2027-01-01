@@ -123,6 +123,7 @@ describe('a chart label', () => {
 
   it('has a problem at its :value, and that of a placeholder at the chart or item', () => {
     expect(places(block('pie', '', '::slice[A {{total}} :value[t]]{value=n}'))).toEqual([{ line: 2, column: 1, input: 'a' }, { line: 2, column: 21, input: 't' }]);
+    expect(places(':::pie[A {{total}} :value[t]]\n::slice[A]{value=n}\n:::')).toEqual([{ line: 1, column: 1, input: 'a' }, { line: 1, column: 20, input: 't' }]);
   });
 
   it('is not read past the limits on its length and placeholders', () => {

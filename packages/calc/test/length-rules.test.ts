@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parse, type Program } from '../src/index.js';
+import { createSession, parse, type Program } from '../src/index.js';
 import { LengthAnalysis } from '../src/length-analysis.js';
 import { PICKED } from '../src/length-deps.js';
 import { arithmetic, comparison } from '../src/length-operators.js';
@@ -63,6 +63,19 @@ describe('the value of each kind of expression', () => {
   ])('%s is %s', (e, value) => {
     expect(brief(valueOf(e))).toBe(value);
   });
+});
+
+it('a `range` that is always too long can fail, so nothing that holds it folds', () => {
+  expect(brief(valueOf('for x in range(1, 20000) do x + k'))).toBe('#10000..10000!?');
+  expect(createSession(program('v = len(for x in range(1, 20000) do x + k)')).get('v')).toMatchObject({ kind: 'error', message: 'range(1, 20000) would have 20000 elements (limit 10000)' });
+});
+
+it.each([
+  ['an array and its index', '[xs[5]][xs[7]]', [5, 7]],
+  ['what a `scan` goes over, its start and its body', 'scan s = xs[7] for x in [xs[5]] do s + x + xs[9]', [5, 7, 9]],
+])('reports the problems of %s in this order', (_, e, indexes) => {
+  const messages = program(`v = ${e}`).diagnostics.map(d => d.message);
+  expect(messages.flatMap(m => /^xs\[(\d)\] is always outside/.exec(m)?.[1] ?? [])).toEqual(indexes.map(String));
 });
 
 describe('arithmetic and comparisons of two intervals', () => {

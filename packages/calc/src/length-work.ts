@@ -22,7 +22,7 @@ export class Work {
   private copied = 0;
   /** Of `visits`, those of document names analysed to the end: an abandoned analysis keeps them. */
   private kept = 0;
-  /** Nesting of abandoned analyses, made again. Past the budget nothing more is put off, so all the work is bounded. */
+  /** Visits of abandoned analyses, made again. Past the budget nothing more is put off, so all the work is bounded. */
   private wasted = 0;
   /** Unions of record fields being read, one inside another. */
   private unions = 0;

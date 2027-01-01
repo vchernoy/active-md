@@ -58,6 +58,8 @@ All packages share one version.
 
 - Remark internal (#775): isolate shared generated table/bar/line helpers, preserving generator validation, runtime metadata and row diagnostics.
 
+- Remark internal (#898): split `createChoiceRenderers`, which checked and rendered `:::radio` and `:::select` with one function, `:::select{multiple}` and `:::checkbox` with another. One function renders all four now. The attributes, the input that a control edits, the values it may offer, the checks of its options, the values that the controls of one input share, and the markup are modules with their own interfaces and tests. No change in output, messages or limits.
+
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.
 
 - Remark internal (#775): split `renderBars` and `renderFlow`. The options of a chart, the options of its lines, the legend of stacked bars, plain bars, stacked bars, and the labels, graph and figure of a flowchart are modules with their own interfaces and tests. Written and generated bar charts read their options with the same code, and so do the lines of pies and bar charts. No change in output, messages or the public API.

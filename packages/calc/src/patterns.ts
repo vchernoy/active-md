@@ -61,6 +61,21 @@ export function patternClose(tokens: readonly Token[], start: number): number {
   return -1;
 }
 
+/** The hint for `[x, y] = a`, `for [i, j] in …` and `fn f([p, q])` (#844): arrays are not taken apart. */
+export const ARRAY_PATTERN_HINT = 'array patterns are not supported; bind the array to a name and read x = a[0]';
+
+/** The index of the `]` that closes the `[` at `start`, counting brackets of every kind, or -1. */
+export function arrayPatternClose(tokens: readonly Token[], start: number): number {
+  if (!isOp(tokens[start], '[')) return -1;
+  for (let k = start, depth = 0; k < tokens.length; k++) {
+    const t = tokens[k]!;
+    if (t.t === 'eof') return -1;
+    if (isOp(t, '[') || isOp(t, '{') || isOp(t, '(')) depth++;
+    else if ((isOp(t, ']') || isOp(t, '}') || isOp(t, ')')) && --depth === 0) return isOp(t, ']') ? k : -1;
+  }
+  return -1;
+}
+
 /**
  * `{ x, y: name, pos: { … }, … }`, with the reader at `{`. Newlines inside the braces are spaces
  * (#361). Each name is checked like any definition's. Every pattern names at least one field; the
@@ -106,17 +121,30 @@ export function readRecordPattern(r: PatternReader, depth = 1, count = { fields:
   }
 }
 
+/** True when the token at `k` is a whole element of an array pattern, `x` or `...x`, not part of an expression such as `p.x`, `f(x)` or `xs[x]`. */
+function isElement(tokens: readonly Token[], k: number): boolean {
+  // `...` is read as `..` and a stray dot.
+  const before = tokens[k - 1]?.t === 'bad' && isOp(tokens[k - 2], '..') ? k - 3 : k - 1;
+  const opens = ['[', '{', ',', ':'].some(op => isOp(tokens[before], op)) && !(isOp(tokens[before], '[') && tokens[before - 1]?.t === 'name');
+  return opens && [',', ']', '}', '='].some(op => isOp(tokens[k + 1], op));
+}
+
 /**
  * The names a statement `{ … } = …` would define, read as far as its pattern is well-formed, for
  * recovery after an error: they still count as defined, so their uses don't add "unknown name".
  * `tokens` is the statement without newlines.
  */
 export function patternNames(tokens: readonly Token[]): { value: string; span: Span }[] {
-  const close = patternClose(tokens, 0);
+  // An unsupported array pattern `[x, y] = a` (#844) still defines its names, so their uses add no errors.
+  const arrays = arrayPatternClose(tokens, 0);
+  const close = arrays >= 0 ? arrays : patternClose(tokens, 0);
   if (close < 0 || !isOp(tokens[close + 1], '=')) return [];
   const names: { value: string; span: Span }[] = [];
-  for (let k = 1; k < close; k++) {
+  for (let k = 1, calls = 0; k < close; k++) {
     const t = tokens[k]!;
+    if (isOp(t, '(')) calls++;
+    else if (isOp(t, ')')) calls--;
+    if (arrays >= 0 && (calls > 0 || !isElement(tokens, k))) continue;
     if (t.t !== 'name' || t.value === PLACEHOLDER || isOp(tokens[k + 1], ':') || RESERVED.has(t.value) || builtin(t.value)) continue;
     if (!names.some(n => n.value === t.value)) names.push({ value: t.value, span: t.span });
   }

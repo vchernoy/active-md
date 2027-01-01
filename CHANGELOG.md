@@ -34,9 +34,13 @@ All packages share one version.
 
 - Fix (#866): a live label of a chart or a flowchart keeps its format when its `{ … }` block has a text with a `|`, as in `{{ { s = "a|b"; if s == "a|b" then n else 0 } | fixed:2 }}`. The browser got a piece of the expression as the format, so the value turned into `⚠ unknown format` at the first change of an input; generated bars ignored the format from the start and refused such a label if it was a text.
 
+- Remark (#877): a problem that is found while a line without a position is evaluated, such as a division by zero in a `::bar` that a plugin added, is reported at the chart instead of nowhere. The same holds for the lines of line charts, flowcharts, number lines and tables and for the options of a control.
+
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
 
 - Extract shared chart attribute/title helpers from the remark transform with explicit session and label-renderer references; preserve rendered output and diagnostics (#775).
+
+- Remark (#872): a mistake in a `::point` or `::range` of a number line, or in one `::option` of a select, radio or checkbox group, is reported at that line instead of the first line of the chart or control; the page shows the same message in the same place. That includes a repeated value, one outside the input's range, domain or constraint, and the warning about two spellings of the same text. With `options=` these are at the `::option` template, and problems with the array at the control. Mistakes about the whole chart or control, such as a missing default, stay at its first line.
 
 - Runtime internal (#775): split `mountPage`. Reading the document, control values, choice domains, messages, keeping controls in step, action buttons, number boxes, browser-restored values and the formula queue have modules with their own interfaces; `mount` composes them, and `index.ts` only exports. No change in behavior or in the public API.
 

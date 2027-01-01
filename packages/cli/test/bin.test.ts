@@ -114,20 +114,20 @@ describe.skipIf(!built)('the installed command', () => {
       ':::radio[Choice]{input=amount}', '::option[One]{value=1}', '::option[Extra]{value=data.factor}', ':::',
     ].join('\n');
     const args = ['check', '--modules', 'private-registry.json', '-'];
-    const diagnostic = (severity: string) => ({
-      severity, message: 'Diagnostic details withheld for module-enabled check.', line: 5, column: 1,
+    const diagnostic = (severity: string, line = 5) => ({
+      severity, message: 'Diagnostic details withheld for module-enabled check.', line, column: 1,
     });
-    for (const [text, severity, code] of [[warning, 'warning', 0], [error, 'error', 1]] as const) {
+    for (const [text, severity, code, line] of [[warning, 'warning', 0, 5], [error, 'error', 1, 7]] as const) {
       expect(text).not.toContain(String(canary));
       const actual = activemd([...args, '--json'], text);
       expect(actual.status).toBe(code);
       expect(actual.stderr).toBe('');
-      expect(JSON.parse(actual.stdout)).toEqual({ messages: [diagnostic(severity)] });
+      expect(JSON.parse(actual.stdout)).toEqual({ messages: [diagnostic(severity, line)] });
       expect(actual.stdout).not.toContain(String(canary));
       const plain = activemd(args, text);
       expect(plain.status).toBe(code);
       expect(plain.stderr).toBe('');
-      expect(plain.stdout).toBe('5: 1: ' + severity + ': Diagnostic details withheld for module-enabled check.\n');
+      expect(plain.stdout).toBe(line + ': 1: ' + severity + ': Diagnostic details withheld for module-enabled check.\n');
       const strict = activemd([...args, '--strict', '--json'], text);
       expect(strict.status).toBe(1);
       expect(strict.stdout).toBe(actual.stdout);
@@ -152,7 +152,7 @@ describe.skipIf(!built)('the installed command', () => {
     const invalid = activemd(withScenarios, error);
     expect(invalid.status).toBe(1);
     expect(invalid.stderr).toBe('');
-    expect(JSON.parse(invalid.stdout)).toEqual({ messages: [diagnostic('error')], scenarios: [
+    expect(JSON.parse(invalid.stdout)).toEqual({ messages: [diagnostic('error', 7)], scenarios: [
       { name: 'default', status: 'skipped', problems: [] },
     ] });
     // With no module file the original author-facing diagnostics are retained.

@@ -248,7 +248,7 @@ describe('a place that decides', () => {
     ['a tone of a column', ':::table[T]{rows=rows limit=3}\n::col[V]{value=row.v good=row.v}\n:::', `10:1 table "T", column "V" good: ${ROW}`],
     ['a meter', '::meter[M]{value=x min=0 max=3}', `9:1 meter value: ${NEEDED}`],
     ['a grid', '::grid[G]{total=10 filled=x}', `9:1 grid filled: ${NEEDED}`],
-    ['a number line', ':::numberline[N]{min=0 max=3}\n::point[A]{value=x}\n:::', `9:1 point "A" value: ${NEEDED}`],
+    ['a number line', ':::numberline[N]{min=0 max=3}\n::point[A]{value=x}\n:::', `10:1 point "A" value: ${NEEDED}`],
     ['a shape', '::circle[C]{r=x}', `9:1 circle r: ${NEEDED}`],
     ['a highlighted step', ':::flow[F]\n::node[A]{id=a active=x}\n:::', `10:1 node "a": active: ${NEEDED}`],
   ])('is an error: %s', (_name, body, message) => {

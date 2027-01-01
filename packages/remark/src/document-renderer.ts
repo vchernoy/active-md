@@ -14,7 +14,7 @@ import { createControlRenderers } from './control-renderers.js';
 import { SHOWS_MISSING, type Directive, type DirectiveBaseContext, type ReportFn, type Session } from './directive-context.js';
 import { createDirectiveRecovery } from './directive-recovery.js';
 import { createDirectiveRenderer, type DirectiveRendererContext } from './directive-renderer.js';
-import { at } from './document-report.js';
+import { at, createDirectiveReporter } from './document-report.js';
 import { createErrorNotes } from './error-notes.js';
 import { StringOutput, cellText, type CellUnits } from './generator.js';
 import { renderMath, type MathContext } from './math-directives.js';
@@ -40,9 +40,10 @@ export type DocumentRendererContext = {
  * (label expressions, text, bars, table cells), and a control is checked against the earlier controls of its input.
  */
 export function createDocumentRenderer(ctx: DocumentRendererContext) {
-  const { file, options, program, session, inputs, seeds, quizNodes, conditions, report } = ctx;
+  const { file, options, program, session, inputs, seeds, quizNodes, conditions } = ctx;
   const { locale } = options;
   const { isVisible } = conditions;
+  const { report, within } = createDirectiveReporter(ctx.report);
   const base: DirectiveBaseContext = { at, report, isVisible };
 
   // Two of the limits that the families share; chart-contexts.ts owns the others.
@@ -63,6 +64,7 @@ export function createDocumentRenderer(ctx: DocumentRendererContext) {
   const controls = createControlRenderers({
     ...base, ...notes, file, program, session, locale, inputs, seeds, controlLabel, constantControlValue, restoreSource,
   });
+  const visuals = { ...base, locale, showError, constantControlValue, formatAttribute, titleOf, liveAttribute, caption };
   const directive = createDirectiveRenderer({
     ...controls.renderers,
     ...createChartContexts({
@@ -70,9 +72,8 @@ export function createDocumentRenderer(ctx: DocumentRendererContext) {
     }),
     quizNodes, isChoice, showError, recoverDirective,
     renderWhen: createWhenRenderer({ ...base, file, session, conditions }),
-    visualCtx: {
-      ...base, locale, numberlineItems: 0, gridCells: 0, showError, constantControlValue, formatAttribute, titleOf, controlLabel, liveAttribute, caption,
-    },
+    visualCtx: { ...visuals, gridCells: 0 },
+    numberlineCtx: { ...visuals, controlLabel, numberlineItems: 0 },
     flowCtx: { ...base, file, session, limits: renderLimits, showsMissing: SHOWS_MISSING, controlLabel, show },
     valueCtx: { ...base, file, session, textOutput, showsMissing: SHOWS_MISSING, showError, liveAttribute, show },
     containerCtx: { titles: CALLOUTS },
@@ -83,7 +84,7 @@ export function createDocumentRenderer(ctx: DocumentRendererContext) {
     render(tree: Root): void {
       walk(tree, (node, parent, index) => {
         if (node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective') {
-          return directive(node as Directive, parent, index);
+          return within(node, () => directive(node as Directive, parent, index));
         }
         if (node.type === 'math' || node.type === 'inlineMath') renderMath(node, mathCtx);
         return undefined;

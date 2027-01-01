@@ -65,15 +65,15 @@ it('uses proven Calc constants for control ranges, step and choice values', () =
   expect([...document.querySelectorAll<HTMLOptionElement>('select option')].map(option => option.value)).toEqual(['2', '4']);
 });
 
-it.each([
+it.each<[control: string, message: string, line?: number]>([
   [':slider[Amount]{input=x min=0 max=dynamic}', 'finite numeric constant'],
   [':slider[Amount]{input=x min=0 max=unknown}', 'unknown name'],
   [':slider[Amount]{input=x min=0 max="1 / 0"}', 'division by zero'],
   [':slider[Amount]{input=x min=0 max=10 step="-limit"}', 'positive'],
-  [':::radio[Choice]{input=x}\n::option[First]{value=2}\n::option[Second]{value="limit / 5"}\n:::', 'unique'],
-])('reports invalid resolved control metadata at its directive', (control, message) => {
+  [':::radio[Choice]{input=x}\n::option[First]{value=2}\n::option[Second]{value="limit / 5"}\n:::', 'unique', 9],
+])('reports invalid resolved control metadata at its directive', (control, message, line = 7) => {
   const result = renderActive('```calc\ninput x = 2 in 0..10\ndynamic = x * 2\nlimit = 10\n```\n\n' + control);
-  expect(result.messages).toEqual([expect.objectContaining({ line: 7, column: 1, message: expect.stringContaining(message) })]);
+  expect(result.messages).toEqual([expect.objectContaining({ line, column: 1, message: expect.stringContaining(message) })]);
 });
 
 it('rejects a closed control expression when its step budget is exhausted', () => {

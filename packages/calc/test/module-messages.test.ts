@@ -163,8 +163,14 @@ describe('parse time', () => {
     ['fn f(x) x\na = f', '"f" is a function; call it as f(…)'],
     ['fn f(x) x.b\na = f(1)', 'argument 1 of f is a number, but a record with "b" is needed'],
     ['fn f(x, y) x\na = f(1, 2)', 'the parameter "y" is not used by f'],
+    ['fn f({ b, c }) b\na = f({ b: 1, c: 2 })', 'the parameter "c" is not used by f'],
+    ['fn g(x) x.b\nfn f(y) g(y + 1)\na = f(1)', 'argument 1 of g is a number, but a record with "b" is needed'],
+    ['fn g(x) max(x)\nfn f(y) g("s") + y\na = f(1)', 'g takes min or max of this value, so a string is invalid'],
+    [`fn f0(x) { b: x, c: x }\n${Array.from({ length: 7 }, (_, i) => `fn f${i + 1}(x) f${i}(f${i}(x))`).join('\n')}\na = 1`, 'the types in f7 are too large (records nested more than 64 levels deep or more than 2000 parts)'],
     ['fn f(x) { u = 1; x }\na = f(1)', `the local "u" is not used by the block's result`],
     ['q = 1\na = q(2)', '"q" is not a function'],
+    ['xs = [1, 2]\na = xs[2]', 'xs[2] is always outside xs: the index is 2, and xs has 2 elements (indexes 0 to 1)'],
+    ['fn f(x) for i in range(0, x) do i\na = f(2)[3]', 'f(2)[3] is always outside f(2): the index is 3, and f(2) has 3 elements (indexes 0 to 2)'],
     ['a = []', '"a" is always an empty array; [] is useful as a branch, such as if c then xs else []'],
   ])('a library with %j', (lines, message) => {
     expect(within(lines)).toEqual([message]);

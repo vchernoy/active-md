@@ -1067,7 +1067,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | One string literal, string input leaf or `join` result | 4,096 UTF-8 bytes | `types.ts` (`MAX_STRING_BYTES`) |
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
-| Nesting of records in an inferred type | 64 levels | `infer.ts` (`MAX_TYPE_DEPTH`) |
+| Nesting of records in an inferred type | 64 levels | `infer-types.ts` (`MAX_TYPE_DEPTH`) |
 | Steps to find where a number can be missing, for the document / one page expression | 500,000 / 100,000 | `missing.ts` |
 | Inputs / exported values of one module | 64 / 64 | `parser.ts` (the `MAX_FIELDS` record limit) |
 

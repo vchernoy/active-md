@@ -177,10 +177,16 @@ class ExprParser {
     const close = arrayPatternClose(this.tokens, this.p);
     return close >= 0 && this.isOp(this.tokens[this.past(close + 1)]!, '=');
   }
-  /** Where a name is expected (a loop element, a parameter), `[ … ]` is an array pattern: say it is not supported (#844). */
+  /**
+   * Where a name is expected (a loop element, a parameter), `[ … ]` is an array pattern: say it is not supported (#844).
+   * After a statement's pattern, parsing resumes past its `=` and the start of its right side, which can be on later lines.
+   */
   rejectArrayPattern(): void {
     const close = arrayPatternClose(this.tokens, this.p);
-    if (close >= 0) throw new ParseError(ARRAY_PATTERN_HINT, join(this.peek().span, this.tokens[close]!.span));
+    if (close < 0) return;
+    const equals = this.past(close + 1);
+    const recoverFrom = this.isOp(this.tokens[equals]!, '=') ? this.past(equals + 1) : undefined;
+    throw new ParseError(ARRAY_PATTERN_HINT, join(this.peek().span, this.tokens[close]!.span), recoverFrom);
   }
   /** What patterns.ts reads a pattern with: this parser's tokens, errors and name rules. */
   private readonly patterns: PatternReader = {

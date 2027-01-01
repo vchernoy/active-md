@@ -65,6 +65,12 @@ describe('array patterns get a hint and their names stay defined (#844)', () => 
     const text = 'a = [1, 2, 3]\n[x, _, ...c] = a\nd = x + c';
     only(program(text).diagnostics, hint, span(text, '[x, _, ...c]'));
   });
+  it.each(['[x, y]\n= a', '[x, y] =\na', '[x,\n y]\n=\n a'])('statement over several lines: %j', pattern => {
+    const text = `a = [1, 2]\n${pattern}\nd = x + y\ng = h`;
+    const found = program(text).diagnostics;
+    expect(found.map(d => d.message)).toEqual([hint, 'unknown name "h"']);
+    expect(found[0]!.span).toMatchObject({ line: 2, column: 1 });
+  });
   it('loop element, fold state, fold element and parameter', () => {
     const loop = 'a = [1]\nd = for [i, j] in a do i';
     only(errors(loop), hint, span(loop, '[i, j]'));

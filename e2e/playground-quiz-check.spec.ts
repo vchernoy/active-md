@@ -126,7 +126,10 @@ test('a share link can carry the same questions and answers, checked or not, onl
   await doc.getByRole('button', { name: 'Check' }).click();
   await expect(doc.locator('.active-quiz-status')).toContainText('Score:');
   const score = await doc.locator('.active-quiz-status').textContent();
+  // The link is encoded asynchronously: wait until it replaces the one from before Check.
+  const unchecked = page.url();
   await page.locator('#share').click();
+  await expect(page).not.toHaveURL(unchecked);
   const after = await context.newPage();
   await after.goto(page.url());
   await expect(after.locator('#doc .active-quiz-status')).toHaveText(score!);

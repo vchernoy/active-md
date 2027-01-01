@@ -15,8 +15,6 @@ import { createVisits } from './simplify-visits.js';
 import { cost } from './static-cost.js';
 import { DEFAULT_LIMITS, type Definition, type Expr, type Program } from './types.js';
 
-export { MAX_NESTING, nesting } from './expr-nesting.js';
-
 type Simplified = { expr: Expr; deps: ReadonlySet<string>; constant?: number };
 /** What is proven of a program's names, and its functions prepared against that: shared by its definitions and bindings. */
 const facts = new WeakMap<Program, Facts>();

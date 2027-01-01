@@ -2,7 +2,7 @@
  * Destructuring patterns (#357): reading `{ x, y: name, … }`, the names a malformed statement still
  * defines, and lowering a pattern into ordinary definitions. The parser supplies the tokens; this
  * module knows nothing else about statements, so later pattern forms (nested records, function
- * parameters, loop binders) can grow here without growing parser.ts.
+ * parameters, loop binders) can grow here without growing the parser.
  */
 import { builtin, RESERVED } from './builtins.js';
 import { MAX_FIELDS, UNREAD } from './records.js';

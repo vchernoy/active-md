@@ -26,19 +26,18 @@ import type { Diagnostic, Expr } from './types.js';
  * values at run time: a call's argument is built here as a record expression, and a field of a
  * call's result is read with a run-time field access.
  *
- * This module puts the rules for each kind of expression together. The other parts of calc take what they need of
- * records from here.
+ * This module puts the rules for each kind of expression together. The modules of inputs, patterns, row generators
+ * and actions take what else they need of records from here. The parser and inference import the small modules
+ * themselves. Inference has to: resolving a call needs its signature, so an import of this module from there would
+ * make a circle of imports (test/import-cycles.test.ts).
  */
 
-export { asNumber } from './as-number.js';
-export { literalLength, UNREAD } from './expr-facts.js';
-export { lineNote, linePlace, type BlockLines } from './line-names.js';
+export { UNREAD } from './expr-facts.js';
 export { fieldsOf, toExpr } from './record-form.js';
-export { countNodes, MAX_FIELDS, MAX_LEAVES, MAX_RESOLVED_NODES, tooManyFields } from './record-limits.js';
-export type { DocTypes } from './resolve-scope.js';
-export { arrayExtras, arrayType, type Resolved } from './resolved.js';
-export { refine, sameArray, sameShape } from './shape-match.js';
-export { isArrays, isArrayType, isRows, type Type } from './shapes.js';
+export { MAX_FIELDS, MAX_LEAVES } from './record-limits.js';
+export { arrayType, type Resolved } from './resolved.js';
+export { sameArray, sameShape } from './shape-match.js';
+export { isArrays, isArrayType, isRows } from './shapes.js';
 export { arrayTypeName, fieldList } from './type-names.js';
 
 /** `sigs`: the signatures of the functions defined so far (#316). `lines`: where messages name another line. */

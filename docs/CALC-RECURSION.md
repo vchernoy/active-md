@@ -35,7 +35,7 @@ itself, with a record or array state and with `:::table rows=` for every row
 
 - **Calls point only upward.** A function calls only functions defined above it
   (CALC-FUNCTIONS rule 4), so the call graph has no cycles. A self-call is an error:
-  `"f" can't call itself; a function can call only functions defined above it` (`parser.ts`).
+  `"f" can't call itself; a function can call only functions defined above it` (`calls.ts`).
 - **The static passes assume no cycles** (`simplify-functions.ts`, `static-cost.ts`, `expr-nesting.ts`). With a self-call:
   - preparing a function would prepare itself again;
   - specialising a constant call such as `bal(40)` would unroll on the JS stack, bounded only by

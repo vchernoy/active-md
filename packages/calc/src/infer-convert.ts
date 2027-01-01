@@ -1,4 +1,4 @@
-/** Types as the resolver (records.ts) has them, to and from the types of inference. */
+/** Types as records have them (shapes.ts), to and from the types of inference. */
 import { ARR, MAX_TYPE_DEPTH, NUM, STR, tooLarge, type TypeStore, type Term } from './infer-types.js';
 import { isArrayType, isRows, isUnknown, markUnknown, type Type } from './shapes.js';
 import type { ArraysOf, ArrayType, FieldType, Shape } from './types.js';

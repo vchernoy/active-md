@@ -844,8 +844,8 @@ const within = (span: Span | undefined, outer: Span): boolean =>
 /** Call a user function (#275): bind the parameters lazily and evaluate the body in its own scope. */
 function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: Lookup, budget: Budget, caller: Frame | undefined): Value {
   // parse() checks arity; a mismatch here is a bug in a hand-built tree, never silent.
-  if (expr.args.length !== fn.params.length) throw new EvalError({ kind: 'error', message: `${fn.name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
-  const defs = named(expr, () => fn.params.map((p, i) => [p, expr.args[i]!] as const));
+  if (expr.args.length !== fn.binders.length) throw new EvalError({ kind: 'error', message: `${fn.name} takes ${fn.binders.length} argument${fn.binders.length === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
+  const defs = named(expr, () => fn.binders.map((p, i) => [p, expr.args[i]!] as const));
   try {
     return evalExpr(fn.body, lookup, budget, { defs, values: new Map(), call: { caller, fn, expr } });
   } catch (e) {

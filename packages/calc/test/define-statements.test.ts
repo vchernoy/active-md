@@ -77,7 +77,7 @@ describe('defining the statements of a document', () => {
 describe('defining inputs', () => {
   it.each([
     ['input x = 5 in 0..2', 'the default 5 is outside 0..2'],
-        ['input x = 5 in [1, 2]', 'the default 5 is not in the domain [1, 2]'],
+    ['input x = 5 in [1, 2]', 'the default 5 is not in the domain [1, 2]'],
     ['input x = "c" in ["a", "b"]', 'default is outside the string domain'],
     ['input x = [1, 9] in 0..3', 'the default member 9 is outside 0..3'],
     ['input x = ["c"] in ["a", "b"]', 'default member is outside the string domain'],
@@ -93,6 +93,29 @@ describe('defining inputs', () => {
 
   it('tells every bound that is wrong', () => {
     expect(messages('input x = 1 in 2..0')).toEqual(['the range 2..0 is empty', 'the default 1 is outside 2..0']);
+  });
+
+  it('checks each part for its calls, then its depth, then its names', () => {
+    // Wherever they are written. Another statement checks the names first.
+    expect(messages('input x = nosuch + g(1) in late..h(2)\nlate = 1')).toEqual([
+      'unknown function "g"', 'unknown name "nosuch"', expect.stringMatching(/^"late" is used before it is defined/), 'unknown function "h"',
+    ]);
+    expect(messages('x = nosuch + g(1)')).toEqual(['unknown name "nosuch"', 'unknown function "g"']);
+    // `f249` is as deep as a function can be. The depth is told only when the calls are right, and before the names.
+    const functions = `fn f0(x) x + 1\n${Array.from({ length: 249 }, (_, i) => `fn f${i + 1}(x) f${i}(x) + 1`).join('\n')}\n`;
+    const tooDeep = expect.stringMatching(/^the calculation nests too deeply with the functions it calls/);
+    expect(messages(`${functions}input x = nosuch + f249(1)`)).toEqual([tooDeep, 'unknown name "nosuch"']);
+    expect(messages(`${functions}input x = f249(1) + g(1)`)).toEqual(['unknown function "g"']);
+  });
+
+  it('limits the members of all array inputs together, those in records included', () => {
+    const list = (n: number): string => `[${Array.from({ length: n }, () => '0').join(', ')}]`;
+    const record = (name: string, n: number): string => `input ${name} = { xs: ${list(n)}, k: 1 }`;
+    const before = Array.from({ length: MAX_ARRAY_INPUT_TOTAL / 200 - 1 }, (_, i) => i % 2 ? record(`r${i}`, 200) : `input xs${i} = ${list(200)}`).join('\n');
+    expect(messages(`${before}\n${record('last', 200)}`)).toEqual([]);
+    const { program, diagnostics } = define(`${before}\n${record('last', 201)}`);
+    expect(diagnostics).toMatchObject([{ name: 'last', message: `array inputs can hold at most ${MAX_ARRAY_INPUT_TOTAL} members in one document` }]);
+    expect([...program.broken.keys()]).toEqual(['last', 'last.k', 'last.xs']);
   });
 
   it('breaks the parts of a record input with it', () => {

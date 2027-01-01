@@ -65,6 +65,16 @@ describe('lines named in messages are document lines (#772)', () => {
     expect(errors(first, second).map(d => d.message)).toEqual(['missing "]" for the array opened on line 4', 'missing "]" for the array opened on line 21']);
   });
 
+  it('counts a local module\'s lines from the block\'s first line too, or names the host\'s module', () => {
+    // The array opens on line 8.
+    expect(at6('module m {\n  a = 1\n  v = [1, 2\n}')).toEqual(['missing "]" for the array opened on line 8']);
+    const text = 'module m {\n  fn f(x) 1 / x\n  fn g(x)\n    f(x)\n  export { g }\n}\ny = m.g(0)';
+    const failure = (block: Partial<Block> & { module?: string }) => createSession(parse([{ id: 'calc-1', text, ...block }])).get('y');
+    expect(failure({ line: 6 })).toMatchObject({ kind: 'error', message: expect.stringMatching(/^division by zero \(in .*, called on line 9\)$/) });
+    expect(failure({})).toMatchObject({ message: expect.stringMatching(/called on line 4\)$/) });
+    expect(failure({ line: 6, module: 'rates' })).toMatchObject({ message: expect.stringMatching(/called in module rates\)$/) });
+  });
+
   it('names no line in an expression of its own: the host shows where it is', () => {
     const session = createSession(parse([{ id: 'calc-1', text: 'a = 1', line: 6 }]));
     const message = (text: string) => session.compile(text).diagnostics[0]?.message;

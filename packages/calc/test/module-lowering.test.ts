@@ -25,6 +25,28 @@ const message = (f: () => unknown): string => {
 
 const ORDER = 'module order { input price = 10\n input rate = 0.2\n fn taxed(v) v * (1 + rate)\n total = taxed(price)\n export { total, taxed } }';
 
+describe('the members of a module', () => {
+  const errors = (text: string) => read(text).diagnostics.map(d => [d.message, d.span.start]);
+
+  it.each(['b = 2', 'export { a }', 'import other', 'input b = 1', '* 2'])('end with the export, so "%s" after it is an error', after => {
+    const text = `module other { a = 1\n export { a } }\nmodule m { a = 1\n export { a }`;
+    expect(errors(`${text}\n;\n}`)).toEqual([]);
+    expect(errors(`${text}\n ${after} }`)).toEqual([['export must end the module', text.length + 2]]);
+  });
+
+  it('call only the calculators that the module imports', () => {
+    const libraries = 'module a { input x = 1\n y = x\n export { y } }\nmodule b { input x = 2\n y = x\n export { y } }\n';
+    const user = (imports: string, members: string) => `${libraries}module m { ${imports}\n ${members}\n export { z } }`;
+    expect(read(user('import a', 'z = a({ x: 5 }).y')).statements.at(-2)).toMatchObject({ expr: { kind: 'field', of: { kind: 'call', fn: 'a', args: [{ value: 5 }] } } });
+    const call = user('import a', 'z = b().y');
+    expect(errors(call)).toEqual([['unknown function "b" in module "m"', call.indexOf('b().y')]]);
+    // A calculator that isn't imported doesn't change a call to the module's own function of that name.
+    const own = read(user('import a', 'fn b(r) r.x\n z = b({ x: 5 })'));
+    expect(own.diagnostics).toEqual([]);
+    expect(own.statements.at(-2)).toMatchObject({ expr: { kind: 'call', fn: expect.stringMatching(/^@.*b$/), args: [{ kind: 'record' }] } });
+  });
+});
+
 describe('a module as definitions', () => {
   it('without inputs: private values, functions, and a record of what it exports', () => {
     const { statements, diagnostics } = read('module m { a = 2\n fn twice(x) x * a\n b = twice(a)\n export { b, twice } }');

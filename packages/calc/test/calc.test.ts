@@ -125,6 +125,10 @@ describe('limits', () => {
   it('limits source length, definitions, depth and steps', () => {
     expect(parse([{ id: 'a', text: 'x = 1\n'.repeat(20) }], { maxSourceLength: 10, maxDefinitions: 10, maxSteps: 100, maxDepth: 50 }).diagnostics[0]?.message).toMatch(/too long/);
     expect(parse([{ id: 'a', text: Array.from({ length: 20 }, (_, i) => `x${i} = 1`).join('\n') }], { maxSourceLength: 1e5, maxDefinitions: 10, maxSteps: 100, maxDepth: 50 }).diagnostics[0]?.message).toMatch(/too many definitions/);
+    // What was found before the limit is still told, first: the errors of reading, then those of resolving records.
+    expect(parse([{ id: 'a', text: 'assert { p: 1 }\nf(x) = 2\na = 1\nb = 2' }], { maxSourceLength: 1e5, maxDefinitions: 2, maxSteps: 100, maxDepth: 50 }).diagnostics.map(d => d.message)).toEqual([
+      'to define a function, write "fn f(…) { … }"', 'this is a record { p }; use one of its fields, such as .p', 'too many definitions (3, limit 2)',
+    ]);
     expect(messages(`x = ${'('.repeat(300)}1${')'.repeat(300)}`)[0]).toMatch(/nested too deeply/);
     const limits = { maxSourceLength: 1e5, maxDefinitions: 100, maxSteps: 20, maxDepth: 200 };
     const p = parse([{ id: 'a', text: 'a = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1' }], limits);

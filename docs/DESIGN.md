@@ -1546,6 +1546,8 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 
 ### Pie charts (#143)
 
+An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867). Chart-wide option errors still point at the chart.
+
 ```markdown
 :::pie[Title]{labels=both share=percent:0 format=auto}
 ::slice[Label]{value=expression}

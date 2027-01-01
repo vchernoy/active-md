@@ -87,11 +87,10 @@ describe('the options of a slice, bar or segment', () => {
     expect(read('::slice[A]{value=n color=2 show=off}')).toMatchObject({ name: 'slice "A"', expression: 'n', color: 2, show: { source: 'off' }, content: [{ value: 'A' }] });
     expect(read('::slice[A]{value=1}')).toMatchObject({ color: undefined, show: undefined });
     const options = 'each slice needs value= with a calc expression, and optionally color= and show=';
-    expect(['::slice[A]', '::slice[A]{value=" "}', '::slice[]{value=1 x=1 color=9}'].map(line => problemOf(read(line)))).toEqual(Array(3).fill([options, undefined]));
-    expect(problemOf(read('::slice[]{value=nope color=9 show=nope}'))).toEqual(['slice color must be a whole number from 1 to 8', undefined]);
-    expect(problemOf(read('::slice[]{value=nope show=nope}'))).toEqual(['each slice needs a nonempty bracket label', undefined]);
-    expect(problemOf(read('::slice[A]{value=nope show=nope}'))).toEqual(['slice "A": unknown name "nope"', undefined]);
-    // Only this one belongs to the line.
+    expect(['::slice[A]', '::slice[A]{value=" "}', '::slice[]{value=1 x=1 color=9}'].map(line => problemOf(read(line)))).toEqual(Array(3).fill([options, 2]));
+    expect(problemOf(read('::slice[]{value=nope color=9 show=nope}'))).toEqual(['slice color must be a whole number from 1 to 8', 2]);
+    expect(problemOf(read('::slice[]{value=nope show=nope}'))).toEqual(['each slice needs a nonempty bracket label', 2]);
+    expect(problemOf(read('::slice[A]{value=nope show=nope}'))).toEqual(['slice "A": unknown name "nope"', 2]);
     expect(problemOf(read('::slice[A]{value=1 show=nope}'))).toEqual(['slice "A" show: unknown name "nope"', 2]);
     expect(problemOf(read('::slice[A]{value=nope show=nope}', false))).toBeUndefined();
   });

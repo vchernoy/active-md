@@ -240,7 +240,7 @@ describe('::col prefix and suffix', () => {
     expect(messages(table('::col[Year]{value=row.year}', 'from=y0 next="step(row)" limit=3 prefix="$"'))).toEqual([[8, 'error', 'table accepts only from, next, rows, until, limit, every, format, sortBy, order and caption']]);
     expect(messages(':::line[Net]{from=y0 next="step(row)" limit=3}\n::series[Net]{value=row.net prefix="$"}\n:::\n')).toEqual([[9, 'error', 'each series needs value= with a calc expression over row, and optionally color= and show=']]);
     expect(messages(':::bars[Net]{from=y0 next="step(row)" limit=3}\n::bar[Year {{row.year}}]{value=row.net suffix=" %"}\n:::\n')).toEqual([[9, 'error', 'the ::bar line needs value= with a calc expression over row, and optionally color= and show=']]);
-    expect(messages(':::bars[Net]\n::bar[Now]{value=years prefix="$"}\n:::\n')).toEqual([[8, 'error', 'each bar needs value= with a calc expression, and optionally color= and show=']]);
+    expect(messages(':::bars[Net]\n::bar[Now]{value=years prefix="$"}\n:::\n')).toEqual([[9, 'error', 'each bar needs value= with a calc expression, and optionally color= and show=']]);
     // :value has the same units since #635 (value-units.test.ts).
     const value = render(':value[y0.net]{format=int prefix="$" suffix=" %"}');
     expect(dom(value.html).querySelector('output')!.textContent).toBe('$1,235 %');

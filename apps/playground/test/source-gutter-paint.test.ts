@@ -61,6 +61,10 @@ it('draws the numbers of the visible lines in the next frame, and follows a scro
   expect(rows()[0]).toEqual([50, '-10px', '50']);
   gutter.refresh();
   expect(rows()).toEqual([]);
+  // Without the numbers there is no room for them either.
+  option.click();
+  nextFrame();
+  expect([rows(), wrapper.hasAttribute('data-line-numbers')]).toEqual([[], false]);
 });
 
 it('reads the styles of the editor when there is room for the numbers, and measures before it draws', () => {

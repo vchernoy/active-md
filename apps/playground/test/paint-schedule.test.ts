@@ -54,10 +54,12 @@ it('erases at once and paints in the next frame, once for many causes', () => {
 
 it('keeps the old picture until the next frame after a scroll', () => {
   const { source } = start();
-  source.dispatchEvent(new Event('scroll'));
-  expect(log).toEqual([]);
-  nextFrame();
-  expect(log).toEqual(['paint']);
+  for (const painted of [['paint'], ['paint', 'paint']]) {
+    source.dispatchEvent(new Event('scroll'));
+    expect(log).toEqual(painted.slice(1));
+    nextFrame();
+    expect(log).toEqual(painted);
+  }
 });
 
 it.each([

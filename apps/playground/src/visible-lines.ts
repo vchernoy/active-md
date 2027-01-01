@@ -12,7 +12,7 @@ export type VisibleLine = { number: number; top: number; height: number };
 
 /**
  * The lines of a text of `count` lines that can be seen in an editor of this height, scrolled down by `scroll`.
- * `topOf` can be slow, so the first line is found with a binary search and no line below the last one is measured.
+ * `topOf` can be slow, so a binary search finds the first line, and only a few lines that can't be seen are measured.
  */
 export function visibleLines(topOf: TopOf, count: number, scroll: number, height: number): VisibleLine[] {
   const bottom = scroll + height;

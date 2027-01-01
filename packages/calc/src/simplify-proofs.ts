@@ -1,4 +1,5 @@
-import { LengthAnalysis, type World } from './lengths.js';
+import { LengthAnalysis } from './length-analysis.js';
+import type { World } from './length-world.js';
 import { NONE, type Facts, type Locals } from './simplify-facts.js';
 import type { Expr, ExprOf, Program, Range, Span } from './types.js';
 

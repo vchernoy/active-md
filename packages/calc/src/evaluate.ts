@@ -6,8 +6,6 @@ import { canonicalStructuredInputs, checkInputValue } from './input-values.js';
 import { writeFields } from './record-input.js';
 import { DEFAULT_LIMITS, type InputArray, type InputRecord, type InputValue, type Limits, type Program, type ScalarResult } from './types.js';
 
-export { isStackOverflow } from './evaluation-error.js';
-
 /** Use the original graph when a host budget could affect constant definitions. */
 export function evaluationProgram(program: Program, limits: Limits): Program {
   const bound = program.definitions.reduce((n, d) => n + (d.kind === 'value' ? d.expr.sourceCost ?? limits.maxSteps + 1 : 0), 0);

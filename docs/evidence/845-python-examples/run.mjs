@@ -47,6 +47,7 @@ function inNative(source, fixture) {
     writeFileSync(path, source);
     const wrapper = `import sys\nn=int(sys.argv[1])\nwith open(${JSON.stringify(path)}, encoding='utf-8') as f: source=f.read()\nexec(compile(source,'lesson.py','exec'), {'__name__':'__main__','n':n})\n`;
     const r = spawnSync(native, ['-B', '-S', '-c', wrapper, '0', '0'], { cwd, input: fixture, timeout: 20_000, env: { LC_ALL: 'C.UTF-8' } });
+    if (r.error || r.status === null) throw r.error ?? new Error(`native Python ended with ${r.signal}`);
     return { exit: r.status, output: String(r.stdout), stderr: String(r.stderr) };
   } finally { for (const d of [files, cwd]) rmSync(d, { recursive: true, force: true }); }
 }
@@ -54,8 +55,9 @@ function inNative(source, fixture) {
 /** How a run ended, from its first failure: a program stopped by one thing may need another one too. */
 function outcome(run, reference) {
   if (!run.result) return run.failure;
-  const { exit, output, stderr, truncated } = run.result;
+  const { exit, output, stderr, truncated, error } = run.result;
   if (truncated) return 'output truncated';
+  if (error) return `guest stopped: ${error}`;
   if (exit === 0) return reference.exit !== 0 ? 'different' : output === reference.output && stderr === reference.stderr ? 'same output' : 'runs, output differs';
   const last = stderr.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').at(-1) ?? '';
   const missing = /No module named '([\w.]+)'/.exec(last)?.[1].split('.')[0];

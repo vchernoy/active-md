@@ -1546,7 +1546,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 
 ### Pie charts (#143)
 
-An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867); so does a child that is no slice or bar. Chart-wide option errors still point at the chart.
+An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867); so does a child that is no slice or bar. Chart-wide option errors still point at the chart. A line that a plugin adds without a position isn't in the document, so a problem that rendering finds in it is reported at the directive that holds it, here and in every other directive with lines of its own (#877).
 
 ```markdown
 :::pie[Title]{labels=both share=percent:0 format=auto}

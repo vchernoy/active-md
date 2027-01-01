@@ -1,11 +1,12 @@
 import { DEFAULT_LIMITS, parseFormat, type Limits } from '@vchernoy/calc';
 import type { Paragraph } from 'mdast';
-import type { LeafDirective, TextDirective } from 'mdast-util-directive';
+import type { LeafDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
+import { chartLabelSource, textsAround } from './chart-label-source.js';
 import { SHOWS_MISSING, type NodePosition, type Session } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { numericBinding, type NumericBinding } from './numeric-binding.js';
-import { labelSource, labelValues } from './plugin-helpers.js';
+import { labelSource } from './plugin-helpers.js';
 import { scanPlaceholders } from './tex.js';
 
 /** What the checks of a question's content need (quiz-question-check.ts). */
@@ -31,35 +32,20 @@ export function labelBindings(texts: readonly string[], max: number): NumericBin
 
 /** A chart's title or the label of one of its items: its placeholders, then its :value spans. */
 export function checkChartLabel(label: LeafDirective | Paragraph, where: NodePosition, { file, session, limits, checkReads }: QuestionCheckContext): void {
-  const source = labelSource(label, file);
+  const { source, values } = chartLabelSource(label, file);
   if (source.length > Math.min(4096, (limits ?? DEFAULT_LIMITS).maxSourceLength)) return;
-  const values: TextDirective[] = [];
-  labelValues(label, values);
-  const bindings = labelBindings(textsBetween(source, label, values), 256 - values.length);
+  const bindings = labelBindings(textsAround({ source, values }), 256 - values.length);
   if (!bindings) return;
   const compiled = bindings.map(binding => session.compileDisplay(binding.expression, 'quiz-display', undefined, SHOWS_MISSING));
   // A bad placeholder makes the whole label literal, including earlier inline values.
   if (compiled.some((binding, i) => binding.diagnostics.length || (binding.string && bindings[i]!.format))) return;
   for (const binding of compiled) checkReads(where, binding.deps);
-  for (const value of values) {
-    const attrs = value.attributes ?? {};
+  for (const { node, expression } of values) {
+    const attrs = node.attributes ?? {};
     if (Object.keys(attrs).some(key => key !== 'format') || typeof parseFormat(attrs.format ?? undefined) === 'string') continue;
-    const binding = session.compileDisplay(labelSource(value, file).trim(), 'quiz-display', undefined, SHOWS_MISSING);
-    if (!binding.diagnostics.length && !(binding.string && attrs.format !== undefined)) checkReads(value, binding.deps);
+    const binding = session.compileDisplay(expression, 'quiz-display', undefined, SHOWS_MISSING);
+    if (!binding.diagnostics.length && !(binding.string && attrs.format !== undefined)) checkReads(node, binding.deps);
   }
-}
-
-/** The text of a label around its :value spans, which aren't part of any placeholder. */
-function textsBetween(source: string, label: LeafDirective | Paragraph, values: readonly TextDirective[]): string[] {
-  const base = label.children[0]?.position?.start.offset ?? 0;
-  const texts: string[] = [];
-  let cursor = 0;
-  for (const value of values) {
-    texts.push(source.slice(cursor, (value.position?.start.offset ?? base) - base));
-    cursor = (value.position?.end.offset ?? base) - base;
-  }
-  texts.push(source.slice(cursor));
-  return texts;
 }
 
 /** The label of a flowchart's node or edge: plain text with live placeholders. */

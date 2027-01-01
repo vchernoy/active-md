@@ -13,8 +13,8 @@ export function readBoxFormat(spec: string, name: string, start: number, step: n
   return { spec, kind: format.kind, text: formatNumber(start, format, locale) };
 }
 
-/** How many decimals it takes to write a number exactly; a small one is written like 1.5e-7. */
+/** How many decimals it takes to write a number exactly. Small and large ones have an exponent: 1.5e-7, 1.5e+21. */
 function decimals(value: number): number {
-  const [digits = '', exponent = '0'] = String(value).split('e-');
-  return (digits.split('.')[1] ?? '').length + Number(exponent);
+  const [digits = '', exponent = '0'] = String(value).split('e');
+  return Math.max(0, (digits.split('.')[1] ?? '').length - Number(exponent));
 }

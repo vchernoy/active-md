@@ -12,11 +12,15 @@ All packages share one version.
 
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 
+- Calc internal (#849): split `createSession`. The input values, transactions, the graph of definitions, pass budgets, batches, computed arrays, action checks and the compiling of expressions and row generators are modules with small interfaces and direct tests. Results, change sets, messages and step budgets stay the same.
+
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.
 
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
 
 - Extract shared chart attribute/title helpers from the remark transform with explicit session and label-renderer references; preserve rendered output and diagnostics (#775).
+
+- Runtime internal (#775): split `mountPage`. Reading the document, control values, choice domains, messages, keeping controls in step, action buttons, number boxes, browser-restored values and the formula queue have modules with their own interfaces; `mount` composes them, and `index.ts` only exports. No change in behavior or in the public API.
 
 - Remark internal (#775): isolate directive dispatch with explicit prepared renderer contexts, preserving quiz/action ordering, family traversal, mark rendering and source-recovery indexes.
 
@@ -39,6 +43,7 @@ All packages share one version.
 - Remark internal (#775): move action-binding validation and button rendering into a per-document handler, preserving the shared binding quota, seed/guard checks and traversal order.
 
 - Remark internal (#775): move conditional node rendering into a per-document module, preserving shared visibility, condition IDs, lazy diagnostics and deferred omission/error order.
+- Runtime internal (#775): split `mountQuizzes`. Planning, seeds, snapshots, answers, choice order, feedback, layout and reading saved attempts have modules with their own interfaces, and `quiz-group.ts` runs one group with them. No change in behavior or in the public API.
 
 ## 0.46.0
 

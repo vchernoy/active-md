@@ -101,6 +101,32 @@ it('preflights combined cap and rejects even if every target on its own is valid
   expect(changed).not.toHaveBeenCalled();
 });
 
+it('stops at the first value that makes the change too large, before it looks at the rest', () => {
+  const s = make(Array.from({ length: 10 }, (_, i) => `input x${i} = []`).join('\n'));
+  const full = new Array(250).fill(1);
+  const values = Array.from({ length: 10 }, (_, i): [string, InputValue] => ['x' + i, i < 9 ? full : 'no array']);
+  expect(s.setMany(new Map(values))).toBe('array inputs can hold at most 2000 values in one document');
+  // The other eight together are exactly at the limit.
+  expect(s.setMany(new Map(values.slice(1)))).toContain('"x9" takes an array');
+});
+
+it.each(['set', 'setMany', 'apply'] as const)('counts the members that a host value adds while %s reads it', write => {
+  const s = make(Array.from({ length: 9 }, (_, i) => `input x${i} = []`).join('\n'));
+  const ones = (n: number): number[] => new Array(n).fill(1);
+  for (let i = 0; i < 7; i++) s.set('x' + i, ones(256));
+  // Room for 208 more. Reading the value fills it through another input, if the session takes a write now.
+  let nested: string | undefined;
+  const value = new Proxy(ones(208), { get: (target, key) => {
+    if (key === '0') nested = s.set('x8', ones(208));
+    return Reflect.get(target, key) as unknown;
+  } });
+  const outer = write === 'set' ? s.set('x7', value) : write === 'setMany' ? s.setMany(patch(['x7', value])) : s.apply(undefined, { name: 'x7', value });
+  // A plain set lets the nested write in, which leaves no room for its own. The others refuse the nested write.
+  if (write === 'set') expect([nested, outer]).toEqual([undefined, 'array inputs can hold at most 2000 values in one document']);
+  else expect([nested, outer]).toEqual(['an action is already in progress', undefined]);
+  expect([...s.allInputValues().values()].reduce<number>((n, v) => n + inputMembers(v), 0)).toBe(2000);
+});
+
 it('accepts valid property names and zero values, with own record fields', () => {
   const s = make('input constructor = 1\ninput prototype = 2\ninput __proto__ = 3\ninput rec = {constructor:1, prototype:2, __proto__:3}\n' +
     'total = constructor + prototype + __proto__ + rec.constructor + rec.prototype + rec.__proto__');

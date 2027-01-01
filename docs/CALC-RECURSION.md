@@ -43,7 +43,7 @@ itself, with a record or array state and with `:::table rows=` for every row
   - `cost` adds the body once per call, so it would never end;
   - nesting depth is measured once per definition and has no fixpoint for a cycle.
 - **Dependencies would be unaffected.** A call depends on its function's free names; a
-  self-reference adds none, and recomputation stays one forward pass (`session.ts`).
+  self-reference adds none, and recomputation stays one forward pass (`definition-graph.ts`).
 - **Functions are pure.** `rand`/`randInt` are seeded hashes with no state, and there is no clock.
   Within one evaluation pass a function's numerical result depends only on its arguments and live
   names. This permits result reuse, but does not by itself make memoisation safe under Calc's

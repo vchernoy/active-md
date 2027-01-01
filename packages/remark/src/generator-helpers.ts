@@ -2,7 +2,8 @@ import { ROW, type CompiledRows, type Program, type RowsResult, type RowsSpec, t
 import type { ElementContent } from 'hast';
 import type { ContainerDirective } from 'mdast-util-directive';
 import type { ConstantControlValueFn, DirectiveBaseContext } from './directive-context.js';
-import { MAX_ROWS, rowsSource, type Generator, type Piece, type RowsSource } from './generator.js';
+import { MAX_ROWS, rowsSource, type Generator, type RowsSource } from './generated-rows.js';
+import type { Piece } from './pieces.js';
 
 /** Generated table/bar/line helpers use the same document state and diagnostic callbacks (#775). */
 export type GeneratorHelperContext = DirectiveBaseContext & {

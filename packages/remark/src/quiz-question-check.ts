@@ -5,7 +5,7 @@ import { controlName, isSelection } from './control-nodes.js';
 import { SHOWS_MISSING, type Directive, type ReportFn } from './directive-context.js';
 import type { DocumentIndex } from './document-index.js';
 import { at } from './document-report.js';
-import { GENERATOR_KEYS } from './generator.js';
+import { GENERATOR_KEYS } from './generated-rows.js';
 import { numericBinding } from './numeric-binding.js';
 import { labelSource, walk } from './plugin-helpers.js';
 import type { ProgramInputs } from './program-inputs.js';

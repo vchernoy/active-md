@@ -1,6 +1,11 @@
 import type { Paragraph } from 'mdast';
 import type { ContainerDirective } from 'mdast-util-directive';
 
+/** The containers that are callouts, with the title each has when the author gives none. */
+export const CALLOUTS: Readonly<Record<string, string>> = {
+  note: 'Note', tip: 'Tip', warning: 'Warning', danger: 'Danger', important: 'Important', exercise: 'Exercise',
+};
+
 /** Callouts and details retain the document's title registry and original phrasing nodes (#775). */
 export type ContainerContext = { titles: Readonly<Record<string, string>> };
 

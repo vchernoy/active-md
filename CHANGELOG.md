@@ -10,13 +10,19 @@ All packages share one version.
 
 - Calc (#843): a `fold`/`scan` state pattern that binds no readable name (`fold { t: _ } = …`) is rejected like `fold _ = …`, at the pattern. An unused name in a loop pattern over record elements now warns `the name "x" in the pattern is not used by the loop`, like every other loop pattern (it said `the local "x" is not used by the block's result`).
 
+- Calc internal (#854): split `records.ts`. The types of values, how they match, their sizes, names and limits, records kept apart until a field is read, the names in scope, the reports, and the rules for each kind of expression (calls, comparisons, `if`, arrays, loops, records, `with`, blocks) are modules with small interfaces and direct tests. Results, messages and limits stay the same.
+
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
+
+- Calc internal (#854): split `inferFunction` and `simplify`. In type inference, the types of one function and what is known of them, unification, signatures, the names in scope, costs and the checks that wait for the whole body are modules with one owner each, and every kind of expression has its own rule. In the simplifier, so are proofs, folding, visits of document arrays, copies of functions and calls that definitions share, and cost, nesting and free names are modules of their own. No behaviour changes.
 
 - Calc internal (#849): split `createSession`. The input values, transactions, the graph of definitions, pass budgets, batches, computed arrays, action checks and the compiling of expressions and row generators are modules with small interfaces and direct tests. Results, change sets, messages and step budgets stay the same.
 
 - Calc internal (#854): split `parser.ts`. Each kind of statement, expressions, loops, blocks, modules, error recovery, name and call checks, record resolution, input metadata, assertions and host expressions are modules with small interfaces and direct tests; `parse` composes them. Programs, diagnostics (text, order and positions), limits and step counts stay the same.
 
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.
+
+- Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.
 
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
 
@@ -25,6 +31,8 @@ All packages share one version.
 - Runtime internal (#775): split `mountPage`. Reading the document, control values, choice domains, messages, keeping controls in step, action buttons, number boxes, browser-restored values and the formula queue have modules with their own interfaces; `mount` composes them, and `index.ts` only exports. No change in behavior or in the public API.
 
 - Remark internal (#775): isolate directive dispatch with explicit prepared renderer contexts, preserving quiz/action ordering, family traversal, mark rendering and source-recovery indexes.
+
+- Remark internal (#775): split the rest of `activeTransform`, which is now a list of phases. Reading the host's modules, indexing the document, taking out Calc blocks, parsing, the checks of questions, seeds and answers, conditions, the contexts of controls and charts, the render walk, dead ends and publishing a quiz are modules with their own interfaces and tests. No change in output, messages or the public API.
 
 - Remark internal (#775): isolate shared control-expression checks, retaining input-dependency state, finite-constant rules, source limits and diagnostics.
 

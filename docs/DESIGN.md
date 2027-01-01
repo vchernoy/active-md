@@ -653,7 +653,7 @@ Status: proposal (it needs §4.6 functions first).
 
 User functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), 0.20.0) keep recursion out: a function calls only functions defined above it, so the call graph has no cycles. Options for adding it, measured against the code and real documents, are in [CALC-RECURSION.md](CALC-RECURSION.md).
 
-A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `simplify.ts`). Most documents should not need recursion: arrays with `for`, `fold … for` and `scan … for` cover loops ([CALC-LOOPS.md](CALC-LOOPS.md)).
+A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `expr-nesting.ts`). Most documents should not need recursion: arrays with `for`, `fold … for` and `scan … for` cover loops ([CALC-LOOPS.md](CALC-LOOPS.md)).
 
 ### 4.8 Lists (v2)
 
@@ -987,9 +987,9 @@ most twice `maxSteps` steps.
 
 | Limit | Value | Where |
 |---|---|---|
-| `when` nesting | 8 | `plugin.ts` |
-| Options in one `select` / `radio` | 1–256 | `plugin.ts` |
-| Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `plugin.ts`, `control-labels.ts`, `chart-labels.ts` (shared counter) |
+| `when` nesting | 8 | `document-index.ts` (`MAX_WHEN_DEPTH`) |
+| Options in one `select` / `radio` | 1–256 | `choice-options.ts` |
+| Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `control-labels.ts`, `chart-labels.ts`, `flow-directives.ts`, `generated-bar-directives.ts` (one counter, from `document-renderer.ts`) |
 | Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
 | Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
 | Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generator.ts` (`MAX_ROWS`, `MAX_COLUMNS`) |
@@ -999,19 +999,19 @@ most twice `maxSteps` steps.
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
 | Number-line ticks and marks per document, all number lines together | 2,000 | `visuals.ts` (`MAX_NUMBERLINE_ITEMS`) |
-| Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `plugin.ts` |
+| Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `visual-directives.ts` |
 | Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
 | Shapes in one drawing | 600 | `visuals.ts` |
 | Nesting of the Markdown: quotes, list items, footnotes, `:::` containers, emphasis, links and directive labels, counted together | 50 | `nesting.ts` (`MAX_MARKDOWN_DEPTH`; deeper markers are shown as text with an error, #670) |
 | Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
 | Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex.ts` (refused before KaTeX on the server and live, #405) |
 | Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
-| Source characters of one interpolated label | 4,096, or the host's smaller `maxSourceLength` | `plugin.ts` |
-| Rows of `:::controls` / `:::checkboxes` | 1–256 | `plugin.ts` |
-| Options in one checkbox group; list-box `size` | 1–256; 1–256 | `plugin.ts` |
+| Source characters of one interpolated label | 4,096, or the host's smaller `maxSourceLength` | `control-labels.ts`, `chart-labels.ts` |
+| Rows of `:::controls` / `:::checkboxes` | 1–256 | `control-group-directives.ts` |
+| Options in one checkbox group; list-box `size` | 1–256; 1–256 | `choice-options.ts`; `choice-directives.ts` |
 | Action bindings (`apply=` on buttons and controls) per document | 256 | `action-directives.ts` |
-| Reactive `disabled=` conditions per document | 256 | `plugin.ts` |
-| Text editors (`:edit` on a string input) per document | 64 | `plugin.ts` |
+| Reactive `disabled=` conditions per document | 256 | `input-directives.ts` |
+| Text editors (`:edit` on a string input) per document | 64 | `input-directives.ts` |
 | Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |
 | `prefix` / `suffix` of one `::col` | 16 characters each | `generator.ts` (`MAX_UNIT_LENGTH`) |
 | Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `generator.ts` (`StringOutput`) |
@@ -1049,7 +1049,7 @@ and sanitizes the HTML internally, under the same deadline. Other bounds remain.
 the mode, so a diagnostics reply cannot satisfy a full render.
 Usage is in the [runtime README](../packages/runtime/README.md#rendering-untrusted-markdown-in-a-worker-0430-702).
 
-**Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. If the JS stack runs out before the nesting limit (a small stack, or a host that raises `maxDepth`), evaluation returns the same error value, `the calculation is nested too deeply (limit N)`, instead of throwing a `RangeError` ([CALC-RECURSION](CALC-RECURSION.md#the-stack)). User functions are in 0.20.0.
+**Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/expr-nesting.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. If the JS stack runs out before the nesting limit (a small stack, or a host that raises `maxDepth`), evaluation returns the same error value, `the calculation is nested too deeply (limit N)`, instead of throwing a `RangeError` ([CALC-RECURSION](CALC-RECURSION.md#the-stack)). User functions are in 0.20.0.
 
 Quiz metadata has its own budgets (§7, normalized quiz metadata).
 
@@ -1059,7 +1059,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 
 | Limit | Value | Where |
 |---|---|---|
-| Fields in one record literal / leaf fields in one record, nested ones included | 64 / 2,000 | `records.ts` (`MAX_FIELDS`, `MAX_LEAVES`) |
+| Fields in one record literal / leaf fields in one record, nested ones included | 64 / 2,000 | `record-limits.ts` (`MAX_FIELDS`, `MAX_LEAVES`) |
 | Members of one array input / of all array inputs together (slots in records included) | 256 / 2,000 | `types.ts` (`MAX_ARRAY_INPUT_LENGTH`, `MAX_ARRAY_INPUT_TOTAL`) |
 | Values in a finite domain, or in one list inside a constraint | 256 | `types.ts` (`MAX_DOMAIN_VALUES`) |
 | Values in all the lists inside one input's constraint, a named list counted at each use (#578) | 1,024 | `types.ts` (`MAX_CONSTRAINT_VALUES`) |
@@ -1067,7 +1067,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | One string literal, string input leaf or `join` result | 4,096 UTF-8 bytes | `types.ts` (`MAX_STRING_BYTES`) |
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
-| Nesting of records in an inferred type | 64 levels | `infer.ts` (`MAX_TYPE_DEPTH`) |
+| Nesting of records in an inferred type | 64 levels | `infer-types.ts` (`MAX_TYPE_DEPTH`) |
 | Steps to find where a number can be missing, for the document / one page expression | 500,000 / 100,000 | `missing.ts` |
 | Inputs / exported values of one module | 64 / 64 | `module-syntax.ts` / `module-lowering.ts` (the `MAX_FIELDS` record limit) |
 

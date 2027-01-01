@@ -8,7 +8,7 @@ import type { CaptionFn, ChartLabel, ChartLabelFn, ChartTitleFn, CompiledExpr as
 import { GENERATOR_KEYS } from './generator.js';
 import { labelSource } from './plugin-helpers.js';
 
-/** Explicit dependencies passed from `activeTransform` to bar chart rendering (#775). */
+/** What bar chart rendering needs; chart-contexts.ts puts it together (#775). */
 export type BarsContext = DirectiveBaseContext & {
   file: VFile;
   locale: string | undefined;

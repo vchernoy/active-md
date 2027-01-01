@@ -162,7 +162,7 @@ reassociation and no identities like `x * 0`, and domain errors are not folded.
   call to a specialised copy of the function, with the constant parameters substituted.
 - **Size.** Inlining can grow exponentially: `f` calls `g` twice, `g` calls `h` twice, and so
   on. Specialisation draws on preparation's shared work budget, plus a cap per expression
-  (implemented: at most 64 specialised copies, `MAX_SPECIALISATIONS` in `simplify.ts`). Past
+  (implemented: at most 64 specialised copies, `MAX_SPECIALISATIONS` in `simplify-functions.ts`). Past
   either limit the call stays an ordinary call, which is always correct.
 - **Errors keep their position.** An error inside a function body is reported where it happened
   and names the call: "division by zero (in f3, called on line 9)", the document line of a call in
@@ -191,7 +191,7 @@ apart from values.
   depth (`Budget.enter`, at most 5 × `maxDepth`, 1000 by default), and with no recursion that
   depth is bounded by the chain of functions. Each function's nesting, with the functions it
   calls, is measured at its definition: a function, or an expression calling one, that would nest
-  more than 1000 levels (`MAX_NESTING` in `simplify.ts`) is an error there, "f nests too deeply
+  more than 1000 levels (`MAX_NESTING` in `expr-nesting.ts`) is an error there, "f nests too deeply
   with the functions it calls (… levels, limit 1000)". A host's tighter `maxDepth` is enforced
   where evaluation actually goes. Functions count toward `maxDefinitions`. No call cache in the
   first version.

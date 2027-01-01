@@ -59,6 +59,22 @@ it('does not fall back to the page if a JavaScript caller passes a failed snapsh
   }
 });
 
+it('leaves an empty page if the snapshot is refused, or if any Calc next to it has an error', () => {
+  const empty = '<div class="active-doc"></div>';
+  const text = '# Title\n\nIntro\n\n:::note\n:value[x] of 3\n:::\n\n```calc\nx = 1\n```\n';
+  const refused = JSON.parse(JSON.stringify(modules)) as typeof modules;
+  expect(renderActive(text, { modules: refused, showCalc: true })).toEqual({
+    html: empty, messages: [{ severity: 'error', message: 'Expected a successful public Calc module snapshot from prepareModules' }],
+  });
+  expect(renderActive(text.replace('x = 1', 'x = nothing'), { modules, showCalc: true })).toEqual({
+    html: empty, messages: [{ severity: 'error', line: 10, column: 5, message: 'unknown name "nothing"' }],
+  });
+  const deep = prepare({ name: 'prices', kind: 'calc', source: 'x = 1 + 2 * 3\nexport {x}' });
+  const { html, program, messages } = renderActive(text, { modules: deep, showCalc: true, limits: { ...DEFAULT_LIMITS, maxDepth: 1 } });
+  expect({ html, program }).toEqual({ html: empty });
+  expect(messages[0]!.message).toMatch(/^module:prices:2:/);
+});
+
 it('never names a host module line or leaks a module-private local in document errors (#783)', () => {
   const rates = prepare({ name: 'rates', kind: 'calc', source: 'low = 2\nw = {\n  inner = 3\n  inner\n}\nexport { low, w }' });
   const localRef = renderActive('# T\n\nfirst\n\nsecond\n\n```calc\nx = inner\n```\n', { modules: rates });

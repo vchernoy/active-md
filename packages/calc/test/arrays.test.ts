@@ -439,6 +439,20 @@ describe('arrays: errors at the author, with positions', () => {
     for (const [text, message, column] of cases) expect(onlyError(text), text).toEqual({ message, line: 1, column });
   });
 
+  it('reports the name of a function in an array, which is no value (#858)', () => {
+    const message = '"f" is a function; call it as f(…)';
+    const cases: [string, number][] = [
+      ['xs = [1, f]', 10], ['xs = [[f]]', 8], ['xs = [1, f + 1]', 10], ['xs = range(1, f)', 15], ['xs = [1, sum([f])]', 15],
+      ['xs = for x in [1] do f', 22], ['xs = scan s = 0 for x in [1] do f + s + x', 33], ['rows = [{ a: 1, b: f }]', 20],
+      ['r = { xs: [1, f] }', 15], ['xs = if 1 then [1] else [f]', 26],
+    ];
+    for (const [text, column] of cases) expect(onlyError(`fn f(x) x\n${text}`), text).toEqual({ message, line: 2, column });
+    // Its readers say that the array has an error, and a local of that name is a value.
+    const s = createSession(program('fn f(x) x\nxs = [1, f]\nn = len(xs)'));
+    expect(s.get('n')).toMatchObject({ kind: 'error', message: 'depends on an error in xs' });
+    expect(program('fn f(x) x\nxs = for f in [1, 2] do f\nys = { f = 3; [f] }\nzs = [f(1)]').diagnostics).toEqual([]);
+  });
+
   it('checks names inside arrays and the order of definitions', () => {
     expect(onlyError('xs = [1, nope]')).toMatchObject({ message: 'unknown name "nope"', line: 1, column: 10 });
     expect(onlyError('v = sum(xs)\nxs = [1]')).toMatchObject({ message: '"xs" is used before it is defined (line 2)', line: 1, column: 9 });

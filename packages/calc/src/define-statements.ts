@@ -106,7 +106,7 @@ function defineArray(s: StatementOf<'array'>, check: StatementCheck, tools: Defi
   const reads = check.read(s.expr, uses.of(s.name));
   report(check.warnings, s.name);
   check.checkCalls(reads);
-  check.checkArrayNames(reads);
+  check.checkNames(reads);
   // Nothing can be added to an array later (single assignment), so `xs = []` stays empty (#388).
   // Private module defaults and bindings can be replaced by a call override.
   if (s.expr.kind === 'array' && !s.expr.items.length && !s.record && !s.name.includes('::'))

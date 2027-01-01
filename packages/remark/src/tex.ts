@@ -31,6 +31,7 @@ export type PlaceholderScan = {
  * - In a run of opening braces the placeholder opens at the last two; braces before them are text,
  *   so `x^{{{n}}+1}` is `x^{` + `{{n}}` + `+1}`. A block right after `{{` therefore needs a space.
  * - Inside, `{` and `}` nest; the placeholder ends at the first `}}` at depth zero.
+ *   Braces and semicolons inside Calc strings are text, not delimiters or block-shape evidence.
  * - Inner braces count only for a Calc block or record, recognised by its shape: the first
  *   non-space character after `{{` is `{`, the text has a `;`, or a `{` inside opens a record
  *   literal (`{ name:`, #298), as in `{{ 2 * ({ a: 10 }.a) }}`. Otherwise the braces are TeX
@@ -44,29 +45,41 @@ export type PlaceholderScan = {
 export function scanPlaceholders(text: string, { escapes = false }: { escapes?: boolean } = {}): PlaceholderScan {
   const parts: (string | PlaceholderMatch)[] = [];
   const matches: PlaceholderMatch[] = [];
-  // Each `{` is matched to its `}` in one stack pass, so trying a `{{` is O(1) and the scan stays
-  // linear (a failed candidate never rescans the text after it).
-  const match = new Int32Array(text.length).fill(-1);
-  const stack: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '{') stack.push(i);
-    else if (text[i] === '}' && stack.length) match[stack.pop()!] = i;
-  }
-  // Prefix counts and the next non-space offset keep the block-shape test O(1) per candidate.
-  const braces = new Int32Array(text.length + 1), semicolons = new Int32Array(text.length + 1), records = new Int32Array(text.length + 1);
+  // For every starting offset, index the first closing brace at depth zero and the shape
+  // of the intervening expression. Work backwards: a nested brace or closed Calc string
+  // jumps over its indexed end, never rescanning a failed TeX candidate (#873). Quotes in
+  // literal text outside a candidate don't affect it (e.g. `"{{n}}"`).
+  const closeAt = new Int32Array(text.length + 1).fill(-1);
+  const shape = new Uint8Array(text.length + 1);
+  const quoteAt = new Int32Array(text.length + 2).fill(-1);
+  const BRACE = 1, BLOCK = 2;
   // `{ name :` opens a record literal (#298). Exclude Cyrillic non-letters U+0482–U+0489 to match lexer.ts (#742, #748).
   const recordOpen = /\{\s*[A-Za-z_\u0400-\u0481\u048A-\u04FF][A-Za-z0-9_\u0400-\u0481\u048A-\u04FF]*\s*:/y;
-  for (let i = 0; i < text.length; i++) {
-    braces[i + 1] = braces[i]! + (text[i] === '{' ? 1 : 0);
-    semicolons[i + 1] = semicolons[i]! + (text[i] === ';' ? 1 : 0);
-    let opens = 0;
-    if (text[i] === '{') { recordOpen.lastIndex = i; opens = recordOpen.test(text) ? 1 : 0; }
-    records[i + 1] = records[i]! + opens;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text[i]!;
+    // First unescaped quote before the next newline, as read from within a Calc string.
+    quoteAt[i] = ch === '"' ? i : ch === '\n' ? -1
+      : ch === '\\' ? (text[i + 1] === '\n' ? -1 : quoteAt[i + 2]!) : quoteAt[i + 1]!;
+    if (ch === '}') { closeAt[i] = i; continue; }
+    let next = i + 1, flags = ch === ';' ? BLOCK : 0;
+    if (ch === '{') {
+      const inner = closeAt[next]!;
+      if (inner < 0) continue;
+      recordOpen.lastIndex = i;
+      flags |= BRACE | shape[next]! | (recordOpen.test(text) ? BLOCK : 0);
+      next = inner + 1;
+    } else if (ch === '"' && quoteAt[next]! >= 0) {
+      next = quoteAt[next]! + 1;
+    }
+    // An unterminated string has no end to jump over. Keep its braces available so Calc
+    // can diagnose an invalid string in an otherwise closed placeholder.
+    closeAt[i] = closeAt[next]!;
+    shape[i] = flags | shape[next]!;
   }
   const nonSpace = new Int32Array(text.length + 1).fill(text.length);
   for (let i = text.length - 1; i >= 0; i--) nonSpace[i] = /\s/.test(text[i]!) ? nonSpace[i + 1]! : i;
-  const blockShaped = (from: number, to: number): boolean =>
-    braces[to]! === braces[from]! || text[nonSpace[from]!] === '{' || semicolons[to]! > semicolons[from]! || records[to]! > records[from]!;
+  const blockShaped = (from: number): boolean =>
+    !(shape[from]! & BRACE) || text[nonSpace[from]!] === '{' || !!(shape[from]! & BLOCK);
   let cursor = 0, from = 0;
   const literal = (end: number, extra = ''): void => {
     const t = (escapes ? unescapeMarkdown(text.slice(cursor, end)) : text.slice(cursor, end)) + extra;
@@ -89,14 +102,14 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
     let open = run;
     while (text[open + 2] === '{') open++;
     // The `}` matching the second brace is the first `}` at depth zero inside the placeholder.
-    const close = match[open + 1]!;
+    const close = closeAt[open + 2]!;
     if (close < 0 || text[close + 1] !== '}') {
       // In math a stray `}` means TeX grouping; a label has no grouping, so it is an unclosed placeholder.
       if (close < 0 || escapes) { literal(text.length); return { parts, matches, unclosed: open }; }
       from = open + 1;
       continue;
     }
-    if (!blockShaped(open + 2, close)) {
+    if (!blockShaped(open + 2)) {
       if (escapes) { literal(text.length); return { parts, matches, malformed: open }; }
       from = open + 1;
       continue;

@@ -1,5 +1,5 @@
 import { isStackOverflow } from './evaluate.js';
-import { UNREAD } from './records.js';
+import { authored, calleeName, UNREAD } from './internal-names.js';
 import type { Diagnostic, Expr, Program, Span, UserFunction } from './types.js';
 
 /**
@@ -64,11 +64,6 @@ class Cache<K, V> {
 /** Whether source text can hold a `none`; a document and an expression without one have nothing to analyse. */
 export const mentionsNone = (text: string): boolean => /\bnone\b/.test(text);
 
-/** A name as its author wrote it: private module names (#611) lose their prefix. Undefined for a name the author never wrote. */
-export function authored(name: string): string | undefined {
-  if (name.startsWith(UNREAD) || name === '@overrides') return undefined;
-  return name.replace(/^.*::/, '').replace(/^@(\d+:)?/, '').replace(/^\$/, '');
-}
 /** A name, or fields and elements read from one, as text. */
 function nameOf(e: Expr): string | undefined {
   if (e.kind === 'ref' || e.kind === 'arrayRef') return authored(e.name);
@@ -82,8 +77,9 @@ function nameOf(e: Expr): string | undefined {
   const of = nameOf(e.of);
   return of && (e.kind === 'field' ? `${of}.${e.name}` : `${of}[…]`);
 }
-const callName = (e: Extract<Expr, { kind: 'call' }>): string => e.authored?.name
-  ?? (e.qualifier && !e.fn.startsWith(`${e.qualifier}.`) ? e.qualifier : authored(e.fn) ?? e.fn);
+/** The function of a call as it was written: an instance of a module by its own name. */
+const callName = (e: Extract<Expr, { kind: 'call' }>): string =>
+  (!e.authored && e.qualifier && !e.fn.startsWith(`${e.qualifier}.`) ? e.qualifier : calleeName(e));
 /** The first place in a value that can be missing: `''` for itself, `.a`, `[…].b`. */
 function firstPath(v: Missing): string {
   if (v.k === 'arr') return `[…]${firstPath(v.of)}`;

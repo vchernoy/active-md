@@ -1,3 +1,4 @@
+import { shownName } from './internal-names.js';
 import { lineNote, type BlockLines } from './line-names.js';
 import { fieldsOf } from './record-form.js';
 import { tooManyFields } from './record-limits.js';
@@ -19,7 +20,7 @@ export function resolveBlock(e: Extract<Expr, { kind: 'block' }>, resolve: Resol
   const recordLocals = new Map<string, Span>();
   // Other checks report a repeated name, but flattening hides it when one of the two is a record.
   const repeated = (d: LocalDefinition, earlier: Span): void =>
-    report.error(d.nameSpan, `"${d.name}" is already defined in this block${lineNote(earlier, d.nameSpan, lines)}`);
+    report.error(d.nameSpan, `"${shownName(d.name)}" is already defined in this block${lineNote(earlier, d.nameSpan, lines)}`);
   for (const d of e.defs) {
     block.defining(d.name);
     const r = resolve(d.expr);
@@ -48,7 +49,8 @@ export function resolveBlock(e: Extract<Expr, { kind: 'block' }>, resolve: Resol
 }
 
 /** What is wrong with a read of a record before its definition. Other locals are checked elsewhere; a record's name is gone by then. */
-function earlyReadProblem({ name, span, self, call }: EarlyRead, definition: Span, lines: BlockLines | undefined): string {
+function earlyReadProblem({ name: key, span, self, call }: EarlyRead, definition: Span, lines: BlockLines | undefined): string {
+  const name = shownName(key);
   if (call) return `"${name}" is a record here, not a function`;
   return self ? `"${name}" can't refer to itself` : `"${name}" is used before its definition in this block${lineNote(definition, span, lines)}`;
 }

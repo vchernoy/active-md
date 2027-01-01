@@ -1,11 +1,14 @@
 import { checkConstraint, formatDomain } from './input-constraints.js';
 import { checkedValue, inputMembers, writeFields, sameInput, validText } from './record-input.js';
 import { builtin, constant, MAX_ARRAY_LENGTH } from './builtins.js';
+import { calleeName, shownName } from './internal-names.js';
 import { numberText, TEXT_STEPS } from './text.js';
 import { DEFAULT_LIMITS, MAX_ARRAY_INPUT_LENGTH, MAX_ARRAY_INPUT_TOTAL, MAX_HOST_ITEMS, MAX_STRING_BYTES, MAX_STRING_RESULT_BYTES, utf8Bytes, type ArrayInput, type ArrayResult, type Expr, type HostArray, type HostRecord, type RecordInput, type InputRecord, type InputArray, type InputValue, type Limits, type NameResult, type NoneResult, type Program, type Result, type ResultArray, type ResultRecord, type ScalarResult, type Span, type UserFunction } from './types.js';
 
 /** `inFunction`: the message already names the function whose body the error is in (#286). */
 class EvalError extends Error { constructor(readonly result: Extract<Result, { kind: 'error' }>, readonly inFunction = false) { super(result.message); } }
+/** For a read of a name, or a call of a function, whose own error is already reported. `name`: as a message shows it. */
+const dependsOnError = (name: string, span: Span): EvalError => new EvalError({ kind: 'error', message: `depends on an error in ${name}`, span });
 
 /** @internal The current value of an array input (#86), as evaluation reads it; never returned to hosts. */
 export type ArrayRead = { readonly kind: 'array'; readonly items: HostArray };
@@ -441,7 +444,7 @@ function plainArraySize(v: Value, maxElements: number, maxBytes: number): { elem
 
 /** Evaluates a named document array using the per-pass cache and optional session-level store (#481). */
 function evalArrayRef(expr: Node<'arrayRef'>, lookup: Lookup, budget: Budget): Value {
-  if (!expr.cell.expr) throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
+  if (!expr.cell.expr) throw dependsOnError(shownName(expr.name), expr.span);
   // A document array is evaluated in document scope, never in the frame of the code reading it.
   if (budget.failedArrays) return metadataArray(expr.name, expr.cell.expr, lookup, budget, budget.failedArrays);
   const done = budget.documentArrays.get(expr.name);
@@ -613,10 +616,10 @@ function evalRef(expr: Node<'ref'>, lookup: Lookup, budget: Budget, frame: Frame
   }
   const value = constant(expr.name);
   const r = lookup(expr.name) ?? (value === undefined ? undefined : { kind: 'value' as const, value });
-  if (!r) throw new EvalError({ kind: 'error', message: `unknown name "${expr.name}"`, span: expr.span });
-  if (r.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.name}`, span: expr.span });
+  if (!r) throw new EvalError({ kind: 'error', message: `unknown name "${shownName(expr.name)}"`, span: expr.span });
+  if (r.kind === 'error') throw dependsOnError(shownName(expr.name), expr.span);
   // The parser reads a record name through its fields; only a hand-built tree gets here.
-  if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${expr.name}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
+  if (r.kind === 'record') throw new EvalError({ kind: 'error', message: `"${shownName(expr.name)}" is a record { ${r.fields.join(', ')} }; use one of its fields`, span: expr.span });
   if (r.kind === 'none') return NONE;
   // An array name never comes back computed here: only an array input's own value does (#86), and it holds no null.
   if (r.kind === 'array') return fromInput(r.items as HostArray, expr, budget);
@@ -720,8 +723,8 @@ function builtinCall(expr: Node<'call'>, lookup: Lookup, budget: Budget, frame: 
   const b = builtin(expr.fn);
   if (!b) {
     // A call to a function whose definition has an error (#275) carries that error.
-    if (lookup(expr.fn)?.kind === 'error') throw new EvalError({ kind: 'error', message: `depends on an error in ${expr.fn}`, span: expr.span });
-    throw new EvalError({ kind: 'error', message: `unknown function "${expr.fn}"`, span: expr.span });
+    if (lookup(expr.fn)?.kind === 'error') throw dependsOnError(calleeName(expr), expr.span);
+    throw new EvalError({ kind: 'error', message: `unknown function "${calleeName(expr)}"`, span: expr.span });
   }
   // Every argument is evaluated, so an error in any is the result; then a missing one makes the result missing (#547).
   const args: number[] = [];
@@ -844,7 +847,7 @@ const within = (span: Span | undefined, outer: Span): boolean =>
 /** Call a user function (#275): bind the parameters lazily and evaluate the body in its own scope. */
 function call(expr: Extract<Expr, { kind: 'call' }>, fn: UserFunction, lookup: Lookup, budget: Budget, caller: Frame | undefined): Value {
   // parse() checks arity; a mismatch here is a bug in a hand-built tree, never silent.
-  if (expr.args.length !== fn.binders.length) throw new EvalError({ kind: 'error', message: `${fn.name} takes ${fn.binders.length} argument${fn.binders.length === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
+  if (expr.args.length !== fn.binders.length) throw new EvalError({ kind: 'error', message: `${calleeName(expr)} takes ${fn.binders.length} argument${fn.binders.length === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
   const defs = named(expr, () => fn.binders.map((p, i) => [p, expr.args[i]!] as const));
   try {
     return evalExpr(fn.body, lookup, budget, { defs, values: new Map(), call: { caller, fn, expr } });
@@ -932,7 +935,7 @@ function inFrame(e: unknown, frame: Frame | undefined): unknown {
  */
 function inFunction(e: unknown, fn: UserFunction, expr: Extract<Expr, { kind: 'call' }>): unknown {
   if (e instanceof EvalError && !e.inFunction && within(e.result.span, fn.span))
-    return new EvalError({ ...e.result, message: `${e.result.message} (in ${fn.name}${expr.site === undefined ? '' : typeof expr.site === 'string' ? `, called in module ${expr.site}` : `, called on line ${expr.site}`})` }, true);
+    return new EvalError({ ...e.result, message: `${e.result.message} (in ${calleeName(expr)}${expr.site === undefined ? '' : typeof expr.site === 'string' ? `, called in module ${expr.site}` : `, called on line ${expr.site}`})` }, true);
   return e;
 }
 

@@ -1,6 +1,7 @@
 /** Calls to the document's functions (#275): checking them, linking them with their definitions, and what they add to an expression. */
 import { ARRAY_FUNCTIONS, arrayFunction, builtin, takes, wrongCount } from './builtins.js';
 import { MAX_NESTING, nesting } from './expr-nesting.js';
+import { shownName } from './internal-names.js';
 import { lineNote } from './line-names.js';
 import type { Call, DefinedNames } from './references.js';
 import { suggestion } from './suggest.js';
@@ -12,7 +13,7 @@ import type { Diagnostic, Expr } from './types.js';
  */
 export function checkCalls(calls: readonly Call[], { names, functions, firstAt, lines }: DefinedNames, problems: Diagnostic[], self?: string): void {
   for (const c of calls) {
-    const info = names.get(c.name);
+    const info = names.get(c.name), name = shownName(c.name);
     const array = arrayFunction(c.name);
     // An array function (#376), unless a function of that name is defined above.
     if (array && !(info?.kind === 'function')) {
@@ -21,14 +22,14 @@ export function checkCalls(calls: readonly Call[], { names, functions, firstAt, 
     }
     if (!info) {
       const later = firstAt?.get(c.name);
-      problems.push({ severity: 'error', span: c.span, message: c.name === self ? `"${c.name}" can't call itself; a function can call only functions defined above it`
-        : later ? `"${c.name}" is defined later${lineNote(later, c.span, lines)}; a function must be defined above its calls` : `unknown function "${c.name}"${suggestion(c.name, names, true)}` });
+      problems.push({ severity: 'error', span: c.span, message: c.name === self ? `"${name}" can't call itself; a function can call only functions defined above it`
+        : later ? `"${name}" is defined later${lineNote(later, c.span, lines)}; a function must be defined above its calls` : `unknown function "${name}"${suggestion(c.name, names, true)}` });
       continue;
     }
-    if (info.kind !== 'function') { problems.push({ severity: 'error', span: c.span, message: `"${c.name}" is not a function` }); continue; }
+    if (info.kind !== 'function') { problems.push({ severity: 'error', span: c.span, message: `"${name}" is not a function` }); continue; }
     const fn = functions?.get(c.name);
     if (fn && fn.params.length !== c.args)
-      problems.push({ severity: 'error', span: c.span, message: `${c.name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${c.args}` });
+      problems.push({ severity: 'error', span: c.span, message: `${name} takes ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, got ${c.args}` });
   }
 }
 

@@ -1,8 +1,9 @@
 /** What is left of a statement with an error: where the next one starts, and the names it still defines. */
 import { builtin, RESERVED } from './builtins.js';
+import { PLACEHOLDER } from './internal-names.js';
 import type { Token } from './lexer.js';
 import type { ParseError } from './parse-error.js';
-import { patternNames, PLACEHOLDER } from './patterns.js';
+import { patternNames } from './patterns.js';
 import type { StatementOf } from './statement.js';
 import type { TokenCursor } from './token-cursor.js';
 import type { Diagnostic, Span } from './types.js';

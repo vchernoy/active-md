@@ -1,7 +1,7 @@
 import type { InputConstraint } from './input-constraints.js';
 import { constant, MAX_ARRAY_LENGTH } from './builtins.js';
 import { isStackOverflow } from './evaluate.js';
-import { authored as authoredName } from './missing.js';
+import { authored as authoredName } from './internal-names.js';
 import { MAX_ARRAY_INPUT_LENGTH, type Diagnostic, type Expr, type Shape, type Program, type Range, type Span, type UserFunction } from './types.js';
 
 /**
@@ -258,7 +258,7 @@ function show(e: Expr, depth = 0): string {
   const part = (x: Expr, least: number): string => (x.kind === 'bin' && (PRECEDENCE[x.op] ?? least) < least ? `(${show(x, depth + 1)})` : show(x, depth + 1));
   switch (e.kind) {
     case 'num': return `${e.value}`;
-    case 'ref': case 'arrayRef': return e.name.startsWith('#') ? '…' : authored(e.name);
+    case 'ref': case 'arrayRef': return authored(e.name);
     case 'neg': return `-${e.arg.kind === 'neg' ? `(${show(e.arg, depth + 1)})` : part(e.arg, 2)}`;
     case 'field': return `${show(e.of, depth + 1)}.${e.name}`;
     case 'index': return `${show(e.of, depth + 1)}[${show(e.index, depth + 1)}]`;

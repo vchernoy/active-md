@@ -58,7 +58,7 @@ describe('resolving records', () => {
 
   it('checks that a binding has the type of its default', () => {
     const module = 'module m { input n = 1\n input xs = [1]\n t = n + sum(xs)\n export { t } }\n';
-    expect(errors(`${module}module a = m with { n: "x" }`)).toEqual([expect.stringMatching(/^binding "a::n" must match its default: /)]);
+    expect(errors(`${module}module a = m with { n: "x" }`)).toEqual([expect.stringMatching(/^binding "n" must match its default: /)]);
     expect(errors(`${module}module a = m with { xs: [2, 3] }`)).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { shownName } from './internal-names.js';
 import type { ResolvedRecord } from './resolved.js';
 import { leaves } from './shape-sizes.js';
 import { arrayDepth, MAX_ARRAY_DEPTH } from './shapes.js';
@@ -30,7 +31,7 @@ export function tooManyLeaves(shape: Shape, span: Span, problems: Diagnostic[], 
 export function tooManyFields(name: string, r: ResolvedRecord, problems: Diagnostic[]): boolean {
   const n = leaves(r.shape);
   if (n <= MAX_LEAVES) return false;
-  problems.push({ severity: 'error', span: r.span, message: `"${name}" would be a record with ${n} numeric fields in all, nested ones included (limit ${MAX_LEAVES}); read only the fields you need` });
+  problems.push({ severity: 'error', span: r.span, message: `"${shownName(name)}" would be a record with ${n} numeric fields in all, nested ones included (limit ${MAX_LEAVES}); read only the fields you need` });
   return true;
 }
 

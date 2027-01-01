@@ -6,7 +6,7 @@ import { unify } from './infer-unify.js';
 import type { Fail } from './inference.js';
 import type { Expr, ExprOf, Signature, Span } from './types.js';
 
-/** A call to a document function: where its arguments are written, and its copy of the signature. */
+/** A call to a document function: the function as messages name it, where its arguments are written, and its copy of the signature. */
 export type PendingCall = { fn: string; sig: Signature; copy: CallCopy; span: Span; args: readonly Expr[] };
 
 /** Checks that need the types of the whole body, so they wait until it is inferred. */

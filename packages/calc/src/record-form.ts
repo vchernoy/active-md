@@ -1,4 +1,4 @@
-import { UNREAD } from './expr-facts.js';
+import { UNREAD } from './internal-names.js';
 import { recordFromFields } from './record-value.js';
 import { labelOf, ofType, toArray, type Form, type Resolved, type ResolvedArray, type ResolvedRecord } from './resolved.js';
 import { isShape } from './shapes.js';

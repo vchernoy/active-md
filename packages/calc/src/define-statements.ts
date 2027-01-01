@@ -3,13 +3,12 @@ import type { Assertion } from './assertion-check.js';
 import { constant } from './builtins.js';
 import { freeNames } from './calls.js';
 import { defineInput, type DefinitionTools } from './define-input.js';
-import { UNREAD } from './expr-facts.js';
 import { MAX_NESTING, nesting } from './expr-nesting.js';
 import { createInputConstants } from './input-constants.js';
+import { shownName, UNREAD } from './internal-names.js';
 import { type BlockLines, linePlace } from './line-names.js';
 import { createLocalUses } from './local-uses.js';
 import type { MissingAnalysis } from './missing.js';
-import { isPlaceholder, PLACEHOLDER } from './patterns.js';
 import { createProgramDraft, type DraftProgram, type ProgramDraft } from './program-draft.js';
 import { functionScope, type Scope } from './references.js';
 import { StatementCheck, type Reads } from './statement-check.js';
@@ -67,8 +66,8 @@ function define(s: Exclude<Statement, { kind: 'assert' }>, check: StatementCheck
   const { draft, report } = tools;
   const prior = draft.names.get(s.name);
   const own = s.kind === 'broken' ? [s.error, ...(s.more ?? [])] : [];
-  if (prior) return report([{ severity: 'error', message: `"${s.name}" is already defined ${linePlace(prior.span, s.nameSpan, draft.lines)}; each name is defined once`, span: s.nameSpan }, ...own], s.name);
-  if (constant(s.name) !== undefined) report([{ severity: 'warning', message: `"${s.name}" shadows the built-in constant`, span: s.nameSpan }], s.name);
+  if (prior) return report([{ severity: 'error', message: `"${shownName(s.name)}" is already defined ${linePlace(prior.span, s.nameSpan, draft.lines)}; each name is defined once`, span: s.nameSpan }, ...own], s.name);
+  if (constant(s.name) !== undefined) report([{ severity: 'warning', message: `"${shownName(s.name)}" shadows the built-in constant`, span: s.nameSpan }], s.name);
   switch (s.kind) {
     case 'input': return defineInput(s, check, tools);
     case 'value': return defineValue(s, check, tools);
@@ -109,7 +108,7 @@ function defineArray(s: StatementOf<'array'>, check: StatementCheck, tools: Defi
   // Nothing can be added to an array later (single assignment), so `xs = []` stays empty (#388).
   // Private module defaults and bindings can be replaced by a call override.
   if (s.expr.kind === 'array' && !s.expr.items.length && !s.record && !s.name.includes('::'))
-    report([{ severity: 'warning', span: s.span, message: `"${s.name}" is always an empty array; [] is useful as a branch, such as if c then xs else []` }], s.name);
+    report([{ severity: 'warning', span: s.span, message: `"${shownName(s.name)}" is always an empty array; [] is useful as a branch, such as if c then xs else []` }], s.name);
   if (check.problems.length) return addBroken(s, 'array', check.problems, tools);
   // Calls bind to the functions visible here, and every use shares this one expression.
   const expr = draft.bind(s.expr);
@@ -145,24 +144,21 @@ function defineFunction(s: StatementOf<'function'>, check: StatementCheck, tools
   check.checkCalls(reads, true);
   const body = draft.bind(s.body);
   const depth = nesting(body, new Map(s.params.map(param => [param, 0])));
-  if (!check.problems.length && depth > MAX_NESTING) check.problems.push({ severity: 'error', span: s.nameSpan, message: `${s.name} nests too deeply with the functions it calls (${depth} levels, limit ${MAX_NESTING})` });
+  if (!check.problems.length && depth > MAX_NESTING) check.problems.push({ severity: 'error', span: s.nameSpan, message: `${shownName(s.name)} nests too deeply with the functions it calls (${depth} levels, limit ${MAX_NESTING})` });
   if (check.problems.length) return addBroken(s, 'function', check.problems, tools);
   const fn = {
-    name: s.name, params: s.params.map(authoredParameter), binders: s.params, paramSpans: s.paramSpans, body, span: s.span, free: documentReads(reads, draft), depth,
+    name: s.name, params: s.params.map(shownName), binders: s.params, paramSpans: s.paramSpans, body, span: s.span, free: documentReads(reads, draft), depth,
     ...(s.signature ? { signature: s.signature } : {}), ...(s.declaredParams?.length ? { moduleInputs: s.declaredParams.length } : {}),
   };
   draft.addFunction(fn, s.nameSpan);
   if (missing) report(missing.defineFunction(fn), s.name);
 }
 
-/** A parameter as its author wrote it: a pattern has a hidden name instead (#842). */
-const authoredParameter = (name: string): string => !name.startsWith(UNREAD) ? name : isPlaceholder(name) ? PLACEHOLDER : '{ … }';
-
 /** Parameters that the body doesn't read. A repeated one is an error already; hidden ones aren't written by the author. */
 function unusedParameters(s: StatementOf<'function'>, scope: Scope): Diagnostic[] {
   return s.params.flatMap((param, i) => {
     const span = s.paramSpans[i]!;
     if (param.startsWith('$') || param.startsWith(UNREAD) || scope.used.has(param) || scope.names.get(param) !== span) return [];
-    return [{ severity: 'warning' as const, span, message: `the parameter "${param}" is not used by ${s.name}` }];
+    return [{ severity: 'warning' as const, span, message: `the parameter "${shownName(param)}" is not used by ${shownName(s.name)}` }];
   });
 }

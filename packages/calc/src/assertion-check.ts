@@ -5,6 +5,7 @@
  * code knows.
  */
 import { Budget, evaluateDisplay, pageStepsUsed } from './evaluate.js';
+import { shownName } from './internal-names.js';
 import { checkIndexes } from './lengths.js';
 import { inputBehind, provenConstant } from './proven-constants.js';
 import { simplifyExpression } from './simplify.js';
@@ -73,7 +74,7 @@ function fold(program: Program, expr: Expr, limits: Limits): Folded {
 function liveCause(program: Program, deps: ReadonlySet<string>): string {
   const input = [...deps].find(d => program.arrayInputs?.some(i => i.name === d))
     ?? [...deps].map(d => inputBehind(d, program.names, program.definitions)).find(n => n !== undefined);
-  return input !== undefined ? `input "${input}"` : `"${[...deps][0]}", which is not a proven constant`;
+  return input !== undefined ? `input "${input}"` : `"${shownName([...deps][0]!)}", which is not a proven constant`;
 }
 
 /** What each side of a failed comparison is, when both are constants. */

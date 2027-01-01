@@ -1,7 +1,7 @@
 /** Reads what starts with `{`: a block of local definitions and its result (#217), or a record (#298). */
 import { RESERVED } from './builtins.js';
-import { UNREAD } from './expr-facts.js';
 import type { ExprParser } from './expression-parser.js';
+import { shownName, UNREAD } from './internal-names.js';
 import type { Token } from './lexer.js';
 import { checkName, join, ParseError, unexpectedToken } from './parse-error.js';
 import { patternDefinitions } from './patterns.js';
@@ -26,7 +26,7 @@ export function parseBlock(p: ExprParser, open: Token, depth: number): Expr {
       const close = p.next();
       if (!result) {
         const last = defs[defs.length - 1];
-        if (last) throw new ParseError(`a block must end with an expression; "${last.name} = …" is a definition`, last.span);
+        if (last) throw new ParseError(`a block must end with an expression; "${shownName(last.name)} = …" is a definition`, last.span);
         throw new ParseError('a block must end with an expression', join(open.span, close.span));
       }
       return p.node({ kind: 'block', defs, result, span: join(open.span, close.span) }, ...defs.map(d => d.expr), result);

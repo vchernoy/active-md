@@ -1,4 +1,5 @@
 import { Budget, evaluateArray, type Lookup } from './evaluate.js';
+import { shownName } from './internal-names.js';
 import { sameArrayResult } from './same-result.js';
 import type { Expr, Limits, NameResult, Program } from './types.js';
 
@@ -24,7 +25,7 @@ export function createComputedArrays(program: Program, limits: Limits, read: Loo
   // Array results are frozen by evaluateArray; an error result is frozen here, so the one result a
   // session keeps (#413) can't be changed by a host.
   const evaluate = (name: string, expr: Expr, budget = new Budget(limits.maxSteps, limits.maxDepth * 5)): NameResult => {
-    const r = evaluateArray(expr, read, budget, name, program.rowShapes?.has(name) ? 'record' : program.nestedArrays?.has(name) ? 'array' : program.stringArrays?.has(name) ? 'string' : false);
+    const r = evaluateArray(expr, read, budget, shownName(name), program.rowShapes?.has(name) ? 'record' : program.nestedArrays?.has(name) ? 'array' : program.stringArrays?.has(name) ? 'string' : false);
     return r.kind === 'error' ? Object.freeze({ ...r, ...(r.span ? { span: Object.freeze({ ...r.span }) } : {}) }) : r;
   };
   return {

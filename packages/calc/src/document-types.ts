@@ -1,6 +1,7 @@
 /** The types of the names above a statement while records are resolved (#298), with what else their uses need: arrays' expressions and lengths, functions' signatures. */
 import { asNumber } from './as-number.js';
 import type { Signatures } from './infer.js';
+import { shownName } from './internal-names.js';
 import type { BlockLines } from './line-names.js';
 import { countNodes, MAX_RESOLVED_NODES } from './record-limits.js';
 import { resolveRecords } from './records.js';
@@ -70,5 +71,5 @@ export function createDocumentTypes(lines: BlockLines): DocumentTypes {
 /** Records can make an expression much larger than its text: report a definition past the limit. */
 export function checkDefinitionSize(r: { name: string; nameSpan: Span }, exprs: readonly Expr[], problems: Diagnostic[]): void {
   if (countNodes(exprs) > MAX_RESOLVED_NODES)
-    problems.push({ severity: 'error', span: r.nameSpan, message: `"${r.name}" is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
+    problems.push({ severity: 'error', span: r.nameSpan, message: `"${shownName(r.name)}" is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
 }

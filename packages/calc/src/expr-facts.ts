@@ -1,15 +1,13 @@
+import { authored, calleeName } from './internal-names.js';
 import type { Expr } from './types.js';
 
 /** What the source of an expression shows without resolving it: how to name it, where its value comes from, how long an array is. */
 
-/** Prefix of the locals that keep a literal's unread fields for checking (#298): no user name can start with it. */
-export const UNREAD = '#';
-
 /** "a.b.c" for a name or a chain of field accesses on a name, `f(…)` for a call, otherwise undefined. */
 export function describe(e: Expr): string | undefined {
-  if (e.kind === 'ref') return e.name.startsWith(UNREAD) ? undefined : e.name; // a hidden local (#357) has no name to show
+  if (e.kind === 'ref') return authored(e.name); // a hidden local (#357) has no name to show
   if (e.kind === 'field') { const base = describe(e.of); return base && !base.endsWith(')') ? `${base}.${e.name}` : undefined; }
-  if (e.kind === 'call') return `${e.fn}(…)`;
+  if (e.kind === 'call') return `${calleeName(e)}(…)`;
   return undefined;
 }
 

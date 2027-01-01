@@ -38,6 +38,8 @@ All packages share one version.
 
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
 
+- Remark internal (#883): split `warnUnquotedAttributes`. The walk of the document, attribute blocks in a text, problems in a block, failed `:::when` lines, the words of a hint, places in the source and the limit of 50 hints are modules with small interfaces and direct tests. Hints, their places and their order are the same.
+
 - Extract shared chart attribute/title helpers from the remark transform with explicit session and label-renderer references; preserve rendered output and diagnostics (#775).
 
 - Remark (#872): a mistake in a `::point` or `::range` of a number line, or in one `::option` of a select, radio or checkbox group, is reported at that line instead of the first line of the chart or control; the page shows the same message in the same place. That includes a repeated value, one outside the input's range, domain or constraint, and the warning about two spellings of the same text. With `options=` these are at the `::option` template, and problems with the array at the control. Mistakes about the whole chart or control, such as a missing default, stay at its first line.

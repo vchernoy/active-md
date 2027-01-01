@@ -363,7 +363,7 @@ input toppings = [] in [5, 10, 20]   // an array input: every member is one of t
   (`initialInputs`, the Playground's saved state) keeps the default. `checkApply` rejects a constant field outside
   the domain at render (`{h: 12}`: `"h" takes one of [10, 15, 20], not 12`), as it does one outside a range, a
   length or a string domain (#563); a live field is checked when the action runs. A numeric domain keeps the values numbers, so the numeric snapshot format doesn't change.
-- **Controls** (ActiveMD). A `:::radio` or `:::select` option outside the domain is an error at the control; a
+- **Controls** (ActiveMD). A `:::radio` or `:::select` option outside the domain is an error at that option (#872); a
   domain value that no option offers is a warning ("radio offers no option for [15] in the calc domain of h;
   readers can't choose it here"). The same holds for a numeric `:checkbox` (which offers 0 and 1) and, member by
   member, for checkbox groups and multiple selects on an array input. `:edit`, `:slider` and `:input` on a domain
@@ -1546,7 +1546,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 
 ### Pie charts (#143)
 
-An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867); so does a child that is no slice or bar. Chart-wide option errors still point at the chart.
+An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867); so does a child that is no slice or bar. Chart-wide option errors still point at the chart. A line that a plugin adds without a position isn't in the document, so a problem that rendering finds in it is reported at the directive that holds it, here and in every other directive that reads its own lines (#877). Controls in a `:::controls` or `:::checkboxes` group are directives themselves, so the group's position doesn't stand in for theirs.
 
 ```markdown
 :::pie[Title]{labels=both share=percent:0 format=auto}
@@ -1974,9 +1974,11 @@ and every visual has a text alternative that carries the same data.
   Points outside the axis are drawn at the nearer end with a hollow, dashed dot, and ranges are cut at the ends and
   drawn the same way; their text shows the real value. Points cycle colors 1–7, so none matches a range's 8.
   Output: a `<figure>` with the SVG (`aria-hidden`) and a `<ul>` named "Number line: <title>" listing each mark's
-  label and value ("0.375 to 0.4" for a range). An evaluation error is reported at its mark, blanks the other
-  values and removes the drawing until fixed. All number lines of a document together have at most 2,000 ticks and
-  marks (#355); one past that shows a positioned error instead.
+  label and value ("0.375 to 0.4" for a range). A mistake in a `::point` or `::range` is reported at its line and shown
+  in place of the number line (#872); one in the number line's own options or in the number of marks at its first line.
+  An evaluation error is reported at its mark, blanks the other values and removes the drawing until fixed. All number
+  lines of a document together have at most 2,000 ticks and marks (#355); one past that shows a positioned error
+  instead.
 - **Meter** (`::meter[Label]{value …}`, inline `:meter`): a native `<meter>` with `min`/`max` (default 0..1) and
   optional `low`/`high`/`optimum`, all constants inside the range, plus the formatted value as text. The browser
   draws it; `aria-label` is the label. An error removes the meter's `value` and shows `⚠ message`.
@@ -2748,7 +2750,9 @@ zero/negative/decimal values allowed and numeric duplicates (including ±0) reje
 The select accepts `input`, `options`, `size` (#566), `multiple`, `apply`, `require` and `message` (radio: the same
 without `size` and `multiple`); see [CONTROLS.md](CONTROLS.md). Options accept only `value`. Empty groups,
 non-option children, out-of-model-range values and a missing calc default are
-positioned errors. Defaults/reset belong in calc; no first-option inference or
+positioned errors. A mistake in one option is reported at its line, a repeated value at the second option; what
+concerns all the options (their number, a missing calc default, other controls of the input) at the control (#872).
+So it is in radio and checkbox groups. Defaults/reset belong in calc; no first-option inference or
 mount-time default writes. Native single-select HTML works before runtime mount.
 
 Selects sharing a binding must have identical value sets, though labels/order may
@@ -3151,7 +3155,7 @@ Authoring diagnostics (#603):
   not the constant's value silences the warning.
 - Option values of one control, and the values of a string domain, that are
   equal after Unicode normalization (NFC) but stored differently get a
-  warning. They stay distinct values.
+  warning, at the second of two options (#872). They stay distinct values.
 - A checkbox on a string input says `t is a string input; use :::radio or
   :::select for a choice` and shows a note in place, as a slider does.
 - A control whose `input=` names a declaration that has an error, and a choice
@@ -3167,6 +3171,9 @@ The author supplies a named, input-independent array of records and one
 two direct fields with the bounded row evaluator. It emits plain text and
 reuses ordinary validation of exact values, defaults and peer controls.
 The value matches the input or member type. Labels are nonempty strings.
+As in generated charts, a problem with what the template says or reads from a
+record, such as a repeated value or one outside the domain, is reported at the
+template; one with the array itself, its size or the limits at the control (#872).
 Limit each control to 1–256 options and the document to 64 generated controls,
 2,048 generated options and 256 KiB of generated label and value text.
 Source order sets visual order. No extra runtime or network lookup is needed.

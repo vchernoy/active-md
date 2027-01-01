@@ -37,9 +37,8 @@ export function renderBars(node: ContainerDirective, ctx: BarsContext): void {
   const attrs = node.attributes ?? {};
   // Generated rows (#365): one ::bar line (and its segments) is the template of every row.
   if (Object.keys(attrs).some(key => GENERATOR_KEYS.includes(key))) return ctx.generatedBarsChart(node);
-  // A problem in one child line is reported at that line; the chart shows it in place of the bars. A line that a plugin
-  // made has no position, so its problem is at the chart.
-  const fail = (message: string, where: NodePosition = node) => { ctx.showError(node, message, where.position ? where : node); node.children = []; };
+  // A problem in one child line is reported at that line; the chart shows it in place of the bars.
+  const fail = (message: string, where: NodePosition = node) => { ctx.showError(node, message, where); node.children = []; };
   if (Object.keys(attrs).some(key => !BARS_OPTIONS.includes(key))) return fail('bars accepts only labels, format, max, direction and stack');
   const segmented = node.children.some(child => child.type === 'leafDirective' && child.name === 'segment');
   const options = readBarsOptions(attrs, segmented, 'each ::bar', ctx.constantControlValue);

@@ -1,10 +1,13 @@
-import type { InputConstraint, Program } from '@vchernoy/calc';
+import type { Program } from '@vchernoy/calc';
 import type { Element, ElementContent, Properties } from 'hast';
 import type { ContainerDirective } from 'mdast-util-directive';
-import type { ControlLabelFn, Directive, DirectiveBaseContext, ShowErrorFn } from './directive-context.js';
-import type { ChoiceOption } from './option-rows.js';
+import type { ChoiceOptions } from './choice-options.js';
+import type { ControlLabelFn, Directive, DirectiveBaseContext, NodePosition, ShowErrorFn } from './directive-context.js';
+import type { ChoiceOption, ChoiceProblem } from './option-rows.js';
 
 type ChoiceValue = ChoiceOption['value'];
+/** A value that a control offers, and the line that offers it. */
+type OfferedValue = { value: ChoiceValue; node: NodePosition };
 
 /** Existing document-owned state and helpers shared with all other control renderers (#775). */
 export type ChoiceContext = {
@@ -19,8 +22,8 @@ export type ChoiceContext = {
   showError: ShowErrorFn;
   brokenNote: (node: Directive, name: string) => boolean;
   controlLabel: ControlLabelFn;
-  choiceOptions: (node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint, domain?: readonly ChoiceValue[]) => ChoiceOption[] | string | undefined;
-  checkDomain: (node: Directive, kind: string, name: string, domain: readonly ChoiceValue[] | undefined, offered: ReadonlySet<ChoiceValue>) => string | undefined;
+  choiceOptions: ChoiceOptions;
+  checkDomain: (node: Directive, kind: string, name: string, domain: readonly ChoiceValue[] | undefined, offered: readonly OfferedValue[]) => ChoiceProblem | undefined;
   binaryDomain: (domain: Set<ChoiceValue>) => boolean;
   toggleDomainError: string;
   applyProps: (node: Directive) => Properties;
@@ -40,7 +43,8 @@ export function createChoiceRenderers(ctx: ChoiceContext): {
   function choice(node: ContainerDirective): void {
     const attrs = node.attributes ?? {};
     const name = controlName(node);
-    const fail = (message: string) => { showError(node, message); node.children = []; };
+    // A problem in one option is reported at its line; the control shows it in its own place.
+    const fail = (message: string, where: NodePosition = node) => { showError(node, message, where); node.children = []; };
     const allowed = node.name === 'select' ? ['input', 'options', 'size', 'multiple', ...actionKeys] : ['input', 'options', ...actionKeys];
     if (Object.keys(attrs).some(key => !allowed.includes(key))) return fail(`${node.name} accepts only ${allowed.join(', ')}; defaults belong in calc`);
     if (attrs.size !== undefined && (!/^[1-9][0-9]{0,2}$/.test(attrs.size ?? '') || Number(attrs.size) > 256)) {
@@ -60,12 +64,12 @@ export function createChoiceRenderers(ctx: ChoiceContext): {
     if (!title) return fail(`${node.name} needs a nonempty bracket label`);
     const options = choiceOptions(node, node.name, !!textInput, textInput?.constraint, textInput?.choices);
     if (!options) return;
-    if (typeof options === 'string') return fail(options);
+    if ('problem' in options) return fail(options.problem, options.where);
     const domain = new Set<ChoiceValue>();
     const children: ElementContent[] = [];
-    for (const { value, label } of options) {
-      if (domain.has(value)) return fail(`${node.name} option values must be unique`);
-      if (typeof value === 'number' && !def.domain && def.range && (value < def.range.min || value > def.range.max)) return fail(`${node.name} option is outside the calc input range`);
+    for (const { value, label, node: line } of options) {
+      if (domain.has(value)) return fail(`${node.name} option values must be unique`, line);
+      if (typeof value === 'number' && !def.domain && def.range && (value < def.range.min || value > def.range.max)) return fail(`${node.name} option is outside the calc input range`, line);
       domain.add(value);
       const text = { type: 'text' as const, value: label };
       if (node.name === 'radio') {
@@ -78,8 +82,8 @@ export function createChoiceRenderers(ctx: ChoiceContext): {
       }
     }
     if (!domain.has(def.default)) return fail(`${node.name} options must contain the calc default`);
-    const outside = checkDomain(node, node.name, name, textInput?.choices ?? def.domain, domain);
-    if (outside) return fail(outside);
+    const outside = checkDomain(node, node.name, name, textInput?.choices ?? def.domain, options);
+    if (outside) return fail(outside.problem, outside.where);
     if (toggleNames.has(name) && !binaryDomain(domain)) return fail(toggleDomainError);
     const previous = choiceDomains.get(name);
     if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail(node.name === 'select' ? 'selects sharing an input must have the same option values' : 'radio and select controls sharing an input must have the same option values');
@@ -109,7 +113,7 @@ export function createChoiceRenderers(ctx: ChoiceContext): {
     const kind = list ? 'multiple select' : 'checkbox';
     const attrs = node.attributes ?? {};
     const name = controlName(node);
-    const fail = (message: string) => { showError(node, message); node.children = []; };
+    const fail = (message: string, where: NodePosition = node) => { showError(node, message, where); node.children = []; };
     if (!list && Object.keys(attrs).some(key => key !== 'input' && key !== 'options' && !actionKeys.includes(key))) return fail('checkbox accepts only input=, options=, apply=, require= and message=; defaults belong in calc');
     const def = program.arrayInputs?.find(input => input.name === name);
     if (!def && brokenNote(node, name)) return;
@@ -133,10 +137,10 @@ export function createChoiceRenderers(ctx: ChoiceContext): {
     const children: ElementContent[] = [];
     const options = choiceOptions(node, kind, strings, listed ? undefined : element, members);
     if (!options) return;
-    if (typeof options === 'string') return fail(options);
-    for (const { value, label } of options) {
-      if (domain.has(value)) return fail(`${kind} option values must be unique`);
-      if (typeof value === 'number' && !members && memberRange && (value < memberRange.min || value > memberRange.max)) return fail(`${kind} option is outside the calc input range`);
+    if ('problem' in options) return fail(options.problem, options.where);
+    for (const { value, label, node: line } of options) {
+      if (domain.has(value)) return fail(`${kind} option values must be unique`, line);
+      if (typeof value === 'number' && !members && memberRange && (value < memberRange.min || value > memberRange.max)) return fail(`${kind} option is outside the calc input range`, line);
       domain.add(value);
       const text = { type: 'text' as const, value: label };
       if (list) {
@@ -150,8 +154,8 @@ export function createChoiceRenderers(ctx: ChoiceContext): {
     }
     const missing = defaults.find(value => !domain.has(value));
     if (missing !== undefined) return fail(`${kind} options must include every member of the calc default; ${showChoice(missing)} is missing`);
-    const outside = checkDomain(node, kind, name, members, domain);
-    if (outside) return fail(outside);
+    const outside = checkDomain(node, kind, name, members, options);
+    if (outside) return fail(outside.problem, outside.where);
     const previous = choiceDomains.get(name);
     if (previous && (previous.size !== domain.size || [...domain].some(value => !previous.has(value)))) return fail(`${kind} groups sharing an input must have the same option values`);
     choiceDomains.set(name, domain);
@@ -174,14 +178,14 @@ export function createChoiceDomainHelpers(ctx: Pick<DirectiveBaseContext, 'repor
   const showDomain = (values: readonly ChoiceValue[]) =>
     '[' + values.slice(0, 10).map(showChoice).join(', ') + (values.length > 10 ? `, … ${values.length - 10} more` : '') + ']';
   /**
-   * A control's option values against an input's finite calc domain (#566): an option outside it is
-   * an error (returned), and a domain value no option offers is a warning (reported here).
+   * A control's option values against an input's finite calc domain (#566): an option outside it is an error (returned,
+   * with the option's line), and a domain value no option offers is a warning (reported here, at the control).
    */
-  const checkDomain = (node: Directive, kind: string, name: string, domain: readonly ChoiceValue[] | undefined, offered: ReadonlySet<ChoiceValue>): string | undefined => {
+  const checkDomain = (node: Directive, kind: string, name: string, domain: readonly ChoiceValue[] | undefined, offered: readonly OfferedValue[]): ChoiceProblem | undefined => {
     if (!domain) return undefined;
-    const outside = [...offered].find(value => !domain.includes(value));
-    if (outside !== undefined) return `${kind} option ${showChoice(outside)} is not in the calc domain of ${name}, ${showDomain(domain)}`;
-    const missing = domain.filter(value => !offered.has(value));
+    const outside = offered.find(({ value }) => !domain.includes(value));
+    if (outside) return { problem: `${kind} option ${showChoice(outside.value)} is not in the calc domain of ${name}, ${showDomain(domain)}`, where: outside.node };
+    const missing = domain.filter(value => !offered.some(option => option.value === value));
     if (missing.length) report({ message: `${kind} offers no option for ${showDomain(missing)} in the calc domain of ${name}; readers can't choose ${missing.length === 1 ? 'it' : 'them'} here`, severity: 'warning' }, at(node));
     return undefined;
   };

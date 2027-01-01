@@ -1,6 +1,6 @@
 import { pageStepsUsed, type Diagnostic } from '@vchernoy/calc';
 import type { VFile } from 'vfile';
-import type { AtFn, Place, ReportFn } from './directive-context.js';
+import type { AtFn, NodePosition, Place, ReportFn } from './directive-context.js';
 import { STRING_OUTPUT_LIMIT } from './generator.js';
 
 /** Where a message about a node points: the start of the node. */
@@ -19,6 +19,28 @@ export function createReporter(file: VFile): ReportFn {
     m.source = 'active-md';
     // The page's step limit (#661) stops a display, not the document: a quiz on the same page still works.
     m.ruleId = pageStepsUsed() >= 1 && d.message.includes('the page took too many steps (limit ') ? 'warning' : d.severity;
+  };
+}
+
+/**
+ * A reporter for rendering one directive after another. A plugin can add a part without a position, such as a line of a
+ * chart or an option of a control: a message about it is at the directive that holds it (#877). The part itself gets no
+ * position, since it isn't in the document.
+ */
+export function createDirectiveReporter(report: ReportFn) {
+  let holder: Place;
+  return {
+    report: ((d, place) => report(d, place ?? holder)) satisfies ReportFn,
+    /** Renders a directive. Nothing after it can fall back to its position. */
+    within<T>(directive: NodePosition, render: () => T): T {
+      const outer = holder;
+      holder = at(directive) ?? outer;
+      try {
+        return render();
+      } finally {
+        holder = outer;
+      }
+    },
   };
 }
 

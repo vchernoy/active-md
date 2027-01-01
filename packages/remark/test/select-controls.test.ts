@@ -14,23 +14,23 @@ it('renders a labeled single native select with the calc default, safe labels an
   expect([...select.options].map(o => [o.text, o.value, o.selected])).toEqual([['Standard', '10', true], ['Express', '25', false], ['Pickup', '0', false]]);
   expect(doc.querySelector('output')?.textContent).toBe('110');
 });
-it.each([
-  [choices.replace('value=25', 'value=10'), 'unique'],
+it.each<[source: string, message: string, line?: number]>([
+  [choices.replace('value=25', 'value=10'), 'unique', 8],
   [choices.replace('value=10', 'value=11'), 'default'],
-  [choices.replace('value=25', 'value=Infinity'), 'finite'],
-  [choices.replace('value=25', 'value=31'), 'range'],
-  [choices.replace('value=25', 'value=""'), 'finite'],
-  [choices.replace('[Express]', '[]'), 'nonempty'],
+  [choices.replace('value=25', 'value=Infinity'), 'finite', 8],
+  [choices.replace('value=25', 'value=31'), 'range', 8],
+  [choices.replace('value=25', 'value=""'), 'finite', 8],
+  [choices.replace('[Express]', '[]'), 'nonempty', 8],
   [choices.replace('input=delivery', 'input=total'), 'declared'],
   [choices.replace('input=delivery', 'input=missing'), 'declared'],
   [choices.replace('[Delivery]', '[]'), 'label'],
   [choices.replace('input=delivery', 'input=delivery value=25'), 'only'],
-  [choices.replace('value=25', 'value=25 onclick=bad'), 'only'],
+  [choices.replace('value=25', 'value=25 onclick=bad'), 'only', 8],
   [':::select[Delivery]{input=delivery}\n:::\n', '1 to 256'],
-  [choices.replace('::option[Express]{value=25}', 'Unexpected prose'), 'children'],
-])('rejects invalid select declarations with positions: %s', (source, message) => {
+  [choices.replace('::option[Express]{value=25}', 'Unexpected prose'), 'children', 8],
+])('rejects invalid select declarations with positions: %s', (source, message, line = 6) => {
   const result = renderActive(calc + source);
-  expect(result.messages).toHaveLength(1); expect(result.messages[0]).toMatchObject({ line: 6, column: 1 });
+  expect(result.messages).toHaveLength(1); expect(result.messages[0]).toMatchObject({ line, column: 1 });
   expect(result.messages[0]!.message).toContain(message); expect(result.html).not.toContain('<select');
 });
 it('accepts reordered equivalent domains and rejects conflicting domains', () => {

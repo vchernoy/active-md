@@ -21,12 +21,12 @@ describe('finite domains in ActiveMD', () => {
   });
 
   it.each([
-    ['radio', radio([10, 12, 20])],
-    ['select', select([10, 15, 25])],
-  ])('rejects a %s option outside the domain, at the control', (kind, control) => {
+    ['radio', radio([10, 12, 20]), 8],
+    ['select', select([10, 15, 25]), 9],
+  ])('rejects a %s option outside the domain, at the option', (kind, control, line) => {
     const result = renderActive(doc + control);
     expect(result.messages).toHaveLength(1);
-    expect(result.messages[0]).toMatchObject({ severity: 'error', line: 6, column: 1 });
+    expect(result.messages[0]).toMatchObject({ severity: 'error', line, column: 1 });
     expect(result.messages[0]!.message).toMatch(new RegExp(`^${kind} option (12|25) is not in the calc domain of h, \\[10, 15, 20\\]$`));
     expect(result.html).not.toContain('type="radio"');
     expect(result.html).not.toContain('<select');
@@ -162,8 +162,8 @@ describe('lists inside a constraint (#578)', () => {
   it.each(['checkbox', 'multiple select'])('checks the options of a %s against the list of its members', kind => {
     expect(renderActive(strings + group(kind, ['VTI', 'BND', 'BIL'])).messages).toEqual([]);
     expect(renderActive(numbers + group(kind, [10, 15, 20])).messages).toEqual([]);
-    expect(renderActive(strings + group(kind, ['VTI', 'BND', 'VTX'])).messages).toMatchObject([{ severity: 'error', line: 5, message: `${kind} option "VTX" is not in the calc domain of picks, ["VTI", "BND", "BIL"]` }]);
-    expect(renderActive(numbers + group(kind, [10, 12])).messages).toMatchObject([{ severity: 'error', line: 5, message: `${kind} option 12 is not in the calc domain of picks, [10, 15, 20]` }]);
+    expect(renderActive(strings + group(kind, ['VTI', 'BND', 'VTX'])).messages).toMatchObject([{ severity: 'error', line: 8, message: `${kind} option "VTX" is not in the calc domain of picks, ["VTI", "BND", "BIL"]` }]);
+    expect(renderActive(numbers + group(kind, [10, 12])).messages).toMatchObject([{ severity: 'error', line: 7, message: `${kind} option 12 is not in the calc domain of picks, [10, 15, 20]` }]);
     expect(renderActive(strings + group(kind, ['VTI', 'BND'])).messages).toMatchObject([{ severity: 'warning', line: 5, message: `${kind} offers no option for ["BIL"] in the calc domain of picks; readers can't choose it here` }]);
   });
 

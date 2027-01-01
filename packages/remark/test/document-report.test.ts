@@ -1,7 +1,7 @@
 import { DEFAULT_LIMITS, createSession, pageStepsUsed, parse, withinPage, type Diagnostic } from '@vchernoy/calc';
 import { expect, it } from 'vitest';
 import { VFile } from 'vfile';
-import { at, createCalcReporter, createReporter } from '../src/document-report.js';
+import { at, createCalcReporter, createDirectiveReporter, createReporter } from '../src/document-report.js';
 import { STRING_OUTPUT_LIMIT } from '../src/generator.js';
 
 const messages = (file: VFile) => file.messages.map(m => [m.reason, m.line, m.column, m.ruleId, m.source]);
@@ -41,6 +41,26 @@ it('makes the step limit of the page a warning, but only once the page has used 
     problem();
   });
   expect(file.messages.map(m => m.ruleId)).toEqual(['error', 'error', 'warning', 'error']);
+});
+
+it('reports a part without a position at the directive that is being rendered', () => {
+  const file = new VFile('text');
+  const { report, within } = createDirectiveReporter(createReporter(file));
+  const node = (line: number) => ({ position: { start: { line, column: 1 } } });
+  const reportAt = (message: string, where: Parameters<typeof at>[0]) => report({ message, severity: 'error' }, at(where));
+  expect(within(node(2), () => { reportAt('a line of the document', node(3)); reportAt('a line of a plugin', {}); return 'result'; })).toBe('result');
+  within({}, () => reportAt('in a directive of a plugin', {}));
+  expect(() => within(node(4), () => { throw new Error('stop'); })).toThrow('stop');
+  within(node(5), () => {
+    within(node(6), () => reportAt('in a directive inside another', {}));
+    within({}, () => reportAt('in one without a position inside another', {}));
+    reportAt('after those', {});
+  });
+  reportAt('after the directives', {});
+  expect(file.messages.map(m => [m.reason, m.line])).toEqual([
+    ['a line of the document', 3], ['a line of a plugin', 2], ['in a directive of a plugin', undefined],
+    ['in a directive inside another', 6], ['in one without a position inside another', 5], ['after those', 5], ['after the directives', undefined],
+  ]);
 });
 
 it('places a diagnostic of the page in the document, and names the module and line of another', () => {

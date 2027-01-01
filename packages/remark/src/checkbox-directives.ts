@@ -31,8 +31,8 @@ export function renderCheckbox(node: TextDirective | LeafDirective, ctx: Checkbo
   const title = controlLabel(node).trim();
   if (!title) return fail('checkbox needs a nonempty bracket label');
   if (def.default !== 0 && def.default !== 1) return fail('checkbox default must be 0 or 1');
-  const outside = checkDomain(node, 'checkbox', name, def.domain, new Set([0, 1]));
-  if (outside) return fail(outside);
+  const outside = checkDomain(node, 'checkbox', name, def.domain, [0, 1].map(value => ({ value, node })));
+  if (outside) return fail(outside.problem);
   if (def.range && (def.range.min > 0 || def.range.max < 1)) return fail('checkbox input range must include both 0 and 1');
   const domain = choiceDomains.get(name);
   if (domain && !binaryDomain(domain)) return fail(toggleDomainError);

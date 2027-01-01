@@ -258,7 +258,8 @@ describe('the content of a chart label', () => {
 
   it('identifies a label that can\'t change by its text, and any other by its source', () => {
     const fixed = joinLabel('{{name}} {{k}}', [part('', 'VTI'), ' ', '2']);
-    expect(fixed).toMatchObject({ text: ' 2', key: 'VTI 2', content: [{}, text(' 2')] });
+    // Messages name it as it is written in the document, also when its text is known (#392).
+    expect(fixed).toMatchObject({ text: ' 2', name: '{{name}} {{k}}', key: 'VTI 2', content: [{}, text(' 2')] });
     expect(joinLabel('{{name}} {{n}}', [part('VTI', 'VTI'), ' ', part('3')]).key).toBe(sourceLabel('{{name}} {{n}}').key);
     expect(joinLabel('{{n}} {{name}}', [part('3'), ' ', part('VTI', 'VTI')]).key).toBe(sourceLabel('{{n}} {{name}}').key);
   });

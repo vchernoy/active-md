@@ -36,7 +36,7 @@ Small, safe and usable as soon as possible in both course-platform and TypeBridg
   - `:edit{input=x}`, a number box (current 0.6.0 spelling);
   - `:slider{input=x min=… max=… step=…}` (current 0.6.0 spelling; original `:input` forms remain compatible);
   - `:value[expr]{format=…}`, read-only;
-  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N` for a fraction, `pct:N` for a number already in percent, `plain`/`plain:N` without digit grouping, `compact`/`compact:N` for 1.2K, or the locale's scientific notation such as 1.2E-7 below 0.000001 and from 10¹⁵ in magnitude, #391). In a formatted value, ASCII digits, `.` and signs stay math and each run of other characters (a compact word such as "млн" or "लाख", with its combining marks) is one `\text{…}`, so non-Latin words shape as words (#391). A single `|` separates the expression and format; pipes are not calc operators. Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
+  - `{{expr}}` inside math (unchanged numeric TeX), or `{{expr | spec}}` for the same locale-aware formats as `:value` (`auto`, `int`, `fixed`, `fixed:N`, `percent:N` for a fraction, `pct:N` for a number already in percent, `plain`/`plain:N` without digit grouping, `compact`/`compact:N` for 1.2K, or the locale's scientific notation such as 1.2E-7 below 0.000001 and from 10¹⁵ in magnitude, #391). In a formatted value, ASCII digits, `.` and signs stay math and each run of other characters (a compact word such as "млн" or "लाख", with its combining marks) is one `\text{…}`, so non-Latin words shape as words (#391). A single `|` outside braces separates the expression and format; pipes are not calc operators, and a `|` inside the braces of a block or record belongs to the expression (#866). Formatted separators and TeX special characters are escaped before KaTeX sees them; invalid formats produce a red `?` and a positioned diagnostic. Server defaults and live updates share this substitution path.
 - **Not in v0:**
   - functions;
   - lists and tables generated from them;
@@ -1546,6 +1546,8 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
 
 ### Pie charts (#143)
 
+An invalid option, label, value or show condition on a written pie slice or plain bar reports that item’s source position, while its inline error remains in place of the chart (#867); so does a child that is no slice or bar. Chart-wide option errors still point at the chart.
+
 ```markdown
 :::pie[Title]{labels=both share=percent:0 format=auto}
 ::slice[Label]{value=expression}
@@ -1602,7 +1604,7 @@ Legacy `:input[name]` syntax and visible `label` attributes remain unchanged;
   so every track starts at the same x and has the same width; the label column takes at most 40% of the width.
   Without subgrid (before Chrome 117 / Safari 16) each row is its own grid with fixed fractions, which keeps the
   tracks aligned. The list has `role="list"`, since WebKit drops list semantics from unbulleted lists. Errors in a
-  bar's attributes are reported at the chart, like pies; evaluation errors at the bar.
+  bar's line are reported at that line, like in pies (#867); errors in the chart's own attributes at the chart.
   Bars inside a hidden `when` are not evaluated until shown.
 - **Colors:** every bar is `--active-chart-1` unless it has its own `color=1`…`8`, to highlight one bar.
 - **Later:** grouped bars (`stack=none`) and axis ticks. Bars generated from rows are in #365 (below).

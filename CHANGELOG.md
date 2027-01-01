@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark (#867): invalid options, labels, values and show conditions of plain bar and pie items report the item’s source line, rather than the chart opening; the chart still displays the same inline error. A child that is no `::bar` or `::slice` is reported at its own line too, and a line without a position, as a plugin makes it, at the chart.
+
 - Calc (#844): several missing fields of a pattern are reported in source order, placeholders included, in a statement, block, loop or `fn`; a redefinition error no longer brings an unused-local warning for the other names of the same statement; an array pattern (`[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`, `fn f([p, q])`) gets the hint `array patterns are not supported; bind the array to a name and read x = a[0]` and a statement's names still count as defined, instead of `a line must start with a name` or `expected a name or a pattern`. Docs: a number on the right of a statement pattern is reported at the right side, as before.
 
 - Docs (#841): the documented `zip` stops at the shorter array without a warning, and docs/CALC-LOOPS.md says so. For arrays that must have the same length there are two guards, with tests: `assert len(a) == len(b)` for constant lengths, and `zipExact`, written in Calc, where using an element that the shorter array doesn't have is an error, also when a length depends on an input. The Calc standard library example now has `zipExact` in place of `zip`.
@@ -25,6 +27,8 @@ All packages share one version.
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.
 
 - Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.
+
+- Fix (#866): a live label of a chart or a flowchart keeps its format when its `{ … }` block has a text with a `|`, as in `{{ { s = "a|b"; if s == "a|b" then n else 0 } | fixed:2 }}`. The browser got a piece of the expression as the format, so the value turned into `⚠ unknown format` at the first change of an input; generated bars ignored the format from the start and refused such a label if it was a text.
 
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
 

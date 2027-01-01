@@ -49,7 +49,7 @@ export type ControlLabelFn = (node: Directive | Paragraph) => string;
 export type FormatAttrFn = (raw: string | null | undefined) => Format | string;
 export type LiveAttrFn = (raw: string | null | undefined, what: string) => CompiledExpr | string;
 export type ConstantControlValueFn = (raw: string, field: string) => number | string;
-export type ShowErrorFn = (node: Directive, message: string, source?: Directive) => void;
+export type ShowErrorFn = (node: Directive, message: string, source?: NodePosition) => void;
 export type CaptionFn = (title: string | ChartLabel) => ElementContent;
 export type ChartTitleFn = (node: ContainerDirective, shown: boolean) => ChartLabel;
 export type ChartLabelFn = (node: LeafDirective | Paragraph, shown: boolean, copies?: number) => ChartLabel;

@@ -126,3 +126,18 @@ it('fills in live labels when a hidden chart is revealed', () => {
   expect(text(host, 'figcaption')).toEqual(['Pie for 6 years', 'Costs over 6 years']);
   expect(figures(host)).toEqual(figures(server(calc(6, 5) + md)));
 });
+
+// The label's block has a text with a |, which is not the one before the format (#866).
+const block = (value: string) => `{ s = "a|b"; if s == "a|b" then ${value} else 0 }`;
+it.each([
+  ['a written bar', `:::bars[T]\n::bar[A {{ ${block('n')} | fixed:2 }}]{value=n}\n:::\n`, '.active-chart-label', ['A 3.00'], ['A 5.00']],
+  ['a generated bar', `:::bars[T]{from=y0 next="row with { year: row.year + 1 }" until="row.year >= 1" limit=5}\n::bar[A {{ ${block('row.year + n')} | fixed:2 }}]{value=row.balance}\n:::\n`, '.active-chart-label', ['A 3.00', 'A 4.00'], ['A 5.00', 'A 6.00']],
+  ['a slice and the title of a pie', `:::pie[T {{ ${block('n')} | fixed:1 }}]\n::slice[A {{ ${block('n')} | fixed:2 }}]{value=n}\n:::\n`, 'figcaption, .active-chart-label', ['T 3.0', 'A 3.00'], ['T 5.0', 'A 5.00']],
+  ['a node and an edge of a flow', `:::flow[T]\n::node[A {{ ${block('n')} | fixed:2 }}]{id=a}\n::node[B]{id=b}\n::edge[e {{ ${block('n')} }}]{from=a to=b}\n:::\n`, '.active-flow-node, .active-flow-label', ['A 3.00', 'B', 'e 3'], ['A 5.00', 'B', 'e 5']],
+])('keeps the format of %s when an input changes, if the expression has a | in a text', (_name, md, selector, before, after) => {
+  const { host, set } = setup(calc() + md);
+  expect(text(host, selector)).toEqual(before);
+  set('n', '5');
+  expect(text(host, selector)).toEqual(after);
+  expect(figures(host)).toEqual(figures(server(calc(5) + md)));
+});

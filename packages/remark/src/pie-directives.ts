@@ -3,7 +3,7 @@ import type { ElementContent } from 'hast';
 import type { ContainerDirective } from 'mdast-util-directive';
 import { evaluateShow, readChartItem, type ChartItem } from './chart-items.js';
 import { MAX_SLICES, PIE_LABELS, pieState, pieTexts, sliceColor, type NumberResult, type PieLabels } from './chart.js';
-import type { CaptionFn, ChartLabel, ChartTitleFn, DirectiveBaseContext, LiveAttrFn, Session, ShowErrorFn } from './directive-context.js';
+import type { CaptionFn, ChartLabel, ChartTitleFn, DirectiveBaseContext, LiveAttrFn, NodePosition, Session, ShowErrorFn } from './directive-context.js';
 import type { LeafDirective } from 'mdast-util-directive';
 import type { Paragraph } from 'mdast';
 
@@ -25,7 +25,8 @@ export type PieContext = DirectiveBaseContext & {
  */
 export function renderPie(node: ContainerDirective, ctx: PieContext): void {
   const attrs = node.attributes ?? {};
-  const fail = (message: string) => { ctx.showError(node, message); node.children = []; };
+  // As in a bar chart: a problem in one child line is at that line, or at the chart if a plugin made the line.
+  const fail = (message: string, where: NodePosition = node) => { ctx.showError(node, message, where.position ? where : node); node.children = []; };
   if (Object.keys(attrs).some(key => !['labels', 'share', 'digits', 'format'].includes(key))) return fail('pie accepts only labels, share (or digits), and format');
   const labels = (attrs.labels ?? 'percent') as PieLabels;
   if (!PIE_LABELS.includes(labels)) return fail(`unknown labels "${attrs.labels ?? ''}" (use percent, value, both or none)`);
@@ -61,9 +62,9 @@ export function renderPie(node: ContainerDirective, ctx: PieContext): void {
   if (!slices.length || slices.length > MAX_SLICES) return fail(`pie needs 1 to ${MAX_SLICES} slices`);
   const items: (ChartItem & { result: NumberResult; color: number })[] = [];
   for (const slice of slices) {
-    if (slice.type !== 'leafDirective' || slice.name !== 'slice') return fail('pie children must be ::slice[label]{value=expression}');
+    if (slice.type !== 'leafDirective' || slice.name !== 'slice') return fail('pie children must be ::slice[label]{value=expression}', slice);
     const item = readChartItem(slice, 'slice', shown, ctx);
-    if ('problem' in item) return fail(item.problem);
+    if ('problem' in item) return fail(item.problem, item.where);
     items.push({ ...item, result: shown ? item.compiled.evaluate() : { kind: 'value', value: 0 }, color: sliceColor(items.length, item.color) });
   }
   // show= (#364): a falsy value leaves the slice out of the pie, the legend and the text.

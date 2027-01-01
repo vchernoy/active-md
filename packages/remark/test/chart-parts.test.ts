@@ -6,7 +6,7 @@ import { barsOptionProperties, readBarsOptions, type BarsOptions } from '../src/
 import { createChartHelpers } from '../src/chart-helpers.js';
 import { evaluateShow, readChartItem, readColor, readShow, readValue, type ChartItemContext } from '../src/chart-items.js';
 import type { ChartLabelFn } from '../src/directive-context.js';
-import { createProcessor } from '../src/index.js';
+import { createProcessor, renderActive } from '../src/index.js';
 import { drawPlainBars, readPlainBars } from '../src/plain-bars.js';
 import { labelSource } from '../src/plugin-helpers.js';
 import { createStackLegend } from '../src/stack-legend.js';
@@ -87,11 +87,10 @@ describe('the options of a slice, bar or segment', () => {
     expect(read('::slice[A]{value=n color=2 show=off}')).toMatchObject({ name: 'slice "A"', expression: 'n', color: 2, show: { source: 'off' }, content: [{ value: 'A' }] });
     expect(read('::slice[A]{value=1}')).toMatchObject({ color: undefined, show: undefined });
     const options = 'each slice needs value= with a calc expression, and optionally color= and show=';
-    expect(['::slice[A]', '::slice[A]{value=" "}', '::slice[]{value=1 x=1 color=9}'].map(line => problemOf(read(line)))).toEqual(Array(3).fill([options, undefined]));
-    expect(problemOf(read('::slice[]{value=nope color=9 show=nope}'))).toEqual(['slice color must be a whole number from 1 to 8', undefined]);
-    expect(problemOf(read('::slice[]{value=nope show=nope}'))).toEqual(['each slice needs a nonempty bracket label', undefined]);
-    expect(problemOf(read('::slice[A]{value=nope show=nope}'))).toEqual(['slice "A": unknown name "nope"', undefined]);
-    // Only this one belongs to the line.
+    expect(['::slice[A]', '::slice[A]{value=" "}', '::slice[]{value=1 x=1 color=9}'].map(line => problemOf(read(line)))).toEqual(Array(3).fill([options, 2]));
+    expect(problemOf(read('::slice[]{value=nope color=9 show=nope}'))).toEqual(['slice color must be a whole number from 1 to 8', 2]);
+    expect(problemOf(read('::slice[]{value=nope show=nope}'))).toEqual(['each slice needs a nonempty bracket label', 2]);
+    expect(problemOf(read('::slice[A]{value=nope show=nope}'))).toEqual(['slice "A": unknown name "nope"', 2]);
     expect(problemOf(read('::slice[A]{value=1 show=nope}'))).toEqual(['slice "A" show: unknown name "nope"', 2]);
     expect(problemOf(read('::slice[A]{value=nope show=nope}', false))).toBeUndefined();
   });
@@ -233,6 +232,7 @@ describe('stacked bars', () => {
     [['::bar[]{value=1}'], ['each bar needs a nonempty bracket label', 1]],
     [['::bar[A]{value=1}'], ['bar "A" has no ::segment lines; in a stacked chart every bar needs them', 1]],
     [['::bar[A]{value=1 color=1}', '::segment[S]'], ['bar "A" has value= and ::segment lines; give one or the other', 1]],
+    [['::bar[A]{value=""}', '::segment[S]'], ['bar "A" has value= and ::segment lines; give one or the other', 1]],
     [['::bar[A]{color=1 show=nope}', '::segment[S]'], ['bar "A" has segments, so it takes only show=; values and colors go on its ::segment lines', 1]],
     [['::bar[A]{show=nope}', ...Array.from({ length: 10 }, (_, i) => `::segment[S${i}]`)], ['bar "A" has 10 segments; a bar has at most 8', 10]],
     [['::bar[A]{show=nope}', '::segment[]'], ['bar "A" show: unknown name "nope"', 1]],
@@ -271,5 +271,36 @@ describe('stacked bars', () => {
     const { rows, reports } = draw(['::bar[A]', '::segment[S]{value=-1 show="1 / off"}', '::bar[B]{show="1 / off"}', '::segment[S]{value=1 show="1 / off"}'], true, { stack: 'percent' });
     expect(reports).toEqual(['3: bar "B": show: division by zero', '2: bar "A", segment "S": show: division by zero', '4: bar "B", segment "S": show: division by zero', '2: bar "A", segment "S": stack=percent needs values of 0 or more (got -1)']);
     expect(rows.map(row => JSON.stringify(row).match(/"⚠ [^"]*"/g))).toEqual([['"⚠ S: stack=percent needs values of 0 or more (got -1)"'], ['"⚠ show: division by zero"']]);
+  });
+});
+
+describe('a child of plain bars or of a pie that is no item (#867)', () => {
+  const calc = '```calc\ninput n = 3 in 0..10\n```\n\n';
+  const note = (html: string) => /<span class="active-error" role="note">⚠ ([^<]*)<\/span>/.exec(html)?.[1];
+
+  describe.each([['bars', 'bar'], ['pie', 'slice']])(':::%s', (chart, item) => {
+    const message = `${chart} children must be ::${item}[label]{value=expression}`;
+
+    it.each(['text', '- a list', `:${item}[B]{value=1}`, `::${item === 'bar' ? 'slice' : 'bar'}[B]{value=1}`, ':::note\ntext\n:::'])('is reported at its line, and the chart shows it in place of the picture: %s', line => {
+      const { html, messages } = renderActive(`${calc}:::::${chart}[T]\n::${item}[A]{value=n}\n${line}\n::${item}[C]{value=nope}\n:::::\n`, { locale: 'en-US' });
+      expect(messages.map(m => [m.line, m.column, m.message])).toEqual([[7, 1, message]]);
+      expect(html).not.toContain('<figure');
+      expect(note(html)).toBe(message);
+    });
+
+    it.each([[`::${item}[B]{value=nope}`, `${item} "B": unknown name "nope"`], ['text', message]])('is reported at the chart if it has no position, as one that a plugin made: %s', (line, problem) => {
+      const file = new VFile(`${calc}:::${chart}[T]\n::${item}[A]{value=n}\n${line}\n:::\n`);
+      const tree = createProcessor().parse(file);
+      delete (tree.children[1] as ContainerDirective).children[2]!.position;
+      createProcessor().runSync(tree, file);
+      expect(file.messages.map(m => [m.line, m.message])).toEqual([[5, problem]]);
+    });
+  });
+
+  it('is reported at its line in a chart with segments too; a wrong number of lines is a problem of the chart', () => {
+    const lines = (md: string) => renderActive(calc + md).messages.map(m => [m.line, m.message]);
+    expect(lines(':::bars[T]\n::bar[A]\n::segment[S]{value=n}\n\ntext\n:::\n')).toEqual([[9, 'bars children must be ::bar[label]{value=expression}']]);
+    expect(lines(':::bars[T]\n:::\n')).toEqual([[5, 'bars needs 1 to 24 bars']]);
+    expect(lines(':::pie[T]\n:::\n')).toEqual([[5, 'pie needs 1 to 24 slices']]);
   });
 });

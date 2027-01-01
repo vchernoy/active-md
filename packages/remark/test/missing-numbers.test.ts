@@ -237,7 +237,7 @@ describe('a place that decides', () => {
     ['a condition', ':::when[x]\ntext\n:::', `9:1 in :::when[x]: ${NEEDED}`],
     ['an action', '::button[Go]{apply="{y: x}"}', '9:1 apply: "x" can be missing, and the input "y" needs a value; use x ?? 0, or test isNone(x) first'],
     ['a disabled condition', '::edit[Y]{input=y disabled=x}', `9:1 disabled: ${NEEDED}`],
-    ['show= of a slice', ':::pie[P]\n::slice[A]{value=y show=x}\n:::', `9:1 slice "A" show: ${NEEDED}`],
+    ['show= of a slice', ':::pie[P]\n::slice[A]{value=y show=x}\n:::', `10:1 slice "A" show: ${NEEDED}`],
     ['show= of a bar', ':::bars[B]\n::bar[A]{value=x show=x}\n:::', `10:1 bar "A" show: ${NEEDED}`],
     ['show= of a generated bar', ':::bars[B]{rows=rows limit=3}\n::bar[{{row.v}}]{value=row.v show=row.v}\n:::', `10:1 bars "B", show: ${ROW}`],
     ['show= of a series', ':::line[L]{rows=rows limit=3}\n::series[S]{value=row.v show=x}\n:::', `10:1 series "S" show: ${NEEDED}`],

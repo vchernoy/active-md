@@ -178,3 +178,19 @@ it.each(['segments', 'series'])('keeps a failed live %s label in the same source
   expect(result.messages).toContainEqual(expect.objectContaining({ message: 'chart label: label exceeds the source limit', line: kind === 'segments' ? 10 : 9, column: 1 }));
   expect(result.messages.some(m => m.message.includes('S {{years}}') && m.message.includes('appears twice'))).toBe(true);
 });
+
+it.each([
+  [':::bars[T]\n::bar[A LABEL]{value=years}\n:::\n', '.active-chart-label'],
+  [':::bars[T]\n::bar[A]\n::segment[S LABEL]{value=years}\n:::\n', '.active-chart-label'],
+  [':::pie[T]\n::slice[A LABEL]{value=years}\n:::\n', '.active-chart-label'],
+  [':::pie[T LABEL]\n::slice[A]{value=years}\n:::\n', 'figcaption'],
+  [':::line[L]{from=y0 next="row with { year: row.year + 1 }" until="row.year >= 1" limit=5}\n::series[S LABEL]{value=row.balance}\n:::\n', 'thead th'],
+])('gives the browser the format after the block, not after a | in a text of the block (#866): %s', (chart, selector) => {
+  const block = '{ s = "a|b"; if s == "a|b" then years else 0 }';
+  const formatted = render(chart.replace('LABEL', `{{ ${block} | fixed:2 }}`));
+  expect(formatted.messages).toEqual([]);
+  expect(live(formatted.doc, selector)).toEqual([[block, 'fixed:2', '25.00']]);
+  const plain = render(chart.replace('LABEL', `{{ ${block} }}`));
+  expect(plain.messages).toEqual([]);
+  expect(live(plain.doc, selector)).toEqual([[block, null, '25']]);
+});

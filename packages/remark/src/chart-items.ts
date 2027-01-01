@@ -2,7 +2,7 @@ import type { CompiledMissingExpression } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { LeafDirective } from 'mdast-util-directive';
 import { parseSliceColor, shownBy } from './chart.js';
-import type { ChartLabelFn, CompiledExpr, Directive, DirectiveBaseContext, LiveAttrFn, Session } from './directive-context.js';
+import type { ChartLabelFn, CompiledExpr, DirectiveBaseContext, LiveAttrFn, NodePosition, Session } from './directive-context.js';
 
 /** What the lines of a pie or a written bar chart need to be read and evaluated. */
 export type ChartItemContext = Pick<DirectiveBaseContext, 'at' | 'report'> & {
@@ -13,7 +13,7 @@ export type ChartItemContext = Pick<DirectiveBaseContext, 'at' | 'report'> & {
 };
 
 /** Why a chart can't be rendered. `where`: the line with the problem; without it, the problem is the chart's. */
-export type ChartProblem = { problem: string; where?: Directive };
+export type ChartProblem = { problem: string; where?: NodePosition };
 
 export type ItemValue = { expression: string; compiled: CompiledMissingExpression };
 /** A show= condition (#364): its source, for the runtime, and the compiled expression. */
@@ -61,18 +61,18 @@ export function evaluateShow(show: ShowCondition | undefined, name: string, wher
   return { hidden: false, problem: `show: ${result.message}` };
 }
 
-/** Reads a ::slice, or a ::bar without segments. Only a problem with show= is at the line; the others are the chart's. */
+/** Reads a ::slice, or a ::bar without segments. Every item problem points to its own line. */
 export function readChartItem(node: LeafDirective, what: 'slice' | 'bar', shown: boolean, ctx: ChartItemContext): ChartItem | ChartProblem {
   const attrs = node.attributes ?? {};
   const problem = itemOptionsProblem(attrs, what);
-  if (problem) return { problem };
+  if (problem) return { problem, where: node };
   const color = readColor(attrs.color, what);
-  if (typeof color === 'string') return { problem: color };
+  if (typeof color === 'string') return { problem: color, where: node };
   const label = ctx.chartLabel(node, shown);
-  if (!label.content.length) return { problem: `each ${what} needs a nonempty bracket label` };
+  if (!label.content.length) return { problem: `each ${what} needs a nonempty bracket label`, where: node };
   const name = `${what} "${label.name}"`;
   const value = readValue(attrs.value!, name, shown, ctx);
-  if (typeof value === 'string') return { problem: value };
+  if (typeof value === 'string') return { problem: value, where: node };
   const show = readShow(attrs.show, name, shown, ctx);
   if (typeof show === 'string') return { problem: show, where: node };
   return { ...value, name, content: label.content, color, show, node };

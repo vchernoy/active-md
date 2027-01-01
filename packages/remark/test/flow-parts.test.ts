@@ -39,6 +39,12 @@ describe('the label of a node or an edge', () => {
     ] });
   });
 
+  it('takes the format after the block, not after a | in a text of the block (#866)', () => {
+    const block = '{ s = "a|b"; if s == "a|b" then n else 0 }';
+    expect(read(`{{ ${block} | fixed:2 }}`).label).toMatchObject([{ expression: block, spec: 'fixed:2', format: { kind: 'fixed', digits: 2 }, result: { value: 3 } }]);
+    expect(read(`{{ ${block} }}`).label).toMatchObject([{ expression: block, spec: undefined, format: { kind: 'auto' }, result: { value: 3 } }]);
+  });
+
   it('is not evaluated in a hidden flow, but is counted and checked', () => {
     expect(read('{{1 / off}}', false)).toMatchObject({ used: 1, label: [{ result: { kind: 'value', value: 0 } }] });
     expect(read('{{nope}}', false).label).toBe('in {{nope}}: unknown name "nope"');
@@ -152,6 +158,15 @@ describe('the figure of a flow', () => {
       ['go', 'active-flow-label active-flow-g1 active-flow-c1 active-flow-p4 active-flow-on', '0'],
       ['back', 'active-flow-label active-flow-r2 active-flow-s1 active-flow-back-label', '1'],
     ]);
+  });
+
+  it('puts the label of an edge from a node to itself beside the node, as that of an edge back', () => {
+    const [, scroll, steps] = figure([A, '::node[B]{id=b}', '::edge[go]{from=a to=b}', '::edge[again]{from=b to=b active=n}']).hChildren as Element[];
+    expect((scroll!.children[0] as Element).children.slice(2).map(node => [textOf(node), classesOf(node)])).toEqual([
+      ['go', 'active-flow-label active-flow-g1 active-flow-c1 active-flow-p4'],
+      ['again', 'active-flow-label active-flow-r2 active-flow-s1 active-flow-back-label active-flow-on'],
+    ]);
+    expect(steps!.children.map(textOf)).toEqual(['A → go: B', 'B → again: B (current)']);
   });
 
   it('lists every node with its outgoing edges as the text alternative', () => {

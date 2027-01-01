@@ -202,6 +202,36 @@ describe('parse time', () => {
     expect(within('xs = [none, 1]\na = sum(xs)')).toEqual([expect.stringMatching(/^an element of "xs" can be missing/)]);
   });
 
+  it('names a parameter, a local or a loop name that is called like one in the document', () => {
+    const called = (name: string) => [`"${name}" is a number here, not a function`];
+    for (const input of ['', 'input p = 1\n']) {
+      // `sum` is a built-in, and `g` a function of the module.
+      expect(within(`${input}fn f(sum) sum(1)\na = f(1)`)).toEqual(called('sum'));
+      expect(within(`${input}fn g(x) x\nfn f(g) g(1)\na = f(1)`)).toEqual(called('g'));
+      expect(within(`${input}a = { k = 1; k(2) }`)).toEqual(called('k'));
+      expect(within(`${input}a = sum(for k in [1] do k(2))`)).toEqual(called('k'));
+      expect(within(`${input}fn f(k) nope(k)\na = f(1)`)).toEqual(['unknown function "nope" in module "m"']);
+    }
+  });
+
+  it('names a function whose index is outside as the call in the document writes it', () => {
+    const module = 'module m {\n  input p = 1\n  xs = [1, 2]\n  fn at(i) xs[i] * p\n  fn far(i) at(i + 5)\n  fn upto(n) for i in range(1, n) do i * p\n  a = xs[p + 6]\n  export { at, far, upto, a }\n}';
+    const outside = (doc: string) => problems(parse(blocks(module, `module i = m with { p: -5 }\n${doc}`))).map(message => message.split(' is always outside ')[0]);
+    expect(outside('b = i.at(5)')).toEqual(['in i.at(…): xs[i]']);
+    // `far` of the module calls its own `at`.
+    expect(outside('b = i.far(1)')).toEqual(['in at(…): xs[i]']);
+    expect(outside('b = i.upto(2)[7]')).toEqual(['i.upto(2)[7]']);
+    expect(outside('b = m({ p: 2 }).a')).toEqual(['in m(…): xs[p + 6]']);
+  });
+
+  it('does not call a value unused that a helper with an error reads', () => {
+    const unused = `the local "r" is not used by the block's result`;
+    const error = expect.stringContaining('a number is needed here');
+    expect(within('input p = 1\nr = p * 2\nfn f(x) x + r + "s"\na = f(1)')).toEqual([error]);
+    expect(within('input p = 1\nr = p * 2\nfn f(x) x + "s"\na = f(1)')).toEqual([error, unused]);
+    expect(within('input p = 1\nr = p * 2\nfn f(x) { r = x; r + "s" }\na = f(1)')).toEqual([error, unused]);
+  });
+
   it('gives the cause when an assertion fails or is not constant', () => {
     expect(problems(parse(blocks(RATES, 'assert rates.cost(0) > 1')))).toEqual(['assertion failed: division by zero (in inverse, called on line 4)']);
     expect(within('q = 1 / 0\na = q', 'assert m.a > 1')).toEqual([expect.stringContaining('"m.a"')]);

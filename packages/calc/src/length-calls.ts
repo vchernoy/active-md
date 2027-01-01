@@ -1,4 +1,5 @@
 import { MAX_ARRAY_LENGTH } from './builtins.js';
+import { callName } from './internal-names.js';
 import { needsElement } from './length-checks.js';
 import { disjoint, EMPTY, followed, union } from './length-deps.js';
 import type { Rule } from './length-rule.js';
@@ -13,7 +14,7 @@ export const analyseCall: Rule<'call'> = (e, at, { value, nesting, work, checks 
   if (fn) {
     if (at.fns.has(fn.name)) return undefined;
     const env = Env.of(fn.binders.map((p, i) => [p, nesting.lazy(e.args[i]!, inside)]), work);
-    return value(fn.body, { ...inside, env, site: { span: at.site?.span ?? e.span, fn: fn.name }, fns: new Set([...at.fns, fn.name]) });
+    return value(fn.body, { ...inside, env, site: { span: at.site?.span ?? e.span, callee: callName(e) }, fns: new Set([...at.fns, fn.name]) });
   }
   const args: (Value | undefined)[] = [];
   for (const arg of e.args) args.push(value(arg, inside));

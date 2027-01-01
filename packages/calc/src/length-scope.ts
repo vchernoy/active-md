@@ -42,8 +42,8 @@ export type Place = {
   readonly guards: Deps;
   /** Levels of expressions around it, through function bodies, up to a document name. A lazy value has the depth of its place, not of the one that reads it. */
   readonly depth: number;
-  /** In a function call: the outermost call in document code (where problems are reported) and the function. */
-  readonly site?: { readonly span: Span; readonly fn: string };
+  /** In a function call: the outermost call in document code (where problems are reported) and the function, as the innermost call writes it. */
+  readonly site?: { readonly span: Span; readonly callee: string };
   /** The functions whose bodies it is in. */
   readonly fns: ReadonlySet<string>;
   /** The document name it belongs to. */

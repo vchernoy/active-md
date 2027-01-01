@@ -1,4 +1,3 @@
-import { ownName } from './internal-names.js';
 import type { Place } from './length-scope.js';
 import type { Diagnostic, Span } from './types.js';
 
@@ -17,7 +16,7 @@ export class LengthReports {
     if (site) {
       const found = this.plain.get(position);
       if (found) return again(found);
-      message = `in ${ownName(site.fn)}(…): ${message}`;
+      message = `in ${site.callee}(…): ${message}`;
       span = site.span;
     }
     const key = `${span.block}:${span.start}:${span.end}:${message}`;

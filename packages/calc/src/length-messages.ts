@@ -1,4 +1,4 @@
-import { authored, ownName } from './internal-names.js';
+import { authored, callName } from './internal-names.js';
 import type { Len, Num } from './length-values.js';
 import type { Expr, ExprOf } from './types.js';
 
@@ -24,7 +24,10 @@ export function show(e: Expr, depth = 0): string {
       const binds = PRECEDENCE[e.op];
       return binds ? `${operand(e.left, binds)} ${e.op} ${operand(e.right, binds + 1)}` : HIDDEN;
     }
-    case 'call': return `${ownName(e.fn)}(${e.args.length === 1 ? inside(e.args[0]!) : HIDDEN})`;
+    case 'call': {
+      const args = e.args.slice(e.authored?.hidden ?? 0);
+      return `${callName(e)}(${args.length === 1 ? inside(args[0]!) : HIDDEN})`;
+    }
     default: return HIDDEN;
   }
 }

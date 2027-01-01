@@ -47,3 +47,7 @@ export const ownName = (name: string): string => shownName(name.replace(/^.*::/,
 
 /** The function of a call, for a message: `cheap.fee` as the document calls the helper that the module itself calls `fee`. */
 export const calleeName = (e: Extract<Expr, { kind: 'call' }>): string => e.authored?.name ?? ownName(e.fn);
+
+/** The function of a call as it was written: an instance of a module by its own name. */
+export const callName = (e: Extract<Expr, { kind: 'call' }>): string =>
+  (!e.authored && e.qualifier && !e.fn.startsWith(`${e.qualifier}.`) ? e.qualifier : calleeName(e));

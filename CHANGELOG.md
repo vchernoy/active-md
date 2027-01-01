@@ -18,6 +18,8 @@ All packages share one version.
 
 - Extract shared chart attribute/title helpers from the remark transform with explicit session and label-renderer references; preserve rendered output and diagnostics (#775).
 
+- Runtime internal (#775): split `mountPage`. Reading the document, control values, choice domains, messages, keeping controls in step, action buttons, number boxes, browser-restored values and the formula queue have modules with their own interfaces; `mount` composes them, and `index.ts` only exports. No change in behavior or in the public API.
+
 - Remark internal (#775): isolate directive dispatch with explicit prepared renderer contexts, preserving quiz/action ordering, family traversal, mark rendering and source-recovery indexes.
 
 - Remark internal (#775): isolate shared control-expression checks, retaining input-dependency state, finite-constant rules, source limits and diagnostics.

@@ -43,7 +43,7 @@ The 4096-byte UTF-8 limit also applies.
 |---|---|
 | `expr` | A **live** calc expression: recomputed when an input it depends on changes. |
 | `action` | A Calc expression returning a record of input changes, evaluated only on reader interaction. |
-| `constexpr` | A calc expression computed **once**, at render; calc must prove it constant. An input, or a definition that still depends on one after simplification, is rejected (labels reject any input reference). A plain number is a `constexpr` too. A blank one is an error, except for `min`, `max` and `step` of an edit or slider, where it is the same as none. |
+| `constexpr` | A calc expression computed **once**, at render; calc must prove it constant. An input, or a definition that still depends on one after simplification, is rejected (labels reject any input reference). A plain number is a `constexpr` too. A blank one is an error, except for `min`, `max` and `step` of `:edit`, `:slider` and `:input`, where it is the same as none. |
 | `literal` | A finite number (`0.5`, `1e-3`), not an expression. |
 | `inputname` | The name of an `input` declared in a calc block. |
 | `id` | A flowchart node id: a lowercase letter, then up to 31 lowercase letters, digits, `_` or `-`. |

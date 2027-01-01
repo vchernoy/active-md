@@ -1010,8 +1010,8 @@ most twice `maxSteps` steps.
 | Rows of `:::controls` / `:::checkboxes` | 1–256 | `control-group-directives.ts` |
 | Options in one checkbox group; list-box `size` | 1–256; 1–256 | `choice-options.ts`; `choice-directives.ts` |
 | Action bindings (`apply=` on buttons and controls) per document | 256 | `action-directives.ts` |
-| Reactive `disabled=` conditions per document | 256 | `input-directives.ts` |
-| Text editors (`:edit` on a string input) per document | 64 | `input-directives.ts` |
+| Reactive `disabled=` conditions per document | 256 | `input-disabled.ts` (`MAX_DISABLED_CONDITIONS`) |
+| Text editors (`:edit` on a string input) per document | 64 | `input-text.ts` (`MAX_TEXT_BOXES`) |
 | Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |
 | `prefix` / `suffix` of one `::col` | 16 characters each | `generator.ts` (`MAX_UNIT_LENGTH`) |
 | Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `generator.ts` (`StringOutput`) |

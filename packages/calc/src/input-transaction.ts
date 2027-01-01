@@ -30,7 +30,9 @@ export const CAPACITY_PROBLEM = `array inputs can hold at most ${MAX_ARRAY_INPUT
 /** `validate` sees each value as it is staged. `keepEqualRecords` is `InputStore.write`'s `keepEqualRecord`. */
 export function createTransaction(program: Program, inputs: InputStore, options: { validate?: ValidateInput | undefined; keepEqualRecords: boolean }): InputTransaction {
   const pending = new Map<string, InputValue>();
-  let count = inputs.members();
+  // How many members the inputs gain, not how many they will have: reading a host's value can run its code (a Proxy),
+  // and that may write another input before this one is stored.
+  let growth = 0;
   let stagedMembers = 0;
   return {
     pending,
@@ -43,7 +45,7 @@ export function createTransaction(program: Program, inputs: InputStore, options:
         const previous = pending.get(name);
         const members = inputMembers(next);
         const priorMembers = inputMembers(previous ?? inputs.current(name)!);
-        count += members - priorMembers;
+        growth += members - priorMembers;
         stagedMembers += members - (previous === undefined ? 0 : priorMembers);
       } else {
         const problem = checkInputValue(program, name, value);
@@ -54,7 +56,7 @@ export function createTransaction(program: Program, inputs: InputStore, options:
     },
     overflows: () => stagedMembers > MAX_ARRAY_INPUT_TOTAL,
     commit: (dirty, validateAll) => {
-      if (count > MAX_ARRAY_INPUT_TOTAL) return CAPACITY_PROBLEM;
+      if (inputs.members() + growth > MAX_ARRAY_INPUT_TOTAL) return CAPACITY_PROBLEM;
       // The complete frozen patch is valid before any host callback sees it.
       if (validateAll) for (const [name, value] of pending) {
         const problem = validateAll(name, value);

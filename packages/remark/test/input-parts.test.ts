@@ -314,6 +314,21 @@ const calc = '```calc\ninput n = 3 in 0..10\ninput b = 1 in 0..1\ninput s = "abc
 const errors = (source: string) => renderActive(calc + source).messages.map(message => `${message.line}: ${message.message}`);
 
 describe('a control on the page', () => {
+  it.each([
+    [':input[n]', undefined, 'n'],
+    [':input[n]{label="Rate"}', 'Rate', undefined],
+    [':input[n]{label=""}', undefined, 'n'],
+    [':edit{input=n}', undefined, 'n'],
+    [':edit[Rate]{input=n}', undefined, 'Rate'],
+    ['::edit[Rate]{input=n}', 'Rate', 'Rate'],
+    ['::slider[Rate]{input=n}', 'Rate', 'Rate'],
+    ['::edit[Name]{input=s}', 'Name', 'Name'],
+    [':edit{input=s}', undefined, 's'],
+  ])('always has a name for a screen reader, its label in the text or an aria-label: %s', (control, label, ariaLabel) => {
+    const { html } = renderActive(calc + control);
+    expect([/active-input-label">([^<]*)/.exec(html)?.[1], /<input [^>]*aria-label="([^"]*)"/.exec(html)?.[1]]).toEqual([label, ariaLabel]);
+  });
+
   it('can hide the number of a slider, but the older :input has no output= and no notes', () => {
     const { html, messages } = renderActive(`${calc}:slider{input=n output=none} :input[n]{widget=slider output=none prefix=A} :edit{input=n prefix=B}`);
     expect(messages).toEqual([]);
@@ -356,6 +371,8 @@ describe('a control with several mistakes', () => {
     expect(errors(`${checkbox}:slider{input=b disabled=""}`)).toEqual([expect.stringContaining(toggle)]);
     expect(errors(`${checkbox}:edit{input=b step=0.5 format=int}`)).toEqual(['7: step 0.5 needs more decimals than format=int shows']);
     expect(errors(`${checkbox}:edit{input=b step=1}`)).toEqual([]);
+    // Its arrows step by 1, but it takes 0.5 too.
+    expect(errors(`${checkbox}:edit{input=b format=int}`)).toEqual([expect.stringContaining(toggle)]);
   });
 
   it('does not decide the range of its input if its condition is refused', () => {

@@ -62,12 +62,13 @@ export function createInputRenderer(ctx: InputContext): (
     if (conflict) return fail(conflict);
     const current = session.get(name);
     const start = current?.kind === 'value' ? current.value : def.default;
-    const boxSpec = node.name === 'edit' ? attrs.format : undefined;
+    const boxSpec = widget === 'number' && node.name === 'edit' ? attrs.format : undefined;
     const problem = startProblem(name, start, range, !!boxSpec);
     if (problem) return fail(problem);
     const format = boxSpec ? readBoxFormat(boxSpec, name, start, range.step, locale) : undefined;
     if (typeof format === 'string') return fail(format);
     const step = elementStep(widget, start, range);
+    // A box with format= steps by 1 in the page without step=, but takes any number, so it isn't binary then.
     const binary = range.lo === 0 && range.hi === 1 && step === 1;
     if (toggleNames.has(name) && !binary) return fail(toggleRangeError);
     const properties = numberProperties({ widget, start, range, step, format }, bindingOf(node, name, ariaLabel));

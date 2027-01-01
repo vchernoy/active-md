@@ -1,6 +1,6 @@
 import type { Element, ElementContent, Properties, Text } from 'hast';
 
-/** Short ways to write the markup of charts. */
+/** Short ways to write the markup of charts and controls. */
 export const text = (value: string): Text => ({ type: 'text', value });
 
 export const element = (tagName: string, properties: Properties, children: ElementContent[] = []): Element => ({ type: 'element', tagName, properties, children });

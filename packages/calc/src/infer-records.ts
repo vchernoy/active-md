@@ -1,10 +1,12 @@
+import { describe } from './expr-facts.js';
 import { fieldHint } from './field-hint.js';
 import { named } from './infer-operands.js';
 import { show, type RecordTerm, type Term } from './infer-types.js';
 import { occurs, unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
+import { unknownDerive } from './record-form.js';
 import { builtField } from './record-value.js';
-import { describe, fieldList, unknownDerive } from './records.js';
+import { fieldList } from './type-names.js';
 import type { ExprOf, Span } from './types.js';
 
 type With = ExprOf<'with'>;

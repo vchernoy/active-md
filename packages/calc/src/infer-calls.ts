@@ -1,11 +1,11 @@
 import { arrayFunction, builtin, takes } from './builtins.js';
+import { describe } from './expr-facts.js';
 import { named } from './infer-operands.js';
 import { instantiate } from './infer-signature.js';
 import { ARR, NUM, show, STR, type Term } from './infer-types.js';
 import { unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
 import { moduleArguments } from './module-arguments.js';
-import { describe } from './records.js';
 import { formatProblem, joinProblem } from './text.js';
 import type { ExprOf, Signature } from './types.js';
 

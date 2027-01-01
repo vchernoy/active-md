@@ -31,20 +31,18 @@ import type { Diagnostic, Expr } from './types.js';
  */
 
 export { asNumber } from './as-number.js';
-export { describe, endsInNone, literalLength, UNREAD } from './expr-facts.js';
-export { distance } from './field-hint.js';
+export { literalLength, UNREAD } from './expr-facts.js';
 export { lineNote, linePlace, type BlockLines } from './line-names.js';
 export { fieldsOf, toExpr } from './record-form.js';
 export { countNodes, MAX_FIELDS, MAX_LEAVES, MAX_RESOLVED_NODES, tooManyFields } from './record-limits.js';
 export type { DocTypes } from './resolve-scope.js';
-export { unknownDerive } from './resolve-with.js';
-export { arrayExtras, arrayType, onlyNumbers, type Resolved } from './resolved.js';
+export { arrayExtras, arrayType, type Resolved } from './resolved.js';
 export { refine, sameArray, sameShape } from './shape-match.js';
-export { isArrays, isArrayType, isRows, isUnknown, markUnknown, type Type } from './shapes.js';
+export { isArrays, isArrayType, isRows, type Type } from './shapes.js';
 export { arrayTypeName, fieldList } from './type-names.js';
 
 /** `sigs`: the signatures of the functions defined so far (#316). `lines`: where messages name another line. */
-export type ResolveOptions = ScopeOptions & { sigs?: Signatures; lines?: BlockLines };
+type ResolveOptions = ScopeOptions & { sigs?: Signatures; lines?: BlockLines };
 
 /** Resolve the records in one statement or binding (#298). */
 export function resolveRecords(e: Expr, doc: DocTypes, options: ResolveOptions = {}): { result: Resolved; problems: Diagnostic[]; warnings: Diagnostic[] } {

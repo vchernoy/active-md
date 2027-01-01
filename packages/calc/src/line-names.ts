@@ -9,7 +9,7 @@ export type BlockLines = ReadonlyMap<string, number> & { readonly modules?: Read
  * block's, or "module rates" when `at` belongs to a host-supplied module and `from` is outside it (#783).
  * Otherwise the line counts from 1 in its block, and the block is named unless the message is about it.
  */
-export function lineName(at: Span, from: Span, lines: BlockLines): string {
+function lineName(at: Span, from: Span, lines: BlockLines): string {
   const moduleName = lines.modules?.get(at.block);
   if (moduleName !== undefined) return at.block === from.block ? `line ${at.line}` : `module ${moduleName}`;
   const first = lines.get(at.block);

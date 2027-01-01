@@ -11,12 +11,12 @@ import { createTypeScopes } from './infer-scopes.js';
 import { createSignature } from './infer-signature.js';
 import { LIMIT_MESSAGE, NUM, STR, TooLarge, TypeStore } from './infer-types.js';
 import type { Fail, Inference, Rule, Signatures, Walked } from './inference.js';
-import type { DocTypes, Type } from './records.js';
+import type { DocTypes } from './resolve-scope.js';
+import type { Type } from './shapes.js';
 import type { ArrayCell, Diagnostic, Expr, Signature, Span } from './types.js';
 
 export { checkCall, showSignature } from './infer-signature.js';
 export type { Signatures } from './inference.js';
-export { recordFromFields } from './record-value.js';
 
 /**
  * Types for user functions (#316, records phase 2): Hindley–Milner-style inference over the closed

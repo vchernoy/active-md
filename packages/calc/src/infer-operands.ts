@@ -1,7 +1,7 @@
+import { describe } from './expr-facts.js';
 import { NUM, show, type Term, type TypeStore } from './infer-types.js';
 import { unify } from './infer-unify.js';
 import type { Fail, Walked } from './inference.js';
-import { describe } from './records.js';
 import type { Expr } from './types.js';
 
 /** An array and the type of its elements (#507). */

@@ -5,7 +5,7 @@
 import { fromType, toType } from './infer-convert.js';
 import { LIMIT_MESSAGE, MAX_TYPE_DEPTH, MAX_TYPE_PARTS, NUM, STR, TooLarge, tooLarge, TypeStore, type Term, type VarTerm } from './infer-types.js';
 import { unify } from './infer-unify.js';
-import type { Type } from './records.js';
+import type { Type } from './shapes.js';
 import type { Signature, SigType } from './types.js';
 
 /**

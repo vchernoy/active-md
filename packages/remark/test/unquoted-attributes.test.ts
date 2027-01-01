@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { renderActive } from '../src/index.js';
-import { unquoted, warnUnquotedAttributes } from '../src/unquoted-attributes.js';
+import { unquoted } from '../src/attribute-problems.js';
+import { warnUnquotedAttributes } from '../src/unquoted-attributes.js';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkDirective from 'remark-directive';

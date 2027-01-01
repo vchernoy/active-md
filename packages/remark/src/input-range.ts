@@ -7,11 +7,11 @@ export type InputRange = { lo: number | undefined; hi: number | undefined; step:
 
 export const showRange = ({ lo, hi }: Pick<InputRange, 'lo' | 'hi'>): string => `${lo ?? '…'}..${hi ?? '…'}`;
 
-/** Reads min=, max= and step=, which can only narrow the range of the input, or gives a message. */
+/** Reads min=, max= and step=, which can only narrow the range of the input, or gives a message. One that is blank is like none. */
 export function readRange(attrs: ControlAttributes, widget: Widget, { name, range }: Pick<NumberInput, 'name' | 'range'>, constantControlValue: ConstantControlValueFn): InputRange | string {
   const read = (key: 'min' | 'max' | 'step') => {
     const raw = attrs[key];
-    return raw === undefined || raw === null || raw === '' ? undefined : constantControlValue(raw, key);
+    return raw?.trim() ? constantControlValue(raw, key) : undefined;
   };
   // All three are evaluated before the first problem is given: each uses steps of the page.
   const min = read('min'), max = read('max'), step = read('step');

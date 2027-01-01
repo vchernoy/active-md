@@ -24,6 +24,8 @@ All packages share one version.
 
 - Remark internal (#775): isolate directive dispatch with explicit prepared renderer contexts, preserving quiz/action ordering, family traversal, mark rendering and source-recovery indexes.
 
+- Remark internal (#775): split the rest of `activeTransform`, which is now a list of phases. Reading the host's modules, indexing the document, taking out Calc blocks, parsing, the checks of questions, seeds and answers, conditions, the contexts of controls and charts, the render walk, dead ends and publishing a quiz are modules with their own interfaces and tests. No change in output, messages or the public API.
+
 - Remark internal (#775): isolate shared control-expression checks, retaining input-dependency state, finite-constant rules, source limits and diagnostics.
 
 - Remark internal (#775): keep shared finite-domain diagnostics with choice renderers, preserving value formatting, validation order and numeric-checkbox compatibility.

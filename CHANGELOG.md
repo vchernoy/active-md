@@ -44,6 +44,8 @@ All packages share one version.
 
 - Remark internal (#883): split `warnUnquotedAttributes`. The walk of the document, attribute blocks in a text, problems in a block, failed `:::when` lines, the words of a hint, places in the source and the limit of 50 hints are modules with small interfaces and direct tests. Hints, their places and their order are the same.
 
+- Calc (#902): parsing no longer takes twice as long for each line of a chain of conditions that choose between arrays of records, as in `a2 = if k then a1 else a1`. The length analysis reads each field of such a union once. Results are the same. A document that used up the limit of the analysis this way can get warnings and errors now that were missing.
+
 - Fix (#888): a blank number is no longer 0. In `:edit`, `:slider` and `:input`, a blank `min`, `max` or `step` is the same as none, and with spaces in it too. In charts, meters, grids, number lines and generated rows it is an error, as in `::meter[Score]{value=score min=""}`. A box with `format=int` can start at a large number such as 1.5e21.
 
 - Extract shared chart attribute/title helpers from the remark transform with explicit session and label-renderer references; preserve rendered output and diagnostics (#775).
@@ -65,6 +67,8 @@ All packages share one version.
 - Remark internal (#775): keep shared finite-domain diagnostics with choice renderers, preserving value formatting, validation order and numeric-checkbox compatibility.
 
 - Remark internal (#775): isolate shared generated table/bar/line helpers, preserving generator validation, runtime metadata and row diagnostics.
+
+- Remark internal (#898): split `createChoiceRenderers`, which checked and rendered `:::radio` and `:::select` with one function, `:::select{multiple}` and `:::checkbox` with another. One function renders all four now. The attributes, the input that a control edits, the values it may offer, the checks of its options, the values that the controls of one input share, and the markup are modules with their own interfaces and tests. No change in output, messages or limits.
 
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.
 

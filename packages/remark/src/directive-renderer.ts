@@ -12,7 +12,7 @@ import { renderControlGroup, type ControlGroupContext } from './control-group-di
 import { handleCheckbox, type CheckboxContext } from './checkbox-directives.js';
 import { renderValue, type ValueContext } from './value-directives.js';
 import { renderContainer, type ContainerContext } from './container-directives.js';
-import type { createChoiceRenderers } from './choice-directives.js';
+import type { createChoiceRenderer } from './choice-directives.js';
 import type { createControlValidators } from './control-validation.js';
 import type { createActionHandler } from './action-directives.js';
 import type { createWhenRenderer } from './when-directives.js';
@@ -35,8 +35,7 @@ export type DirectiveRendererContext = {
   flowCtx: FlowContext;
   controlGroupCtx: ControlGroupContext;
   checkboxCtx: CheckboxContext;
-  choice: ReturnType<typeof createChoiceRenderers>['choice'];
-  arrayChoice: ReturnType<typeof createChoiceRenderers>['arrayChoice'];
+  choice: ReturnType<typeof createChoiceRenderer>;
   validateControl: ReturnType<typeof createControlValidators>;
   valueCtx: ValueContext;
   containerCtx: ContainerContext;
@@ -45,7 +44,7 @@ export type DirectiveRendererContext = {
 
 export function createDirectiveRenderer(ctx: DirectiveRendererContext) {
   const { quizNodes, isChoice, actionKeys, showError, handleAction, renderWhen, visualCtx, numberlineCtx,
-    pieCtx, barsCtx, tableCtx, lineCtx, flowCtx, controlGroupCtx, checkboxCtx, choice, arrayChoice,
+    pieCtx, barsCtx, tableCtx, lineCtx, flowCtx, controlGroupCtx, checkboxCtx, choice,
     validateControl, valueCtx, containerCtx, recoverDirective } = ctx;
   const CALLOUTS = containerCtx.titles;
   return function directive(node: Directive, parent: Parent, index: number): number | undefined {
@@ -73,7 +72,6 @@ export function createDirectiveRenderer(ctx: DirectiveRendererContext) {
     if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) { renderShape(node, node.name as ShapeKind, visualCtx); return undefined; }
     if (node.type === 'containerDirective' && (node.name === 'checkboxes' || node.name === 'controls')) { renderControlGroup(node, controlGroupCtx); return undefined; }
     if (node.type !== 'containerDirective' && node.name === 'checkbox') return handleCheckbox(node, parent, index, checkboxCtx);
-    if (node.type === 'containerDirective' && node.name === 'checkbox') { arrayChoice(node); return undefined; }
     if (node.type === 'containerDirective' && isChoice(node)) { choice(node); return undefined; }
     if (node.type === 'textDirective' && node.name === 'input') { validateControl.legacyInput(node, attrs); return undefined; }
     if ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider')) {

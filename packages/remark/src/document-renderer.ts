@@ -62,7 +62,7 @@ export function createDocumentRenderer(ctx: DocumentRendererContext) {
   const { liveAttribute, formatAttribute, titleOf, caption } = chartHelpers;
   const { recoverDirective, restoreSource } = createDirectiveRecovery({ file, conditions, at, report });
   const controls = createControlRenderers({
-    ...base, ...notes, file, program, session, locale, inputs, seeds, controlLabel, constantControlValue, restoreSource,
+    ...base, ...notes, file, program, session, locale, inputs, seeds, controlLabel, titleOf, constantControlValue, restoreSource,
   });
   const visuals = { ...base, locale, showError, constantControlValue, formatAttribute, titleOf, liveAttribute, caption };
   const directive = createDirectiveRenderer({

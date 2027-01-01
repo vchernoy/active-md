@@ -65,8 +65,8 @@ function compare(left: Resolved, right: Resolved): Equality {
 const elements = (n: number): string => `${n} element${n === 1 ? '' : 's'}`;
 
 export function createComparisons(scope: Scope, report: Report): Comparisons {
-  /** The last `in` found directly under a `not`. */
-  let underNot: { e: Binary; span: Span } | undefined;
+  /** Where the `not` of each `in` directly under one is written. */
+  const nots = new WeakMap<Binary, Span>();
   const length = (r: Resolved): number | undefined => literalLength(whole(r), scope.length);
 
   const equality = (e: Binary, left: Resolved, right: Resolved): Resolved => {
@@ -102,8 +102,8 @@ export function createComparisons(scope: Scope, report: Report): Comparisons {
     if (l === undefined || !items?.length) return;
     const lengths = items.map(i => literalLength(i, scope.length));
     if (!lengths.every(n => n !== undefined && n !== l)) return;
-    const not = underNot?.e === e ? underNot : undefined;
-    report.warn(not ? not.span : e.span, `always ${not ? 1 : 0}: ${describe(e.left) ?? 'the left side'} has ${elements(l)}, ${lengths.every(n => n === lengths[0]) ? `every element of the array has ${lengths[0]}` : `no element of the array has ${l}`}`);
+    const not = nots.get(e);
+    report.warn(not ?? e.span, `always ${not ? 1 : 0}: ${describe(e.left) ?? 'the left side'} has ${elements(l)}, ${lengths.every(n => n === lengths[0]) ? `every element of the array has ${lengths[0]}` : `no element of the array has ${l}`}`);
   };
 
   const membership = (e: Binary, left: Resolved, right: Resolved): Resolved => {
@@ -130,5 +130,5 @@ export function createComparisons(scope: Scope, report: Report): Comparisons {
     }
   };
 
-  return { equality, membership, negated: (e, span) => { underNot = { e, span }; } };
+  return { equality, membership, negated: (e, span) => { nots.set(e, span); } };
 }

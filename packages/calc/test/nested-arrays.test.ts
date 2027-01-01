@@ -215,6 +215,12 @@ describe('arrays of arrays: == and in', () => {
     expect(createSession(program('v = [1, 2] in [[1], [2], [3]]')).get('v')).toEqual(num(0));
   });
 
+  it('warns about each in of a nested one with its own not', () => {
+    const always = (value: number, column: number) => ({ message: `always ${value}: the left side has 1 element, every element of the array has 2`, line: 1, column });
+    expect(warningsAt('v = not ([not ([1] in [[1, 2]])] in [[1, 2]])')).toEqual([always(1, 11), always(1, 5)]);
+    expect(warningsAt('v = not ([[1] in [[1, 2]]] in [[1, 2]])')).toEqual([always(0, 11), always(1, 5)]);
+  });
+
   it('refuses values of different types, positioned', () => {
     expect(errorsAt('v = [1] == [[1]]')).toEqual([{ message: 'arrays of different element types can\'t be compared: an array and an array of arrays of numbers', line: 1, column: 5 }]);
     expect(errorsAt('v = 1 in [[1]]')).toEqual([{ message: '"in" compares a number with an array of arrays; the types can never be equal', line: 1, column: 5 }]);

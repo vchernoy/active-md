@@ -50,7 +50,8 @@ Three things a future host could change without weakening the boundary:
 
 - **Guest:** `runGuest` of `experimental/python-wasi` at `e2b8fbf`, unchanged, in Node 22 with the browser host's limits for source, stdin, output, memory, startup and run time. The archive was built from the official sources with [`build-source.sh`](../708-opaque-wasi/build-source.sh); its manifest is byte-identical to the reviewed one (SHA-256 `e16f8caf…fa813`).
 - **Reference:** native CPython 3.14.11 from the same build, with the same wrapper, arguments and stdin, in an empty directory and without site-packages.
-- **Programs:** extracted by the corpus's own tool and run unchanged. The second variant puts one line before the program, `import sys; sys.argv=['example.py']`.
+- **Programs:** extracted by the corpus's own tool and run unchanged. The second variant sets `sys.argv=['example.py']` and then runs the program.
+- **Same output** means the same stdout and stderr, not truncated.
 - **Stdin:** the first input the corpus's own tests give a program. Files, arguments and mocks of those tests were not supplied, so "needs input files" means that the guest has no way to receive them, not that Python can't do the work.
 
 Not covered: a browser run of the corpus (the guest's browser behaviour is measured in [708-opaque-wasi](../708-opaque-wasi/README.md)), phones, WebKit, and programs changed to fit the sandbox.

@@ -17,8 +17,11 @@ const guest = new URL('../../../experimental/python-wasi/guest.mjs', import.meta
 const stdin = stdinFile ? JSON.parse(readFileSync(stdinFile, 'utf8')) : {};
 const bytes = readFileSync(zip);
 const THIRD_PARTY = new Set(['PIL', 'bs4', 'cryptography', 'gtts', 'openpyxl', 'psutil', 'pyautogui', 'requests', 'selenium', 'tqdm']);
-/** The guest's own arguments are visible as sys.argv. The second variant hides them; the program itself is unchanged. */
-const VARIANTS = { asIs: '', cleanArgv: "import sys; sys.argv=['example.py']\n" };
+/** The guest's own arguments are visible as sys.argv. The second variant hides them; the program itself is unchanged, so it may start with a `__future__` import. */
+const VARIANTS = {
+  asIs: text => text,
+  cleanArgv: text => `import sys; sys.argv=['example.py']\nexec(compile(${JSON.stringify(text)}, 'lesson.py', 'exec'))\n`,
+};
 
 /** The guest with the time limits of the browser host: one for starting, one for running. */
 function inGuest(input) {
@@ -51,8 +54,9 @@ function inNative(source, fixture) {
 /** How a run ended, from its first failure: a program stopped by one thing may need another one too. */
 function outcome(run, reference) {
   if (!run.result) return run.failure;
-  const { exit, output, stderr } = run.result;
-  if (exit === 0) return reference.exit !== 0 ? 'different' : output === reference.output ? 'same output' : 'runs, output differs';
+  const { exit, output, stderr, truncated } = run.result;
+  if (truncated) return 'output truncated';
+  if (exit === 0) return reference.exit !== 0 ? 'different' : output === reference.output && stderr === reference.stderr ? 'same output' : 'runs, output differs';
   const last = stderr.replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n').at(-1) ?? '';
   const missing = /No module named '([\w.]+)'/.exec(last)?.[1].split('.')[0];
   if (missing) return THIRD_PARTY.has(missing) ? 'needs a third-party package' : `standard library without ${missing}`;
@@ -67,8 +71,8 @@ const rows = [];
 for (const file of readdirSync(dir).filter(f => /^\d\d_.*\.py$/.test(f)).sort()) {
   const id = Number(file.slice(0, 2)), fixture = (stdin[id] ?? []).map(line => `${line}\n`).join('');
   const row = { id, file };
-  for (const [variant, prefix] of Object.entries(VARIANTS)) {
-    const source = prefix + readFileSync(join(dir, file), 'utf8');
+  for (const [variant, prepare] of Object.entries(VARIANTS)) {
+    const source = prepare(readFileSync(join(dir, file), 'utf8'));
     const reference = inNative(source, fixture);
     const run = Buffer.byteLength(source) > LIMITS.sourceBytes ? { failure: 'source too large' } : await inGuest({ source, fixture, n: 0 });
     row[variant] = { outcome: outcome(run, reference), run, reference };

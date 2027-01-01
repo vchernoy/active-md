@@ -29,7 +29,7 @@ export function itemOptionsProblem(attrs: LeafDirective['attributes'], what: 'sl
 }
 
 /** A color= option: undefined without one, or a message. */
-export function readColor(raw: string | null | undefined, what: 'slice' | 'bar' | 'segment' | 'series'): number | string | undefined {
+export function readColor(raw: string | null | undefined, what: 'slice' | 'bar' | 'segment' | 'series' | 'point' | 'range'): number | string | undefined {
   return raw === undefined || raw === null ? undefined : parseSliceColor(raw, what);
 }
 

@@ -1,19 +1,20 @@
 import type { Parent } from 'mdast';
 import type { AtFn, ReportFn } from './directive-context.js';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
-import type { ChoiceContext } from './choice-directives.js';
+import { domainGap, domainProblem } from './choice-check.js';
+import type { ControlContext } from './control-context.js';
+import type { SharedChoices } from './shared-choices.js';
 import type { SharedRanges } from './shared-ranges.js';
 
 /** Numeric checkboxes retain the document-owned peer validation state and callbacks (#775). */
-export type CheckboxContext = Pick<ChoiceContext,
-  'program' | 'textInputs' | 'actionKeys' | 'controlName' | 'showError' | 'brokenNote' |
-  'controlLabel' | 'checkDomain' | 'choiceDomains' | 'binaryDomain' | 'toggleDomainError' | 'applyProps'> & {
+export type CheckboxContext = Pick<ControlContext,
+  'program' | 'textInputs' | 'inputNames' | 'arrayInputNames' | 'actionKeys' | 'controlName' | 'showError' | 'brokenNote' |
+  'controlLabel' | 'applyProps'> & {
+  sharedChoices: Pick<SharedChoices, 'toggleConflict'>;
   sharedRanges: Pick<SharedRanges, 'get'>;
   toggleNames: Set<string>;
   toggleRangeError: string;
   stringToggle: (name: string) => string;
-  arrayInputNames: ReadonlySet<string>;
-  inputNames: ReadonlySet<string>;
   at: AtFn;
   report: ReportFn;
   restoreSource: (node: TextDirective | LeafDirective, parent: Parent, index: number) => number;
@@ -21,8 +22,7 @@ export type CheckboxContext = Pick<ChoiceContext,
 
 export function renderCheckbox(node: TextDirective | LeafDirective, ctx: CheckboxContext): void {
   const { program, textInputs, actionKeys, controlName, showError, brokenNote, controlLabel,
-    checkDomain, choiceDomains, binaryDomain, toggleDomainError, applyProps, sharedRanges,
-    toggleNames, toggleRangeError, stringToggle } = ctx;
+    applyProps, sharedChoices, sharedRanges, toggleNames, toggleRangeError, stringToggle, at, report } = ctx;
   const name = controlName(node);
   const fail = (message: string) => { showError(node, message); node.children = []; };
   const def = program.inputs.find(input => input.name === name);
@@ -32,11 +32,14 @@ export function renderCheckbox(node: TextDirective | LeafDirective, ctx: Checkbo
   const title = controlLabel(node).trim();
   if (!title) return fail('checkbox needs a nonempty bracket label');
   if (def.default !== 0 && def.default !== 1) return fail('checkbox default must be 0 or 1');
-  const outside = checkDomain(node, 'checkbox', name, def.domain, [0, 1].map(value => ({ value, node })));
+  const offered = [0, 1].map(value => ({ value, node }));
+  const outside = domainProblem('checkbox', name, offered, def.domain);
   if (outside) return fail(outside.problem);
+  const gap = domainGap('checkbox', name, offered, def.domain);
+  if (gap) report({ message: gap, severity: 'warning' }, at(node));
   if (def.range && (def.range.min > 0 || def.range.max < 1)) return fail('checkbox input range must include both 0 and 1');
-  const domain = choiceDomains.get(name);
-  if (domain && !binaryDomain(domain)) return fail(toggleDomainError);
+  const conflict = sharedChoices.toggleConflict(name);
+  if (conflict) return fail(conflict);
   if (sharedRanges.get(name)?.binary === false) return fail(toggleRangeError);
   toggleNames.add(name);
   node.children = [];

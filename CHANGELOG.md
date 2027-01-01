@@ -64,6 +64,8 @@ All packages share one version.
 
 - Remark internal (#775): isolate shared generated table/bar/line helpers, preserving generator validation, runtime metadata and row diagnostics.
 
+- Remark internal (#898): split `createChoiceRenderers`, which checked and rendered `:::radio` and `:::select` with one function, `:::select{multiple}` and `:::checkbox` with another. One function renders all four now. The attributes, the input that a control edits, the values it may offer, the checks of its options, the values that the controls of one input share, and the markup are modules with their own interfaces and tests. No change in output, messages or limits.
+
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.
 
 - Remark internal (#892): split `createChartLabelRenderers`. Reading a chart title or item label into text, `{{…}}` and `:value`, checking one expression, the span of a live value with the copy for a second place, and putting the label together are modules with small interfaces and direct tests; only the composition reports. Quiz checks find the `:value` directives of a label with the same module. Charts, messages, their places and order, limits and step counts are the same.

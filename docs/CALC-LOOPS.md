@@ -175,6 +175,18 @@ ws = for { x, y: v } in pts { t = x + v; if t > 15 then t }
   tagged = for { i, x } in enumerate(a) do i * 100 + x        // [1, 102, 203]
   ```
 
+  **This `zip` stops at the shorter array, silently (#841).** Above, `b` has four elements and the
+  result has three: the extra `40` is dropped without a warning. Misaligned series are an easy
+  mistake, so where the lengths are constants, say what you mean with an assertion before the loop:
+
+  ```calc
+  assert len(a) == len(b), "a and b must have the same length"
+  ```
+
+  An unequal pair is then a positioned error. `assert` needs lengths known without reader input,
+  so for an array that depends on an input it can't check; there the truncation stays silent. A
+  strict built-in `zip` or a length-equality rule is open in #841.
+
   Whether `for i, x in xs` (#699) or built-in versions are still needed is open in #809.
 - **In `fold` and `scan`** the element and the state can each be a pattern:
 

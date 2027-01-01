@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Docs (#841): the documented `zip` stops at the shorter array without a warning; docs/CALC-LOOPS.md and the Calc standard library example say so and show the `assert len(a) == len(b)` guard for constant lengths, with tests. A strict built-in stays open in #841.
+
 - Calc (#843): a `fold`/`scan` state pattern that binds no readable name (`fold { t: _ } = …`) is rejected like `fold _ = …`, at the pattern. An unused name in a loop pattern over record elements now warns `the name "x" in the pattern is not used by the loop`, like every other loop pattern (it said `the local "x" is not used by the block's result`).
 
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.

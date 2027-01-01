@@ -1,4 +1,4 @@
-import { isStackOverflow } from './evaluate.js';
+import { isStackOverflow } from './evaluation-error.js';
 import { LengthAnalysis } from './length-analysis.js';
 import { hasCheck, hasIndex } from './length-checks.js';
 import type { LengthRange } from './length-values.js';

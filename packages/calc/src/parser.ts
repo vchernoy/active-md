@@ -602,6 +602,8 @@ class ExprParser {
     const binder = (role: string, usage: string): { value: string; span: Span; pattern?: RecordPattern } => {
       if (this.isOp(this.peek(), '{')) {
         const pattern = this.recordPattern();
+        // `fold { t: _ } = …` binds nothing the steps could read, like `fold _ = …` (#843).
+        if (role === 'state' && !bindsName(pattern)) throw new ParseError(`the state is read by each step, so it needs a name: ${usage}`, join(pattern.open, pattern.close));
         return { value: `${UNREAD}${role}${this.p}`, span: join(pattern.open, pattern.close), pattern };
       }
       const t = this.next();
@@ -2464,7 +2466,7 @@ export function parse(blocks: readonly { id: string; text: string; line?: number
     }
     if (r.kind === 'function') {
       names.set(r.name, { kind, span: r.nameSpan, index: -1 });
-      functions.set(r.name, { name: r.name, params: r.params, paramSpans: r.paramSpans, body: bound, span: r.span, free: freeNames(refs.keys(), calls, functions), depth, ...(r.signature ? { signature: r.signature } : {}), ...(r.declaredParams?.length ? { moduleInputs: r.declaredParams.length } : {}) });
+      functions.set(r.name, { name: r.name, params: r.params.map(p => p.startsWith(UNREAD) ? (isPlaceholder(p) ? PLACEHOLDER : '{ … }') : p), binders: r.params, paramSpans: r.paramSpans, body: bound, span: r.span, free: freeNames(refs.keys(), calls, functions), depth, ...(r.signature ? { signature: r.signature } : {}), ...(r.declaredParams?.length ? { moduleInputs: r.declaredParams.length } : {}) });
       if (missing) for (const d of missing.defineFunction(functions.get(r.name)!)) diagnostics.push({ ...d, name: r.name });
       continue;
     }

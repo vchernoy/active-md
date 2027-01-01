@@ -14,16 +14,16 @@ export type NumberlineMark = { kind: MarkKind; name: string; label: string; expr
 /** What the lines of a number line need to be read. */
 export type MarkContext = { controlLabel: ControlLabelFn; liveAttribute: LiveAttrFn };
 
-/** Reads the ::point[Label]{value=expr color=N} and ::range[Label]{from=expr to=expr color=N} lines of a number line. */
+/** Reads the ::point[Label]{value=expr color=N} and ::range[Label]{from=expr to=expr color=N} lines of a number line. A problem in one is at that line. */
 export function readMarks(lines: readonly RootContent[], shown: boolean, ctx: MarkContext): NumberlineMark[] | ChartProblem {
   if (!lines.length || lines.length > MAX_MARKS) return { problem: `numberline needs 1 to ${MAX_MARKS} points or ranges` };
   const marks: NumberlineMark[] = [];
   for (const line of lines) {
-    if (line.type !== 'leafDirective' || (line.name !== 'point' && line.name !== 'range')) return { problem: 'numberline children must be ::point[label]{value=…} or ::range[label]{from=… to=…}' };
+    if (line.type !== 'leafDirective' || (line.name !== 'point' && line.name !== 'range')) return { problem: 'numberline children must be ::point[label]{value=…} or ::range[label]{from=… to=…}', where: line };
     const points = marks.filter(mark => mark.kind === 'point').length;
     // Points cycle colors 1 to 7, so none matches a range's 8.
     const mark = readMark(line, line.name, line.name === 'point' ? (points % 7) + 1 : 8, shown, ctx);
-    if (typeof mark === 'string') return { problem: mark };
+    if (typeof mark === 'string') return { problem: mark, where: line };
     marks.push(mark);
   }
   return marks;

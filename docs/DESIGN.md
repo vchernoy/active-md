@@ -1974,9 +1974,11 @@ and every visual has a text alternative that carries the same data.
   Points outside the axis are drawn at the nearer end with a hollow, dashed dot, and ranges are cut at the ends and
   drawn the same way; their text shows the real value. Points cycle colors 1–7, so none matches a range's 8.
   Output: a `<figure>` with the SVG (`aria-hidden`) and a `<ul>` named "Number line: <title>" listing each mark's
-  label and value ("0.375 to 0.4" for a range). An evaluation error is reported at its mark, blanks the other
-  values and removes the drawing until fixed. All number lines of a document together have at most 2,000 ticks and
-  marks (#355); one past that shows a positioned error instead.
+  label and value ("0.375 to 0.4" for a range). A mistake in a `::point` or `::range` is reported at its line and shown
+  in place of the number line (#872); one in the number line's own options or in the number of marks at its first line.
+  An evaluation error is reported at its mark, blanks the other values and removes the drawing until fixed. All number
+  lines of a document together have at most 2,000 ticks and marks (#355); one past that shows a positioned error
+  instead.
 - **Meter** (`::meter[Label]{value …}`, inline `:meter`): a native `<meter>` with `min`/`max` (default 0..1) and
   optional `low`/`high`/`optimum`, all constants inside the range, plus the formatted value as text. The browser
   draws it; `aria-label` is the label. An error removes the meter's `value` and shows `⚠ message`.

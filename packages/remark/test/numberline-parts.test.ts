@@ -30,9 +30,10 @@ function marksOf(...lines: string[]): NumberlineMark[] {
   if ('problem' in marks) throw new Error(marks.problem);
   return marks;
 }
+/** The message of a problem, with the line it belongs to. */
 const problemOf = (lines: string[], shown?: boolean) => {
   const { marks } = read(lines, shown);
-  return 'problem' in marks ? marks.problem : undefined;
+  return 'problem' in marks ? [marks.problem, marks.where?.position?.start.line] : undefined;
 };
 
 describe('the options of a number line', () => {
@@ -84,22 +85,22 @@ describe('the marks of a number line', () => {
     expect(marksOf(...lines).map(mark => mark.color)).toEqual([1, 5, 8, 3, 4, 5, 6, 7, 1]);
   });
 
-  it.each([
+  it.each<[lines: string[], message: string, line?: number]>([
     [[], 'numberline needs 1 to 24 points or ranges'],
     [Array.from({ length: 25 }, () => '::bar[A]'), 'numberline needs 1 to 24 points or ranges'],
-    [['::bar[A]{value=1}'], 'numberline children must be ::point[label]{value=…} or ::range[label]{from=… to=…}'],
-    [['::point[A]{value=1}\n\ntext'], 'numberline children must be ::point[label]{value=…} or ::range[label]{from=… to=…}'],
-    [['::point[]{value=nope from=1 color=9}'], 'a point accepts only value and color'],
-    [['::range[]{value=1}'], 'a range accepts only from, to and color'],
-    [['::point[]{value=nope color=9}'], 'point color must be a whole number from 1 to 8'],
-    [['::range[]{from=nope color=""}'], 'range color must be a whole number from 1 to 8'],
-    [['::point[]{value=nope}'], 'each point needs a nonempty bracket label'],
-    [['::point[A]'], 'point "A" value needs a calc expression'],
-    [['::range[A]{from=nope}'], 'range "A" from: unknown name "nope"'],
-    [['::range[A]{from=1}'], 'range "A" to needs a calc expression'],
-    [['::point[A]{value=n}', '::point[B]{value=nope}', '::point[]{color=9}'], 'point "B" value: unknown name "nope"'],
-  ])('give the first problem: %j', (lines, message) => {
-    expect(problemOf(lines)).toBe(message);
+    [['::bar[A]{value=1}'], 'numberline children must be ::point[label]{value=…} or ::range[label]{from=… to=…}', 1],
+    [['::point[A]{value=1}\n\ntext'], 'numberline children must be ::point[label]{value=…} or ::range[label]{from=… to=…}', 3],
+    [['::point[]{value=nope from=1 color=9}'], 'a point accepts only value and color', 1],
+    [['::range[]{value=1}'], 'a range accepts only from, to and color', 1],
+    [['::point[]{value=nope color=9}'], 'point color must be a whole number from 1 to 8', 1],
+    [['::range[]{from=nope color=""}'], 'range color must be a whole number from 1 to 8', 1],
+    [['::point[]{value=nope}'], 'each point needs a nonempty bracket label', 1],
+    [['::point[A]'], 'point "A" value needs a calc expression', 1],
+    [['::range[A]{from=nope}'], 'range "A" from: unknown name "nope"', 1],
+    [['::range[A]{from=1}'], 'range "A" to needs a calc expression', 1],
+    [['::point[A]{value=n}', '::point[B]{value=nope}', '::point[]{color=9}'], 'point "B" value: unknown name "nope"', 2],
+  ])('give the first problem, at its line: %j', (lines, message, line) => {
+    expect(problemOf(lines)).toEqual([message, line]);
   });
 
   it('are read no further than the first problem', () => {
@@ -108,7 +109,7 @@ describe('the marks of a number line', () => {
 
   it('keep an invalid value in a hidden number line, but not an empty one', () => {
     expect(read(['::range[A]{from=nope to="1 / 0"}'], false).marks).toMatchObject([{ expressions: ['nope', '1 / 0'], results: [{ kind: 'value', value: 0 }, { kind: 'value', value: 0 }] }]);
-    expect(problemOf(['::range[A]{from=nope to=" "}'], false)).toBe('range "A" to needs a calc expression');
+    expect(problemOf(['::range[A]{from=nope to=" "}'], false)).toEqual(['range "A" to needs a calc expression', 1]);
   });
 
   it('fail at the first one without a finite value', () => {

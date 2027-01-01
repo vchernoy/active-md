@@ -169,6 +169,7 @@ describe('the format of a number box', () => {
   it('counts the decimals of numbers that are written with an exponent', () => {
     expect(read('fixed:8', -1.5e-7, 5e-8)).toMatchObject({ text: '-0.00000015' });
     expect(read('int', 1e21)).toMatchObject({ kind: 'int' });
+    expect(read('int', -1.5e21, 2.5e22)).toMatchObject({ text: '-1,500,000,000,000,000,000,000' });
   });
 });
 
@@ -314,6 +315,16 @@ const calc = '```calc\ninput n = 3 in 0..10\ninput b = 1 in 0..1\ninput s = "abc
 const errors = (source: string) => renderActive(calc + source).messages.map(message => `${message.line}: ${message.message}`);
 
 describe('a control on the page', () => {
+  it('has no end or step where min=, max= or step= is blank', () => {
+    const plain = ':edit{input=free}';
+    const html = (control: string) => renderActive(`\`\`\`calc\ninput free = -3\n\`\`\`\n\n${control}`);
+    for (const blank of ['', ' ', '\t']) {
+      const shown = html(`:edit{input=free min="${blank}" max="${blank}" step="${blank}"}`);
+      expect(shown.messages).toEqual([]);
+      expect(shown.html).toBe(html(plain).html);
+    }
+  });
+
   it.each([
     [':input[n]', undefined, 'n'],
     [':input[n]{label="Rate"}', 'Rate', undefined],

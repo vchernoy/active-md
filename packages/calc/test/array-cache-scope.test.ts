@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { DEFAULT_LIMITS, createSession, evaluateExpr, parse, withinPage, type Expr, type Program, type Result } from '../src/index.js';
-import { Budget, DocumentArrayStore } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
+import { DocumentArrayStore } from '../src/document-array-store.js';
 
 // Error guards inspect result kinds too; count numeric value reads, not metadata lookups.
 const source = 'input filing = 1 in 1..2\nxs = if filing == 1 then [10, 20] else [30, 40]\n';

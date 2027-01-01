@@ -1,4 +1,4 @@
-import { Budget } from './evaluate.js';
+import { Budget } from './budget.js';
 import type { Limits, ScalarResult } from './types.js';
 
 /** The steps of an update that may take several passes of `maxSteps`. */

@@ -1,4 +1,4 @@
-import { evaluateDisplay, evaluateExpr } from './evaluate.js';
+import { evaluateDisplay, evaluateExpr } from './evaluate-expression.js';
 import { parseExpression } from './parser.js';
 import type { SessionResults } from './session-results.js';
 import type { Diagnostic, DisplayResult, Expr, Limits, NoneResult, Program, Result, ScalarResult } from './types.js';

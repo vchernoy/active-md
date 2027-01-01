@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSession, DEFAULT_LIMITS, evaluate, evaluateExpr, parse, parseExpression } from '../src/index.js';
 import { simplifyExpression } from '../src/simplify.js';
-import { Budget } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
 import type { Expr, Program } from '../src/index.js';
 
 const program = (text: string) => parse([{ id: 'calc-1', text }]);

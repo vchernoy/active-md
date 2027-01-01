@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { createSession, evaluate, parse, type Expr } from '../src/index.js';
-import { Budget, evaluateDisplay, evaluateExpr } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
+import { evaluateDisplay, evaluateExpr } from '../src/evaluate-expression.js';
 
 function session(text: string) {
   const program = parse([{ id: 'strings', text }]);

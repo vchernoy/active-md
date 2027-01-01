@@ -1,4 +1,6 @@
-import { Budget, evaluateDisplay, isStackOverflow } from './evaluate.js';
+import type { Budget } from './budget.js';
+import { evaluateDisplay } from './evaluate-expression.js';
+import { isStackOverflow } from './evaluation-error.js';
 import { live } from './free-names.js';
 import { literal, NONE, type Scalar } from './simplify-facts.js';
 import { cost } from './static-cost.js';

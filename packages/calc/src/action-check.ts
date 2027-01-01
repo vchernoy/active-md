@@ -1,6 +1,8 @@
-import { Budget, checkInputValue, evaluateChanges } from './evaluate.js';
+import { Budget } from './budget.js';
+import { evaluateChanges } from './evaluate-expression.js';
 import { formatDomain } from './input-constraints.js';
 import { naming, type InputStore } from './input-store.js';
+import { checkInputValue } from './input-values.js';
 import { missingIn, PRESENT } from './missing.js';
 import { parseRowExpression } from './parser.js';
 import { arrayTypeName, isArrayType, sameArray, sameShape } from './records.js';

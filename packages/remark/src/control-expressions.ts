@@ -22,6 +22,8 @@ export function createControlExpressions(ctx: ControlExpressionContext) {
   }
 
   function constantControlValue(raw: string, field: string): number | string {
+    // Number(' ') is 0: a chart would have a scale that nobody asked for (#888).
+    if (!raw.trim()) return `${field} needs a finite numeric constant (it is blank)`;
     // Preserve the directive grammar's existing finite literal spellings.
     const literal = Number(raw);
     if (Number.isFinite(literal)) return literal;

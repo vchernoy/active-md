@@ -7,7 +7,7 @@ import { parseSliceColor } from './chart.js';
 import type { ConstantControlValueFn, ControlLabelFn, Directive, DirectiveBaseContext, FormatAttrFn, LiveAttrFn, ShowErrorFn } from './directive-context.js';
 import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
 
-/** Explicit dependencies passed from `activeTransform` to visual directive renderers (#775). */
+/** What the visual directives need; document-renderer.ts puts it together (#775). */
 export type VisualContext = DirectiveBaseContext & {
   locale: string | undefined;
   numberlineItems: number;

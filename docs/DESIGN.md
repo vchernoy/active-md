@@ -987,9 +987,9 @@ most twice `maxSteps` steps.
 
 | Limit | Value | Where |
 |---|---|---|
-| `when` nesting | 8 | `plugin.ts` |
-| Options in one `select` / `radio` | 1–256 | `plugin.ts` |
-| Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `plugin.ts`, `control-labels.ts`, `chart-labels.ts` (shared counter) |
+| `when` nesting | 8 | `document-index.ts` (`MAX_WHEN_DEPTH`) |
+| Options in one `select` / `radio` | 1–256 | `choice-options.ts` |
+| Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `control-labels.ts`, `chart-labels.ts`, `flow-directives.ts`, `generated-bar-directives.ts` (one counter, from `document-renderer.ts`) |
 | Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
 | Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
 | Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generator.ts` (`MAX_ROWS`, `MAX_COLUMNS`) |
@@ -999,19 +999,19 @@ most twice `maxSteps` steps.
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
 | Number-line ticks and marks per document, all number lines together | 2,000 | `visuals.ts` (`MAX_NUMBERLINE_ITEMS`) |
-| Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `plugin.ts` |
+| Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `visual-directives.ts` |
 | Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
 | Shapes in one drawing | 600 | `visuals.ts` |
 | Nesting of the Markdown: quotes, list items, footnotes, `:::` containers, emphasis, links and directive labels, counted together | 50 | `nesting.ts` (`MAX_MARKDOWN_DEPTH`; deeper markers are shown as text with an error, #670) |
 | Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
 | Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex.ts` (refused before KaTeX on the server and live, #405) |
 | Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
-| Source characters of one interpolated label | 4,096, or the host's smaller `maxSourceLength` | `plugin.ts` |
-| Rows of `:::controls` / `:::checkboxes` | 1–256 | `plugin.ts` |
-| Options in one checkbox group; list-box `size` | 1–256; 1–256 | `plugin.ts` |
+| Source characters of one interpolated label | 4,096, or the host's smaller `maxSourceLength` | `control-labels.ts`, `chart-labels.ts` |
+| Rows of `:::controls` / `:::checkboxes` | 1–256 | `control-group-directives.ts` |
+| Options in one checkbox group; list-box `size` | 1–256; 1–256 | `choice-options.ts`; `choice-directives.ts` |
 | Action bindings (`apply=` on buttons and controls) per document | 256 | `action-directives.ts` |
-| Reactive `disabled=` conditions per document | 256 | `plugin.ts` |
-| Text editors (`:edit` on a string input) per document | 64 | `plugin.ts` |
+| Reactive `disabled=` conditions per document | 256 | `input-directives.ts` |
+| Text editors (`:edit` on a string input) per document | 64 | `input-directives.ts` |
 | Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |
 | `prefix` / `suffix` of one `::col` | 16 characters each | `generator.ts` (`MAX_UNIT_LENGTH`) |
 | Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `generator.ts` (`StringOutput`) |

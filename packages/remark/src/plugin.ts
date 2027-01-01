@@ -1,58 +1,36 @@
-import { createChartHelpers } from './chart-helpers.js';
-import { groupControls, labelSource, labelValues, markCellDirectives, markHighlightCode, nestedLabelControl, walk } from './plugin-helpers.js';
-import { optionRows, type ChoiceOption } from './option-rows.js';
-import { normalizeSelection } from './selection.js';
-import { captureQuizManifest, type QuizManifest } from './quiz-manifest.js';
-import { validateQuizGroups } from './quiz-groups.js';
-import { renderQuizNode } from './quiz-render.js';
-import { warnStrayFences } from './stray-fences.js';
-import { warnUnquotedAttributes } from './unquoted-attributes.js';
-import { warnProseDirectives } from './directive-warnings.js';
-import { checkWhenControls, type WhenCheck } from './when-check.js';
-import type { VisualContext } from './visual-directives.js';
-import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
-import { renderGeneratedBars, type GeneratedBarsContext } from './generated-bar-directives.js';
-import type { LineContext } from './line-directives.js';
-import type { BarsContext } from './bar-directives.js';
-import { NOTHING_SHOWN, MISSING_TEXT, barTextHidden, shownBy, type StackLabels } from './chart.js';
-import { withinPage, pageStepsUsed, DEFAULT_LIMITS, ROW, structuredInputsRead, createSession, formatDomain, scoreQuizGroup, formatNumber, parse, parseFormat, type Diagnostic, type Format, type Limits, type PreparedModules, type Program, type Result, type ScalarResult } from '@vchernoy/calc';
-
-import type { Element } from 'hast';
-import type { Code, Paragraph, Parent, Root, RootContent } from 'mdast';
-import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
-import type { InlineMath, Math } from 'mdast-util-math';
+import { createSession, pageStepsUsed, withinPage, type Limits, type Program } from '@vchernoy/calc';
+import type { Root } from 'mdast';
+import type { TextDirective } from 'mdast-util-directive';
 import type { Processor } from 'unified';
 import type { VFile } from 'vfile';
-import { scanPlaceholders } from './tex.js';
-import type { PieContext } from './pie-directives.js';
-import type { FlowContext } from './flow-directives.js';
-import type { TableContext } from './table-directives.js';
-import type { ControlGroupContext } from './control-group-directives.js';
-import { createChoiceRenderers, createChoiceDomainHelpers } from './choice-directives.js';
-import { createChoiceOptions } from './choice-options.js';
-import type { ValueContext } from './value-directives.js';
-import { renderMath, type MathContext } from './math-directives.js';
-import type { ContainerContext } from './container-directives.js';
-import type { CheckboxContext } from './checkbox-directives.js';
-import { createInputRenderer } from './input-directives.js';
-import { createControlValidators } from './control-validation.js';
-import { createWhenRenderer } from './when-directives.js';
-import { createActionHandler } from './action-directives.js';
-import { createDirectiveRecovery } from './directive-recovery.js';
-import { createControlLabelRenderer } from './control-labels.js';
-import { createChartLabelRenderers } from './chart-labels.js';
-import { createGeneratorHelpers } from './generator-helpers.js';
-import { createControlExpressions } from './control-expressions.js';
-import { createDirectiveRenderer } from './directive-renderer.js';
-import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
+import { takeCalcBlocks, type CalcBlock } from './calc-blocks.js';
+import { createConditions } from './conditions.js';
+import { checkControlGates } from './control-gates.js';
+import { warnProseDirectives } from './directive-warnings.js';
+import { indexDocument } from './document-index.js';
+import { parseDocument } from './document-program.js';
+import { createDocumentRenderer } from './document-renderer.js';
+import { at, createCalcReporter, createReporter } from './document-report.js';
+import { readModuleSnapshot, type ModuleSnapshot } from './module-snapshot.js';
 import { limitNesting } from './nesting.js';
+import { groupControls, labelSource, markCellDirectives, markHighlightCode } from './plugin-helpers.js';
+import { listInputs } from './program-inputs.js';
+import { checkQuizAnswers } from './quiz-answers.js';
+import { validateQuizGroups } from './quiz-groups.js';
+import { bindQuizSeeds, createQuizInputProblem } from './quiz-inputs.js';
+import { captureQuizManifest, type QuizManifest } from './quiz-manifest.js';
+import { publishQuiz } from './quiz-publish.js';
+import { checkQuestionContent } from './quiz-question-check.js';
+import { renderQuizNodes } from './quiz-render.js';
 import { fasterSetextHeadings } from './setext-headings.js';
-import { numericBinding } from './numeric-binding.js';
-import { STRING_OUTPUT_LIMIT, StringOutput, GENERATOR_KEYS, cellText, type CellUnits, type RowsSource, type Generator } from './generator.js';
+import { warnStrayFences } from './stray-fences.js';
+import { warnUnquotedAttributes } from './unquoted-attributes.js';
+
+export type { CalcBlock } from './calc-blocks.js';
 
 export type ActiveOptions = {
   /** Public, host-authorized snapshot from prepareModules. Every block is sent to readers. */
-  modules?: Extract<PreparedModules, { ok: true }>;
+  modules?: ModuleSnapshot;
   /** Prepare validated quiz metadata without changing HTML or enabling runtime controls. */
   quizManifest?: boolean;
   /** Locale for formatting values (default: the runtime's). */
@@ -64,30 +42,12 @@ export type ActiveOptions = {
   limits?: Limits;
 };
 
-/** `line`: the document line where the block's text starts (after the opening fence). */
-export type CalcBlock = { id: string; text: string; line?: number };
-
 /** What the plugin leaves on `file.data.active`. `unfinished`: the page's step limit stopped some of its calculations (#661). */
 export type ActiveData = { blocks: CalcBlock[]; program: Program; quiz?: QuizManifest; selections?: readonly string[]; unfinished?: true };
 
 declare module 'vfile' {
   interface DataMap { active: ActiveData }
 }
-
-const CALLOUTS: Record<string, string> = {
-  note: 'Note', tip: 'Tip', warning: 'Warning', danger: 'Danger', important: 'Important', exercise: 'Exercise',
-};
-
-type Directive = TextDirective | LeafDirective | ContainerDirective;
-type ControlDirective = Directive;
-
-/** For an expression whose value is shown, never decided on: a missing number (#547) is then a result, not an error. */
-const SHOWS_MISSING = { missing: true } as const;
-/** The attributes :value reads (#635); others are reported and ignored. */
-/** Container names an author may expect after :::when; none of them exists (#635). */
-const isChoice = (node: { type: string; name?: string }) => node.type === 'containerDirective' && (node.name === 'select' || node.name === 'radio' || node.name === 'checkbox');
-const isRenderedControl = (node: ControlDirective) => node.data?.hName === 'label' || node.data?.hName === 'fieldset'
-  || (node.data?.hName === 'p' && (node.data.hProperties?.className as string[] | undefined)?.includes('active-control') === true);
 
 /**
  * remark plugin: collects ```calc blocks into one program, turns :input/:value directives into
@@ -122,653 +82,79 @@ function ignoreByteOrderMark(processor: Processor): void {
   };
 }
 
-function activeTransform(options: ActiveOptions) {
-  return (tree: Root, file: VFile): void => {
-    // Mark original, ordinary Python fences before any directive transforms. The
-    // remark-rehype code handler carries hProperties to its <code>, so metadata
-    // stays attached to the originating node, not just a language CSS class.
-    if (options.highlightCode) markHighlightCode(tree, options.highlightCode === 'viewport');
-    // Only a document with an escaped pipe can have one in a cell's directive label (#605).
-    if (String(file.value).includes('\\|')) markCellDirectives(tree);
-    const quiz = options.quizManifest ? captureQuizManifest(tree, node => labelSource(node as TextDirective, file)) : undefined;
-    // Quiz directives stay in the tree until validation decides between controls and source text.
-    const quizNodes = quiz && 'nodes' in quiz ? quiz.nodes : undefined;
-    warnStrayFences(tree, file);
-    warnUnquotedAttributes(tree, file);
-    warnProseDirectives(tree, file);
-    const blocks: CalcBlock[] = [];
-    // The runtime restores positional calc-N IDs from data-active-calc. Use those same
-    // IDs on the server, keeping module IDs only for the author's diagnostics.
-    const moduleIds = new Map<string, string>();
-    if (options.modules !== undefined) {
-      const snapshot = options.modules;
-      const invalid = (reason = 'Expected a successful public Calc module snapshot from prepareModules') => {
-        const message = file.message(reason);
-        message.source = 'active-md';
-        message.ruleId = 'error';
-        tree.children = [];
-      };
-      if (snapshot?.ok !== true || !Array.isArray(snapshot.blocks) || !Object.isFrozen(snapshot.blocks)) return invalid();
-      if (snapshot.blocks.length > (options.limits ?? DEFAULT_LIMITS).maxDefinitions)
-        return invalid('too many definitions in the module snapshot');
-      for (const block of snapshot.blocks) {
-        if (!Object.isFrozen(block) || typeof block?.id !== 'string' || !block.id.startsWith('module:') || typeof block.text !== 'string' ||
-            !block.text.startsWith(`module ${block.id.slice(7)} {\n`) || !block.text.endsWith('\n}')) return invalid();
-        const id = `calc-${blocks.length + 1}`;
-        blocks.push({ id, text: block.text, line: 1 });
-        moduleIds.set(id, block.id);
-      }
-    }
-    const blockStart = new Map<string, number>();
-    /** Per block, the number of source characters (indentation, "> ") Markdown removed before each line. */
-    const blockIndent = new Map<string, number[]>();
-    const sourceLines = String(file.value).split(/\r?\n/);
-    const ancestors = new WeakMap<object, ContainerDirective[]>();
-    const questionContent = new WeakSet<object>();
-    const whenNodes: ContainerDirective[] = [];
-    const controlNodes: ControlDirective[] = [];
-    const disabledChecks = new Map<ControlDirective, WhenCheck>();
-    const answerNodes: TextDirective[] = [];
-    const submitNodes: LeafDirective[] = [];
-    const structural: { message: string; node: { position?: Root['position'] } }[] = validateQuizGroups(tree);
-    const mark = (parent: Parent, enclosing: ContainerDirective[], inQuestion = false): void => {
-      for (const node of parent.children) {
-        ancestors.set(node, enclosing);
-        if (inQuestion) questionContent.add(node);
-        if (isChoice(node) || (node.type === 'textDirective' && node.name === 'input') ||
-          ((node.type === 'textDirective' || node.type === 'leafDirective') && (node.name === 'edit' || node.name === 'slider' || node.name === 'checkbox'))) controlNodes.push(node as ControlDirective);
-        if (node.type === 'textDirective' && node.name === 'answer') answerNodes.push(node);
-        if (node.type === 'leafDirective' && node.name === 'quiz-submit') submitNodes.push(node);
-        const isWhen = node.type === 'containerDirective' && node.name === 'when';
-        if (isWhen) whenNodes.push(node as ContainerDirective);
-        if (isWhen && enclosing.length >= 8) structural.push({ message: 'when nesting exceeds the depth limit (8)', node });
-        if ('children' in node) mark(node as Parent, isWhen ? [...enclosing, node as ContainerDirective] : enclosing, inQuestion || (node.type === 'containerDirective' && node.name === 'question'));
-      }
-    };
-    mark(tree, []);
-    walk(tree, (node, parent, index) => {
-      if (node.type !== 'code' || (node as Code).lang !== 'calc') return;
-      if (ancestors.get(node)?.length) {
-        structural.push({ message: "calc blocks can't be inside :::when; definitions are global, use if()", node });
-        parent.children.splice(index, 1);
-        return index;
-      }
-      const id = `calc-${blocks.length + 1}`;
-      // The block's text starts on the line after the opening fence.
-      const first = (node.position?.start.line ?? 1) + 1;
-      blocks.push({ id, text: (node as Code).value, line: first });
-      blockStart.set(id, first);
-      blockIndent.set(id, (node as Code).value.split('\n').map((text, i) => {
-        const line = sourceLines[first - 1 + i] ?? '';
-        return text && line.endsWith(text) ? line.length - text.length : 0;
-      }));
-      // Shown as an ordinary `language-calc` code block.
-      if (options.showCalc) return;
-      parent.children.splice(index, 1);
-      return index;
-    });
-
-    // A selection binding applies before the first formula, even if its control occurs later.
-    const bindings = new Map<string, typeof normalizeSelection>();
-    for (const node of controlNodes) {
-      if (node.type === 'containerDirective' && (node.name === 'checkbox' || (node.name === 'select' && node.attributes?.multiple !== undefined))) {
-        bindings.set(controlName(node), normalizeSelection);
-      }
-    }
-    const program = parse(
-      moduleIds.size ? blocks.map(b => { const m = moduleIds.get(b.id); return m ? { ...b, module: m.slice(7) } : b; }) : blocks,
-      options.limits,
-      bindings,
-      options.locale,
-    );
-    let textLimitReported = false;
-    const report = (d: Pick<Diagnostic, 'message' | 'severity'>, place: { line: number; column: number } | undefined) => {
-      if (d.message.endsWith(STRING_OUTPUT_LIMIT)) {
-        if (textLimitReported) return;
-        textLimitReported = true;
-      }
-      const m = file.message(d.message, place ? { place } : undefined);
-      m.source = 'active-md';
-      // The page's step limit (#661) stops a display, not the document: a quiz on the same page still works.
-      m.ruleId = pageStepsUsed() >= 1 && d.message.includes('the page took too many steps (limit ') ? 'warning' : d.severity;
-    };
-    for (const d of structural) report({ message: d.message, severity: 'error' }, at(d.node));
-    const reportCalc = (d: Diagnostic) => {
-      const moduleId = moduleIds.get(d.span.block);
-      if (moduleId) {
-        report({ ...d, message: `${moduleId}:${d.span.line}:${d.span.column}: ${d.message}` }, undefined);
-        return;
-      }
-      const start = blockStart.get(d.span.block);
-      const indent = blockIndent.get(d.span.block)?.[d.span.line - 1] ?? 0;
-      report(d, start === undefined ? undefined : { line: start + d.span.line - 1, column: d.span.column + indent });
-    };
-    // Reject the whole snapshot and document together. In particular, never embed
-    // oversized Calc sources for the browser to parse again under different limits.
-    if (moduleIds.size && program.diagnostics.some(d => d.severity === 'error')) {
-      program.diagnostics.forEach(reportCalc);
-      tree.children = [];
-      return;
-    }
-    const session = createSession(program, options.limits);
-    // Keep invalid selection defaults invalid on mount even when no control was rendered.
-    const selections = [...bindings.keys()].filter(name => program.names.get(name)?.kind === 'array');
-    file.data.active = { blocks, program, ...(selections.length ? { selections } : {}) };
-    const inputNames = new Set(program.inputs.map(input => input.name));
-    const arrayInputNames = new Set((program.arrayInputs ?? []).map(input => input.name));
-    const textInputs = new Map(program.textInputs?.map(input => [input.name, input]));
-    /** The inputs one :edit, :slider or :input can hold, for its unknown-input hint. */
-    const controlInputs = new Set([...inputNames, ...textInputs.keys()]);
-    const inputDependent = new Set([...inputNames, ...arrayInputNames, ...textInputs.keys()]);
-    for (const def of program.definitions) if (def.kind === 'input' && def.record) inputDependent.add(def.name);
-    /** Quiz snapshots copy numeric inputs only (#86, #578). */
-    const quizStructuredProblem = (deps: ReadonlySet<string>): string | undefined => {
-      const name = structuredInputsRead(program, deps)[0];
-      return name === undefined ? undefined : `quizzes can't read the ${program.records?.has(name) ? 'record' : textInputs.has(name) ? 'string' : 'array'} input "${name}" yet`;
-    };
-    const checkQuizDisplay = (node: { position?: Root['position'] }, deps: ReadonlySet<string>): void => {
-      if (!questionContent.has(node)) return;
-      const problem = quizStructuredProblem(deps);
-      if (problem) report({ message: `quiz question: ${problem}`, severity: 'error' }, at(node));
-    };
-    /** Chart labels render source placeholders around inline :value spans, not child math. */
-    const checkQuizChartLabel = (label: LeafDirective | Paragraph, where: RootContent): boolean => {
-      const values: TextDirective[] = [];
-      labelValues(label, values);
-      const source = labelSource(label, file);
-      if (source.length > Math.min(4096, (options.limits ?? DEFAULT_LIMITS).maxSourceLength)) return true;
-      const base = label.children[0]?.position?.start.offset ?? 0;
-      const texts: string[] = [];
-      let cursor = 0;
-      for (const value of values) {
-        texts.push(source.slice(cursor, (value.position?.start.offset ?? base) - base));
-        cursor = (value.position?.end.offset ?? base) - base;
-      }
-      texts.push(source.slice(cursor));
-      const scans = texts.map(text => scanPlaceholders(text, { escapes: true }));
-      if (scans.some(scan => scan.unclosed !== undefined || scan.malformed !== undefined)
-        || scans.reduce((count, scan) => count + scan.matches.length, values.length) > 256) return true;
-      const bindings = scans.flatMap(scan => scan.matches.map(match => numericBinding(match.source.trim())));
-      if (bindings.some(binding => binding.problem)) return true;
-      const compiled = bindings.map(binding => session.compileDisplay(binding.expression, 'quiz-display', undefined, SHOWS_MISSING));
-      // A bad placeholder makes the whole label literal, including earlier inline values.
-      if (compiled.some((binding, i) => binding.diagnostics.length || (binding.string && bindings[i]!.format))) return true;
-      for (const binding of compiled) checkQuizDisplay(where, binding.deps);
-      for (const value of values) {
-        const attrs = value.attributes ?? {};
-        if (Object.keys(attrs).some(key => key !== 'format') || typeof parseFormat(attrs.format ?? undefined) === 'string') continue;
-        const binding = session.compileDisplay(labelSource(value, file).trim(), 'quiz-display', undefined, SHOWS_MISSING);
-        if (!binding.diagnostics.length && !(binding.string && attrs.format !== undefined)) checkQuizDisplay(value, binding.deps);
-      }
-      return true;
-    };
-    // Check original question content before source restoration or hidden-branch pruning.
-    walk(tree, (node, parent, index) => {
-      if (!questionContent.has(node)) return undefined;
-      // Unknown containers restore their entire source rather than rendering title/body children.
-      if (node.type === 'containerDirective' && !Object.hasOwn(CALLOUTS, node.name)
-        && !['question', 'when', 'pie', 'bars', 'table', 'line', 'flow', 'numberline', 'checkbox', 'checkboxes', 'controls', 'radio', 'select', 'details'].includes(node.name)) return index + 1;
-      // Unknown inline directives restore their entire source rather than rendering children.
-      if (node.type === 'textDirective' && !['input', 'edit', 'slider', 'value', 'mark', 'meter', 'answer'].includes(node.name)) return index + 1;
-      if ((node.type === 'textDirective' || node.type === 'leafDirective')
-        && ['radio', 'checkbox', 'select'].includes(node.name)) return index + 1;
-      if (node.type === 'containerDirective' && (node.name === 'checkbox' || (node.name === 'select' && node.attributes?.multiple !== undefined))) {
-        const name = controlName(node);
-        if (arrayInputNames.has(name)) checkQuizDisplay(node, new Set([name]));
-        // The control reads its selection; its labels use constant rendering.
-        return index + 1;
-      }
-      if ((node.type === 'containerDirective' && ['select', 'radio'].includes(node.name)) ||
-          ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'edit')) {
-        const name = controlName(node);
-        if (textInputs.has(name)) checkQuizDisplay(node, new Set([name]));
-      }
-      if (node.type === 'containerDirective' && node.name === 'when') {
-        const label = node.children[0];
-        const expression = label?.type === 'paragraph' && label.data?.directiveLabel ? labelSource(label, file).trim() : '';
-        if (expression) checkQuizDisplay(node, session.compile(expression, 'quiz-display').deps);
-      }
-      if (node.type === 'containerDirective' && ['table', 'bars', 'line'].includes(node.name)) {
-        const { from, next, rows: list, until } = node.attributes ?? {};
-        const filled = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
-        // from= and next=, or rows= (#517) after an optional from=, as the control itself accepts them.
-        const source: RowsSource | undefined = list !== undefined
-          ? filled(list) && next === undefined && (from === undefined || filled(from)) ? { ...(from !== undefined ? { from } : {}), rows: list } : undefined
-          : list === undefined && filled(from) && filled(next) ? { from, next } : undefined;
-        if (source && (until === undefined || filled(until))) {
-          const spec = (cells: string[]) => ({ ...source, ...(until !== undefined ? { until } : {}), cells });
-          const rows = session.compileRows(spec([]));
-          if (!rows.problems.length) {
-            checkQuizDisplay(node, rows.deps);
-            // An array-dependent chain is already reported at the container; don't repeat it for cells.
-            if (!quizStructuredProblem(rows.deps)) {
-              const checkCell = (value: unknown, where: ContainerDirective | LeafDirective, missing = 0): void => {
-                if (typeof value !== 'string' || !value.trim()) return;
-                const cell = session.compileRows({ ...spec([value]), displayColumns: node.name === 'table' && where.type === 'leafDirective' ? 1 : 0, missing });
-                if (!cell.problems.length) checkQuizDisplay(where, cell.deps);
-              };
-              if (node.name === 'table') checkCell(node.attributes?.sortBy, node);
-              if (node.name === 'line') checkCell(node.attributes?.x, node, 1);
-              for (const child of node.children) {
-                if (child.type !== 'leafDirective') continue;
-                const names = node.name === 'table' ? ['col'] : node.name === 'line' ? ['series'] : ['bar', 'segment'];
-                if (!names.includes(child.name)) continue;
-                checkCell(child.attributes?.value, child, 1);
-                if (node.name === 'table') for (const key of ['good', 'bad']) checkCell(child.attributes?.[key], child);
-                if (node.name === 'bars') checkCell(child.attributes?.show, child);
-                if (node.name === 'bars' && child.name === 'bar') {
-                  const scan = scanPlaceholders(labelSource(child, file).trim(), { escapes: true });
-                  if (scan.unclosed !== undefined || scan.malformed !== undefined || scan.matches.length > MAX_FLOW_PLACEHOLDERS) continue;
-                  const bindings = scan.matches.map(match => numericBinding(match.source.trim()));
-                  if (bindings.some(binding => binding.problem)) continue;
-                  const label = session.compileRows({ ...spec(bindings.map(binding => binding.expression)), displayColumns: bindings.length, missing: true });
-                  if (!label.problems.length) checkQuizDisplay(child, label.deps);
-                }
-              }
-            }
-          }
-        }
-      }
-      if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
-        && ['pie', 'line', 'bars'].includes((parent as ContainerDirective).name)) {
-        if (checkQuizChartLabel(node, parent as ContainerDirective)) return index + 1;
-      } else if (node.type === 'paragraph' && node.data?.directiveLabel && parent.type === 'containerDirective'
-        && ['table', 'numberline', 'flow', 'radio', 'select', 'checkboxes', 'controls'].includes((parent as ContainerDirective).name)) {
-        // These titles use constant-label rendering, not child math/directives.
-        return index + 1;
-      } else if (node.type === 'leafDirective' && node.name === 'col'
-        && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'table') {
-        // Table headers are constant labels; their cells were checked at the container.
-        return index + 1;
-      } else if (node.type === 'leafDirective' && node.name === 'option' && parent.type === 'containerDirective'
-        && ['radio', 'select'].includes((parent as ContainerDirective).name)) {
-        return index + 1;
-      } else if ((node.type === 'leafDirective' || node.type === 'textDirective') && (node.name === 'edit' || node.name === 'slider')) {
-        return index + 1;
-      } else if (node.type === 'textDirective' && node.name === 'value') {
-        checkQuizDisplay(node, session.compileDisplay(labelSource(node as TextDirective, file).trim(), 'quiz-display', undefined, SHOWS_MISSING).deps);
-        for (const key of ['good', 'bad'] as const) {
-          const expression = node.attributes?.[key];
-          if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
-        }
-      } else if (node.type === 'leafDirective' && parent.type === 'containerDirective'
-        && ((node.name === 'slice' && (parent as ContainerDirective).name === 'pie')
-          || ((node.name === 'bar' || node.name === 'segment') && (parent as ContainerDirective).name === 'bars'))) {
-        const generated = (parent as ContainerDirective).name === 'bars'
-          && Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key));
-        if (!generated) {
-          for (const key of ['value', 'show'] as const) {
-            const expression = node.attributes?.[key];
-            if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display', undefined, SHOWS_MISSING).deps);
-          }
-        }
-        // Generated labels are source/constant text, not child math/directives.
-        if (generated) return index + 1;
-        if (!Object.keys((parent as ContainerDirective).attributes ?? {}).some(key => GENERATOR_KEYS.includes(key))
-          && checkQuizChartLabel(node, node)) return index + 1;
-      } else if (node.type === 'leafDirective' && node.name === 'series'
-        && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'line') {
-        const expression = node.attributes?.show;
-        if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
-        if (checkQuizChartLabel(node, node)) return index + 1;
-      } else if (node.type === 'leafDirective' && (node.name === 'point' || node.name === 'range')
-        && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'numberline') {
-        for (const key of node.name === 'point' ? ['value'] : ['from', 'to']) {
-          const expression = node.attributes?.[key];
-          if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
-        }
-        return index + 1;
-      } else if (((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter')
-        || (node.type === 'leafDirective' && node.name === 'grid')) {
-        const expression = node.attributes?.[node.name === 'meter' ? 'value' : 'filled'];
-        if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
-        return index + 1;
-      } else if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) {
-        for (const key of SHAPE_ARGS[node.name as ShapeKind]) {
-          const expression = node.attributes?.[key];
-          if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
-        }
-        return index + 1;
-      } else if (node.type === 'leafDirective' && (node.name === 'node' || node.name === 'edge')
-        && parent.type === 'containerDirective' && (parent as ContainerDirective).name === 'flow') {
-        const expression = node.attributes?.active;
-        if (typeof expression === 'string' && expression.trim()) checkQuizDisplay(node, session.compile(expression.trim(), 'quiz-display').deps);
-        const source = labelSource(node, file).trim();
-        if (source.length <= MAX_FLOW_LABEL) {
-          const scan = scanPlaceholders(source, { escapes: true });
-          if (scan.unclosed === undefined && scan.malformed === undefined && scan.matches.length <= MAX_FLOW_PLACEHOLDERS) {
-            const bindings = scan.matches.map(match => numericBinding(match.source.trim()));
-            if (bindings.every(binding => !binding.problem)) {
-              const compiled = bindings.map(binding => session.compile(binding.expression, 'quiz-display', undefined, SHOWS_MISSING));
-              if (compiled.every(binding => !binding.diagnostics.length)) for (const binding of compiled) checkQuizDisplay(node, binding.deps);
-            }
-          }
-        }
-        // Flow labels render their source as plain text plus placeholders, never child math/directives.
-        return index + 1;
-      } else if (node.type === 'leafDirective' && node.name !== 'choice' && node.name !== 'quiz-submit') {
-        // Remaining leaf forms restore literal source; quiz choices keep active label children.
-        return index + 1;
-      } else if (node.type === 'math' || node.type === 'inlineMath') {
-        for (const match of scanPlaceholders((node as Math | InlineMath).value).matches) {
-          checkQuizDisplay(node, session.compile(numericBinding(match.source.trim()).expression, 'quiz-display', undefined, SHOWS_MISSING).deps);
-        }
-      }
-      return undefined;
-    });
-    for (const def of (program.source ?? program).definitions) {
-      if ([...def.deps].some(name => inputDependent.has(name))) inputDependent.add(def.name);
-    }
-    const renderLimits = { labelExpressions: 0 };
-    const actionKeys = ['apply', 'require', 'message'];
-    let barItems = 0;
-    let tableCells = 0;
-    const textOutput = new StringOutput();
-    // A reader can fill every text box with up to 4 KiB, even if its default is empty.
-    const boundSeeds = new Set<string>();
-    for (const node of submitNodes) {
-      const seed = node.attributes?.seed;
-      if (seed === undefined) continue;
-      if (typeof seed !== 'string' || !inputNames.has(seed)) {
-        // A seed input whose declaration failed has its own error (#603).
-        if (typeof seed === 'string' && program.broken.has(seed)) continue;
-        report({ message: 'quiz seed must name a declared calc input', severity: 'error' }, at(node));
-      } else if (boundSeeds.has(seed)) {
-        report({ message: 'each quiz group must use its own seed input', severity: 'error' }, at(node));
-      } else if (program.inputs.find(input => input.name === seed)?.domain) {
-        // Variants draw whole numbers from the seed's range (#566 doesn't cover drawing from a list yet).
-        report({ message: 'a quiz seed input can\'t have a finite domain yet; declare a range, such as in 0..20', severity: 'error' }, at(node));
-      } else boundSeeds.add(seed);
-    }
-    for (const node of controlNodes) {
-      if (boundSeeds.has(controlName(node))) {
-        report({ message: 'quiz seed inputs cannot have reader-editable controls', severity: 'error' }, at(node));
-      }
-    }
-    // Validate every authored answer before hidden branches are removed; do not grade it.
-    for (const node of answerNodes) {
-      const tolerance = node.attributes?.tolerance;
-      if (tolerance !== undefined && (typeof tolerance !== 'string' || !tolerance.trim() ||
-          !Number.isFinite(Number(tolerance)) || Number(tolerance) < 0)) {
-        report({ message: 'quiz answer tolerance must be a finite nonnegative number', severity: 'error' }, at(node));
-      }
-      const relative = node.attributes?.relative;
-      if (relative !== undefined && relative !== null && relative !== '' && relative !== 'true' && relative !== 'false') {
-        report({ message: 'quiz answer relative must be a boolean flag (true or false)', severity: 'error' }, at(node));
-      }
-      const expression = labelSource(node, file).trim();
-      const compiled = session.compile(expression, 'quiz-answer');
-      for (const diagnostic of compiled.diagnostics) {
-        report({ message: `quiz answer: ${diagnostic.message}`, severity: diagnostic.severity }, at(node));
-      }
-      const arrayProblem = quizStructuredProblem(compiled.deps);
-      if (arrayProblem) report({ message: `quiz answer: ${arrayProblem}`, severity: 'error' }, at(node));
-    }
-    const visible = new WeakMap<object, boolean>();
-    const whenExpressions = new Map<ContainerDirective, string>();
-    const omitted: { parent: Parent; node: ContainerDirective }[] = [];
-    const conditionErrors: { parent: Parent; node: Directive; error: Paragraph }[] = [];
-    const isVisible = (node: object) => (ancestors.get(node) ?? []).every(a => visible.get(a) === true);
-    program.diagnostics.forEach(reportCalc);
-
-    /** The range of the first control of each input; later controls of the same input must match it. */
-    const toggleNames = new Set<string>();
-    const toggleRangeError = 'numeric controls sharing a checkbox input need min=0 max=1 step=1 (the range can come from calc)';
-    const toggleDomainError = 'radio and select controls sharing a checkbox input must offer exactly 0 and 1';
-    const generatedOptions = optionRows(program, session, inputDependent);
-    type ChoiceValue = ChoiceOption['value'];
-    const { showChoice, checkDomain, binaryDomain } = createChoiceDomainHelpers({ report, at });
-    const choiceDomains = new Map<string, Set<ChoiceValue>>();
-    const controlled = new Map<string, { lo: number | undefined; hi: number | undefined; binary: boolean; line: number | undefined }>();
-    const { readsInput, constantControlValue } = createControlExpressions({ program, session, options, inputDependent });
-    const controlLabel = createControlLabelRenderer({ file, session, options, renderLimits, textOutput, readsInput, at, report });
-    const { chartLabel, repeatLabel } = createChartLabelRenderers({
-      file, session, options, renderLimits, textOutput, readsInput, at, report, controlLabel, showsMissing: SHOWS_MISSING, show,
-    });
-    const { liveAttribute, titleOf, formatAttribute, caption, chartTitle } = createChartHelpers({ session, controlLabel, chartLabel });
-    const { toHast, generatorOf, rowsSpec, rowProperties, chainProblem, warnRowShadow, reportRows, reportRowsLength } =
-      createGeneratorHelpers({ program, constantControlValue, isVisible, report, at });
-    const visualCtx: VisualContext = {
-      locale: options.locale,
-      numberlineItems: 0,
-      gridCells: 0,
-      at,
-      report,
-      showError,
-      isVisible,
-      constantControlValue,
-      formatAttribute,
-      titleOf,
-      controlLabel,
-      liveAttribute,
-      caption,
-    };
-    const pieCtx: PieContext = { locale: options.locale, session, showsMissing: SHOWS_MISSING, showError, isVisible, chartTitle, chartLabel, liveAttribute, report, at, caption };
-    const flowCtx: FlowContext = { file, session, limits: renderLimits, showsMissing: SHOWS_MISSING, at, report, isVisible, controlLabel, show };
-    const lineCtx: LineContext = {
-      locale: options.locale, session,
-      get tableCells() { return tableCells; },
-      set tableCells(value: number) { tableCells = value; },
-      isVisible, report, at, generatorOf, formatAttribute, constantControlValue,
-      chartTitle, chartLabel, liveAttribute, rowsSpec, chainProblem, warnRowShadow,
-      reportRows, reportRowsLength, rowProperties, toHast, caption, repeatLabel,
-    };
-    const generatedBarsCtx: GeneratedBarsContext = {
-      file, locale: options.locale, session, limits: renderLimits, textOutput,
-      get barItems() { return barItems; },
-      set barItems(value: number) { barItems = value; },
-      isVisible, report, at, generatorOf, constantControlValue, chartTitle, controlLabel,
-      rowsSpec, chainProblem, warnRowShadow, reportRows, reportRowsLength, rowProperties, caption, toHast,
-    };
-    const barsCtx: BarsContext = {
-      file,
-      locale: options.locale,
-      session,
-      showsMissing: SHOWS_MISSING,
-      get barItems() { return barItems; },
-      set barItems(value: number) { barItems = value; },
-      at,
-      report,
-      showError,
-      isVisible,
-      constantControlValue,
-      chartTitle,
-      chartLabel,
-      liveAttribute,
-      caption,
-      generatedBarsChart: node => renderGeneratedBars(node, generatedBarsCtx),
-    };
-    const tableCtx: TableContext = {
-      locale: options.locale, session, textOutput,
-      get tableCells() { return tableCells; },
-      set tableCells(value: number) { tableCells = value; },
-      isVisible, report, at, generatorOf, formatAttribute, titleOf, controlLabel,
-      rowsSpec, chainProblem, warnRowShadow, reportRows, reportRowsLength, rowProperties, toHast,
-    };
-    const valueCtx: ValueContext = {
-      file, session, textOutput, showsMissing: SHOWS_MISSING, showError, liveAttribute, show,
-      at, report, isVisible,
-    };
-    const mathCtx: MathContext = { file, session, locale: options.locale, showsMissing: SHOWS_MISSING, at, report, isVisible };
-    const containerCtx: ContainerContext = { titles: CALLOUTS };
-    const { recoverDirective, restoreSource } = createDirectiveRecovery({ file, whenExpressions, at, report });
-    const checkboxCtx: CheckboxContext = {
-      program, textInputs, actionKeys, controlName, showError, brokenNote, controlLabel,
-      checkDomain, choiceDomains, binaryDomain, toggleDomainError, applyProps, controlled,
-      toggleNames, toggleRangeError, stringToggle, arrayInputNames, inputNames, at, report, restoreSource,
-    };
-    const input = createInputRenderer({
-      program, textInputs, arrayInputNames, controlName, showError, brokenNote, applyProps,
-      setControl, session, locale: options.locale, controlInputs, controlled, toggleNames, toggleRangeError,
-      constantControlValue, disabledChecks, at, report, isVisible,
-    });
-    const validateControl = createControlValidators({ showError, controlLabel, controlName, actionKeys, input });
-    const renderWhen = createWhenRenderer({
-      file, session, ancestors, visible, whenExpressions, omitted, conditionErrors, at, report, isVisible,
-    });
-    const handleAction = createActionHandler({
-      actionKeys, controlName, showError, controlLabel, applyProps, session, boundSeeds, isChoice, applyGuard,
-    });
-    const controlGroupCtx: ControlGroupContext = { showError, controlLabel };
-    const choiceOptions = createChoiceOptions({
-      program, session, file, textInputs, controlLabel, constantControlValue, showChoice,
-      brokenNote, generatedOptions, at, report,
-    });
-    const { choice, arrayChoice } = createChoiceRenderers({
-      program, textInputs, inputNames, arrayInputNames, toggleNames, choiceDomains, actionKeys,
-      controlName, showError, brokenNote, controlLabel, choiceOptions, checkDomain, binaryDomain,
-      toggleDomainError, applyProps, setControl, showChoice,
-    });
-    const directive = createDirectiveRenderer({
-      quizNodes, isChoice, actionKeys, showError, handleAction, renderWhen, visualCtx,
-      pieCtx, barsCtx, tableCtx, lineCtx, flowCtx, controlGroupCtx, checkboxCtx, choice, arrayChoice,
-      validateControl, valueCtx, containerCtx, recoverDirective,
-    });
-    walk(tree, (node, parent, index) => {
-      if (node.type === 'textDirective' || node.type === 'leafDirective' || node.type === 'containerDirective') {
-        return directive(node as Directive, parent, index);
-      }
-      if (node.type === 'math' || node.type === 'inlineMath') renderMath(node as Math | InlineMath, mathCtx);
-      return undefined;
-    });
-
-    // Numeric peers may narrow the model range; every offered option must still fit.
-    for (const node of controlNodes) {
-      if (!isChoice(node) || !isRenderedControl(node)) continue;
-      const name = controlName(node), range = controlled.get(name);
-      if (range && [...(choiceDomains.get(name) ?? [])].some(value => typeof value === 'number' && (
-        (range.lo !== undefined && value < range.lo) || (range.hi !== undefined && value > range.hi)))) {
-        showError(node, `${node.name} options must fit the range of numeric controls sharing its input`);
-      }
-    }
-
-    const whenIndexes = new Map(whenNodes.map((node, index) => [node, index]));
-    const checks: WhenCheck[] = whenNodes.map(node => {
-      const expression = whenExpressions.get(node) ?? '';
-      return { expression, deps: session.compile(expression, 'when-check').deps };
-    });
-    const gates: ControlDirective[] = [...whenNodes];
-    const controls = controlNodes.filter(isRenderedControl).map(node => {
-      const ids = (ancestors.get(node) ?? []).map(a => whenIndexes.get(a)!);
-      const gate = disabledChecks.get(node);
-      if (gate) {
-        ids.push(checks.length);
-        checks.push(gate);
-        gates.push(node);
-      }
-      return { name: controlName(node), ancestors: ids };
-    });
-    for (const problem of checkWhenControls(program, checks, controls, options.limits?.maxSteps)) {
-      const node = gates[problem.index]!;
-      if (problem.severity === 'error' && disabledChecks.has(node)) showError(node, problem.message);
-      else report(problem, at(node));
-    }
-    for (const { parent, node, error } of conditionErrors) parent.children.splice(parent.children.indexOf(node as never), 0, error as never);
-
-    if (quiz && !file.messages.some(message => message.ruleId !== 'warning')) {
-      if ('problem' in quiz) report({ message: quiz.problem, severity: 'error' }, quiz.source);
-      else {
-        const conditions = new Map<string, { line: number; column: number }>();
-        for (const group of quiz.manifest.groups) for (const condition of group.conditions) {
-          if (!conditions.has(condition.expression)) conditions.set(condition.expression, condition.source);
-        }
-        for (const [expression, source] of conditions) {
-          const compiled = session.compile(expression, 'quiz-condition');
-          for (const diagnostic of compiled.diagnostics) {
-            report({ message: `quiz condition: ${diagnostic.message}`, severity: diagnostic.severity }, source);
-          }
-          const arrayProblem = quizStructuredProblem(compiled.deps);
-          if (arrayProblem) report({ message: `quiz condition: ${arrayProblem}`, severity: 'error' }, source);
-        }
-        for (const group of quiz.manifest.groups) {
-          if (scoreQuizGroup(group.questions.map(question => ({ correct: false, points: question.points }))).kind === 'invalid') {
-            report({ message: 'quiz group point totals must remain finite', severity: 'error' }, group.source);
-          }
-        }
-        if (!file.messages.some(message => message.ruleId !== 'warning')) file.data.active.quiz = quiz.manifest;
-      }
-    }
-
-    // Quiz controls render only with a published (error-free, opted-in) manifest; otherwise the
-    // directives keep their literal source as before. Answers and correct flags never enter HTML.
-    if (quizNodes) {
-      const published = file.data.active.quiz !== undefined;
-      walk(tree, (node, parent, index) => {
-        const tag = quizNodes.get(node);
-        if (!tag) return undefined;
-        if (!published) return restoreSource(node as Directive, parent, index);
-        renderQuizNode(node as ContainerDirective | LeafDirective | TextDirective, tag);
-        return undefined;
-      });
-    }
-
-    // Validate the original tree first, including structural errors in dead
-    // branches. Remove proven-false subtrees before rehype/KaTeX/serialization;
-    // no descendant controls, bindings or condition-error placeholders survive.
-    for (const { parent, node } of omitted) {
-      const index = parent.children.indexOf(node);
-      if (index >= 0) parent.children.splice(index, 1);
-    }
-    // Runs of standalone controls share one grid so their boxes line up (#189); done last, after omissions.
-    groupControls(tree);
-
-    function at(node: { position?: { start: { line: number; column: number } } | undefined }) {
-      return node.position ? { line: node.position.start.line, column: node.position.start.column } : undefined;
-    }
-
-    function showError(node: ControlDirective, message: string, source: ControlDirective = node): void {
-      if (isVisible(node)) report({ message, severity: 'error' }, at(source));
-      node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
-    }
-
-    /**
-     * A control whose input=, or whose options=, names a declaration that failed (#603): the declaration's own error
-     * is already reported, so don't add a second, misleading one. A note marks the place on the page.
-     */
-    function brokenNote(node: ControlDirective, name: string): boolean {
-      if (!program.broken.has(name)) return false;
-      node.children = [];
-      node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ "${name}" has an error` }] };
-      return true;
-    }
-    /** A checkbox switches a number between 0 and 1; a string input holds one of several texts (#603). */
-    function stringToggle(name: string): string {
-      return `${name} is a string input; use :::radio or :::select for a choice`;
-    }
-
-    // Store the expression on the same element as data-active-input, never on an option
-    // or its label. Only the runtime evaluates it, in response to a reader action.
-    function applyGuard(node: Directive) {
-      const attrs = node.attributes;
-      if (attrs?.require === undefined && attrs?.message === undefined) return undefined;
-      return { require: attrs.require?.trim() ?? '', message: attrs.message?.trim() ?? '' };
-    }
-    function applyProps(node: Directive) {
-      const expression = node.attributes?.apply?.trim();
-      const guard = applyGuard(node);
-      return expression ? { dataActiveApply: expression,
-        ...(guard ? { dataActiveRequire: guard.require, dataActiveMessage: guard.message } : {}) } : {};
-    }
-
-    function controlName(node: ControlDirective): string {
-      return node.name === 'input' ? labelSource(node, file).trim() : (node.attributes?.input ?? '').trim();
-    }
-
-
-
-    /**
-     * A standalone control (::edit, ::slider, :::select) is its own paragraph, so it gets block spacing and a
-     * line of its own in any host stylesheet; inline controls stay a bare label inside their sentence (#184).
-     */
-    function setControl(node: TextDirective | LeafDirective | ContainerDirective, label: Element): void {
-      if (node.type === 'textDirective') node.data = { hName: label.tagName, hProperties: label.properties, hChildren: label.children };
-      else node.data = { hName: 'p', hProperties: { className: ['active-control'] }, hChildren: [label] };
-    }
-
-    function show(result: ScalarResult, format: Format, units?: CellUnits): string {
-      return result.kind === 'none' ? MISSING_TEXT : result.kind === 'string' ? result.value : result.kind === 'value' ? cellText(result.value, format, options.locale, units) : `⚠ ${result.message}`;
-    }
-
-  };
+/**
+ * What is read from the Markdown as written, before any directive is transformed: the quiz, if the host wants it, marks
+ * on code and table cells, and warnings about likely mistakes.
+ */
+function prepareSource(tree: Root, file: VFile, options: ActiveOptions): ReturnType<typeof captureQuizManifest> | undefined {
+  // The remark-rehype code handler carries hProperties to its <code>, so the mark stays on the
+  // ordinary Python fence it belongs to, not just a language CSS class.
+  if (options.highlightCode) markHighlightCode(tree, options.highlightCode === 'viewport');
+  // Only a document with an escaped pipe can have one in a cell's directive label (#605).
+  if (String(file.value).includes('\\|')) markCellDirectives(tree);
+  const quiz = options.quizManifest ? captureQuizManifest(tree, node => labelSource(node as TextDirective, file)) : undefined;
+  warnStrayFences(tree, file);
+  warnUnquotedAttributes(tree, file);
+  warnProseDirectives(tree, file);
+  return quiz;
 }
 
+/** Renders the active parts of one document. Every check reads the document as written before the walk changes it. */
+function activeTransform(options: ActiveOptions) {
+  return (tree: Root, file: VFile): void => {
+    const quiz = prepareSource(tree, file, options);
+    const report = createReporter(file);
+    const reject = () => { tree.children = []; };
+
+    const modules = readModuleSnapshot(options.modules, options.limits);
+    if ('problem' in modules) {
+      report({ message: modules.problem, severity: 'error' }, undefined);
+      return reject();
+    }
+    const structure = validateQuizGroups(tree);
+    const index = indexDocument(tree);
+    const calc = takeCalcBlocks(tree, {
+      source: String(file.value), before: modules.blocks.length, keep: !!options.showCalc, isConditional: node => index.enclosing(node).length > 0,
+    });
+    const blocks = [...modules.blocks, ...calc.blocks];
+    const { program, selections } = parseDocument({ file, blocks, modules: modules.names, controls: index.controls, options });
+    for (const { message, node } of [...structure, ...index.problems, ...calc.problems]) report({ message, severity: 'error' }, at(node));
+    const reportCalc = createCalcReporter({ report, modules: modules.names, placeOf: calc.placeOf });
+    // Reject the whole snapshot and document together. In particular, never embed
+    // oversized Calc sources for the browser to parse again under different limits.
+    if (modules.names.size && program.diagnostics.some(d => d.severity === 'error')) {
+      program.diagnostics.forEach(reportCalc);
+      return reject();
+    }
+    const session = createSession(program, options.limits);
+    const active: ActiveData = file.data.active = { blocks, program, ...(selections.length ? { selections } : {}) };
+
+    // Quizzes are checked as written, before hidden branches are removed.
+    const inputs = listInputs(program);
+    const inputProblem = createQuizInputProblem(program, inputs);
+    checkQuestionContent(tree, { file, session, limits: options.limits, index, inputs, inputProblem, report });
+    const seeds = bindQuizSeeds({ file, program, inputs, submits: index.submits, controls: index.controls, report });
+    checkQuizAnswers(index.answers, { file, session, inputProblem, report });
+    program.diagnostics.forEach(reportCalc);
+
+    const conditions = createConditions(index);
+    const quizNodes = quiz && 'nodes' in quiz ? quiz.nodes : undefined;
+    const renderer = createDocumentRenderer({ file, options, program, session, inputs, seeds, quizNodes, conditions, report });
+    renderer.render(tree);
+    renderer.checkOptionRanges(index.controls);
+    checkControlGates({
+      file, program, session, maxSteps: options.limits?.maxSteps, index, conditions, disabledCheck: renderer.disabledCheck, showError: renderer.showError, report,
+    });
+    conditions.insertNotes();
+
+    const manifest = quiz && publishQuiz(quiz, { session, inputProblem, hasErrors: () => file.messages.some(message => message.ruleId !== 'warning'), report });
+    if (manifest) active.quiz = manifest;
+    if (quizNodes) renderQuizNodes(tree, quizNodes, manifest !== undefined, renderer.restoreSource);
+
+    // Remove proven-false subtrees before rehype/KaTeX/serialization; no descendant controls,
+    // bindings or condition-error placeholders survive.
+    conditions.removeOmitted();
+    // Runs of standalone controls share one grid so their boxes line up (#189); done last, after omissions.
+    groupControls(tree);
+  };
+}

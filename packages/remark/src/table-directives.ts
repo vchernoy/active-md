@@ -5,7 +5,7 @@ import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import type { ControlLabelFn, Directive, FormatAttrFn, RowsDirectiveContext } from './directive-context.js';
 import { GENERATOR_KEYS, MAX_COLUMNS, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, cellUnits, generatedTable, rowCapacity, toneCells, unitFits, unitText, type CellTone, type CellUnits, type StringOutput } from './generator.js';
 
-/** Explicit dependencies for `:::table`; `tableCells` and `textOutput` stay single-owned by `activeTransform` (#775). */
+/** What `:::table` needs; `tableCells` and `textOutput` are counts that the whole document shares (#775). */
 export type TableContext = RowsDirectiveContext & {
   tableCells: number;
   textOutput: StringOutput;

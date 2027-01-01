@@ -1,7 +1,8 @@
 import type { ElementContent } from 'hast';
-import type { PhrasingContent } from 'mdast';
+import type { Parent, PhrasingContent, Root } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import { toString } from 'mdast-util-to-string';
+import { walk } from './plugin-helpers.js';
 import type { QuizNodeTag } from './quiz-manifest.js';
 
 type QuizDirective = ContainerDirective | LeafDirective | TextDirective;
@@ -51,4 +52,21 @@ export function renderQuizNode(node: QuizDirective, tag: QuizNodeTag): void {
       return;
     }
   }
+}
+
+/**
+ * Renders the quiz directives of a document, which the walk over the other directives left alone. They become controls
+ * only for a published quiz; otherwise they go back to their source text. Answers and correct flags never enter HTML.
+ */
+export function renderQuizNodes(
+  tree: Root, tags: ReadonlyMap<object, QuizNodeTag>, published: boolean,
+  restoreSource: (node: QuizDirective, parent: Parent, index: number) => number,
+): void {
+  walk(tree, (node, parent, index) => {
+    const tag = tags.get(node);
+    if (!tag) return undefined;
+    if (!published) return restoreSource(node as QuizDirective, parent, index);
+    renderQuizNode(node as QuizDirective, tag);
+    return undefined;
+  });
 }

@@ -9,8 +9,13 @@ export type Session = ReturnType<typeof createSession>;
 export type CompiledExpr = ReturnType<Session['compile']>;
 export type NodePosition = { position?: { start: { line: number; column: number } } | undefined };
 export type Place = { line: number; column: number } | undefined;
+/** A problem in the structure of the document, found before anything is evaluated. */
+export type NodeProblem = { message: string; node: NodePosition };
 export type AtFn = (node: NodePosition) => Place;
 export type ReportFn = (d: Pick<Diagnostic, 'message' | 'severity'>, place: Place) => void;
+
+/** For an expression whose value is shown, never decided on: a missing number (#547) is then a result, not an error. */
+export const SHOWS_MISSING = { missing: true } as const;
 
 /**
  * A chart title or item label (#240): its current text (for text alternatives), its name in messages (a live label's

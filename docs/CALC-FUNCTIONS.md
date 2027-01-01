@@ -228,6 +228,8 @@ All positioned:
 - Runtime errors inside a body keep the body position and name the call: `(in f, called on line 4)`
   for a call in a calc block (its document line when the host gives block lines), `(in f)` in a binding (#286)
   and `(in f, called in module rates)` for a call inside a host's module (#783).
+  A module's function has the name its author gave it, private ones too: `(in inverse, called on line 4)`; a helper of a
+  calculator has the name the call uses, `(in cheap.fee, called on line 9)` (#869).
 
 ## Decisions
 

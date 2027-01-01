@@ -162,7 +162,7 @@ function captureMembers(names: MemberNames, lifted: ReadonlyMap<string, Calculat
     call(e, bound) {
       const helper = lifted.get(e.fn);
       if (!helper) {
-        if (names.key(e.fn)) throw new ParseError(`"${e.fn}" is not a function`, e.span);
+        if (!bound.has(e.fn) && names.key(e.fn)) throw new ParseError(`"${e.fn}" is not a function`, e.span);
         return names.rewrite.call(e, bound);
       }
       if (bound.has(e.fn)) throw new ParseError(localAsFunction(e.fn), e.span);

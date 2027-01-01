@@ -203,25 +203,32 @@ describe('parse time', () => {
   });
 
   it('names a parameter, a local or a loop name that is called like one in the document', () => {
-    const called = (name: string) => [`"${name}" is a number here, not a function`];
+    const called = (name: string) => [`"${name}" is a local name here, not a function`];
     for (const input of ['', 'input p = 1\n']) {
       // `sum` is a built-in, and `g` a function of the module.
       expect(within(`${input}fn f(sum) sum(1)\na = f(1)`)).toEqual(called('sum'));
       expect(within(`${input}fn g(x) x\nfn f(g) g(1)\na = f(1)`)).toEqual(called('g'));
       expect(within(`${input}a = { k = 1; k(2) }`)).toEqual(called('k'));
+      expect(within(`${input}a = { k = { v: 1 }; k(2) }`)).toEqual(called('k'));
+      // A value `v` of the calculator, which a helper reads too.
+      expect(within(`${input}v = 1\nfn h(x) v + x\nfn f(v) v(1)\na = f(1)`)).toEqual(called('v'));
       expect(within(`${input}a = sum(for k in [1] do k(2))`)).toEqual(called('k'));
       expect(within(`${input}fn f(k) nope(k)\na = f(1)`)).toEqual(['unknown function "nope" in module "m"']);
     }
   });
 
   it('names a function whose index is outside as the call in the document writes it', () => {
-    const module = 'module m {\n  input p = 1\n  xs = [1, 2]\n  fn at(i) xs[i] * p\n  fn far(i) at(i + 5)\n  fn upto(n) for i in range(1, n) do i * p\n  a = xs[p + 6]\n  export { at, far, upto, a }\n}';
+    const module = 'module m {\n  input p = 1\n  xs = [1, 2]\n  fn at(i) xs[i] * p\n  fn far(i) at(i + 5)\n  fn upto(n) for i in range(1, n) do i * p\n  fn two(_) [1, 2]\n  a = xs[p + 6]\n  export { at, far, upto, two, xs, a }\n}';
     const outside = (doc: string) => problems(parse(blocks(module, `module i = m with { p: -5 }\n${doc}`))).map(message => message.split(' is always outside ')[0]);
     expect(outside('b = i.at(5)')).toEqual(['in i.at(…): xs[i]']);
     // `far` of the module calls its own `at`.
     expect(outside('b = i.far(1)')).toEqual(['in at(…): xs[i]']);
     expect(outside('b = i.upto(2)[7]')).toEqual(['i.upto(2)[7]']);
     expect(outside('b = m({ p: 2 }).a')).toEqual(['in m(…): xs[p + 6]']);
+    // One problem that is reached in two ways, and arguments that are not read.
+    expect(outside('fn g(x) i.at(x) + i.far(x - 5)\nb = g(7)')).toEqual(['in i.at(…): xs[i]']);
+    expect(outside('b = i.two(9)[7]')).toEqual(['this index']);
+    expect(outside('b = m({ p: 2 }).xs[7]')).toEqual(['this index']);
   });
 
   it('does not call a value unused that a helper with an error reads', () => {

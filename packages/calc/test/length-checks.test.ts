@@ -98,7 +98,7 @@ describe('what has something to check', () => {
 
 describe('the problems found', () => {
   const span = (start: number) => ({ block: 'b', start, end: start + 1, line: 1, column: start + 1 });
-  const inCall: Place = { ...at(), site: { span: span(50), callee: 'cheap.avg' }, owner: 'v' };
+  const inCall: Place = { ...at(), site: { span: span(50), fn: '@0:lib::avg', callee: 'cheap.avg' }, owner: 'v' };
 
   it('are each reported once, in order, with the name they belong to', () => {
     const reports = new LengthReports();
@@ -118,6 +118,9 @@ describe('the problems found', () => {
     const reports = new LengthReports();
     reports.add('index', 'warning', 'outside', span(1), inCall);
     expect(reports.diagnostics).toEqual([{ severity: 'warning', message: 'in cheap.avg(…): outside', span: span(50), name: 'v' }]);
+    // The same function, as its module writes it.
+    reports.add('index', 'warning', 'outside', span(1), { ...inCall, site: { ...inCall.site!, callee: 'avg' } });
+    expect(reports.diagnostics).toHaveLength(1);
     reports.add('index', 'warning', 'other', span(2), at());
     reports.add('index', 'error', 'another text for it', span(2), inCall);
     expect(reports.diagnostics.slice(1)).toEqual([{ severity: 'error', message: 'other', span: span(2) }]);

@@ -1,3 +1,4 @@
+import { namesRead } from './free-names.js';
 import { authored, callName } from './internal-names.js';
 import type { Len, Num } from './length-values.js';
 import type { Expr, ExprOf } from './types.js';
@@ -25,12 +26,14 @@ export function show(e: Expr, depth = 0): string {
       return binds ? `${operand(e.left, binds)} ${e.op} ${operand(e.right, binds + 1)}` : HIDDEN;
     }
     case 'call': {
-      const args = e.args.slice(e.authored?.hidden ?? 0);
-      return `${callName(e)}(${args.length === 1 ? inside(args[0]!) : HIDDEN})`;
+      const first = e.authored?.hidden ?? 0;
+      return `${callName(e)}(${e.args.length === first + 1 && reads(e, first) ? inside(e.args[first]!) : HIDDEN})`;
     }
     default: return HIDDEN;
   }
 }
+/** Whether the function reads its argument `i`. If not, the simplifier has put a 0 there. */
+const reads = ({ target }: ExprOf<'call'>, i: number): boolean => !target || namesRead(target.body).has(target.binders[i]!);
 /** An array in a message: undefined when it has no short text. */
 function shown(e: Expr): string | undefined {
   const text = show(e);

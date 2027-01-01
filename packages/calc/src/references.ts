@@ -189,8 +189,8 @@ export function unknownName(ref: string, at: Span, locals: ReadonlyMap<string, S
   return `unknown name "${name}"; "${name}" is local to the ${loopNames.get(local) ?? 'block'}${lines ? ` ${linePlace(local, at, lines)}` : ''}`;
 }
 
-/** A call to a name that is a parameter, a local or the name of a loop there. */
-export const localAsFunction = (name: string): string => `"${shownName(name)}" is a number here, not a function`;
+/** A call to a name that is a parameter, a local or the name of a loop there. What it holds is not always known here: it can be an array too, or in a module a record. */
+export const localAsFunction = (name: string): string => `"${shownName(name)}" is a local name here, not a function`;
 
 /** A function name used without a call (#275). */
 export function functionAsValue(ref: string): string {

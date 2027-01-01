@@ -15,7 +15,7 @@ export const isArrays = (t: Type | undefined): t is ArraysOf => typeof t === 'ob
 /** Any array type: of numbers, records or arrays, or `[]`'s open one. */
 export const isArrayType = (t: Type | undefined): t is ArrayType => t === 'array' || t === 'strings' || t === 'empty' || isRows(t) || isArrays(t);
 
-/** At most this many levels of arrays in one array type, as for records (MAX_TYPE_DEPTH in infer.ts). */
+/** At most this many levels of arrays in one array type, as for records (MAX_TYPE_DEPTH in infer-types.ts). */
 export const MAX_ARRAY_DEPTH = 64;
 /** How many array levels a type nests (`[[1]]` is 2); bounded by MAX_TYPE_DEPTH. */
 export function arrayDepth(t: ArrayType): number {

@@ -78,6 +78,9 @@ export type Expr = Preparation & (
   | { kind: 'arrayRef'; name: string; cell: ArrayCell; span: Span }
 );
 
+/** The expressions of one kind. */
+export type ExprOf<K extends Expr['kind']> = Extract<Expr, { kind: K }>;
+
 /** The checked, call-bound expression of a document array (#376); empty while it has an error. */
 export type ArrayCell = { expr?: Expr };
 

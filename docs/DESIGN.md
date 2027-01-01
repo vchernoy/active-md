@@ -653,7 +653,7 @@ Status: proposal (it needs §4.6 functions first).
 
 User functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), 0.20.0) keep recursion out: a function calls only functions defined above it, so the call graph has no cycles. Options for adding it, measured against the code and real documents, are in [CALC-RECURSION.md](CALC-RECURSION.md).
 
-A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `simplify.ts`). Most documents should not need recursion: arrays with `for`, `fold … for` and `scan … for` cover loops ([CALC-LOOPS.md](CALC-LOOPS.md)).
+A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `expr-nesting.ts`). Most documents should not need recursion: arrays with `for`, `fold … for` and `scan … for` cover loops ([CALC-LOOPS.md](CALC-LOOPS.md)).
 
 ### 4.8 Lists (v2)
 
@@ -1049,7 +1049,7 @@ and sanitizes the HTML internally, under the same deadline. Other bounds remain.
 the mode, so a diagnostics reply cannot satisfy a full render.
 Usage is in the [runtime README](../packages/runtime/README.md#rendering-untrusted-markdown-in-a-worker-0430-702).
 
-**Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/simplify.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. If the JS stack runs out before the nesting limit (a small stack, or a host that raises `maxDepth`), evaluation returns the same error value, `the calculation is nested too deeply (limit N)`, instead of throwing a `RangeError` ([CALC-RECURSION](CALC-RECURSION.md#the-stack)). User functions are in 0.20.0.
+**Fixed in calc:** a function, or an expression calling one, that would nest more than 1000 levels deep through the functions it calls is an error at its definition (`MAX_NESTING` in `packages/calc/src/expr-nesting.ts`, the default evaluation nesting). It does not change with a host's limits; a host's tighter `maxDepth` is enforced where evaluation actually goes. If the JS stack runs out before the nesting limit (a small stack, or a host that raises `maxDepth`), evaluation returns the same error value, `the calculation is nested too deeply (limit N)`, instead of throwing a `RangeError` ([CALC-RECURSION](CALC-RECURSION.md#the-stack)). User functions are in 0.20.0.
 
 Quiz metadata has its own budgets (§7, normalized quiz metadata).
 
@@ -1067,7 +1067,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | One string literal, string input leaf or `join` result | 4,096 UTF-8 bytes | `types.ts` (`MAX_STRING_BYTES`) |
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
-| Nesting of records in an inferred type | 64 levels | `infer.ts` (`MAX_TYPE_DEPTH`) |
+| Nesting of records in an inferred type | 64 levels | `infer-types.ts` (`MAX_TYPE_DEPTH`) |
 | Steps to find where a number can be missing, for the document / one page expression | 500,000 / 100,000 | `missing.ts` |
 | Inputs / exported values of one module | 64 / 64 | `parser.ts` (the `MAX_FIELDS` record limit) |
 

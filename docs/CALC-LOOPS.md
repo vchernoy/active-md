@@ -234,10 +234,11 @@ One new expression kind, handled everywhere `for` is:
   one scope around the body only; a clear error when they are equal; the unknown-name hint names
   the loop); `bind`; constant substitution with both names bound; `checkSkips` (the body is read
   with `for`-body skipping turned off, so an `if` without `else` in it is the ordinary error).
-- **resolve-loops.ts / infer.ts:** initial value and body numbers or records of one shape (#482), source an
+- **resolve-loops.ts / infer-arrays.ts:** initial value and body numbers or records of one shape (#482), source an
   array of numbers, the state bound as a run-time record; the result a number, a record or an array.
-- **simplify.ts:** nesting, cost, array length (`scan` = its source's), children, free references
-  (both names bound in the body), and the simplifier visiting the body with both names local.
+- **expr-nesting.ts, static-cost.ts, lengths.ts, expr-children.ts, free-names.ts:** nesting, cost, array length
+  (`scan` = its source's), children, free references (both names bound in the body).
+- **simplify-arrays.ts:** the simplifier visits the body with both names local.
 - **evaluate.ts:** as above, charging one step per element.
 
 No other package switches on expression kinds, so remark and runtime need no change.

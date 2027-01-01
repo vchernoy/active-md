@@ -77,10 +77,10 @@ export function bindCalls(e: Expr, defined: DefinedNames, name?: string): Expr {
 
 function link(e: Expr, defined: DefinedNames, name: string | undefined): Expr {
   const bind = (x: Expr): Expr => link(x, defined, name);
-  /** `x`, which reads `key`, with the name to show if that is another one. */
-  const shown = <E extends Extract<Expr, { shown?: string }>>(x: E, key: string): E => {
+  /** `x`, which reads `key`, with the name to show if that isn't `written`, what messages show without it. */
+  const shown = <E extends Extract<Expr, { shown?: string }>>(x: E, key: string, written = shownName(key)): E => {
     const full = fullName(key, defined.modules);
-    return full === key ? x : { ...x, shown: full };
+    return full === written ? x : { ...x, shown: full };
   };
   switch (e.kind) {
     case 'str': case 'num': case 'none':
@@ -105,7 +105,7 @@ function link(e: Expr, defined: DefinedNames, name: string | undefined): Expr {
       const target = builtin(e.fn) ? undefined : defined.functions?.get(e.fn);
       const call = { ...e, args: e.args.map(bind), ...(target ? { target } : {}) };
       // Without a definition it is an error, which travels like that of a value. `cheap.fee` is a full name already.
-      return target || calleeName(e).includes('.') ? call : shown(call, e.fn);
+      return target || calleeName(e).includes('.') ? call : shown(call, e.fn, calleeName(e));
     }
   }
 }

@@ -42,6 +42,12 @@ describe('several missing fields are reported in source order', () => {
     expect(order('p = { q: 1 }\n{ w: _, x, y: _, z } = p')).toEqual(['w', 'x', 'y', 'z']);
     expect(order('p = { q: 1 }\n{ x, n: { u, v: _ } } = p')).toEqual(['x', 'n']);
   });
+  it('when the name that carries a placeholder\'s check is a duplicate', () => {
+    expect(errors('p = { x: 1, y: 2 }\ny = 1\n{ x, y, z: _ } = p').map(d => d.message)).toEqual([
+      expect.stringContaining('"y" is already defined'), expect.stringContaining('"p" has no field "z"')]);
+    expect(errors('p = { x: 1 }\n{ x, x, z: _ } = p').map(d => d.message)).toEqual([
+      expect.stringContaining('"x" is already defined'), expect.stringContaining('"p" has no field "z"')]);
+  });
   it('keeps the spans on the fields', () => {
     const text = 'p = { x: 1 }\nd = { { x, y: _, z: _ } = p; x }';
     expect(errors(text).map(d => d.span)).toEqual([span(text, 'y'), span(text, 'z')]);
@@ -90,11 +96,25 @@ describe('array patterns get a hint and their names stay defined (#844)', () => 
     expect(errors('a = [1, 2]\n[x, y] =\nassert 1 > 2').map(d => d.message)).toEqual([hint, expect.stringContaining('assertion failed')]);
     expect(errors('a = [1, 2]\n[x, y] =\n[u, v] = a\nd = x + u').map(d => d.message)).toEqual([hint, hint]);
   });
+  it('statement in a module whose brace is on the next line', () => {
+    const text = 'a = 1\nb = 2\nc = 3\nmodule m\n{\n  [x, y] = [1, 2]\n  export { x }\n}\nd = a';
+    only(program(text).diagnostics, hint, span(text, '[x, y]'));
+    // The other errors that resume later than their own span.
+    for (const line of ['x = 1 not\n  in [1]', 'input x = 0 in 0..10\n  == 10'])
+      expect(errors(`a = 1\nb = 2\nc = 3\nmodule m\n{\n  ${line}\n  export { x }\n}\nd = a`)).toHaveLength(1);
+  });
+  it('a malformed record pattern still defines its names', () => {
+    expect(errors('p = { x: 1, y: [1] }\n{ x, y[0] } = p\nd = x + y')).toHaveLength(1);
+  });
   it('only the names the pattern would bind are defined', () => {
     const field = 'r = [{ x: 1 }, { x: 2 }]\n[{ x: a }, b] = r\nx = 1\nd = a + b + x';
     only(program(field).diagnostics, hint, span(field, '[{ x: a }, b]'));
-    const element = 'xs = [1, 2]\ni = 0\n[xs[i], y] = xs\nd = y';
-    only(program(element).diagnostics, hint, span(element, '[xs[i], y]'));
+    for (const element of ['xs[i]', 'p.i', 'f(i)', 'xs[0] + i']) {
+      const text = `xs = [1, 2]\ni = 0\np = { i: 1 }\nfn f(v) v\n[${element}, y] = xs\nd = y + i`;
+      only(program(text).diagnostics, hint, span(text, `[${element}, y]`));
+    }
+    const unknown = 'a = [1, 2]\n[q.r, f(1, z, 2)] = a\nd = z';
+    expect(errors(unknown).map(d => d.message)).toEqual([hint, 'unknown name "z"']);
   });
   it('loop element, fold state, fold element and parameter', () => {
     const loop = 'a = [1]\nd = for [i, j] in a do i';

@@ -37,7 +37,8 @@ type Raw =
    */
   | { kind: 'assert'; name: string; nameSpan: Span; expr: Expr; message?: string; span: Span; failed?: true };
 
-class ParseError extends Error { constructor(message: string, readonly span: Span, readonly recoverFrom?: number) { super(message); } }
+/** `resumeAt`: the token to look for the statement's end from, when it is not the one at `span`. */
+class ParseError extends Error { constructor(message: string, readonly span: Span, readonly resumeAt?: Token) { super(message); } }
 
 /** `in` (#423) is a comparison: it binds like `==` and, like the others, can't be chained. */
 const BIN_PREC: Record<string, number> = { or: 1, and: 2, in: 4, '==': 4, '!=': 4, '<': 4, '<=': 4, '>': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6, '^': 8 };
@@ -187,12 +188,12 @@ class ExprParser {
     const close = arrayPatternClose(this.tokens, this.p);
     if (close < 0) return;
     const equals = this.past(close + 1);
-    let recoverFrom: number | undefined;
+    let resumeAt: Token | undefined;
     if (this.isOp(this.tokens[equals]!, '=')) {
       const value = this.past(equals + 1);
-      recoverFrom = value > equals + 1 && this.startsStatement(value) ? equals + 1 : value;
+      resumeAt = this.tokens[value > equals + 1 && this.startsStatement(value) ? equals + 1 : value];
     }
-    throw new ParseError(ARRAY_PATTERN_HINT, join(this.peek().span, this.tokens[close]!.span), recoverFrom);
+    throw new ParseError(ARRAY_PATTERN_HINT, join(this.peek().span, this.tokens[close]!.span), resumeAt);
   }
   /** True when the tokens at `k` read as a statement of their own, not as an expression: `name =`, `{ … } =`, `input`, `fn`, `module`, `assert`. */
   private startsStatement(k: number): boolean {
@@ -288,7 +289,7 @@ class ExprParser {
       if (this.isWord(t, 'not') && this.tokens[this.p + 1]!.t === 'nl') {
         const next = this.past(this.p + 1);
         if (this.isWord(this.tokens[next]!, 'in'))
-          throw new ParseError('write "not in" on one line', t.span, next);
+          throw new ParseError('write "not in" on one line', t.span, this.tokens[next]);
       }
       const notIn = this.isWord(t, 'not') && this.isWord(this.tokens[this.p + 1]!, 'in');
       if (t.t !== 'op' && t.t !== 'name') break;
@@ -810,7 +811,10 @@ function parseStatements(block: string, text: string, limits: Limits, diagnostic
       let at = begin;
       while (at < p.pos && tokens[at]!.span.start < e.span.start) at++;
       // A split operator reports at `not` but recovery must include the later `in` line.
-      end = resume(tokens, begin, e.recoverFrom ?? at);
+      // By position, as a module's parser has tokens of its own.
+      const resumeAt = e.resumeAt?.span.start ?? -1;
+      while (tokens[at]!.t !== 'eof' && tokens[at]!.span.start < resumeAt) at++;
+      end = resume(tokens, begin, at);
       const stmt = tokens.slice(begin, end).filter(t => t.t !== 'nl');
       stmt.push({ t: 'eof', span: tokens[end]!.span });
       const error: Diagnostic = { severity: 'error', message: e.message, span: e.span };
@@ -1168,7 +1172,7 @@ function parseModule(outer: ExprParser, tokens: Token[], line: number, declared:
 function checkBound(p: ExprParser, bound: Expr, which: 'minimum' | 'maximum'): void {
   const op = bound.kind === 'not' ? (bound.arg.kind === 'bin' && bound.arg.op === 'in' ? 'not in' : 'not')
     : bound.kind === 'bin' && (comparisons.has(bound.op) || bound.op === 'and' || bound.op === 'or') ? bound.op : undefined;
-  if (op) throw new ParseError(`the range's ${which} can't use "${op}": it would be 0 or 1; write the bound as a number, such as 0..10`, bound.span, p.pos);
+  if (op) throw new ParseError(`the range's ${which} can't use "${op}": it would be 0 or 1; write the bound as a number, such as 0..10`, bound.span, p.peek());
 }
 
 function parseStatement(p: ExprParser, declared: ReadonlySet<string>, inModule = false): Raw | Raw[] {
@@ -1738,7 +1742,14 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
       problems.push({ severity: 'error', span: r.nameSpan, message: `"${r.name}" is too large once its record fields are resolved (more than ${MAX_RESOLVED_NODES} steps)` });
   };
   for (const r of raws) {
-    // A repeated name is reported as such and never analysed.
+    // A repeated name is reported as such and never analysed, but the checks it carries are for the whole pattern (#844).
+    if (types.has(r.name) && r.kind === 'value' && r.checked && r.expr.kind === 'block') {
+      const { problems } = resolveRecords({ ...r.expr, result: { kind: 'num', value: 0, span: r.nameSpan } }, doc, { sigs, arrays, lines });
+      if (problems.length) {
+        out.push({ kind: 'broken', name: r.name, nameSpan: r.nameSpan, error: problems[0]!, more: problems.slice(1) });
+        continue;
+      }
+    }
     if (types.has(r.name) || r.kind === 'broken' || r.kind === 'record' || r.kind === 'array') {
       if (!types.has(r.name)) {
         types.set(r.name, 'unknown');

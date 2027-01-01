@@ -992,9 +992,9 @@ most twice `maxSteps` steps.
 | Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `control-labels.ts`, `chart-labels.ts`, `flow-labels.ts`, `generated-bar-directives.ts` (one counter, from `document-renderer.ts`) |
 | Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
 | Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
-| Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generator.ts` (`MAX_ROWS`, `MAX_COLUMNS`) |
-| Generated table cells per document (most shown rows × columns of every generated table, plus most shown rows × (series + 1) of every line chart) | 4,000 | `generator.ts` (`MAX_TABLE_CELLS`) |
-| Series in one line chart | 1–8 | `generator.ts` (`MAX_SERIES`) |
+| Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generated-rows.ts` (`MAX_ROWS`), `generated-table.ts` (`MAX_COLUMNS`) |
+| Generated table cells per document (most shown rows × columns of every generated table, plus most shown rows × (series + 1) of every line chart) | 4,000 | `generated-table.ts` (`MAX_TABLE_CELLS`) |
+| Series in one line chart | 1–8 | `line-cells.ts` (`MAX_SERIES`) |
 | Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
@@ -1013,8 +1013,8 @@ most twice `maxSteps` steps.
 | Reactive `disabled=` conditions per document | 256 | `input-disabled.ts` (`MAX_DISABLED_CONDITIONS`) |
 | Text editors (`:edit` on a string input) per document | 64 | `input-text.ts` (`MAX_TEXT_BOXES`) |
 | Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |
-| `prefix` / `suffix` of one `::col` | 16 characters each | `generator.ts` (`MAX_UNIT_LENGTH`) |
-| Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `generator.ts` (`StringOutput`) |
+| `prefix` / `suffix` of one `::col` | 16 characters each | `cell-text.ts` (`MAX_UNIT_LENGTH`) |
+| Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `string-output.ts` (`StringOutput`) |
 
 Grid cells count toward the document budget in source order, including grids inside
 `when` branches. Even a constant-false branch consumes cells before it is removed,
@@ -1800,7 +1800,7 @@ what the reader sees.
   reads "$1,234" in the cell, as in a hand-written table. No `aria-description`.
 - **Live updates:** the texts travel as `data-active-cell-prefix` and `data-active-cell-suffix` on the column's
   `<th scope="col">` (both allowed by the sanitize schema). The runtime reads them once at mount, drops a text the
-  renderer would refuse, and builds each cell with the same `cellText` in `generator.ts` as the server, so a rebuilt
+  renderer would refuse, and builds each cell with the same `cellText` in `cell-text.ts` as the server, so a rebuilt
   row is the row a fresh render gives. **Renderer and runtime must be the same version:** a runtime older than this
   feature ignores the two attributes and drops the units on the first update.
 - **`caption=hidden` on `:::table`** keeps the title for assistive technology only. The bracket title stays required

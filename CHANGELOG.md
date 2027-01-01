@@ -6,6 +6,8 @@ All packages share one version.
 
 - Calc (#844): several missing fields of a pattern in a block, loop or `fn` are reported in source order (the first error used to come last); a redefinition error no longer brings an unused-local warning for the other names of the same statement; an array pattern (`[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`, `fn f([p, q])`) gets the hint `array patterns are not supported; bind the array to a name and read x = a[0]` and still defines its names, instead of `a line must start with a name` or `expected a name or a pattern`. Docs: a number on the right of a statement pattern is reported at the right side, as before.
 
+- Calc (#843): a `fold`/`scan` state pattern that binds no readable name (`fold { t: _ } = …`) is rejected like `fold _ = …`, at the pattern. An unused name in a loop pattern over record elements now warns `the name "x" in the pattern is not used by the loop`, like every other loop pattern (it said `the local "x" is not used by the block's result`).
+
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.

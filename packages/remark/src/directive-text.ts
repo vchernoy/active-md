@@ -1,4 +1,4 @@
-import type { Parent, Root, RootContent } from 'mdast';
+import type { ListItem, Paragraph, Parent, Root, RootContent } from 'mdast';
 import type { AttributeBlock } from './attribute-blocks.js';
 
 /** A piece of the source in which a directive, or its attributes, may not have been read as the author meant. */
@@ -9,7 +9,7 @@ export type DirectiveText = {
   start: number;
   /** The attribute block at the start of `text`, when it belongs to the directive before the text. */
   detached?: AttributeBlock;
-  /** In the text of a paragraph, if a line starts in it: where the first one starts in the source. */
+  /** If a line on which a block can start begins in the text: where the first one begins in the source. */
   firstLine?: number;
 };
 
@@ -21,22 +21,22 @@ type Child = RootContent & { attributes?: Record<string, unknown> | null };
  * and HTML are not text nodes, so they are never included.
  */
 export function visitDirectiveText(tree: Root, source: string, check: (found: DirectiveText) => void): void {
-  const visit = (parent: Parent): void => {
+  const visit = (parent: Parent, container?: Parent): void => {
     const children = parent.children as Child[];
     for (const [index, node] of children.entries()) {
       const found = node.type === 'text'
-        ? literalText(node, children[index - 1], parent, source)
+        ? literalText(node, children[index - 1], parent, container, source)
         : directiveLine(node, source);
       if (found) check(found);
       // Link text (and autolink URLs) is never where a directive's attributes went wrong.
       if (node.type === 'link' || node.type === 'linkReference') continue;
-      if ('children' in node) visit(node as Parent);
+      if ('children' in node) visit(node as Parent, parent);
     }
   };
   visit(tree);
 }
 
-function literalText(node: Child, previous: Child | undefined, parent: Parent, source: string): DirectiveText | undefined {
+function literalText(node: Child, previous: Child | undefined, parent: Parent, container: Parent | undefined, source: string): DirectiveText | undefined {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
   if (start === undefined || end === undefined) return undefined;
@@ -44,12 +44,19 @@ function literalText(node: Child, previous: Child | undefined, parent: Parent, s
   const found: DirectiveText = { text, start };
   const detached = detachedBlock(text, start, previous);
   if (detached) found.detached = detached;
-  if (parent.type === 'paragraph') {
+  // The label of a container is a paragraph too, but no block starts in it.
+  if (parent.type === 'paragraph' && !(parent as Paragraph).data?.directiveLabel) {
     const newline = text.indexOf('\n');
-    if (!previous || previous.type === 'break') found.firstLine = start;
+    if (previous ? previous.type === 'break' : !followsCheckbox(parent, container, source[start - 1])) found.firstLine = start;
     else if (newline >= 0) found.firstLine = start + newline + 1;
   }
   return found;
+}
+
+/** `- [ ] text`: the checkbox is taken out of the paragraph, and no block starts after it on its line. */
+function followsCheckbox(paragraph: Parent, container: Parent | undefined, before: string | undefined): boolean {
+  return container?.type === 'listItem' && typeof (container as ListItem).checked === 'boolean'
+    && container.children[0] === paragraph && before !== '\n';
 }
 
 /** `:slider[S]{input=x max=a * 2}`: the directive parsed without its attributes, which follow as text. */

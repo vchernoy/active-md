@@ -42,6 +42,8 @@ All packages share one version.
 
 - Remark internal (#883): split `warnUnquotedAttributes`. The walk of the document, attribute blocks in a text, problems in a block, failed `:::when` lines, the words of a hint, places in the source and the limit of 50 hints are modules with small interfaces and direct tests. Hints, their places and their order are the same.
 
+- Remark (#885): the hint about a `:::when` that failed to parse no longer comes where no block can start, in the label of a container and after the checkbox of a task. It tells to move a string comparison to Calc only if the quote is in the condition, not if it comes later in the line, as in `:::when[x] *y* ::z{a=1"b}`. Hints have the right line in a document whose lines end with CR only.
+
 - Fix (#888): a blank number is no longer 0. In `:edit`, `:slider` and `:input`, a blank `min`, `max` or `step` is the same as none, and with spaces in it too. In charts, meters, grids and number lines it is an error, as in `::meter[Score]{value=score min=""}`. A box with `format=int` can start at a large number such as 1.5e21.
 
 - Extract shared chart attribute/title helpers from the remark transform with explicit session and label-renderer references; preserve rendered output and diagnostics (#775).

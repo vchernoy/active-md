@@ -50,6 +50,8 @@ All packages share one version.
 
 - Remark internal (#775): isolate shared control-expression checks, retaining input-dependency state, finite-constant rules, source limits and diagnostics.
 
+- Remark internal (#884): split `createInputRenderer`. Which input a control edits, text boxes, the range and step, the format of a number box, the attributes of the `<input>`, the condition of `disabled=`, what stands around the control, and the range that the controls of one input share are modules with their own interfaces and tests. No change in output, messages or limits.
+
 - Remark internal (#775): keep shared finite-domain diagnostics with choice renderers, preserving value formatting, validation order and numeric-checkbox compatibility.
 
 - Remark internal (#775): isolate shared generated table/bar/line helpers, preserving generator validation, runtime metadata and row diagnostics.

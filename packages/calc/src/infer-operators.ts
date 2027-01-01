@@ -1,7 +1,8 @@
+import { endsInNone } from './expr-facts.js';
 import { NUM, show, type Term } from './infer-types.js';
 import { unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
-import { endsInNone, onlyNumbers } from './records.js';
+import { onlyNumbers } from './resolved.js';
 import { PLUS_STRING } from './text.js';
 import type { Expr, ExprOf } from './types.js';
 

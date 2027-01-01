@@ -80,6 +80,30 @@ describe('fold and scan', () => {
     expect(r.messages[0]).toMatch(/^5: each step of fold gives the state a new type, an array of (arrays of )+empty arrays, so it has no single type; give the initial value its full type$/);
   });
 
+  it('forgets the early reads of the tries before the last', () => {
+    const { report, resolve, scope } = resolving({ xs: 'array', none: 'empty', filled: 'array' });
+    const block = scope.enterBlock(new Map([['later', at(7)]]));
+    scope.read('later', at(3));
+    // The step reads a local that the block defines after this loop, each time the body is checked.
+    const step: Resolve = e => { if (e.kind === 'ref' && e.name === 'filled') scope.read('later', e.span); return resolve(e); };
+    const fold = createFoldRule(step, scope, report);
+    expect(typeOf(fold({ ...at9, mode: 'fold', init: ref('none', 2), body: ref('filled', 5) }))).toBe('array');
+    expect(block.earlyReads.map(read => read.span)).toEqual([at(3), at(5)]);
+  });
+
+  it('checks bodies again at most 256 times for all the loops of an expression', () => {
+    const { report, resolve, scope, messages } = resolving({ xs: 'array', none: 'empty', filled: 'array' });
+    const fold = createFoldRule(resolve, scope, report);
+    // Each of these loops needs its body checked once more: the step fills the [] it starts from.
+    const next = () => typeOf(fold({ ...at9, mode: 'fold', init: ref('none', 2), body: ref('filled', 5) }));
+    expect(new Set(Array.from({ length: 256 }, next))).toEqual(new Set(['array']));
+    expect(messages()).toEqual([]);
+    expect(next()).toBe('unknown');
+    expect(messages()).toEqual(['5: each step of fold gives the state a new type, an array of numbers, so it has no single type; give the initial value its full type']);
+    // A loop whose state has its type from the start still passes.
+    expect(typeOf(fold({ ...at9, mode: 'fold', init: ref('filled', 2), body: ref('filled', 5) }))).toBe('array');
+  });
+
   it('reports a step of another type', () => {
     const problem = (init: Type, next: Type) => loop('scan', init, next).messages[0];
     expect(problem('number', 'string')).toBe('5: each step of scan gives the next state, a number like the initial value; this is a string');

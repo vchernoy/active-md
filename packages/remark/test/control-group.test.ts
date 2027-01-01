@@ -53,7 +53,7 @@ it('groups controls that stand next to each other only after a hidden block is g
 it('keeps chart validation at the original child position', () => {
   const result = renderActive(calc + '::::controls[Cost]\n::edit[X]{input=x}\n\n:::pie[P]\n::slice[A]{value=missingName}\n:::\n::::');
   expect(result.messages).toContainEqual(expect.objectContaining({
-    severity: 'error', line: 8, message: expect.stringContaining('missingName'),
+    severity: 'error', line: 9, message: expect.stringContaining('missingName'),
   }));
 });
 

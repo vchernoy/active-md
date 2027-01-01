@@ -122,33 +122,33 @@ it('reports a negative slice at its position and draws nothing', () => {
 });
 
 it.each([
-  [pie(three, '{kind=donut}'), 'accepts only'],
-  [pie(three, '{labels=shares}'), 'unknown labels'],
-  [pie(three, '{digits=1 labels=value}'), 'digits sets'],
-  [pie(three, '{digits=x}'), 'whole number'],
-  [pie(three, '{share=percent:1 digits=1}'), 'not both'],
-  [pie(three, '{share=pct:1}'), 'fraction of the total'],
-  [pie(three, '{share=fixed:2}'), 'fraction of the total'],
-  [pie(three, '{share=money}'), 'unknown format'],
-  [pie(three, '{labels=value share=percent:1}'), 'share sets how percentages'],
-  [pie(three, '{format=fixed:1}'), 'format sets'],
-  [pie(three, '{labels=value format=money}'), 'unknown format'],
-  [':::pie\n::slice[A]{value=1}\n:::\n', 'bracket title'],
-  [':::pie[T]\n:::\n', '1 to 24'],
-  [pie(Array.from({ length: 25 }, (_, i) => `::slice[S${i}]{value=1}`).join('\n')), '1 to 24'],
-  [pie('::option[A]{value=1}'), 'children must be'],
-  [pie('::slice[A]{value=1 size=2}'), 'optionally color='],
-  [pie('::slice[A]{value=1 color=red}'), 'whole number from 1 to 8'],
-  [pie('::slice[A]{value=1 color=9}'), 'whole number from 1 to 8'],
-  [pie('::slice[A]{value=1 color=0}'), 'whole number from 1 to 8'],
-  [pie('::slice[A]{value=1 color=1.5}'), 'whole number from 1 to 8'],
-  [pie('::slice[A]'), 'needs value='],
-  [pie('::slice{value=1}'), 'bracket label'],
-  [pie('::slice[A]{value=missing}'), 'slice "A"'],
-])('reports positioned invalid pie %#', (source, text) => {
+  [pie(three, '{kind=donut}'), 'accepts only', 6],
+  [pie(three, '{labels=shares}'), 'unknown labels', 6],
+  [pie(three, '{digits=1 labels=value}'), 'digits sets', 6],
+  [pie(three, '{digits=x}'), 'whole number', 6],
+  [pie(three, '{share=percent:1 digits=1}'), 'not both', 6],
+  [pie(three, '{share=pct:1}'), 'fraction of the total', 6],
+  [pie(three, '{share=fixed:2}'), 'fraction of the total', 6],
+  [pie(three, '{share=money}'), 'unknown format', 6],
+  [pie(three, '{labels=value share=percent:1}'), 'share sets how percentages', 6],
+  [pie(three, '{format=fixed:1}'), 'format sets', 6],
+  [pie(three, '{labels=value format=money}'), 'unknown format', 6],
+  [':::pie\n::slice[A]{value=1}\n:::\n', 'bracket title', 6],
+  [':::pie[T]\n:::\n', '1 to 24', 6],
+  [pie(Array.from({ length: 25 }, (_, i) => `::slice[S${i}]{value=1}`).join('\n')), '1 to 24', 6],
+  [pie('::option[A]{value=1}'), 'children must be', 6],
+  [pie('::slice[A]{value=1 size=2}'), 'optionally color=', 7],
+  [pie('::slice[A]{value=1 color=red}'), 'whole number from 1 to 8', 7],
+  [pie('::slice[A]{value=1 color=9}'), 'whole number from 1 to 8', 7],
+  [pie('::slice[A]{value=1 color=0}'), 'whole number from 1 to 8', 7],
+  [pie('::slice[A]{value=1 color=1.5}'), 'whole number from 1 to 8', 7],
+  [pie('::slice[A]'), 'needs value=', 7],
+  [pie('::slice{value=1}'), 'bracket label', 7],
+  [pie('::slice[A]{value=missing}'), 'slice "A"', 7],
+])('reports positioned invalid pie %#', (source, text, line) => {
   const result = renderActive(calc + source);
   expect(result.messages).toHaveLength(1);
-  expect(result.messages[0]).toMatchObject({ line: 6, column: 1 });
+  expect(result.messages[0]).toMatchObject({ line, column: 1 });
   expect(result.messages[0]!.message).toContain(text);
   expect(result.html).not.toContain('<figure');
 });

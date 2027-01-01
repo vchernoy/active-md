@@ -4,7 +4,7 @@ All packages share one version.
 
 ## Unreleased
 
-- Calc (#844): several missing fields of a pattern in a block, loop or `fn` are reported in source order (the first error used to come last); a redefinition error no longer brings an unused-local warning for the other names of the same statement; an array pattern (`[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`, `fn f([p, q])`) gets the hint `array patterns are not supported; bind the array to a name and read x = a[0]` and still defines its names, instead of `a line must start with a name` or `expected a name or a pattern`. Docs: a number on the right of a statement pattern is reported at the right side, as before.
+- Calc (#844): several missing fields of a pattern are reported in source order, placeholders included, in a statement, block, loop or `fn`; a redefinition error no longer brings an unused-local warning for the other names of the same statement; an array pattern (`[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`, `fn f([p, q])`) gets the hint `array patterns are not supported; bind the array to a name and read x = a[0]` and a statement's names still count as defined, instead of `a line must start with a name` or `expected a name or a pattern`. Docs: a number on the right of a statement pattern is reported at the right side, as before.
 
 - Calc (#843): a `fold`/`scan` state pattern that binds no readable name (`fold { t: _ } = …`) is rejected like `fold _ = …`, at the pattern. An unused name in a loop pattern over record elements now warns `the name "x" in the pattern is not used by the loop`, like every other loop pattern (it said `the local "x" is not used by the block's result`).
 

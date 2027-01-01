@@ -134,7 +134,9 @@ export function patternNames(tokens: readonly Token[]): { value: string; span: S
   const names: { value: string; span: Span }[] = [];
   for (let k = 1; k < close; k++) {
     const t = tokens[k]!;
-    if (t.t !== 'name' || t.value === PLACEHOLDER || (arrays < 0 && isOp(tokens[k + 1], ':')) || RESERVED.has(t.value) || builtin(t.value)) continue;
+    // `xs[i]` in an array pattern reads an element; neither name is defined by it.
+    if (t.t === 'name' && isOp(tokens[k + 1], '[')) { k = Math.max(k, arrayPatternClose(tokens, k + 1)); continue; }
+    if (t.t !== 'name' || t.value === PLACEHOLDER || isOp(tokens[k + 1], ':') || RESERVED.has(t.value) || builtin(t.value)) continue;
     if (!names.some(n => n.value === t.value)) names.push({ value: t.value, span: t.span });
   }
   return names;

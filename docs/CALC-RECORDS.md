@@ -224,9 +224,9 @@ fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) i
   - a missing field, at the field in the pattern: `"p" has no field "z"; did you mean "x"? It has x, y`
     (several missing fields are reported in source order, placeholders included);
   - a number on the right, at the right side, the value that is not a record (#844):
-    `"p" is a number, not a record, so it has no field "x"`; a loop or parameter pattern has no
-    right side in the source, so there it is the pattern (`for { x } in [1, 2] do x`);
-  - a parameter that lacks a destructured field, at the argument, as for `q.x`.
+    `"p" is a number, not a record, so it has no field "x"`; a loop pattern has no right side in the
+    source, so there it is the pattern (`for { x } in [1, 2] do x`);
+  - an argument that is a number or lacks a destructured field, at the argument, as for `q.x`.
 
   An error in the shared right side is reported once.
 - **Nested patterns (#809):** `field: { … }` takes that field apart in turn. A name reads its field
@@ -256,8 +256,8 @@ fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) i
   name.
 - **Not in this version:**
   - array patterns (#108; decided not now, #844). `[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`
-    and `fn f([p, q])` give one error, `array patterns are not supported; bind the array to a name and read x = a[0]`, at the
-    `[ … ]`. The names in it still count as defined, so their uses add no further errors.
+    and `fn f([p, q])` give the error `array patterns are not supported; bind the array to a name and read x = a[0]`, at the
+    `[ … ]`. The names in a statement's pattern still count as defined, so their uses add no further errors.
 
 ## Host API
 

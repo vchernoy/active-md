@@ -18,7 +18,8 @@ type Raw =
   /** `domain` (#566): `in [10, 15, 20]` or `in name`, an array of constants, instead of a range. */
   | { kind: 'input'; name: string; nameSpan: Span; default: Expr; range?: { min: Expr; max: Expr }; domain?: Expr; text?: true; span: Span; cell?: ArrayCell; constraint?: WrittenConstraint; template?: InputTemplate }
   /** `record`: the record-valued name this numeric field belongs to (#298). */
-  | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string; string?: true; binding?: CalculatorLiteral }
+  /** `checked`: a name of a top-level pattern that also carries checks of its placeholder fields (#818). */
+  | { kind: 'value'; name: string; nameSpan: Span; expr: Expr; span: Span; record?: string; string?: true; binding?: CalculatorLiteral; checked?: true }
   /** `signature`: the function's inferred types (#316), set once its records check. */
   /** `patternNames`: where the names of its parameter patterns are written (#809), which are its body's first locals. */
   | { kind: 'function'; name: string; nameSpan: Span; params: string[]; paramSpans: Span[]; body: Expr; span: Span; signature?: Signature; declaredParams?: readonly CalculatorLiteral[]; memberCount?: number; patternNames?: readonly Span[] }
@@ -179,14 +180,27 @@ class ExprParser {
   }
   /**
    * Where a name is expected (a loop element, a parameter), `[ … ]` is an array pattern: say it is not supported (#844).
-   * After a statement's pattern, parsing resumes past its `=` and the start of its right side, which can be on later lines.
+   * After a statement's pattern, parsing resumes past its `=` and the start of its right side, which can be on later lines;
+   * when the right side is missing, the statement on the next line is kept.
    */
   rejectArrayPattern(): void {
     const close = arrayPatternClose(this.tokens, this.p);
     if (close < 0) return;
     const equals = this.past(close + 1);
-    const recoverFrom = this.isOp(this.tokens[equals]!, '=') ? this.past(equals + 1) : undefined;
+    let recoverFrom: number | undefined;
+    if (this.isOp(this.tokens[equals]!, '=')) {
+      const value = this.past(equals + 1);
+      recoverFrom = value > equals + 1 && this.startsStatement(value) ? equals + 1 : value;
+    }
     throw new ParseError(ARRAY_PATTERN_HINT, join(this.peek().span, this.tokens[close]!.span), recoverFrom);
+  }
+  /** True when the tokens at `k` read as a statement of their own, not as an expression: `name =`, `{ … } =`, `input`, `fn`, `module`, `assert`. */
+  private startsStatement(k: number): boolean {
+    const t = this.tokens[k]!;
+    const defines = (last: number): boolean => this.isOp(this.tokens[this.past(last + 1)]!, '=');
+    if (t.t === 'name') return defines(k) || t.value === 'input' || t.value === 'fn' || t.value === 'assert' || (t.value === 'module' && this.tokens[k + 1]!.t === 'name');
+    const close = Math.max(patternClose(this.tokens, k), arrayPatternClose(this.tokens, k));
+    return close >= 0 && defines(close);
   }
   /** What patterns.ts reads a pattern with: this parser's tokens, errors and name rules. */
   private readonly patterns: PatternReader = {
@@ -1262,10 +1276,19 @@ function parseDestructuring(p: ExprParser): Raw[] {
     throw unexpectedToken(t, `after the expression`);
   }
   const defs = patternDefinitions(pattern, expr, join(pattern.open, expr.span), (of, f) => p.fieldOf(of, f));
-  // A placeholder field (#818) is a check, not a name: at the top level there is no shared block,
-  // so each name carries the checks as unused hidden locals, type-checked but never evaluated.
-  const checks = defs.filter(d => isPlaceholder(d.name));
-  return defs.filter(d => !isPlaceholder(d.name)).map(d => ({ kind: 'value' as const, ...d, ...(checks.length ? { expr: p.withChecks(checks, d.expr) } : {}) }));
+  // A placeholder field (#818) is a check, not a name: at the top level there is no shared block, so a
+  // name carries the checks written before it, and the last name those after it, as unused hidden
+  // locals, type-checked but never evaluated. Missing fields are then reported in source order (#844).
+  const last = defs.filter(d => !isPlaceholder(d.name)).at(-1);
+  const out: Raw[] = [];
+  let checks: typeof defs = [];
+  defs.forEach((d, i) => {
+    if (isPlaceholder(d.name)) { checks.push(d); return; }
+    if (d === last) checks = [...checks, ...defs.slice(i + 1)];
+    out.push({ kind: 'value', ...d, ...(checks.length ? { expr: p.withChecks(checks, d.expr), checked: true as const } : {}) });
+    checks = [];
+  });
+  return out;
 }
 
 /** `fn name(params) body` (#275); `fn` has been read. The body is one expression (#356), on this line or the next (#361). */
@@ -1688,7 +1711,7 @@ function arrayTypeOf(program: Program, name: string): Type | undefined {
  * Resolve records in every statement (#298), in document order. A record-valued definition
  * becomes a `record` statement followed by one `value` statement per numeric field; everything
  * after this sees only numeric expressions. A statement whose records don't check becomes
- * `broken`, with its other problems reported directly.
+ * `broken`, and carries its other problems (`more`), which are reported right after the first.
  */
 function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untyped: Set<string>, lines: BlockLines): Raw[] {
   const types = new Map<string, Type>();
@@ -1703,7 +1726,9 @@ function resolveDocument(raws: readonly Raw[], diagnostics: Diagnostic[], untype
   const signatures = new Map<string, Signature | null>();
   const sigs: Signatures = fn => signatures.get(fn);
   const out: Raw[] = [];
-  const failed = (r: Raw, problems: Diagnostic[], array = false): void => {
+  const failed = (r: Raw, found: Diagnostic[], array = false): void => {
+    // A pattern's checks come before the name that carries them: back to the order they are written in (#844).
+    const problems = r.kind === 'value' && r.checked ? [...found].sort((a, b) => a.span.start - b.span.start) : found;
     types.set(r.name, 'unknown');
     if (r.kind === 'function') signatures.set(r.name, null);
     out.push({ kind: 'broken', name: r.name, nameSpan: r.nameSpan, error: problems[0]!, ...(problems.length > 1 ? { more: problems.slice(1) } : {}), ...(r.kind === 'function' ? { function: true as const } : {}), ...(array ? { array: true as const } : {}) });

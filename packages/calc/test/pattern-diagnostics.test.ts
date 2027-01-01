@@ -36,6 +36,12 @@ describe('several missing fields are reported in source order', () => {
     expect(order('p = { x: 1 }\n{ x, y: _, z: _ } = p')).toEqual(['y', 'z']);
     expect(order('d = for { x, y: _, z: _ } in [{ x: 1 }] do x')).toEqual(['y', 'z']);
   });
+  it('at the top level, whichever of the names, placeholders and nested fields are missing', () => {
+    expect(order('p = { x: 1 }\n{ x, y, z: _ } = p')).toEqual(['y', 'z']);
+    expect(order('p = { q: 1 }\n{ x, y: _, z: _ } = p')).toEqual(['x', 'y', 'z']);
+    expect(order('p = { q: 1 }\n{ w: _, x, y: _, z } = p')).toEqual(['w', 'x', 'y', 'z']);
+    expect(order('p = { q: 1 }\n{ x, n: { u, v: _ } } = p')).toEqual(['x', 'n']);
+  });
   it('keeps the spans on the fields', () => {
     const text = 'p = { x: 1 }\nd = { { x, y: _, z: _ } = p; x }';
     expect(errors(text).map(d => d.span)).toEqual([span(text, 'y'), span(text, 'z')]);
@@ -70,6 +76,25 @@ describe('array patterns get a hint and their names stay defined (#844)', () => 
     const found = program(text).diagnostics;
     expect(found.map(d => d.message)).toEqual([hint, 'unknown name "h"']);
     expect(found[0]!.span).toMatchObject({ line: 2, column: 1 });
+  });
+  it.each([
+    ['total = 3', 'total'],
+    ['input n = 5 in 1..10', 'n'],
+    ['fn sq(v) v * v', 'sq(2)'],
+    ['{ u, v } = { u: 1, v: 2 }', 'u + v'],
+  ])('statement without a right side: the next line is a statement of its own: %s', (next, use) => {
+    const text = `a = [1, 2]\n[x, y] =\n${next}\nd = x + ${use}`;
+    only(program(text).diagnostics, hint, span(text, '[x, y]'));
+  });
+  it('statement without a right side, before an assertion or another array pattern', () => {
+    expect(errors('a = [1, 2]\n[x, y] =\nassert 1 > 2').map(d => d.message)).toEqual([hint, expect.stringContaining('assertion failed')]);
+    expect(errors('a = [1, 2]\n[x, y] =\n[u, v] = a\nd = x + u').map(d => d.message)).toEqual([hint, hint]);
+  });
+  it('only the names the pattern would bind are defined', () => {
+    const field = 'r = [{ x: 1 }, { x: 2 }]\n[{ x: a }, b] = r\nx = 1\nd = a + b + x';
+    only(program(field).diagnostics, hint, span(field, '[{ x: a }, b]'));
+    const element = 'xs = [1, 2]\ni = 0\n[xs[i], y] = xs\nd = y';
+    only(program(element).diagnostics, hint, span(element, '[xs[i], y]'));
   });
   it('loop element, fold state, fold element and parameter', () => {
     const loop = 'a = [1]\nd = for [i, j] in a do i';

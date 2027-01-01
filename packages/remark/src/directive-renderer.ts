@@ -1,6 +1,7 @@
 import type { Parent } from 'mdast';
 import type { Directive, ShowErrorFn } from './directive-context.js';
-import { renderGrid, renderMeter, renderNumberline, renderShape, type VisualContext } from './visual-directives.js';
+import { renderGrid, renderMeter, renderShape, type VisualContext } from './visual-directives.js';
+import { renderNumberline, type NumberlineContext } from './numberline-directives.js';
 import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
 import { renderPie, type PieContext } from './pie-directives.js';
 import { renderBars, type BarsContext } from './bar-directives.js';
@@ -26,6 +27,7 @@ export type DirectiveRendererContext = {
   handleAction: ReturnType<typeof createActionHandler>;
   renderWhen: ReturnType<typeof createWhenRenderer>;
   visualCtx: VisualContext;
+  numberlineCtx: NumberlineContext;
   pieCtx: PieContext;
   barsCtx: BarsContext;
   tableCtx: TableContext;
@@ -42,7 +44,7 @@ export type DirectiveRendererContext = {
 };
 
 export function createDirectiveRenderer(ctx: DirectiveRendererContext) {
-  const { quizNodes, isChoice, actionKeys, showError, handleAction, renderWhen, visualCtx,
+  const { quizNodes, isChoice, actionKeys, showError, handleAction, renderWhen, visualCtx, numberlineCtx,
     pieCtx, barsCtx, tableCtx, lineCtx, flowCtx, controlGroupCtx, checkboxCtx, choice, arrayChoice,
     validateControl, valueCtx, containerCtx, recoverDirective } = ctx;
   const CALLOUTS = containerCtx.titles;
@@ -65,7 +67,7 @@ export function createDirectiveRenderer(ctx: DirectiveRendererContext) {
     if (node.type === 'containerDirective' && node.name === 'table') { renderTable(node, tableCtx); return undefined; }
     if (node.type === 'containerDirective' && node.name === 'line') { renderLine(node, lineCtx); return undefined; }
     if (node.type === 'containerDirective' && node.name === 'flow') { renderFlow(node, flowCtx); return undefined; }
-    if (node.type === 'containerDirective' && node.name === 'numberline') { renderNumberline(node, visualCtx); return undefined; }
+    if (node.type === 'containerDirective' && node.name === 'numberline') { renderNumberline(node, numberlineCtx); return undefined; }
     if ((node.type === 'leafDirective' || node.type === 'textDirective') && node.name === 'meter') { renderMeter(node, visualCtx); return undefined; }
     if (node.type === 'leafDirective' && node.name === 'grid') { renderGrid(node, visualCtx); return undefined; }
     if (node.type === 'leafDirective' && Object.hasOwn(SHAPE_ARGS, node.name)) { renderShape(node, node.name as ShapeKind, visualCtx); return undefined; }

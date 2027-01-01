@@ -116,7 +116,7 @@ it.each(['checkbox[Pick]{input=q}', 'select[Pick]{input=q multiple size=2}'])(
     const source = '```calc\ninput q = [] in array[..2] of 0..2\n```\n\n:::' + control + '\n::option[A]{value=5}\n:::';
     const { messages, html } = renderActive(source);
     expect(messages).toContainEqual(expect.objectContaining({
-      message: expect.stringContaining('option is outside the calc input range'), line: 5,
+      message: expect.stringContaining('option is outside the calc input range'), line: 6,
     }));
     expect(html).not.toContain('data-active-input="q"');
     expect(renderActive(source.replace('value=5', 'value=2')).messages).toEqual([]);

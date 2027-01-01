@@ -31,20 +31,20 @@ it('supports checkbox sets and multiple selects from a numeric field', () => {
 });
 
 it.each([
-  select.replace(template, '::option[Static]{value=001}'),
-  select.replace(template, '::option[Label]{value=row.ticker label=row.name}'),
-  select.replace(template, template + '\n' + template),
-  select.replace(template, template + '\n::option[Static]{value=1}'),
-  select.replace('row.name', 'row.missing'),
-  select.replace('row.ticker', 'row.id'),
-  select.replace('row.name', 'row.id'),
-  select.replace('row.ticker', '"row.id + 1"'),
-  select.replace('row.name', 'row.name extra=yes'),
-  select.replace('options=funds', 'options=""'),
-  select.replace('options=funds', 'options=unknown'),
-])('never falls back to static choices for malformed options= (%#)', control => {
+  [select.replace(template, '::option[Static]{value=001}'), 7],
+  [select.replace(template, '::option[Label]{value=row.ticker label=row.name}'), 7],
+  [select.replace(template, template + '\n' + template), 6],
+  [select.replace(template, template + '\n::option[Static]{value=1}'), 6],
+  [select.replace('row.name', 'row.missing'), 7],
+  [select.replace('row.ticker', 'row.id'), 7],
+  [select.replace('row.name', 'row.id'), 7],
+  [select.replace('row.ticker', '"row.id + 1"'), 7],
+  [select.replace('row.name', 'row.name extra=yes'), 7],
+  [select.replace('options=funds', 'options=""'), 6],
+  [select.replace('options=funds', 'options=unknown'), 6],
+])('never falls back to static choices for malformed options= (%#)', (control, line) => {
   const result = renderActive(single + control);
-  expect(result.messages).toEqual([expect.objectContaining({ severity: 'error', line: 6, column: 1 })]);
+  expect(result.messages).toEqual([expect.objectContaining({ severity: 'error', line, column: 1 })]);
   expect(result.html).not.toContain('<select');
 });
 

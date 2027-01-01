@@ -1,127 +1,22 @@
 import { formatNumber, type Format, type Result } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
-import type { Paragraph } from 'mdast';
-import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
+import type { LeafDirective, TextDirective } from 'mdast-util-directive';
 
 import { parseSliceColor } from './chart.js';
-import type { ConstantControlValueFn, ControlLabelFn, Directive, DirectiveBaseContext, FormatAttrFn, LiveAttrFn, ShowErrorFn } from './directive-context.js';
-import { MAX_GRID, MAX_GRID_CELLS, MAX_MARKS, MAX_NUMBERLINE_ITEMS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, gridFilled, numberLine, shapeDrawing, shapeProblem, shapeText, ticksOf, type Mark, type ShapeKind } from './visuals.js';
+import type { ConstantControlValueFn, Directive, DirectiveBaseContext, FormatAttrFn, LiveAttrFn, ShowErrorFn } from './directive-context.js';
+import { MAX_GRID, MAX_GRID_CELLS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, gridFilled, shapeDrawing, shapeProblem, shapeText, type ShapeKind } from './visuals.js';
 
-/** What the visual directives need; document-renderer.ts puts it together (#775). */
+/** What meters, grids and shapes need; document-renderer.ts puts it together (#775). */
 export type VisualContext = DirectiveBaseContext & {
   locale: string | undefined;
-  numberlineItems: number;
   gridCells: number;
   showError: ShowErrorFn;
   constantControlValue: ConstantControlValueFn;
   formatAttribute: FormatAttrFn;
   titleOf: (node: Directive) => string;
-  controlLabel: ControlLabelFn;
   liveAttribute: LiveAttrFn;
   caption: (title: string) => ElementContent;
 };
-
-/** :::numberline[Title]{min max ticks? format?} with ::point and ::range children (#167). */
-export function renderNumberline(node: ContainerDirective, ctx: VisualContext): void {
-  const attrs = node.attributes ?? {};
-  const fail = (message: string) => { ctx.showError(node, message); node.children = []; };
-  if (Object.keys(attrs).some(key => !['min', 'max', 'ticks', 'format'].includes(key))) return fail('numberline accepts only min, max, ticks and format');
-  if (attrs.min === undefined || attrs.max === undefined) return fail('numberline needs min= and max=');
-  const min = ctx.constantControlValue((attrs.min ?? '').trim(), 'min');
-  const max = ctx.constantControlValue((attrs.max ?? '').trim(), 'max');
-  if (typeof min === 'string') return fail(min);
-  if (typeof max === 'string') return fail(max);
-  if (!(min < max)) return fail(`min must be less than max (got ${min} and ${max})`);
-  let step: number | undefined;
-  if (attrs.ticks !== undefined) {
-    const parsed = ctx.constantControlValue((attrs.ticks ?? '').trim(), 'ticks');
-    if (typeof parsed === 'string') return fail(parsed);
-    if (!(parsed > 0)) return fail('ticks must be greater than 0');
-    step = parsed;
-  }
-  const ticks = ticksOf(min, max, step);
-  if (!ticks) return fail('ticks gives more than 50 ticks; use a larger step');
-  const format = ctx.formatAttribute(attrs.format);
-  if (typeof format === 'string') return fail(format);
-  const title = ctx.titleOf(node);
-  if (!title) return fail('numberline needs a nonempty bracket title, e.g. :::numberline[Fractions]{min=0 max=1}');
-  const rows = node.children.slice(1);
-  if (!rows.length || rows.length > MAX_MARKS) return fail(`numberline needs 1 to ${MAX_MARKS} points or ranges`);
-  const shown = ctx.isVisible(node);
-  type Row = { label: string; kind: 'point' | 'range'; exprs: string[]; color: number; results: Result[] };
-  const items: Row[] = [];
-  let points = 0;
-  for (const row of rows) {
-    if (row.type !== 'leafDirective' || (row.name !== 'point' && row.name !== 'range')) return fail('numberline children must be ::point[label]{value=…} or ::range[label]{from=… to=…}');
-    const keys = row.name === 'point' ? ['value'] : ['from', 'to'];
-    const rowAttrs = row.attributes ?? {};
-    if (Object.keys(rowAttrs).some(key => key !== 'color' && !keys.includes(key))) return fail(`a ${row.name} accepts only ${keys.join(', ')} and color`);
-    const rawColor = rowAttrs.color;
-    const explicit = rawColor === undefined || rawColor === null ? undefined : parseSliceColor(rawColor, 'bar');
-    if (typeof explicit === 'string') return fail(explicit.replace('bar color', `${row.name} color`));
-    const name = ctx.controlLabel(row).trim();
-    if (!name) return fail(`each ${row.name} needs a nonempty bracket label`);
-    const exprs: string[] = [];
-    const results: Result[] = [];
-    for (const key of keys) {
-      const compiled = ctx.liveAttribute(rowAttrs[key], `${row.name} "${name}" ${key}`);
-      if (typeof compiled === 'string') { if (shown || !rowAttrs[key]?.trim()) return fail(compiled); exprs.push(rowAttrs[key]!.trim()); results.push({ kind: 'value', value: 0 }); continue; }
-      exprs.push(rowAttrs[key]!.trim());
-      results.push(shown ? compiled.evaluate() : { kind: 'value', value: 0 });
-    }
-    const color = explicit ?? (row.name === 'point' ? (points % 7) + 1 : 8);
-    if (row.name === 'point') points++;
-    items.push({ label: name, kind: row.name, exprs, color, results });
-  }
-  // Charged only for a number line that renders, like grid cells; reported even in a hidden branch.
-  const cost = ticks.length + items.length;
-  if (ctx.numberlineItems + cost > MAX_NUMBERLINE_ITEMS) {
-    const message = `document exceeds ${MAX_NUMBERLINE_ITEMS} number-line ticks and marks in total`;
-    if (!shown) ctx.report({ message, severity: 'error' }, ctx.at(node));
-    return fail(message);
-  }
-  ctx.numberlineItems += cost;
-  let error: { index: number; message: string } | undefined;
-  for (const [index, item] of items.entries()) {
-    const bad = item.results.find(r => r.kind === 'error' || !Number.isFinite(r.value));
-    if (bad && shown) { error = { index, message: bad.kind === 'error' ? bad.message : 'a value must be a finite number' }; break; }
-  }
-  if (error) ctx.report({ message: `${items[error.index]!.kind} "${items[error.index]!.label}": ${error.message}`, severity: 'error' }, ctx.at(rows[error.index]!));
-  const values = (item: Row) => item.results.map(r => (r.kind === 'value' ? r.value : NaN));
-  const text = (item: Row) => {
-    const [a, b] = values(item).map(v => formatNumber(v, format, ctx.locale));
-    return item.kind === 'point' ? a! : `${a} to ${b}`;
-  };
-  const marks: Mark[] = items.map(item => item.kind === 'point'
-    ? { kind: 'point', value: values(item)[0]!, color: item.color }
-    : { kind: 'range', from: values(item)[0]!, to: values(item)[1]!, color: item.color });
-  const drawing = shown && !error ? numberLine(min, max, ticks, marks, format, ctx.locale) : undefined;
-  node.children = [];
-  node.data = {
-    hName: 'figure',
-    hProperties: {
-      className: ['active-chart', 'active-numberline'], dataActiveChart: 'numberline',
-      dataActiveMin: String(min), dataActiveMax: String(max), ...(step !== undefined ? { dataActiveTicks: String(step) } : {}),
-      ...(attrs.format !== undefined ? { dataActiveFormat: attrs.format ?? '' } : {}),
-    },
-    hChildren: [
-      ctx.caption(title),
-      // The drawing goes in after sanitizing (rehypeActivePies), from this checked JSON.
-      { type: 'element', tagName: 'div', properties: { className: ['active-visual-graphic'], ...(drawing ? { dataActiveSvg: JSON.stringify(drawing) } : {}) }, children: [] },
-      { type: 'element', tagName: 'ul', properties: { className: ['active-chart-legend', 'active-marks-list'], role: 'list', ariaLabel: `Number line: ${title}` }, children: items.map((item, i): ElementContent => ({
-        type: 'element', tagName: 'li', properties: {
-          className: ['active-chart-item'], dataActiveColor: String(item.color),
-          ...(item.kind === 'point' ? { dataActivePoint: item.exprs[0] } : { dataActiveFrom: item.exprs[0], dataActiveTo: item.exprs[1] }),
-        },
-        children: [
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-swatch', `active-chart-c${item.color}`, ...(item.kind === 'range' ? ['active-chart-swatch-range'] : [])] }, children: [] },
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-label'] }, children: [{ type: 'text', value: item.label }] },
-          { type: 'element', tagName: 'span', properties: { className: ['active-chart-share', ...(error?.index === i ? ['active-error'] : [])] }, children: [{ type: 'text', value: !shown ? '' : error ? (error.index === i ? `⚠ ${error.message}` : '') : text(item) }] },
-        ],
-      })) },
-    ],
-  };
-}
 
 /** ::meter[Label]{value min? max? low? high? optimum? format?} and inline :meter (#168): a native <meter>. */
 export function renderMeter(node: LeafDirective | TextDirective, ctx: VisualContext): void {

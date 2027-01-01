@@ -51,9 +51,15 @@ it('reports a part without a position at the directive that is being rendered', 
   expect(within(node(2), () => { reportAt('a line of the document', node(3)); reportAt('a line of a plugin', {}); return 'result'; })).toBe('result');
   within({}, () => reportAt('in a directive of a plugin', {}));
   expect(() => within(node(4), () => { throw new Error('stop'); })).toThrow('stop');
+  within(node(5), () => {
+    within(node(6), () => reportAt('in a directive inside another', {}));
+    within({}, () => reportAt('in one without a position inside another', {}));
+    reportAt('after those', {});
+  });
   reportAt('after the directives', {});
   expect(file.messages.map(m => [m.reason, m.line])).toEqual([
-    ['a line of the document', 3], ['a line of a plugin', 2], ['in a directive of a plugin', undefined], ['after the directives', undefined],
+    ['a line of the document', 3], ['a line of a plugin', 2], ['in a directive of a plugin', undefined],
+    ['in a directive inside another', 6], ['in one without a position inside another', 5], ['after those', 5], ['after the directives', undefined],
   ]);
 });
 

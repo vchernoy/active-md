@@ -64,6 +64,7 @@ export function createDocumentRenderer(ctx: DocumentRendererContext) {
   const controls = createControlRenderers({
     ...base, ...notes, file, program, session, locale, inputs, seeds, controlLabel, constantControlValue, restoreSource,
   });
+  const visuals = { ...base, locale, showError, constantControlValue, formatAttribute, titleOf, liveAttribute, caption };
   const directive = createDirectiveRenderer({
     ...controls.renderers,
     ...createChartContexts({
@@ -71,9 +72,8 @@ export function createDocumentRenderer(ctx: DocumentRendererContext) {
     }),
     quizNodes, isChoice, showError, recoverDirective,
     renderWhen: createWhenRenderer({ ...base, file, session, conditions }),
-    visualCtx: {
-      ...base, locale, numberlineItems: 0, gridCells: 0, showError, constantControlValue, formatAttribute, titleOf, controlLabel, liveAttribute, caption,
-    },
+    visualCtx: { ...visuals, gridCells: 0 },
+    numberlineCtx: { ...visuals, controlLabel, numberlineItems: 0 },
     flowCtx: { ...base, file, session, limits: renderLimits, showsMissing: SHOWS_MISSING, controlLabel, show },
     valueCtx: { ...base, file, session, textOutput, showsMissing: SHOWS_MISSING, showError, liveAttribute, show },
     containerCtx: { titles: CALLOUTS },

@@ -20,7 +20,25 @@ describe('the braces of a text', () => {
     // What is around the part must not count.
     const text = `{ a: 1; ${source}}; { b: 2 }`;
     const from = '{ a: 1; '.length;
-    expect(braceIndex(text).calcShaped(from, from + source.length)).toBe(expected);
+    expect(braceIndex(text).calcShaped(from)).toBe(expected);
+  });
+
+  it('skips closed Calc strings if asked to (#873)', () => {
+    const closing = (text: string, strings: boolean) => braceIndex(text, { strings }).closing(0);
+    expect([closing('{"}"}', true), closing('{"}"}', false)]).toEqual([4, 2]);
+    expect(closing(String.raw`{"\"}"}`, true)).toBe(6);
+    // A string ends on its line, and one that doesn't end is no string.
+    expect([closing('{"}\n"}', true), closing('{"}', true)]).toEqual([2, 2]);
+    expect(braceIndex('{a^{2} "; { b:"}', { strings: true }).calcShaped(1)).toBe(false);
+  });
+
+  it.each([
+    ['n + 1', false], ['"a" + 1', true], ['"a" == s', false], ['"a" in s', false], ['f("a")', false], ['["a"]', false], ['{ a: "a" }', false],
+    ['f"(x) = g"(x)', true], ['12 "(x) = 1"', true], ['(a)"b" = x', true], ['[a]"b"', true], ['x = {1}"b"', true], ['x = y\'"b"', true], ['x = 12 "b"', true], ['x = 12\t"b"', true],
+    ['x = athen "b"', true], ['not "a" == s', false], ['[for y in xs do "a"] == xs', false], ['in"(x) = g"(x)', true], ["y' \"(x) = 1\"", true], ['b == 1 and "a" == s', false], ['(1) < 2 or "a" == s', false],
+    ['if "a" == s then "b" == s else "c" in s', false], ['\\sin x', true], ['"\\n" == s', false], ['a; b', true], ['{ a; b }', false],
+  ])('knows that %j can or can\'t be a number: %s', (source, expected) => {
+    expect(braceIndex(`{${source}}`, { strings: true }).neverNumber(1)).toBe(expected);
   });
 });
 

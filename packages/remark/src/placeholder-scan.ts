@@ -1,4 +1,4 @@
-import { braceIndex } from './brace-index.js';
+import { braceIndex, type BraceIndex } from './brace-index.js';
 
 /**
  * Brace-free `{{expr}}` only.
@@ -26,12 +26,14 @@ export type PlaceholderScan = {
  * - In a run of opening braces the placeholder opens at the last two; braces before them are text,
  *   so `x^{{{n}}+1}` is `x^{` + `{{n}}` + `+1}`. A block right after `{{` therefore needs a space.
  * - Inside, `{` and `}` nest; the placeholder ends at the first `}}` at depth zero.
+ *   Braces and semicolons in Calc strings are text (#873).
  * - Inner braces count only for a Calc block or record, recognised by its shape: the first
  *   non-space character after `{{` is `{`, the text has a `;`, or a `{` inside opens a record
  *   literal (`{ name:`, #298), as in `{{ 2 * ({ a: 10 }.a) }}`. Otherwise the braces are TeX
  *   grouping, as before blocks, so `\sqrt{{a^{2}}}` and `\frac{{x_{1}}}{2}` stay TeX (labels: malformed).
  * - In math, a `}` at depth zero that doesn't start `}}` means the braces are TeX grouping, not a
  *   placeholder (`{{x}^2}}`), as before. In labels it leaves the placeholder unclosed.
+ *   Quotes in separate TeX groups are no Calc string, and don't hide the braces between them (`texGroups`).
  * - `escapes` (labels): `\{{` is a literal `{{`, and the literal text reads Markdown's backslash escapes as a
  *   label without placeholders does (#605): `\$` is `$` and `\\` is one backslash, so `\\{{x}}` is a backslash
  *   and a placeholder. The source of a placeholder is never unescaped.
@@ -39,7 +41,8 @@ export type PlaceholderScan = {
  * Linear time: a `{{` that is no placeholder never makes it read the text after it again.
  */
 export function scanPlaceholders(text: string, { escapes = false }: { escapes?: boolean } = {}): PlaceholderScan {
-  const braces = braceIndex(text);
+  const braces = braceIndex(text, { strings: true });
+  const groups = texGroups(text);
   const parts = partsInOrder(text, escapes);
   let from = 0;
   for (let run = text.indexOf('{{'); run >= 0; run = text.indexOf('{{', from)) {
@@ -51,8 +54,12 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
     const open = lastPair(text, run);
     // The `}` matching the second brace is the first `}` at depth zero inside the placeholder.
     const close = braces.closing(open + 1);
+    if (!escapes && (close < 0 || braces.neverNumber(open + 2)) && groups(open)) {
+      from = open + 1;
+      continue;
+    }
     const closed = close >= 0 && text[close + 1] === '}';
-    if (closed && braces.calcShaped(open + 2, close)) {
+    if (closed && braces.calcShaped(open + 2)) {
       from = close + 2;
       parts.placeholder(open, from);
       continue;
@@ -62,6 +69,20 @@ export function scanPlaceholders(text: string, { escapes = false }: { escapes?: 
     from = open + 1;
   }
   return parts.finish();
+}
+
+/**
+ * For a formula: whether the two braces at an offset are TeX grouping if its quotes don't make Calc strings, as in
+ * `\sqrt{{\text{"}}} + \text{"}`. Without quotes the scan needs no second look.
+ */
+function texGroups(text: string): (open: number) => boolean {
+  if (!text.includes('"')) return () => false;
+  let braces: BraceIndex | undefined;
+  return open => {
+    braces ??= braceIndex(text);
+    const close = braces.closing(open + 1);
+    return close >= 0 && braces.closing(open) >= 0 && (text[close + 1] !== '}' || !braces.calcShaped(open + 2));
+  };
 }
 
 /** Collects the parts of a text from left to right: what is between two placeholders is literal text. */

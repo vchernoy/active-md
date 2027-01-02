@@ -38,7 +38,23 @@ export function markUnknown(shape: Shape, field: string): void {
   if (!unknownFields.has(shape)) unknownFields.set(shape, new Set());
   unknownFields.get(shape)!.add(field);
 }
-/** Mark the fields in `to` that are unknown in `from`. */
-export function copyUnknown(from: Shape, to: Shape): void {
-  for (const field of unknownFields.get(from) ?? []) markUnknown(to, field);
+/** Mark the fields in `to` that are unknown in `from`, or only the `wanted` ones. */
+export function copyUnknown(from: Shape, to: Shape, wanted: (field: string) => boolean = () => true): void {
+  for (const field of unknownFields.get(from) ?? []) if (wanted(field)) markUnknown(to, field);
+}
+/** Whether a type has an unknown field anywhere inside. Shapes can share subshapes, so each is looked at once. */
+export function holdsUnknown(type: Type): boolean {
+  const seen = new Set<Type>(), stack = [type];
+  while (stack.length) {
+    const t = stack.pop()!;
+    if (seen.has(t)) continue;
+    seen.add(t);
+    if (isRows(t)) stack.push(t.rows);
+    else if (isArrays(t)) stack.push(t.of);
+    else if (isShape(t)) {
+      if (unknownFields.has(t)) return true;
+      stack.push(...t.values());
+    }
+  }
+  return false;
 }

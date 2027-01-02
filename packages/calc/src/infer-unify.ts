@@ -1,8 +1,13 @@
 /** Makes two types one: what the constraints of Hindley–Milner inference come down to (#316). */
 import { MAX_TYPE_DEPTH, show, tooLarge, type RecordTerm, type Term, type TypeStore, type VarTerm } from './infer-types.js';
 
-/** Whether variable `id` occurs in `t`, including the fields other variables need. Iterative: types can be deep. */
-export function occurs(store: TypeStore, id: number, t: Term): boolean {
+/** Whether variable `id` occurs in `t`, including the fields other variables need. */
+export const occurs = (store: TypeStore, id: number, t: Term): boolean => someVariable(store, t, v => v.id === id);
+/** Whether a part of `t` is unknown because of an error elsewhere. */
+export const holdsLoose = (store: TypeStore, t: Term): boolean => someVariable(store, t, v => store.isLoose(v));
+
+/** Iterative: types can be deep. */
+function someVariable(store: TypeStore, t: Term, wanted: (v: VarTerm) => boolean): boolean {
   const seen = new Set<Term>();
   const stack = [t];
   while (stack.length) {
@@ -10,7 +15,7 @@ export function occurs(store: TypeStore, id: number, t: Term): boolean {
     if (seen.has(u)) continue;
     seen.add(u);
     if (u.k === 'var') {
-      if (u.id === id) return true;
+      if (wanted(u)) return true;
       stack.push(...(store.needed(u)?.values() ?? []));
     } else if (u.k === 'rec') stack.push(...u.fields.values());
     else if (u.k === 'arr') stack.push(u.of);

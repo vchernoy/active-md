@@ -1,10 +1,10 @@
-import { copyUnknown, isArrays, isArrayType, isRows, isShape, MAX_ARRAY_DEPTH } from './shapes.js';
+import { copyUnknown, holdsUnknown, isArrays, isArrayType, isRows, isShape, isUnknown, MAX_ARRAY_DEPTH } from './shapes.js';
 import { elementsName, fieldList, fieldTypeName, kindName } from './type-names.js';
 import type { ArrayType, FieldType, Shape } from './types.js';
 
 /**
- * Whether two types can stand for one value, and the type they then share: `[]` fits an array of any element type and
- * takes the other side's.
+ * Whether two types can stand for one value, and the type they then share. Two things are open, fit any type and take the
+ * other side's: the elements of `[]`, and a field that is unknown because of an error elsewhere.
  */
 
 /**
@@ -18,6 +18,7 @@ export function sameShape(a: Shape, b: Shape, seen = new Map<Shape, Set<Shape>>(
   for (const [name, t] of a) {
     const u = b.get(name);
     if (u === undefined) return `only one has "${name}"`;
+    if (isUnknown(a, name) || isUnknown(b, name)) continue;
     const why = sameField(name, t, u, seen);
     if (why) return why;
   }
@@ -52,12 +53,13 @@ export const whyDifferent = (a: FieldType, b: FieldType): string | undefined =>
 /**
  * `a`, with each `[]` field (`'empty'`) that `b` has as a typed array taking `b`'s type, nested
  * records included (milestone 4b): the branches `{ xs: [] }` and `{ xs: rows }` give `{ xs: rows }`.
+ * So does each unknown field that `b` knows.
  * The shapes already match (`sameShape`). Returns `a` itself when nothing changes.
  */
 export function refine(a: Shape, b: Shape, seen = new Map<Shape, Map<Shape, Shape>>()): Shape {
-  // Shapes can share subshapes and describe exponentially many fields (#316): only shapes with a
-  // `[]` field somewhere are walked, and each pair of subshapes once.
-  if (a === b || !holdsEmpty(a)) return a;
+  // Shapes can share subshapes and describe exponentially many fields (#316): only shapes with an
+  // open field somewhere are walked, and each pair of subshapes once.
+  if (a === b || !holdsOpen(a)) return a;
   const done = seen.get(a)?.get(b);
   if (done) return done;
   if (!seen.has(a)) seen.set(a, new Map());
@@ -65,10 +67,11 @@ export function refine(a: Shape, b: Shape, seen = new Map<Shape, Map<Shape, Shap
   let out: Map<string, FieldType> | undefined;
   for (const [name, t] of a) {
     const u = b.get(name);
-    const next = u === undefined ? t : refineType(t, u, seen);
-    if (next !== t) (out ??= new Map(a)).set(name, next);
+    if (u === undefined || isUnknown(b, name)) continue;
+    const next = isUnknown(a, name) ? u : refineType(t, u, seen);
+    if (next !== t || isUnknown(a, name)) (out ??= new Map(a)).set(name, next);
   }
-  if (out) copyUnknown(a, out);
+  if (out) copyUnknown(a, out, name => isUnknown(b, name));
   const result = out ?? a;
   seen.get(a)!.set(b, result);
   return result;
@@ -89,6 +92,7 @@ export function refineType(t: FieldType, u: FieldType, seen = new Map<Shape, Map
 }
 
 const emptyHolders = new WeakMap<Shape, boolean>();
+const holdsOpen = (shape: Shape): boolean => holdsEmpty(shape) || holdsUnknown(shape);
 /** Whether a shape has a field typed by `[]`, in nested records and arrays of records too; memoized per shape. */
 function holdsEmpty(shape: Shape): boolean {
   let v = emptyHolders.get(shape);

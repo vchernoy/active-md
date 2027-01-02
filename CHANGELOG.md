@@ -42,6 +42,8 @@ All packages share one version.
 
 - Calc (#855): when one `in` under a `not` stands inside another, each gets its own warning. For `not ([not ([1] in [[1, 2]])] in [[1, 2]])` both say "always 1" at their `not`; the outer one said "always 0".
 
+- Calc (#931): a record field that reads a value with an error no longer counts as a number. So `v = [{ c: b }, { c: "s" }]`, where only `b` has an error, no longer gets a second message about different types, which also hid a wrong name inside the same expression. The same goes for `if`, `with`, `fold`, `scan`, comparisons, generated rows and arrays such as `[b]`. The field takes its type from the others, so their real differences are still reported. In a function, a loop with such a state no longer stops the check with `the check needs more than 500000 steps`. Messages call `[]` `an array` instead of `an empty array`.
+
 - Calc (#929): a `fold`, a `scan` or generated rows whose first value or step reads a value that has an error no longer give a second error about the number of steps when each step nests the one before. In a document, it also left everything after the loop unchecked.
 
 - Calc (#926): a call of a function that has an error of its own no longer gives a second error about missing numbers, such as `this number can be missing` or, in a loop, `the check needs more than 500000 steps`, which also left the rest of the document unchecked. The message about another missing number no longer names an argument of such a call as the cause.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { refine, refineArray, refineType, sameArray, sameShape, whyDifferent } from '../src/shape-match.js';
 import { comparisons, copies, elementComparisons, leaves } from '../src/shape-sizes.js';
-import { arrayDepth, arrayHoldsRecords, copyUnknown, elementType, isArrayType, isUnknown, markUnknown, MAX_ARRAY_DEPTH } from '../src/shapes.js';
+import { arrayDepth, arrayHoldsRecords, copyUnknown, elementType, isArrayType, holdsUnknown, isUnknown, markUnknown, MAX_ARRAY_DEPTH } from '../src/shapes.js';
 import { arrayTypeName, differ, elementsName, fieldTypeName, kindName, lists } from '../src/type-names.js';
 import type { ArrayType, Shape } from '../src/types.js';
 import { shape } from './resolving.js';
@@ -67,12 +67,31 @@ describe('matching types', () => {
     markUnknown(open, 'n');
     const refined = refine(open, known);
     expect(refined).toEqual(known);
-    expect(isUnknown(refined, 'n')).toBe(true);
     expect(open.get('xs')).toBe('empty');
     expect(refine(known, open)).toBe(known);
     expect(refineArray({ of: 'empty' }, { of: 'array' })).toEqual({ of: 'array' });
     expect(refineArray({ rows: open }, { rows: known })).toEqual({ rows: known });
     expect(refineType('number', 'string')).toBe('number');
+  });
+
+  it('takes the type of an unknown field from the other side, and knows one that either knows (#931)', () => {
+    const open = shape({ a: 'number', b: 'number', c: 'string' }), other = shape({ a: point, b: 'number', c: 'number' });
+    markUnknown(open, 'a');
+    markUnknown(open, 'b');
+    markUnknown(other, 'b');
+    markUnknown(other, 'c');
+    expect(sameShape(open, other)).toBeUndefined();
+    for (const refined of [refine(open, other), refine(other, open)]) {
+      expect(refined).toEqual(shape({ a: point, b: 'number', c: 'string' }));
+      expect(['a', 'b', 'c'].map(name => isUnknown(refined, name))).toEqual([false, true, false]);
+    }
+    // Nothing to learn: the same object, which ends the steps of a loop.
+    const partly = shape({ a: point, b: 'number', c: 'string' });
+    markUnknown(partly, 'b');
+    expect(refine(partly, refine(open, other))).toBe(partly);
+    expect(whyDifferent(open, shape({ a: 'string', b: 'string', c: 'number' }))).toBe('"c" is a string in one and a number in the other');
+    for (const type of [open, { rows: open }, { of: { rows: open } }, shape({ in: shape({ it: { of: { rows: open } } }) })] as const) expect(holdsUnknown(type)).toBe(true);
+    for (const type of ['number', 'unknown', 'empty', { of: 'array' }, { rows: point }, doubled(60, point)] as const) expect(holdsUnknown(type)).toBe(false);
   });
 
   it('compares and refines shared parts once: 2^60 fields take no time', () => {
@@ -107,7 +126,7 @@ describe('the sizes of values', () => {
 describe('the names of types', () => {
   it('names a value and the elements of an array', () => {
     expect((['number', 'string', point, 'array', 'strings', 'empty', { rows: point }, { of: { rows: point } }, { of: 'empty' }] as const).map(fieldTypeName)).toEqual([
-      'a number', 'a string', 'a record { x, y }', 'an array of numbers', 'an array of strings', 'an empty array', 'an array of records { x, y }', 'an array of arrays of records { x, y }', 'an array of empty arrays',
+      'a number', 'a string', 'a record { x, y }', 'an array of numbers', 'an array of strings', 'an array', 'an array of records { x, y }', 'an array of arrays of records { x, y }', 'an array of arrays',
     ]);
     expect([elementsName({ of: 'array' }), elementsName('empty')]).toEqual(['arrays of numbers', 'anything']);
     expect((['number', 'string', point, 'empty'] as const).map(kindName)).toEqual(['a number', 'a string', 'a record', 'an array']);

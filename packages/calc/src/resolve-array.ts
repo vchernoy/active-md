@@ -33,7 +33,7 @@ export function resolveArray(e: Extract<Expr, { kind: 'array' }>, resolve: Resol
     items.push(whole(r));
   }
   const expr: Expr = { ...e, items };
-  if (!first) return { t: 'array', expr, ...(items.length ? { open: true } : { empty: true }) };
+  if (!first) return { t: 'array', expr, empty: true, ...(items.length ? { open: true } : {}) };
   const { type } = first;
   if (isShape(type) && tooManyLeaves(type, e.span, report.problems, 'the records in this array have')) return unresolved(e.span);
   if (isArrayType(type) && tooDeep({ of: type }, e.span, report.problems)) return unresolved(e.span);

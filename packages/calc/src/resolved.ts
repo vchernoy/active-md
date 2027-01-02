@@ -22,7 +22,7 @@ export type Form =
 export type Resolved =
   | { t: 'number' | 'string' | 'unknown'; expr: Expr }
   /** An array of numbers (#376), of records of shape `rows` (#507), or of arrays of type `of` (milestone 4c). */
-  /** `open`: a literal whose every element reads a name with an error, so its element type isn't known. */
+  /** `open`: a literal whose every element reads a name with an error, so its element type isn't known, and fits any, as that of `[]`. */
   | { t: 'array'; expr: Expr; rows?: Shape; empty?: true; of?: ArrayType; strings?: true; open?: true }
   | { t: 'record'; shape: Shape; form: Form; span: Span; label?: string };
 export type ResolvedRecord = Extract<Resolved, { t: 'record' }>;

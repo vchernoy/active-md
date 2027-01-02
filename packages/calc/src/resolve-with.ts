@@ -3,8 +3,8 @@ import { fieldHint } from './field-hint.js';
 import { literalFields, project, toExpr, unknownDerive, unreadLocals, whole, within } from './record-form.js';
 import type { Report } from './resolve-report.js';
 import { typeName, type Resolved, type ResolvedRecord } from './resolved.js';
-import { refine, sameShape, whyDifferent } from './shape-match.js';
-import { isRows, isShape, isUnknown, markUnknown } from './shapes.js';
+import { refineType, sameShape, whyDifferent } from './shape-match.js';
+import { copyUnknown, isRows, isShape, isUnknown } from './shapes.js';
 import { fieldList, fieldTypeName, kindName } from './type-names.js';
 import type { Expr, FieldType, LocalDefinition, Shape, Span } from './types.js';
 
@@ -24,11 +24,11 @@ export function resolveWith(e: With, base: Resolved, rec: Resolved, report: Repo
     return report.fail(side.span, `${what ? `"${what}"` : 'this value'} is ${typeName(r)}, not a record; ${e.add ? 'with new' : 'with'} needs a record on each side`, e.span);
   }
   if (base.t !== 'record' || rec.t !== 'record') return { t: 'unknown', expr: unknownDerive(whole(base), whole(rec), base.t === 'unknown', e.span) };
-  for (const [name, type] of rec.shape) {
-    const problem = replacementProblem(e, base, name, type);
+  for (const name of rec.shape.keys()) {
+    const problem = replacementProblem(e, base, rec.shape, name);
     if (problem) return report.fail(fieldSpan(e.rec, name), problem, e.span);
   }
-  const shape = e.add ? withNew(base.shape, rec.shape) : refine(base.shape, rec.shape);
+  const shape = e.add ? withNew(base.shape, rec.shape) : replaced(base.shape, rec.shape);
   const fields = new Map<string, Resolved>();
   // The size of a derived record is bounded where it becomes names (`tooManyFields`); reading one
   // field never flattens the others (#332), so a large function result can still be patched and read.
@@ -47,13 +47,14 @@ export function resolveWith(e: With, base: Resolved, rec: Resolved, report: Repo
   return { t: 'record', shape, form: { k: 'lit', fields }, span: e.span };
 }
 
-/** Why the right side's field `name` can't be given to `base`, or undefined. */
-function replacementProblem(e: With, base: ResolvedRecord, name: string, type: FieldType): string | undefined {
+/** Why the field `name` of the right side, `rec`, can't be given to `base`, or undefined. */
+function replacementProblem(e: With, base: ResolvedRecord, rec: Shape, name: string): string | undefined {
   const label = base.label ? `"${base.label}"` : 'the record';
   const old = base.shape.get(name);
   if (e.add) return old === undefined ? undefined : `${label} already has "${name}"; use with to replace it`;
   if (old === undefined) return `${label} has no field "${name}"${fieldHint(base.shape.keys(), name)} Use with new to add a field`;
-  const why = whyChanged(old, type);
+  // The type of a field that reads a name with an error isn't known.
+  const why = isUnknown(base.shape, name) || isUnknown(rec, name) ? undefined : whyChanged(old, rec.get(name)!);
   return why && `with can't change the type of "${name}": ${why}`;
 }
 
@@ -73,10 +74,20 @@ function fieldSpan(rec: Expr, field: string): Span {
   return rec.kind === 'record' ? rec.fields.find(f => f.name === field)?.nameSpan ?? rec.span : rec.span;
 }
 
+/** The fields of `base`, those of `rec` with the types they have there; a `[]` in it takes the type of what it replaces. */
+function replaced(base: Shape, rec: Shape): Shape {
+  const shape = new Map(base);
+  for (const [name, type] of rec) shape.set(name, refineType(type, base.get(name)!));
+  copyUnknown(base, shape, name => !rec.has(name));
+  copyUnknown(rec, shape);
+  return shape;
+}
+
 /** The fields of both records, with what is unknown in either. */
 function withNew(base: Shape, rec: Shape): Shape {
   const shape = new Map([...base, ...rec]);
-  for (const name of shape.keys()) if (isUnknown(base, name) || isUnknown(rec, name)) markUnknown(shape, name);
+  copyUnknown(base, shape);
+  copyUnknown(rec, shape);
   return shape;
 }
 

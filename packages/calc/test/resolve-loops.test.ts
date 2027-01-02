@@ -77,7 +77,7 @@ describe('fold and scan', () => {
     const grow = (state: Type): Type => ({ of: state as ArrayType });
     const r = loop('fold', 'empty', grow);
     expect(r).toMatchObject({ type: 'unknown', times: 5 });
-    expect(r.messages[0]).toMatch(/^5: each step of fold gives the state a new type, an array of (arrays of )+empty arrays, so it has no single type; give the initial value its full type$/);
+    expect(r.messages[0]).toMatch(/^5: each step of fold gives the state a new type, an array of (arrays of )+arrays, so it has no single type; give the initial value its full type$/);
   });
 
   it('forgets the early reads of the tries before the last', () => {

@@ -1,6 +1,6 @@
 import { endsInNone } from './expr-facts.js';
 import { show, type Term } from './infer-types.js';
-import { unify } from './infer-unify.js';
+import { holdsLoose, unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
 import { onlyNumbers } from './resolved.js';
 import type { ExprOf } from './types.js';
@@ -39,7 +39,7 @@ export function inferLoop(e: ExprOf<'loop'>, cx: Inference): Walked {
   const body = cx.walk(e.body);
   cx.scopes.leave();
   checkStep(e, init.t, body.t, cx);
-  const node: ExprOf<'loop'> = { ...e, init: init.e, over: over.e, body: body.e };
+  const node: ExprOf<'loop'> = { ...e, init: init.e, over: over.e, body: body.e, ...(holdsLoose(cx.store, init.t) ? { open: true } : {}) };
   cx.notes.loops(node, init.t);
   return { t: e.mode === 'scan' ? { k: 'arr', of: init.t } : init.t, e: node };
 }

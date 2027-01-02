@@ -118,7 +118,7 @@ describe('functions: diagnostics', () => {
     expect(errors(prog(`${base}a = g(1)`))).toEqual(['unknown function "g"']);
     expect(errors(prog(`${base}a = f`))).toEqual(['"f" is a function; call it as f(…)']);
     expect(errors(prog(`${base}a = rate(2)`))).toEqual(['"rate" is not a function']);
-    expect(errors(prog('fn f(x) { x(2) }'))).toEqual(['"x" is a number here, not a function']);
+    expect(errors(prog('fn f(x) { x(2) }'))).toEqual(['"x" is a local name here, not a function']);
     expect(errors(prog(`${base}input n = 1 in 0..f(1)`))).toEqual(['f takes 2 arguments, got 1']);
     expect(errors(prog('fn f() { 1 }\nf = 2'))).toEqual(['"f" is already defined on line 1; each name is defined once']);
     const p = prog(base);
@@ -386,7 +386,7 @@ describe('functions: a body that is any expression (#356)', () => {
     expect(errors(prog('fn f(x) g(x)\nfn g(x) x'))).toEqual(['"g" is defined later (line 2); a function must be defined above its calls']);
     expect(errors(prog('fn f(x) later\nlater = 1'))).toEqual([expect.stringContaining('later')]);
     expect(warnings(prog('fn f(x, y) x + 1\na = f(1, 2)'))).toEqual(['the parameter "y" is not used by f']);
-    expect(errors(prog('fn f(x) x(2)'))).toEqual(['"x" is a number here, not a function']);
+    expect(errors(prog('fn f(x) x(2)'))).toEqual(['"x" is a local name here, not a function']);
     expect(errors(prog('fn f(x) 1 / 0\na = f(1)'))).toEqual([]);
     expect(evaluate(prog('fn f(x) 1 / x\na = f(0)')).get('a')).toMatchObject({ kind: 'error', message: expect.stringContaining('division by zero') });
   });

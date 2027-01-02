@@ -1,6 +1,7 @@
 /**
  * The warnings about block locals that nothing reads. One block of the source can be in several expressions, such as the
- * flattened fields of a record (#325): a use in any copy counts, and a local that none of them reads is warned about once.
+ * flattened fields of a record (#325), and so can a value of a calculator, in each helper that reads it. A use in any copy
+ * counts, and a local that none of them reads is warned about once.
  */
 import { ownName } from './internal-names.js';
 import type { RefContext } from './references.js';
@@ -16,6 +17,8 @@ export type LocalUses = {
    * warned about as such.
    */
   of(name: string, params?: readonly Span[]): Pick<RefContext, 'onLocalUse' | 'onUnusedLocal'>;
+  /** One copy has an error, so nobody checks which of its locals it reads: no copy of them is warned about. */
+  unchecked(locals: readonly Span[]): void;
   /** The reported warnings about locals that another copy does read. */
   withdrawn(): ReadonlySet<Diagnostic>;
 };
@@ -35,6 +38,7 @@ export function createLocalUses(report: (warning: Diagnostic) => void): LocalUse
         report(diagnostic);
       },
     }),
+    unchecked(locals) { for (const span of locals) used.add(spanKey(span)); },
     withdrawn: () => new Set([...unused].filter(([key]) => used.has(key)).map(([, warning]) => warning)),
   };
 }

@@ -1,12 +1,9 @@
 import type { Cost } from './budget.js';
-import type { Expr } from './types.js';
 import type { Value } from './values.js';
 
 /** A plain document array as a pass evaluated it, with exactly what it took (#481). */
 export type DocumentArrayEntry = Cost & {
   readonly value: Value;
-  /** The exact expression whose evaluation produced `value`, so simplified and source views never mix (#925). */
-  readonly expr?: Expr;
   /** The document arrays that it reads, those that they read included. */
   readonly deps: readonly string[];
   readonly elements: number;
@@ -31,7 +28,6 @@ export class DocumentArrayStore {
 
   get(name: string): DocumentArrayEntry | undefined { return this.entries.get(name); }
   has(name: string): boolean { return this.entries.has(name); }
-  matches(name: string, expr?: Expr): boolean { const entry = this.entries.get(name); return !!entry && entry.expr === expr; }
   remaining(): number { return this.maxElements - this.elements; }
   remainingBytes(): number { return this.maxBytes - this.bytes; }
 

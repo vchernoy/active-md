@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { DEFAULT_LIMITS, createSession, evaluateExpr, parse, withinPage, type Expr, type Program, type Result } from '../src/index.js';
+import { DEFAULT_LIMITS, createSession, evaluateExpr, parse, parseExpression, withinPage, type Expr, type Program, type Result } from '../src/index.js';
 import { Budget } from '../src/budget.js';
 import { DocumentArrayStore } from '../src/document-array-store.js';
 
@@ -194,27 +194,58 @@ it('gives an expression the same value whatever was evaluated before it, near th
   }
 });
 
-it('gives two fields of one shared fold the same result in a fresh and a used session (#925)', () => {
-  const text = 'input k = 1\ng = fold s = { p: [k], q: [k] } for i in range(0, 9000) do { p: s.q, q: [k, sum(for j in range(0, 12) do j)] }';
-  const program = parse([{ id: 'main', text }]);
-  const fresh = createSession(program);
-  const used = createSession(program);
-  expect(fresh.compile('g.p[0] + g.q[0]').evaluate()).toEqual({ kind: 'value', value: 2 });
-  expect(used.compile('g.p[0]').evaluate()).toEqual({ kind: 'value', value: 1 });
-  expect(used.compile('g.p[0] + g.q[0]').evaluate()).toEqual({ kind: 'value', value: 2 });
+// A nested loop over an input: the definitions could cost more than the step limit, so a session runs the program as written.
+const asWritten = '\ninput xs = [1, 2, 3] in 0..10\ntotal = sum(for i in xs do sum(for j in xs do i * j))';
+
+it('shares one stored array between separate expressions when the program runs as written (#965)', () => {
+  const program = parse([{ id: 'main', text: 'input k = 1\nbig = for i in range(0, 20) do i + k' + asWritten }]);
+  expect(program.diagnostics).toEqual([]);
+  const running = createSession(program).program;
+  expect(running).toBe(program.source);
+  const store = new DocumentArrayStore();
+  let reads = 0;
+  const lookup = (name: string): Result | undefined => (name === 'k' ? { kind: 'value', get value() { reads++; return 1; } } : undefined);
+  for (let i = 0; i < 5; i++) {
+    const { expr } = parseExpression(running, `big[${i}]`);
+    expect(evaluateExpr(expr!, lookup, new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, store))).toEqual({ kind: 'value', value: i + 1 });
+  }
+  // `k` is read once for each element: only the first expression evaluates the array.
+  expect(reads).toBe(21);
 });
 
-it('does not reuse simplified cached arrays when evaluating unsimplified source near maxDepth (#925)', () => {
-  const limits = { ...DEFAULT_LIMITS, maxDepth: 5 };
-  const text = 'input k = 1\nfn id(x) x\nfn w(x) id(x + 1)\na0 = [k]\na1 = for x in a0 do x + w(w(1))';
-  const program = parse([{ id: 'main', text }], limits);
-  const fresh = createSession(program, limits);
-  const used = createSession(program, limits);
-  const freshResult = fresh.compile('id(id(id(a1[0])))').evaluate();
-  expect(used.compile('a1[0]').evaluate()).toEqual({ kind: 'value', value: 4 });
-  const usedResult = used.compile('id(id(id(a1[0])))').evaluate();
-  expect(freshResult.kind).toBe('error');
-  expect(usedResult).toEqual(freshResult);
+it.each([['simplified', ''], ['as written', asWritten]])('charges an array once when it is read directly and through a function (%s, #965)', (_, more) => {
+  const program = parse([{ id: 'main', text: 'input k = 1 in 0..3\nt = for i in range(0, 9999) do i * k\nfn f(x) { p: [x, t[0]], n: x }\nr = f(k)' + more }]);
+  expect(program.diagnostics).toEqual([]);
+  const session = createSession(program);
+  expect(session.program === program).toBe(!more);
+  const { expr } = parseExpression(session.program, 'r.p[0] + t[1]');
+  const lookup = (name: string): Result | undefined => (name === 'k' ? { kind: 'value', value: 1 } : undefined);
+  const store = new DocumentArrayStore();
+  const left = [undefined, store, store].map(s => {
+    const budget = new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, s);
+    expect(evaluateExpr(expr!, lookup, budget)).toEqual({ kind: 'value', value: 2 });
+    return budget.own();
+  });
+  expect(left).toEqual([left[0], left[0], left[0]]);
+
+  const cells = Array.from({ length: 150 }, (_, i) => session.compile(`r.p[0] + t[${i}]`));
+  const page = withinPage(DEFAULT_LIMITS, () => cells.map(c => c.evaluate()));
+  expect(page).toEqual(cells.map((_, i) => ({ kind: 'value', value: 1 + i })));
+});
+
+it.each([['simplified', ''], ['as written', asWritten]])('shares the arrays of a fold between separate expressions (%s, #965)', (_, more) => {
+  const program = parse([{ id: 'main', text: 'input k = 1\ng = fold s = { p: [k], q: [k + 1] } for i in range(1, 30) do { p: for x in s.q do x + 1, q: for x in s.p do x + k }' + more }]);
+  expect(program.diagnostics).toEqual([]);
+  const running = createSession(program).program, store = new DocumentArrayStore();
+  let reads = 0;
+  const lookup = (name: string): Result | undefined => (name === 'k' ? { kind: 'value', get value() { reads++; return 1; } } : undefined);
+  const after = Array.from({ length: 5 }, (_, i) => {
+    const { expr } = parseExpression(running, `g.p[0] + ${i}`);
+    expect(evaluateExpr(expr!, lookup, new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, store))).toEqual({ kind: 'value', value: 31 + i });
+    return reads;
+  });
+  // Only the first expression runs the fold.
+  expect(after).toEqual(after.map(() => after[0]));
 });
 
 it('respects the element cap and avoids caching arrays of lazy records (#481)', () => {

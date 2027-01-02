@@ -1,8 +1,8 @@
 import { describe } from './expr-facts.js';
 import { fieldHint } from './field-hint.js';
 import { named } from './infer-operands.js';
-import { show, type RecordTerm, type Term, type TypeStore } from './infer-types.js';
-import { occurs, shareReasons, unify } from './infer-unify.js';
+import { show, type RecordTerm, type Term } from './infer-types.js';
+import { occurs, unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
 import { unknownDerive } from './record-form.js';
 import { builtField } from './record-value.js';
@@ -34,11 +34,8 @@ export function inferField(e: ExprOf<'field'>, { store, walk, fail }: Inference)
     }
   } else if (t.k === 'var') {
     const needs = store.needsOf(t);
-    type = needs.get(e.name);
-    if (!type) {
-      needs.set(e.name, type = store.fresh());
-      shareReasons(store, t, type);
-    }
+    type = needs.get(e.name) ?? store.fresh();
+    needs.set(e.name, type);
   } else if (t.k === 'arr') {
     const rows = describe(e.of) ?? 'rows';
     return broken(e.of.span, store.prune(t.of).k === 'rec'
@@ -56,7 +53,6 @@ export function inferWith(e: With, cx: Inference): Walked {
   const base = walk(e.base), rec = walk(e.rec);
   const out: With = { ...e, base: base.e, rec: rec.e };
   const broken = (): Walked => ({ t: store.unknown(), e: out });
-  const unknown = (baseUnknown: boolean): Walked => ({ t: store.unknown(), e: unknownDerive(base.e, rec.e, baseUnknown, e.span) });
   const op = e.add ? 'with new' : 'with';
   const r = store.prune(rec.t), b = store.prune(base.t);
   const sides = [[e.rec, r], [e.base, b]] as const;
@@ -66,24 +62,16 @@ export function inferWith(e: With, cx: Inference): Walked {
     fail(side.span, `${named(side)} is ${t.k === 'arr' ? 'an array' : show(store, t)}, not a record; ${op} needs a record on each side`);
     return broken();
   }
-  if (store.isLoose(r) || store.isLoose(b)) return unknown(store.isLoose(b));
+  if (store.isLoose(r) || store.isLoose(b)) return { t: store.unknown(), e: unknownDerive(base.e, rec.e, store.isLoose(b), e.span) };
   if (r.k !== 'rec') {
-    if (isErrorsPart(store, r)) return unknown(false);
     fail(e.rec.span, `${op} needs all the fields of ${named(e.rec)} to be known here`);
     return broken();
   }
-  if (e.add && isErrorsPart(store, b)) return unknown(true);
   out.names = [...r.fields.keys()];
   notes.derives(out, b);
   const t = e.add ? extended(e, b, r, cx) : replaced(e, base.t, r, cx);
   return t ? { t, e: out } : broken();
 }
-
-/**
- * Whether `t` is open only because of an error, as a part of a value with one is (#949). That error is reported, and it
- * is why the fields of `t` aren't known. A type that is a parameter's too would still depend on the call without it.
- */
-const isErrorsPart = (store: TypeStore, t: Term): boolean => store.isOpenFor('error', t) && !store.isOpenFor('parameter', t);
 
 /** Where the field `name` of a derived record is written. */
 const writtenAt = (e: With, name: string): Span => (e.rec.kind === 'record' ? e.rec.fields.find(f => f.name === name)?.nameSpan ?? e.rec.span : e.rec.span);
@@ -115,7 +103,6 @@ function replaced(e: With, base: Term, rec: RecordTerm, { store, fail }: Inferen
       if (!old) {
         // `r with { x: r }` would need a record whose field holds the whole record.
         if (occurs(store, b.id, t)) { fail(writtenAt(e, name), `"${name}" can't be set to a value that contains the record itself`); return undefined; }
-        shareReasons(store, b, t);
         needs.set(name, t);
         continue;
       }

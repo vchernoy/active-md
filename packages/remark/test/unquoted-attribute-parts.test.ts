@@ -22,9 +22,10 @@ describe('places in the source', () => {
     ]);
   });
 
-  it('works for an empty source and for CRLF line endings', () => {
+  it('works for an empty source and for every line ending of Markdown', () => {
     expect(createSourcePlaces('')(0)).toEqual({ line: 1, column: 1 });
     expect(createSourcePlaces('a\r\nb')(3)).toEqual({ line: 2, column: 1 });
+    expect(createSourcePlaces('a\rb\r\rcd')(6)).toEqual({ line: 4, column: 2 });
   });
 });
 
@@ -117,7 +118,7 @@ describe('the text that can hold a failed directive', () => {
   it('is the first line of a directive with attributes, its label blank, before what is inside it', () => {
     expect(pieces(':::note[T *u*]{a=b}\nin\n:::\n\n::bar[X]{c=d}\n')).toEqual([
       { text: ':::note[     ]{a=b}', start: 0 },
-      { text: 'T ', start: 8, firstLine: 8 },
+      { text: 'T ', start: 8 },
       { text: 'u', start: 11 },
       { text: 'in', start: 20, firstLine: 20 },
       { text: '::bar[ ]{c=d}', start: 28 },
@@ -146,6 +147,16 @@ describe('the text that can hold a failed directive', () => {
     const starts = (source: string) => pieces(source).map(piece => [piece.text, piece.firstLine]);
     expect(starts('a *b* c\nd  \ne')).toEqual([['a ', 0], ['b', undefined], [' c\nd', 8], ['e', 12]]);
     expect(starts('# a\n\n> b')).toEqual([['a', undefined], ['b', 7]]);
+  });
+
+  it('has no first line where no block can start: in a label, and after the checkbox of a task', () => {
+    const starts = (source: string) => pieces(source).filter(piece => piece.firstLine !== undefined).map(piece => source.slice(piece.firstLine).trim());
+    expect(starts(':::note[a]\nb\n:::')).toEqual(['b\n:::']);
+    expect(starts('- [ ] a')).toEqual([]);
+    expect(starts('- [x] a\n  b\n\n  c')).toEqual(['b\n\n  c', 'c']);
+    expect(starts('- [a]: b\n  [ ] a')).toEqual([]);
+    // The checkbox has a line of its own, and an item or a footnote without one.
+    for (const source of ['- [ ]\n  a', '- a', '1. a', '[^1]: a\n\n[^1]']) expect(starts(source)[0]).toMatch(/^a/);
   });
 
   it('skips nodes without a position, and still looks inside them', () => {
@@ -182,6 +193,18 @@ describe('a :::when line that failed to parse', () => {
     expect(literal(':::when[x]{a="b"c}')).toEqual([false]);
     expect(literal(':::when[x] y\n"z"')).toEqual([false]);
     expect(literal(':::when{a="b"c}')).toEqual([false]);
+  });
+
+  it('reads the condition to the ] that closes the label', () => {
+    const literal = (source: string) => find(source)[0]!.literal;
+    // A quote after it is not of the condition.
+    for (const after of [' *y* ::z{a=1"b}', ' say "hi"', '] "y"']) expect(literal(`:::when[x]${after}`)).toBe(false);
+    expect(literal(':::when[x[1] > 2] "y"')).toBe(false);
+    expect(literal(':::when[x\\]] "y"')).toBe(false);
+    expect(literal(':::when[x\\\\] "y"')).toBe(false);
+    // An open [ hides the end, but not that of a label with attributes.
+    expect(literal(':::when[x[1]{a="b"c}')).toBe(false);
+    for (const condition of ['r == "a[b"', 'x[1] == "a"', 'x\\] == "a"']) expect(literal(`:::when[${condition}] y`)).toBe(true);
   });
 
   it('reads matching lines only as the consumer asks for them', () => {
@@ -290,6 +313,17 @@ describe('the hints of a document', () => {
     expect(hints(':::when[r == "s"]{a=1"b}')).toEqual(['1:19 a', '1:1 when condition']);
     // The same line, but not the same text: the hint is about another directive.
     expect(hints(':::when[x] *y* ::z{a=1 + 2}')).toEqual(['1:1 when opener', '1:20 a']);
-    expect(hints(':::note[:::when[x] y]{a=b - c}\nin\n:::')).toEqual(['1:23 a', '1:9 when opener']);
+    expect(hints(':::when[x] *y* ::z{a=1"b}')).toEqual(['1:1 when opener', '1:20 a']);
+    // The search goes on after a line that has a hint.
+    expect(hints(':::when[x]{a=1"b}\n:::when[y] z')).toEqual(['1:12 a', '2:1 when opener']);
+  });
+
+  it('have nothing about a :::when where no block can start: nothing is guarded there', () => {
+    expect(hints(':::note[:::when[x] y]{a=b - c}\nin\n:::')).toEqual(['1:23 a']);
+    expect(hints('- [ ] :::when[x] y\n  :::when[z] y')).toEqual(['2:3 when opener']);
+    const messages = (source: string) => renderActive(source).messages.map(m => `${m.line}:${m.column} ${m.message.split(';')[0]}`);
+    expect(messages('- [ ] :::when[x] y')).toEqual(['1:7 misplaced :::when in prose']);
+    // The hint that is left knows the longer fences of containers in containers too.
+    expect(messages('- [ ] :::::when[x]\n  text\n  :::::')).toEqual(['1:7 misplaced :::::when in prose']);
   });
 });

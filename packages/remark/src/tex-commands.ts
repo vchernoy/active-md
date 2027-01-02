@@ -1,4 +1,4 @@
-import { lettersEnd, readTex } from './tex-source.js';
+import { lettersEnd, texReader } from './tex-source.js';
 
 /**
  * The TeX commands that define macros (#250). A macro can build nesting or work that the source
@@ -36,11 +36,12 @@ export const texLoggingMessage = (name: string): string =>
 /**
  * The name of the first command that matches. Names are whole control words, as KaTeX reads them, so `\definecolor`
  * and `\letter` are not `\def` and `\let`, nor is `\\def` (a line break, then text). Comments and `\verb` texts never
- * run commands. Linear time.
+ * run commands.
  */
 function findCommand(tex: string, matches: (name: string) => boolean): string | undefined {
+  const read = texReader(tex);
   for (let at = 0; at < tex.length;) {
-    const piece = readTex(tex, at);
+    const piece = read(at);
     if (piece.kind === 'command') {
       const name = controlWord(tex, at + 1);
       if (matches(name)) return name;

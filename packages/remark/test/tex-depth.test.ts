@@ -23,6 +23,20 @@ describe('texDepth (#243)', () => {
     expect(texDepth('x % ' + '{ '.repeat(MAX_TEX_DEPTH + 1))).toBe(0);
     expect(texDepth('{ % }\n'.repeat(MAX_TEX_DEPTH + 1) + 'x' + ' }'.repeat(MAX_TEX_DEPTH + 1))).toBe(MAX_TEX_DEPTH + 1);
     expect(texDepth('\\verb|' + '{'.repeat(500) + '|')).toBe(0);
+    // After \\url a % is a character, as in its argument.
+    expect(texDepth('\\url{%}' + '\\sqrt{'.repeat(500))).toBe(500);
+    // It may start a comment too, and then the group stays open.
+    expect(texDepth('\\url{a}{ % }\n' + '{ % }\n'.repeat(500))).toBe(501);
+    expect(texDepth('\\url{%}{{ % }} % }\n{{{}}}\n{}')).toBe(5);
+    // A backslash before the end of the line changes nothing.
+    expect(texDepth('\\url{a}{ % }\\\n' + '{ % }\\\n'.repeat(500))).toBe(501);
+    expect(texDepth('\\url{a}' + '{\\verb\n}\\\n'.repeat(500))).toBe(500);
+    // A \\verb between two line feeds may hide the line that closes the group.
+    expect(texDepth('\\url{a}' + '{\\verb\n}\n'.repeat(500))).toBe(500);
+    expect(texDepth('{\\verb\n}\n'.repeat(500))).toBe(500);
+    // Groups that close on the line with the % don't add up.
+    expect(texDepth('\\url{a%20b}' + '\\frac{1}{2}'.repeat(500))).toBe(1);
+    expect(texDepth('\\url{a%20b}\n'.repeat(3) + '{x}')).toBe(4);
     expect(renderTex('x % ' + '{ '.repeat(MAX_TEX_DEPTH + 1), true)).not.toContain('katex-error');
   });
 

@@ -7,16 +7,16 @@ import { texLogging, texLoggingMessage, texMacro, texMacroMessage } from '../src
 import { DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, texDepth } from '../src/tex-depth.js';
 import { formattedTexNumber, formattedTextToTex, texNumber } from '../src/tex-number.js';
 import { needsParentheses } from '../src/tex-parentheses.js';
-import { lettersEnd, readTex } from '../src/tex-source.js';
+import { lettersEnd, texReader } from '../src/tex-source.js';
 import { textModeReader } from '../src/tex-text-mode.js';
 import * as entry from '../src/tex.js';
 
 describe('the pieces of a formula', () => {
   /** Each piece as its kind and its source. */
   function pieces(tex: string) {
-    const found: [string, string][] = [];
+    const found: [string, string][] = [], read = texReader(tex);
     for (let at = 0; at < tex.length;) {
-      const { kind, end } = readTex(tex, at);
+      const { kind, end } = read(at);
       found.push([kind, tex.slice(at, end)]);
       at = end;
     }
@@ -25,21 +25,52 @@ describe('the pieces of a formula', () => {
 
   it('are characters and commands', () => {
     expect(pieces('x\\frac1{\\{é')).toEqual([['character', 'x'], ['command', '\\frac'], ['character', '1'], ['character', '{'], ['command', '\\{'], ['character', 'é']]);
-    expect(readTex('\\frac1', 0).text).toBe('frac');
-    expect(readTex('\\{', 0).text).toBe('{');
-    expect(readTex('a\\\\b', 1)).toEqual({ kind: 'command', text: '\\', end: 3 });
+    expect(texReader('\\frac1')(0).text).toBe('frac');
+    expect(texReader('\\{')(0).text).toBe('{');
+    expect(texReader('a\\\\b')(1)).toEqual({ kind: 'command', text: '\\', end: 3 });
     // A backslash that ends the formula is a command without a name.
-    expect(readTex('x\\', 1)).toEqual({ kind: 'command', text: '', end: 2 });
+    expect(texReader('x\\')(1)).toEqual({ kind: 'command', text: '', end: 2 });
   });
 
   it.each([
     ['% \\verb|{\nx', 'comment', '% \\verb|{'], ['% a', 'comment', '% a'], ['%', 'comment', '%'],
     ['\\verb|{%|x', 'verbatim', '\\verb|{%|'], ['\\verb*+a+b', 'verbatim', '\\verb*+a+'], ['\\verb a b', 'verbatim', '\\verb a '],
-    // Nothing ends these, so they go to the end.
-    ['\\verb|x\ny', 'verbatim', '\\verb|x\ny'], ['\\verb', 'verbatim', '\\verb'], ['\\verb*', 'verbatim', '\\verb*'], ['\\verb|', 'verbatim', '\\verb|'],
+    ['\\verb||x', 'verbatim', '\\verb||'], ['\\verb*aba', 'verbatim', '\\verb*aba'], ['\\verb**x*', 'verbatim', '\\verb**x*'], ['\\verb\r%\rx', 'verbatim', '\\verb\r%\r'], ['\\verb\n%\nx', 'verbatim', '\\verb\n%\n'], ['\\verb*\n|\nx', 'verbatim', '\\verb*\n|\n'],
+    // A \\verb that nothing ends on its line is a command, and what follows is read as usual.
+    ...['\\verb|x\ny|', '\\verb|x\ry|', '\\verb|x\u2028y|', '\\verb|x\u2029y|', '\\verb', '\\verb*', '\\verb|', '\\verb*|x', '\\verb\nx', '\\verb*\nx'].map(tex => [tex, 'command', '\\verb']),
+    // KaTeX reads the accent together with the %.
+    ['%\u0301x', 'character', '%'], ['%\u036fx', 'character', '%'], ['%\u02ffx', 'comment', '%\u02ffx'], ['%\u0370x', 'comment', '%\u0370x'],
     ['\\verbatim|x|', 'command', '\\verbatim'], ['\\%x', 'command', '\\%'],
   ])('start %j with a %s', (tex, kind, source) => {
     expect(pieces(tex)[0]).toEqual([kind, source]);
+  });
+
+  it('with many \\verb on one line or several are found as if each was alone', () => {
+    const found = pieces('\\verb|a|\\verb|b\\verb+c|+\\verb+|\n\\verb|d|\\verb+').filter(([kind]) => kind !== 'character');
+    expect(found).toEqual([['verbatim', '\\verb|a|'], ['verbatim', '\\verb|b\\verb+c|'], ['command', '\\verb'], ['verbatim', '\\verb|d|'], ['command', '\\verb']]);
+  });
+
+  it('take linear time when many \\verb have no end', () => {
+    for (const between of ['', '\n']) {
+      const tex = Array.from({ length: 2000 }, (_, i) => `\\verb${String.fromCharCode(0x1000 + i)}${between}`).join('');
+      const search = vi.spyOn(String.prototype, 'indexOf');
+      try {
+        expect(pieces(tex).filter(([kind]) => kind === 'command')).toHaveLength(2000);
+        // Each search would read the rest of the formula.
+        expect(search.mock.contexts.filter(text => String(text) === tex)).toEqual([]);
+      } finally { search.mockRestore(); }
+    }
+  });
+
+  it('are no comments after a command in which KaTeX reads % as a character', () => {
+    const comments = (tex: string) => pieces(tex).filter(([kind]) => kind === 'comment').map(([, source]) => source);
+    for (const name of ['url', 'href', 'includegraphics', 'htmlClass', 'htmlId', 'htmlStyle', 'htmlData']) expect(comments(`% a\n\\${name}{%}\n% b`), name).toEqual(['% a']);
+    // The line feed may end a comment, so it is no delimiter of a \\verb there.
+    expect(pieces('\\url{} % \\verb\n%|\n').filter(([kind]) => kind !== 'character')).toEqual([['command', '\\url'], ['command', '\\verb']]);
+    // These aren't that command.
+    expect(comments('\\urls % a')).toEqual(['% a']);
+    expect(comments('\\\\url % a')).toEqual(['% a']);
+    expect(comments('\\verb|\\url| % \\url\n% b')).toEqual(['% \\url', '% b']);
   });
 
   it('have names of ASCII letters', () => {
@@ -63,7 +94,11 @@ describe('text mode', () => {
     // Another command takes the place of the one that waits for its argument.
     ['\\text\\frac{{x}}', [false]], ['\\textcolor{red}{{x}}', [false]],
     ['{{x}} % {{x}}\n{{x}}', [false, true, false]], ['% {{x}} {{x}}', [true, true]], ['% {{x}} \\text{\n{{x}}', [true, false]], ['\\text % a\n {{x}}', [true]],
-    ['\\verb|{{x}}|{{x}}', [true, false]], ['\\verb|{{x}} {{x}}', [true, true]], ['\\text\\verb|a|{{x}}', [false]],
+    // After \\href a % is a character.
+    ['\\href{a%20b}{y} {{x}}', [false]], ['\\url{%} \\text{{x}} % {{x}}', [true, false]],
+    // The next line can't be told from a comment's: KaTeX chooses there.
+    ['\\url{a} % \\text{\n{{x}}', [false]], ['\\url{a} % \\text{\\\n{{x}}', [false]], ['\\url{a%20b}\n\\text{{{x}}} \\verb|{{x}}|', [false, true]], ['\\url{a}\n\\text{{{x}}}', [true]], ['\\url{a}\\verb\n\\text{\n{{x}}', [false]],
+    ['\\verb|{{x}}|{{x}}', [true, false]], ['\\verb|{{x}} {{x}}', [false, false]], ['\\text\\verb|a|{{x}}', [false]],
     // Braces that close nothing, and a placeholder whose first brace is escaped.
     ['}} \\text{a}} {{x}}', [false]], ['\\text{ \\{{x}} } {{x}}', [true, false]],
   ])('reads %s', (tex, expected) => {

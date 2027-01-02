@@ -2056,7 +2056,11 @@ expansion limit still applies to its built-in macros.
 calling KaTeX on the server and during live updates. The formula is shown as escaped source with a red error,
 and the author gets a positioned message naming the command. This enforces the rule that document text and
 reader values are never logged. Matching uses whole TeX command names, skipping comments and `\verb` text;
-commands that merely share a prefix are unaffected.
+commands that merely share a prefix are unaffected. Only what KaTeX takes as literal too is skipped: a `\verb` has to
+close on its line, and a `%` with an accent is a character. In some arguments, such as that of `\url`, KaTeX reads `%` as
+a character. Which ones depends on the commands around them, so after such a command (`PERCENT_IS_TEXT` in
+`tex-source.ts`) the check reads on after every `%`. The nesting limit and live values use the same reader, and are right
+whether such a `%` starts a comment or not.
 
 **No macro definitions (#250).** A formula that uses `\def`, `\gdef`, `\edef`, `\xdef`, `\let`,
 `\futurelet`, `\global`, `\newcommand`, `\renewcommand` or `\providecommand` is not passed to KaTeX: it shows

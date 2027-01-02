@@ -14,7 +14,7 @@ All packages share one version.
 
 - Calc internal (#854): split `records.ts`. The types of values, how they match, their sizes, names and limits, records kept apart until a field is read, the names in scope, the reports, and the rules for each kind of expression (calls, comparisons, `if`, arrays, loops, records, `with`, blocks) are modules with small interfaces and direct tests. Results, messages and limits stay the same.
 
-- Remark internal (#935): split `checkWhenControls`. Which conditions can hide an input, which inputs an expression depends on, the cycles between conditions, and the steps that all of them share are modules with direct tests. Messages, their order and the limit stay the same.
+- Remark internal (#935): split `checkWhenControls`. Which conditions can hide or lock an input, which inputs an expression depends on, the cycles between conditions, and the steps that all of them share are modules with direct tests. Messages, their order and the limit stay the same.
 
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 

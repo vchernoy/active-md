@@ -1,8 +1,8 @@
 import type { WhenSteps } from './when-steps.js';
 
 /**
- * The conditions at which a cycle closes, as they are found. `graph`: for each condition, those that can hide an input it
- * depends on. The search keeps its own stack, since the chains of an untrusted document can be deeper than the JS stack.
+ * The conditions at which a cycle closes, as they are found. `graph`: for each condition, the gates of the inputs
+ * that it depends on. The search keeps its own stack, since the chains of an untrusted document can be deeper than the JS stack.
  */
 export function findCycles(graph: readonly ReadonlySet<number>[], steps: WhenSteps): number[] {
   const found: number[] = [];

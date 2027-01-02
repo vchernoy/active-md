@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse, type Program } from '@vchernoy/calc';
 import { checkWhenControls } from '../src/when-check.js';
 import { findCycles } from '../src/when-cycles.js';
-import { hidingConditions } from '../src/when-gates.js';
+import { gatesOfInputs } from '../src/when-gates.js';
 import { inputDependencies, inputNames } from '../src/when-inputs.js';
 import { StepsExhausted, WhenSteps } from '../src/when-steps.js';
 
@@ -30,20 +30,20 @@ describe('the steps of the analysis', () => {
   });
 });
 
-describe('the conditions that can hide an input', () => {
-  const hiding = (controls: [string, ...number[]][], steps = many()) => [...hidingConditions(controls.map(([name, ...ancestors]) => ({ name, ancestors })), new Set(['a', 'b']), steps)].map(([name, conditions]) => [name, ...conditions]);
+describe('the gates of an input', () => {
+  const gates = (controls: [string, ...number[]][], steps = many()) => [...gatesOfInputs(controls.map(([name, ...ancestors]) => ({ name, ancestors })), new Set(['a', 'b']), steps)].map(([name, conditions]) => [name, ...conditions]);
 
   it('are around each of its controls', () => {
-    expect(hiding([['a', 0, 1, 2], ['b', 3], ['a', 2, 1]])).toEqual([['a', 2, 1], ['b', 3]]);
-    expect(hiding([['a', 0], ['a'], ['a', 0]])).toEqual([['a']]);
+    expect(gates([['a', 0, 1, 2], ['b', 3], ['a', 2, 1]])).toEqual([['a', 2, 1], ['b', 3]]);
+    expect(gates([['a', 0], ['a'], ['a', 0]])).toEqual([['a']]);
   });
 
   it('leave out a control of a name that is no input', () => {
-    expect(hiding([['zz', 0], ['a', 1]])).toEqual([['a', 1]]);
+    expect(gates([['zz', 0], ['a', 1]])).toEqual([['a', 1]]);
   });
 
   it('take a step for each control and each condition around it', () => {
-    expect(cost(steps => hiding([['a', 0, 1], ['zz', 0, 1], ['b']], steps))).toBe(5);
+    expect(cost(steps => gates([['a', 0, 1], ['zz', 0, 1], ['b']], steps))).toBe(5);
   });
 });
 
@@ -113,6 +113,15 @@ describe('the check of all conditions', () => {
     expect(check([when('v')], [{ name: 'a', ancestors: [0] }])).toEqual([own]);
     expect(check([when('v')], [{ name: 'a', ancestors: [0] }, { name: 'a', ancestors: [] }])).toEqual([]);
     expect(check([when('b')], [{ name: 'a', ancestors: [0] }])).toEqual([]);
+  });
+
+  it('takes no steps for conditions that no control is inside', () => {
+    expect(check([when('v')], [{ name: 'a', ancestors: [] }], 1)).toEqual([]);
+  });
+
+  it('lets any other error through: it is a bug, not a long document', () => {
+    const broken = { expression: 'v', get deps(): ReadonlySet<string> { throw new TypeError('bug'); } };
+    expect(() => check([broken], [{ name: 'a', ancestors: [0] }])).toThrow(TypeError);
   });
 
   it('reports a control that can disable itself, and not that it hides itself too', () => {

@@ -2,11 +2,17 @@
 
 All packages share one version.
 
+## 0.47.1 (2027-01-02)
+
+- Calc (#964, #965): takes back two changes of 0.47.0, as both did harm in documents without a mistake. In these two places Calc works as in 0.46.0 again.
+  - **`with` in a function (#949).** Where the unknown fields of a value came from an empty list, and not from an error, no message was left: the document gave a wrong number, or `parse` failed with a `TypeError`. A part of a value that has an error can now give the second message again, `with new needs all the fields…`.
+  - **Arrays kept in a session (#925).** In documents with a loop inside a loop over an input, with a `fold` that keeps arrays, or with generated rows, each cell computed an array again after every change, which took up to 70 times as long. A correct page could also say `the page took too many steps`. Near a limit on steps or nesting, a result can again depend on what the session evaluated before.
+
 ## 0.47.0 (2027-01-02)
 
-- Calc (#925): near a step or nesting limit, session results no longer depend on what the session evaluated before. Arrays reading a shared record fold are not stored without the fold's state (`pass.loops`), and `DocumentArrayStore` matches the exact array expression (`expr.cell.expr`) so simplified and unsimplified source evaluations never reuse each other's cached entries.
+- Calc (#925, taken back in 0.47.1): near a step or nesting limit, session results no longer depend on what the session evaluated before. Arrays reading a shared record fold are not stored without the fold's state (`pass.loops`), and `DocumentArrayStore` matches the exact array expression (`expr.cell.expr`) so simplified and unsimplified source evaluations never reuse each other's cached entries.
 
-- Calc (#949): in a function, `with` or `with new` on a part of a value that has an error gives no second error. With `b = w`, only `unknown name "w"` is reported for `b.d with new { c: p }`, `b[1] with new { c: p }` and `{ a: p } with b.d`, and for the same with a call of a function that reads `b`. The second error also hid the other mistakes of the function, such as a wrong name. Where the fields depend on a parameter, the message `with new needs all the fields of "p" to be known here` stays.
+- Calc (#949, taken back in 0.47.1): in a function, `with` or `with new` on a part of a value that has an error gives no second error. With `b = w`, only `unknown name "w"` is reported for `b.d with new { c: p }`, `b[1] with new { c: p }` and `{ a: p } with b.d`, and for the same with a call of a function that reads `b`. The second error also hid the other mistakes of the function, such as a wrong name. Where the fields depend on a parameter, the message `with new needs all the fields of "p" to be known here` stays.
 
 - Docs (#953): when literal TeX groups with quotes can look like Calc placeholders, separate the two opening braces with a space, for example `{ {("A} \over {B") = 1}}`. This preserves the math without changing valid Calc string expressions or their diagnostics.
 

@@ -13,7 +13,6 @@ import { array, items, type Value } from './values.js';
 export function evalLoop(expr: ExprOf<'loop'>, cx: Evaluation, frame: Frame | undefined): Value {
   // A record fold read in document scope is the same value for every field read from it (#514 review).
   if (expr.shared && !frame) {
-    cx.budget.pass.reuse?.shared();
     const { loops } = cx.budget.pass;
     let v = loops.get(expr.shared);
     if (v === undefined) { const { shared: _, ...own } = expr; loops.set(expr.shared, v = cx.evaluate(own)); }

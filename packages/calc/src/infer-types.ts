@@ -23,24 +23,16 @@ export const NUM: Term = { k: 'num' };
 /** An array of numbers. */
 export const ARR: Term = { k: 'arr', of: NUM };
 
-/** Why a type is open: an error elsewhere left it so, or it belongs to a parameter, so it depends on the call. It can be both. */
-export const OPEN_REASONS = ['error', 'parameter'] as const;
-export type OpenReason = (typeof OPEN_REASONS)[number];
-
 /** The type variables of one inference or one call: what each is bound to, and the fields it needs until then. */
 export class TypeStore {
   private next = 0;
   private readonly bound = new Map<number, Term>();
   private readonly needs = new Map<number, Map<string, Term>>();
   private readonly loose = new Set<number>();
-  private readonly reasons: Record<OpenReason, Set<number>> = { error: new Set(), parameter: new Set() };
   fresh(): VarTerm { return { k: 'var', id: this.next++ }; }
   /** A variable for a type left open by an error reported elsewhere: it reports nothing more. */
-  unknown(): VarTerm { const v = this.openFor('error', this.fresh()); this.loose.add(v.id); return v; }
+  unknown(): VarTerm { const v = this.fresh(); this.loose.add(v.id); return v; }
   isLoose(t: Term): boolean { const p = this.prune(t); return p.k === 'var' && this.loose.has(p.id); }
-  /** Notes why `v` is open. Unlike for an `unknown` one, what the body needs of it is still checked. */
-  openFor(reason: OpenReason, v: VarTerm): VarTerm { this.reasons[reason].add(v.id); return v; }
-  isOpenFor(reason: OpenReason, t: Term): boolean { const p = this.prune(t); return p.k === 'var' && this.reasons[reason].has(p.id); }
   bind(v: VarTerm, t: Term): void { this.bound.set(v.id, t); }
   /** What `t` is bound to so far: a variable only if nothing is known of it but the fields it needs. */
   prune(t: Term): Term {

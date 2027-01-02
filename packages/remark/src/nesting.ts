@@ -32,9 +32,9 @@ export function limitNesting(processor: Processor): void {
     // The guards stand in the processor's data for this parse only: a copy of the processor copies its data.
     const data = processor.data() as Partial<Extensions>, outer = guarded;
     const before = { micromarkExtensions: data.micromarkExtensions ?? [], fromMarkdownExtensions: data.fromMarkdownExtensions ?? [] };
-    guarded ??= before;
-    Object.assign(data, guard(guarded, source, tooDeep));
     try {
+      guarded ??= before;
+      Object.assign(data, guard(guarded, source, tooDeep));
       const tree = parse(source, file);
       tooDeep.report(file);
       return tree;

@@ -2,7 +2,7 @@ import { drawingSvg, isDrawing } from './visuals.js';
 import type { Element, ElementContent, Root } from 'hast';
 import katex from 'katex';
 import type { VFile } from 'vfile';
-import { renderKatex, type MathOutput } from './tex.js';
+import { renderKatex, type MathOutput } from './katex-render.js';
 import { barSvg, pieSvg, shownBarLayout, sliceColor, stackLayout, stackSvg, type BarDirection, type BarStack } from './chart.js';
 import { flowSvg, parseFlowEdges, parseFlowSize } from './flow.js';
 import { parseLineValues } from './line-data.js';

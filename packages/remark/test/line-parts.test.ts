@@ -10,11 +10,10 @@ import { lineTemplate, readSeriesList, type Series } from '../src/line-series.js
 
 const gen = { from: 'a', next: 'b', limit: 5, every: 1 };
 const optionsContext = {
-  generatorOf: (attrs: object) => ('from' in attrs ? gen : 'no rows'),
   formatAttribute: (raw: string | null | undefined) => (raw ? parseFormat(raw) : { kind: 'auto' as const }),
   constantControlValue: (raw: string, field: string) => (raw === 'zz' ? `${field} is unknown` : Number(raw)),
 };
-const options = (attrs: Record<string, string | null>) => readLineOptions({ from: 'a', ...attrs }, optionsContext);
+const options = (attrs: Record<string, string | null>) => readLineOptions({ from: 'a', next: 'b', limit: '5', ...attrs }, optionsContext);
 
 /** The lines of a chart, the first of them on line 2, as the modules see them: a live label has the text "now" in place of its braces. */
 function read(...lines: string[]) {
@@ -60,7 +59,7 @@ describe('the options of a line chart', () => {
   });
 
   it('name the problem of the rows before those of the chart', () => {
-    expect(readLineOptions({ min: 'zz' }, optionsContext)).toBe('no rows');
+    expect(options({ limit: '0', min: 'zz' })).toBe('limit must be a whole number from 1 to 200');
   });
 });
 
@@ -124,8 +123,7 @@ describe('the figure of a line chart', () => {
     const figure = lineFigure({
       node, title: { text: 'T', name: 'T', key: 'T', content: [{ type: 'text', value: 'T' }] }, options: { ...options({}) as LineChartOptions, ...chart }, series: list, built: undefined, ...more,
     }, {
-      rowProperties: () => ({ dataActiveRowLimit: '5' }), caption: () => ({ type: 'text', value: 'caption' }),
-      toHast: piece => ({ type: 'text', value: typeof piece === 'string' ? piece : piece.children!.join('') }),
+      caption: () => ({ type: 'text', value: 'caption' }),
       repeatLabel: (content, where) => { copies.push(`${textOf(content[0]!)} at ${where.position!.start.line}`); return [...content]; },
     });
     const find = (name: string, inside: ElementContent[] = figure.hChildren): Element[] => inside.flatMap(el => (el.type !== 'element' ? [] : [...(el.tagName === name ? [el] : []), ...find(name, el.children)]));
@@ -134,7 +132,7 @@ describe('the figure of a line chart', () => {
 
   it('has an empty table with a header for each series while the chart is hidden', () => {
     const { figure, find } = draw({});
-    expect(figure.hProperties).toEqual({ className: ['active-chart', 'active-line'], dataActiveChart: 'line', dataActiveRowLimit: '5' });
+    expect(figure.hProperties).toEqual({ className: ['active-chart', 'active-line'], dataActiveChart: 'line', dataActiveRowFrom: 'a', dataActiveRowNext: 'b', dataActiveRowLimit: '5' });
     expect(find('th').map(th => [th.properties, textOf(th)])).toEqual([[{ scope: 'col' }, 'Row'], [{ scope: 'col', dataActiveCell: 'row.a' }, 'A'], [{ scope: 'col', dataActiveCell: 'row.b' }, 'B']]);
     expect(find('li').map(li => li.properties.dataActiveShow)).toEqual(['on', undefined]);
     expect([find('tbody')[0]!.children, find('p')[0]!.properties.hidden]).toEqual([[], true]);

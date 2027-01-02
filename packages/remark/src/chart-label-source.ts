@@ -3,7 +3,7 @@ import type { LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import { numericBinding, type NumericBinding } from './numeric-binding.js';
 import { isLiteralDirective, labelSource, labelText, labelValues, sourceOf } from './plugin-helpers.js';
-import { blockSpaceHint, scanPlaceholders, type PlaceholderMatch } from './tex.js';
+import { blockSpaceHint, scanPlaceholders, type PlaceholderMatch } from './placeholder-scan.js';
 
 /** A :value[expression]{…} in a label. `start` and `end`: its place in the source of the label. */
 export type LabelValue = { kind: 'value'; expression: string; node: TextDirective; start: number; end: number };

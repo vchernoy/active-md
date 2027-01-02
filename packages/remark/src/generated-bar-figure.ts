@@ -1,8 +1,8 @@
 import type { ElementContent } from 'hast';
+import type { BarsTemplate } from './bars-cells.js';
+import type { GeneratedBars } from './bars-rows.js';
 import type { BarStack } from './chart.js';
-import type { RowsDirectiveContext } from './directive-context.js';
-import type { BarsTemplate, GeneratedBars } from './generator.js';
-import { element, span, text, type FigureData } from './hast-nodes.js';
+import { element, fromPiece, span, text, type FigureData } from './hast-nodes.js';
 
 export type GeneratedBarsView = {
   /** The chart's name for screen readers. */
@@ -18,7 +18,7 @@ export type GeneratedBarsView = {
 };
 
 /** The figure of a generated bar chart. It carries the template, from which the runtime builds the rows again. */
-export function generatedBarsFigure({ title, caption, options, rows, template, stack, built }: GeneratedBarsView, toHast: RowsDirectiveContext['toHast']): FigureData {
+export function generatedBarsFigure({ title, caption, options, rows, template, stack, built }: GeneratedBarsView): FigureData {
   const { label, show, value, color, segments } = template;
   return {
     hName: 'figure',
@@ -30,7 +30,7 @@ export function generatedBarsFigure({ title, caption, options, rows, template, s
     },
     hChildren: [
       caption,
-      element('ul', { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}`, ...(built?.empty ? { hidden: true } : {}) }, (built?.items ?? []).map(toHast)),
+      element('ul', { className: ['active-chart-legend', 'active-bars-list'], role: 'list', ariaLabel: `Bar chart: ${title}`, ...(built?.empty ? { hidden: true } : {}) }, (built?.items ?? []).map(fromPiece)),
       ...(segments ? [legendList(segments, built)] : []),
       // Unlike in a written chart it is always there: the number of rows is live, and so is what it says about them.
       element('p', { className: ['active-chart-status'], hidden: !built?.status }, [text(built?.status ?? '')]),

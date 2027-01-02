@@ -8,7 +8,7 @@ import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { span, text } from './hast-nodes.js';
 import { numericBinding } from './numeric-binding.js';
 import { labelSource } from './plugin-helpers.js';
-import { blockSpaceHint, scanPlaceholders, type PlaceholderMatch } from './tex.js';
+import { blockSpaceHint, scanPlaceholders, type PlaceholderMatch } from './placeholder-scan.js';
 
 /** What labels are read with. The budget of label expressions is the document's; every other family uses it too. */
 export type FlowLabelContext = {

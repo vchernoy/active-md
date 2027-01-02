@@ -20,6 +20,8 @@ All packages share one version.
 
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 
+- Remark internal (#937): split the helpers of generated tables, bars and lines. Reading the attributes, wording the problems of the rows, and making the rows that a page shows are modules with direct tests, and the figures of tables and generated bars need only their data. Pages and messages stay the same.
+
 - Calc (#858): the name of a function in an array (`xs = [1, f]`) is reported when the document is parsed, `"f" is a function; call it as f(…)`, also when nothing reads the array. So a document that got a result without that element now has an error, as a value already did: `if 1 > 0 then [1] else [f]`, or `[1, e]` with an own function `e`, where the array took the constant 2.718…. Messages about a loop over `_` say `for _`, and a helper of a module `takes 1 argument`, not `1 arguments`.
 
 - Calc internal (#854): split `inferFunction` and `simplify`. In type inference, the types of one function and what is known of them, unification, signatures, the names in scope, costs and the checks that wait for the whole body are modules with one owner each, and every kind of expression has its own rule. In the simplifier, so are proofs, folding, visits of document arrays, copies of functions and calls that definitions share, and cost, nesting and free names are modules of their own. No behaviour changes.
@@ -60,7 +62,11 @@ All packages share one version.
 
 - Remark (#877): a problem that is found while a line without a position is evaluated, such as a division by zero in a `::bar` that a plugin added, is reported at the chart instead of nowhere. The same holds for the lines of line charts, flowcharts, number lines and tables and for the options of a control.
 
+- Remark internal (#933): split `tex.ts`. Finding `{{…}}`, the shape of its braces, reading the source of a formula, numbers as TeX, text mode, parentheses, values in a formula, the nesting depth, forbidden commands and the KaTeX settings are modules with one job each and direct tests. Labels of charts, flowcharts, controls and quizzes no longer load anything about TeX to find placeholders. Formulas, labels, messages, limits and public exports stay the same.
+
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
+
+- Quizzes internal (#934): split `validateQuizGroups` and `inspectQuizManifest`. The forms of quiz directives, the walk that knows the enclosing `:::when` blocks, the tally of a question, the group that waits for its submit, the reader of untrusted values, the limits of a whole manifest and its schema are modules with one job each and direct tests. Messages, their order, limits and the result of every manifest stay the same.
 
 - Remark internal (#883): split `warnUnquotedAttributes`. The walk of the document, attribute blocks in a text, problems in a block, failed `:::when` lines, the words of a hint, places in the source and the limit of 50 hints are modules with small interfaces and direct tests. Hints, their places and their order are the same.
 

@@ -1,9 +1,7 @@
-import type { CompiledRows, Diagnostic, Format, RowsResult, RowsSpec, ScalarResult, createSession } from '@vchernoy/calc';
+import type { Diagnostic, Format, createSession } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Paragraph } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
-import type { Generator } from './generated-rows.js';
-import type { Piece } from './pieces.js';
 
 export type Directive = TextDirective | LeafDirective | ContainerDirective;
 export type Session = ReturnType<typeof createSession>;
@@ -37,19 +35,6 @@ export type BlockErrors = {
   failBlock: (node: ContainerDirective, message: string, source?: NodePosition) => void;
   /** For a limit of the whole page (`PageLimit`). The author is told in any case, as a block in a hidden branch counts too. */
   overLimit: (node: ContainerDirective, message: string) => void;
-};
-
-/** Shared helpers for row-generating directives (`:::table`, `:::line`, generated `:::bars`) (#775). */
-export type RowsDirectiveContext = DirectiveBaseContext & BlockErrors & {
-  locale: string | undefined;
-  session: Session;
-  generatorOf: (attrs: Record<string, string | null | undefined>, what: string) => Generator | string;
-  rowsSpec: (g: Generator, cells: readonly string[]) => RowsSpec;
-  chainProblem: (rows: CompiledRows<ScalarResult>) => string | undefined;
-  warnRowShadow: (node: ContainerDirective, what: string) => void;
-  showRows: <T extends ScalarResult>(node: ContainerDirective, name: string, rows: CompiledRows<T>, g: Generator) => RowsResult<T> | undefined;
-  rowProperties: (g: Generator) => Record<string, string>;
-  toHast: (piece: Piece | string) => ElementContent;
 };
 
 /** Helper signatures shared across chart/visual renderers (#775). */

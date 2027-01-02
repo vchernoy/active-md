@@ -6,7 +6,7 @@ import type { ChoiceValue } from './option-rows.js';
 import { labelSource, labelText, nestedLabelControl } from './plugin-helpers.js';
 import { numericBinding } from './numeric-binding.js';
 import type { StringOutput } from './string-output.js';
-import { blockSpaceHint, scanPlaceholders } from './tex.js';
+import { blockSpaceHint, scanPlaceholders } from './placeholder-scan.js';
 
 
 /** Shared quotas and dependency checks remain owned by document traversal (#775). */

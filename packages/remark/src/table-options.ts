@@ -1,6 +1,7 @@
 import type { Format } from '@vchernoy/calc';
-import type { FormatAttrFn, RowsDirectiveContext } from './directive-context.js';
+import type { ConstantControlValueFn, FormatAttrFn } from './directive-context.js';
 import { GENERATOR_KEYS, type Generator } from './generated-rows.js';
+import { readGenerator } from './generator-attributes.js';
 
 /** The options of a :::table. They are constant; only its rows are live. */
 export type TableOptions = {
@@ -12,7 +13,7 @@ export type TableOptions = {
   /** `by`: the key, an expression over row. */
   sort?: { by: string; order: 'asc' | 'desc' };
 };
-export type TableOptionsContext = Pick<RowsDirectiveContext, 'generatorOf'> & { formatAttribute: FormatAttrFn };
+export type TableOptionsContext = { formatAttribute: FormatAttrFn; constantControlValue: ConstantControlValueFn };
 
 const OPTIONS: readonly string[] = [...GENERATOR_KEYS, 'format', 'sortBy', 'order', 'caption'];
 
@@ -25,7 +26,7 @@ export function readTableOptions(attrs: Record<string, string | null | undefined
   if (attrs.sortBy !== undefined && !by) return 'table sortBy needs a numeric key expression';
   if (attrs.order !== undefined && !by) return 'table order needs sortBy';
   if (order !== 'asc' && order !== 'desc') return 'table order must be asc or desc';
-  const gen = ctx.generatorOf(attrs, 'table');
+  const gen = readGenerator(attrs, 'table', ctx.constantControlValue);
   if (typeof gen === 'string') return gen;
   const format = ctx.formatAttribute(attrs.format);
   if (typeof format === 'string') return format;

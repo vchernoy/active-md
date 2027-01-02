@@ -6,8 +6,8 @@ import { chartLabelSource, textsAround } from './chart-label-source.js';
 import { SHOWS_MISSING, type NodePosition, type Session } from './directive-context.js';
 import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { numericBinding, type NumericBinding } from './numeric-binding.js';
+import { scanPlaceholders } from './placeholder-scan.js';
 import { labelSource } from './plugin-helpers.js';
-import { scanPlaceholders } from './tex.js';
 
 /** What the checks of a question's content need (quiz-question-check.ts). */
 export type QuestionCheckContext = {

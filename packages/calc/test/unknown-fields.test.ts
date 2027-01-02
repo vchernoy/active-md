@@ -97,11 +97,11 @@ describe('a value whose type is partly unknown, because it reads a name with an 
 
   it('has no parts where it is unknown, whatever the value next to it knows of them', () => {
     const lines = ['k = { c: { d: { e: 1, f: "s" } } }', 'v = if n > 5 then k with { c: { d: b } } else k', 'u = if n < 5 then k with { c: { d: b } } else k', 'm = k with { c: { d: b } }',
-      'a = (if n > 5 then m else k).c.d.e', 'e = v == k', 'g = v.c.d.e + 1', 'h = m.c.d.e'];
+      'a = (if n > 5 then m else k).c.d.e', 'same = v == k', 'g = v.c.d.e + 1', 'h = m.c.d.e'];
     expect(messages(...lines)).toEqual([]);
     expect(messages(...lines, 'q = v.c.d.q')).toEqual([expect.stringContaining('11: "v.c.d" has no field "q"')]);
     const session = createSession(document(...lines));
-    for (const [name, result] of Object.entries({ 'v.c.d.e': { value: 1 }, 'v.c.d.f': { value: 's' }, a: { value: 1 }, e: { value: 1 }, g: { value: 2 } })) expect(session.get(name), name).toMatchObject(result);
+    for (const [name, result] of Object.entries({ 'v.c.d.e': { value: 1 }, 'v.c.d.f': { value: 's' }, a: { value: 1 }, same: { value: 1 }, g: { value: 2 } })) expect(session.get(name), name).toMatchObject(result);
     for (const name of ['u.c.d.e', 'u.c.d.f', 'm.c.d', 'h']) expect(session.get(name), name).toMatchObject({ kind: 'error', message: expect.stringContaining('depends on an error in') });
   });
 

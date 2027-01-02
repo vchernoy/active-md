@@ -35,13 +35,13 @@ export function inferFor(e: ExprOf<'for'>, cx: Inference): Walked {
 export function inferLoop(e: ExprOf<'loop'>, cx: Inference): Walked {
   const init = cx.walk(e.init);
   const over = cx.operands.array(cx.walk(e.over), e.over, `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10)`);
-  // Before the body and after it: what a step gives can take the place of an unknown part, or bring one in.
-  const loose = holdsLoose(cx.store, init.t);
+  // Asked before the body: what a step gives takes the place of the unknown part.
+  const open = holdsLoose(cx.store, init.t);
   cx.scopes.enter([[e.state, init.t], [e.name, over.of]]);
   const body = cx.walk(e.body);
   cx.scopes.leave();
   checkStep(e, init.t, body.t, cx);
-  const node: ExprOf<'loop'> = { ...e, init: init.e, over: over.e, body: body.e, ...(loose || holdsLoose(cx.store, init.t) ? { open: true } : {}) };
+  const node: ExprOf<'loop'> = { ...e, init: init.e, over: over.e, body: body.e, ...(open ? { open } : {}) };
   cx.notes.loops(node, init.t);
   return { t: e.mode === 'scan' ? { k: 'arr', of: init.t } : init.t, e: node };
 }

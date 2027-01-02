@@ -109,8 +109,8 @@ describe('a call of a function with an error (#926)', () => {
   });
 
   it('is not the cause that the message of another number names', () => {
-    expect(messages('fn f(a) a + w', 'y = none', 'v = if f(z) + y > 1 then 1 else 2')).toEqual(['2: unknown name "w"', '4: this number can be missing because "y" can be missing, and a comparison needs a number']);
-    expect(messages('fn f(a) a + 1', 'y = none', 'v = if abs(z) + y > 1 then 1 else 2')).toEqual(['4: this number can be missing because "z" can be missing, and a comparison needs a number']);
+    expect(messages('fn f(a) a + w', 'y = none', 'v = if f(z) + y > 1 then 1 else 2')).toEqual(['2: unknown name "w"', '4: this number can be missing because "y" can be missing, and ">" can\'t compare a missing number']);
+    expect(messages('fn f(a) a + 1', 'y = none', 'v = if abs(z) + y > 1 then 1 else 2')).toEqual(['4: this number can be missing because "z" can be missing, and ">" can\'t compare a missing number']);
   });
 
   it('still has the problems of its arguments', () => {

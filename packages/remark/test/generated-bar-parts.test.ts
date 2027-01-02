@@ -155,13 +155,13 @@ describe('the figure of a generated chart', () => {
       built: shown ? generatedBars(template, rows.evaluate(10, 1), { stack: 'sum', labels: 'none', format: { kind: 'auto' }, locale: 'en-US', max: undefined, limit: 10, hasUntil: false }) : undefined,
     };
   };
-  const figure = (template: BarsTemplate, shown?: boolean) => generatedBarsFigure(view(template, shown), piece => ({ type: 'text', value: typeof piece === 'string' ? piece : piece.tag }));
+  const figure = (template: BarsTemplate, shown?: boolean) => generatedBarsFigure(view(template, shown));
   const segments = [{ label: 'A', value: 'row.v', color: 2 }, { label: 'B', value: 'row.v', color: 5, show: '0' }];
 
   it('carries a plain template and the values', () => {
     const { hProperties, hChildren } = figure({ label: ['Y'], value: 'row.v', color: 3, show: 'row.v' });
     expect(hProperties).toEqual({ className: ['active-bars'], dataActiveBar: 'row.v', dataActiveBarColor: '3', dataActiveRowRows: 'ys', dataActiveRowLabel: '["Y"]', dataActiveRowShow: 'row.v', dataActiveBarValues: '1,2' });
-    expect(hChildren).toMatchObject([{ value: 'caption' }, { tagName: 'ul', properties: { ariaLabel: 'Bar chart: Costs' }, children: [{ value: 'li' }, { value: 'li' }] }, { tagName: 'p', properties: { hidden: true }, children: [{ value: '' }] }]);
+    expect(hChildren).toMatchObject([{ value: 'caption' }, { tagName: 'ul', properties: { ariaLabel: 'Bar chart: Costs' }, children: [{ tagName: 'li' }, { tagName: 'li' }] }, { tagName: 'p', properties: { hidden: true }, children: [{ value: '' }] }]);
   });
 
   it('carries the segments in the legend, and hides one that no bar shows', () => {

@@ -1,7 +1,8 @@
 import type { ContainerDirective } from 'mdast-util-directive';
 import type { Directive, NodePosition, RowsDirectiveContext } from './directive-context.js';
-import { rowCapacity } from './generated-rows.js';
+import { rowCapacity, rowsSpec } from './generated-rows.js';
 import { generatedTable } from './generated-table.js';
+import { chainProblem } from './generator-problems.js';
 import type { PageLimit } from './page-limit.js';
 import type { StringOutput } from './string-output.js';
 import { rowCells } from './table-cells.js';
@@ -36,8 +37,8 @@ export function renderTable(node: ContainerDirective, ctx: TableContext): void {
   if ('problem' in columns) return fail(columns.problem, columns.where);
 
   const row = rowCells(columns, sort?.by);
-  const rows = ctx.session.compileRows({ ...ctx.rowsSpec(gen, row.cells), ...row });
-  const chain = ctx.chainProblem(rows);
+  const rows = ctx.session.compileRows({ ...rowsSpec(gen, row.cells), ...row });
+  const chain = chainProblem(rows);
   if (chain) return fail(`${name}: ${chain}`);
   const problem = columnProblem(rows, columns);
   if (problem) return fail(`${name}, ${problem.problem}`, problem.where);
@@ -50,6 +51,6 @@ export function renderTable(node: ContainerDirective, ctx: TableContext): void {
   for (const { problem: message, where = node } of built ? shownProblems(rows, columns, built.errors) : []) {
     ctx.report({ message: `${name}, ${message}`, severity: 'error' }, ctx.at(where));
   }
-  node.data = tableFigure({ title, spec: attrs.format, options, columns, built }, ctx);
+  node.data = tableFigure({ title, spec: attrs.format, options, columns, built });
   node.children = [];
 }

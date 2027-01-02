@@ -1,7 +1,8 @@
 import type { ContainerDirective } from 'mdast-util-directive';
 import type { ChartTitleFn, NodePosition, RowsDirectiveContext } from './directive-context.js';
 import { generatedLine } from './generated-line.js';
-import { rowCapacity } from './generated-rows.js';
+import { rowCapacity, rowsSpec } from './generated-rows.js';
+import { chainProblem } from './generator-problems.js';
 import { lineCells } from './line-cells.js';
 import { lineFigure, type LineFigureContext } from './line-figure.js';
 import { readLineOptions, type LineOptionsContext } from './line-options.js';
@@ -35,8 +36,8 @@ export function renderLine(node: ContainerDirective, ctx: LineContext): void {
   if ('problem' in series) return fail(series.problem, series.where);
 
   const template = lineTemplate(options.x, series);
-  const rows = ctx.session.compileRows({ ...ctx.rowsSpec(gen, lineCells(template)), missing: true });
-  const chain = ctx.chainProblem(rows);
+  const rows = ctx.session.compileRows({ ...rowsSpec(gen, lineCells(template)), missing: true });
+  const chain = chainProblem(rows);
   if (chain) return fail(`${name}: ${chain}`);
   const problem = lineCellProblem(rows, options, series);
   if (problem) return fail(`${name}, ${problem.problem}`, problem.where);

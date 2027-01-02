@@ -2,7 +2,7 @@ import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import { readColor, type ChartProblem } from './chart-items.js';
 import { MAX_SEGMENTS, sliceColor } from './chart.js';
 import { readRowLabel, type RowLabelContext } from './generated-bar-label.js';
-import type { BarsTemplate } from './generator.js';
+import type { BarsTemplate } from './bars-cells.js';
 import type { BarLines } from './stacked-bars.js';
 
 type Segment = NonNullable<BarsTemplate['segments']>[number];

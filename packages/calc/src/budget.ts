@@ -79,10 +79,8 @@ export class Budget {
   /** Takes what something cost when it was evaluated, in place of evaluating it. */
   charge(cost: Cost): void {
     this.step(cost.steps, cost.work);
-    this.reach(cost.peakDepth);
+    this.peakDepth = Math.max(this.peakDepth, this.depth + cost.peakDepth);
   }
-  /** Something read here nests `levels` deep, though nothing is evaluated. */
-  reach(levels: number): void { this.peakDepth = Math.max(this.peakDepth, this.depth + levels); }
   /** Starts to measure what is evaluated from here on; `since` ends it. One can be inside another. */
   mark(): Mark {
     const mark = { depth: this.depth, used: this.used, work: this.workUsed, peakDepth: this.peakDepth };

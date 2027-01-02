@@ -25,6 +25,8 @@ Change the price box in a rendered page (or in the [playground](https://activemd
 
 In math, `{{expr}}` retains its original numeric TeX output; `{{expr | fixed:2}}` uses locale-aware formatting, like `:value[expr]{format=fixed:2}`. Supported specs are `auto`, `int`, `fixed` (short for `fixed:0`), `fixed:N`, `percent:N` for a fraction (0.08 → 8%), `pct:N` for a number already in percent (8 → 8%), `plain` and `plain:N` (like `auto` and `fixed:N`, without digit grouping: a year reads 2026) and `compact` or `compact:N` for short large numbers in the locale's words (1.2K, 3.4M, with N significant digits, 2 by default; scientific notation such as 1.2E-7 below 0.000001 and from 10¹⁵); `percent` and `pct` alone mean N = 0 (N: 0–15; 1–15 for `compact`). The same specs work in `:value`, `{{…}}`, slider readouts and pie labels. Commas and percent signs are TeX-escaped, locale spacing becomes a thin space. Invalid specs show a red `?` with a positioned renderer diagnostic. Only placeholders are live; literal numbers stay as authored. A pipe or brace inside a double-quoted Calc string is part of the expression, not a format separator or placeholder delimiter. In a directive label inside a Markdown table cell, write the pipe as `\|`, because a bare `|` ends the cell: `:edit[Price in {{last \| plain}}]{input=p}` (0.37.0).
 
+Literal TeX groups can look like a Calc placeholder when a quote after an operator appears to start a string. If you mean TeX rather than Calc, separate the two opening braces with a space, for example `{ {("A} \over {B") = 1}}`. This keeps the same math without interpreting it as Calc. Leave the braces together for actual live values, such as `{{n}}`.
+
 ## Readable controls
 
 For new documents, use `:edit{input=principal}` and

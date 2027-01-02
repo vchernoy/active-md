@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Docs (#953): when literal TeX groups with quotes can look like Calc placeholders, separate the two opening braces with a space, for example `{ {("A} \over {B") = 1}}`. This preserves the math without changing valid Calc string expressions or their diagnostics.
+
 - Math: the check for commands that a formula can't use, such as `\def` and `\message`, reads `%` and `\verb` as KaTeX does: a `\verb` that doesn't close on its line is no literal text, and neither is a `%` with an accent. KaTeX reads `%` as a character in some arguments of `\url`, `\href`, `\includegraphics`, `\htmlClass`, `\htmlId`, `\htmlStyle` and `\htmlData`, so after one of these the check reads on after every `%`, and such a command can't be named in a comment there any more. The nesting limit counts what follows such a `%` too, and a live value there gets the parentheses it needs, as in `\href{a%20b}{y} {{x}}^2`.
 
 - Calc (#950): a number that can be missing is found again in a loop or in generated rows with an unknown field. When one field of the first value read a value with an error, the steps were followed only four times, so a missing number that needs more steps to reach a field was not reported there. Now they are followed until nothing changes. Only a part of the value whose type is unknown is followed to a fixed depth, as each step could nest it deeper.

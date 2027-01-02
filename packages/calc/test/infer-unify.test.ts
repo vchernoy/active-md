@@ -100,6 +100,14 @@ describe('unify', () => {
     const elem = store.fresh();
     expect(unify(store, broken, arr(elem))).toContain('is an array');
     expect(store.isOpenFor('error', elem)).toBe(false);
+    // A variable with both reasons must copy both onto a fresh variable (not exhaust a single-use generator).
+    const both = store.unknown(), fresh = store.fresh();
+    store.openFor('parameter', both);
+    expect(unify(store, both, fresh)).toBeUndefined();
+    expect([store.isOpenFor('error', fresh), store.isOpenFor('parameter', fresh)]).toEqual([true, true]);
+    const fresh2 = store.fresh();
+    expect(unify(store, fresh2, both)).toBeUndefined();
+    expect([store.isOpenFor('error', fresh2), store.isOpenFor('parameter', fresh2)]).toEqual([true, true]);
   });
 
   it('compares a shared part once', () => {

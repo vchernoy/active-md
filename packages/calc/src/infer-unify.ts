@@ -98,8 +98,8 @@ function bind(store: TypeStore, v: VarTerm, t: Term, flipped: boolean, seen: Set
     if (occurs(store, t.id, need)) return `would need a field "${name}" that contains the record itself`;
   const vReasons = OPEN_REASONS.filter(r => store.isOpenFor(r, v));
   const tReasons = OPEN_REASONS.filter(r => store.isOpenFor(r, t));
-  const vVars = tReasons.length ? openVariables(store, v) : undefined;
-  const tVars = vReasons.length ? openVariables(store, t) : undefined;
+  const vVars = tReasons.length ? [...openVariables(store, v)] : undefined;
+  const tVars = vReasons.length ? [...openVariables(store, t)] : undefined;
   store.bind(v, t);
   const target = store.needsOf(t);
   for (const [name, need] of needs ?? []) {

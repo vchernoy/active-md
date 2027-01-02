@@ -45,7 +45,7 @@ export function createChartContexts(ctx: ChartContextDeps) {
   const base = { file, locale, session, at, report, isVisible };
   const rows: RowsDirectiveContext = { ...base, failBlock, overLimit, ...createGeneratorHelpers({ program, constantControlValue, isVisible, report, at }) };
 
-  const pieCtx: PieContext = { ...base, showsMissing: SHOWS_MISSING, showError, chartTitle, chartLabel, liveAttribute, caption };
+  const pieCtx: PieContext = { ...base, showsMissing: SHOWS_MISSING, failBlock, chartTitle, chartLabel, liveAttribute, caption };
   const lineCtx: LineContext = {
     ...rows, tableCells, formatAttribute, constantControlValue, chartTitle, chartLabel, liveAttribute, caption, repeatLabel,
   };

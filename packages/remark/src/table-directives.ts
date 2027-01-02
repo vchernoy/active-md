@@ -4,10 +4,11 @@ import { rowCapacity } from './generated-rows.js';
 import { generatedTable } from './generated-table.js';
 import type { PageLimit } from './page-limit.js';
 import type { StringOutput } from './string-output.js';
+import { rowCells } from './table-cells.js';
 import { readColumns, type ColumnsContext } from './table-columns.js';
 import { tableFigure } from './table-figure.js';
 import { readTableOptions, type TableOptionsContext } from './table-options.js';
-import { columnProblem, shownProblems, tableCells } from './table-problems.js';
+import { columnProblem, shownProblems } from './table-problems.js';
 
 /** What `:::table` needs; `tableCells` and `textOutput` are counts that the whole document shares (#775). */
 export type TableContext = RowsDirectiveContext & TableOptionsContext & ColumnsContext & {
@@ -34,13 +35,13 @@ export function renderTable(node: ContainerDirective, ctx: TableContext): void {
   const columns = readColumns(node.children.slice(1), options.format, ctx);
   if ('problem' in columns) return fail(columns.problem, columns.where);
 
-  const spec = tableCells(columns, sort?.by);
-  const rows = ctx.session.compileRows({ ...ctx.rowsSpec(gen, spec.cells), ...spec });
+  const row = rowCells(columns, sort?.by);
+  const rows = ctx.session.compileRows({ ...ctx.rowsSpec(gen, row.cells), ...row });
   const chain = ctx.chainProblem(rows);
   if (chain) return fail(`${name}: ${chain}`);
   const problem = columnProblem(rows, columns);
   if (problem) return fail(`${name}, ${problem.problem}`, problem.where);
-  const tooMany = ctx.tableCells.take(rowCapacity(gen.limit, gen.every) * spec.cells.length, 'table');
+  const tooMany = ctx.tableCells.take(rowCapacity(gen.limit, gen.every) * row.cells.length, 'table');
   if (tooMany) return ctx.overLimit(node, tooMany);
 
   ctx.warnRowShadow(node, 'table');

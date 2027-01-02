@@ -45,6 +45,7 @@ describe('the options of a line chart', () => {
     [{ foo: '1' }, 'line accepts only from, next, rows, until, limit, every, format, min, max, x, xformat and xlabel'],
     [{ xformat: 'nope' }, 'xformat: unknown format "nope"'],
     [{ min: 'zz' }, 'min is unknown'],
+    [{ max: 'zz', min: 'zz' }, 'min is unknown'],
     [{ max: 'Infinity' }, 'max must be a finite number'],
     [{ min: '5', max: '5' }, 'min must be less than max'],
     [{ max: '0' }, 'max must be greater than 0'],

@@ -7,7 +7,8 @@ import { createProcessor } from '../src/index.js';
 import { readColumns, type Column } from '../src/table-columns.js';
 import { tableFigure, type TableView } from '../src/table-figure.js';
 import { readTableOptions, type TableOptions } from '../src/table-options.js';
-import { columnProblem, shownProblems, tableCells } from '../src/table-problems.js';
+import { rowCells } from '../src/table-cells.js';
+import { columnProblem, shownProblems } from '../src/table-problems.js';
 
 const gen = { from: 'a', next: 'b', limit: 5, every: 1 };
 const formatAttribute = (raw: string | null | undefined) => (raw ? parseFormat(raw) : { kind: 'auto' as const });
@@ -76,7 +77,7 @@ describe('the columns of a table', () => {
 describe('the problems of a table', () => {
   /** The columns and their compiled rows: in the first `t` is a string, in the second `v` is 0. */
   const compile = (lines: string[], sortBy?: string) => {
-    const { columns } = read(...lines), spec = tableCells(columns, sortBy);
+    const { columns } = read(...lines), spec = rowCells(columns, sortBy);
     const rows = createSession(parse([{ id: 'c', text: 'ys = [{ v: 1, t: "a" }, { v: 0, t: "b" }]' }])).compileRows({ rows: 'ys', ...spec });
     const first = columnProblem(rows, columns);
     return { columns, rows, spec, first: first && [first.problem, first.where?.position?.start.line] };

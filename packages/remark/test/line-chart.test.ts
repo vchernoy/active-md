@@ -461,6 +461,35 @@ describe(':::line', () => {
     expect(over.messages.map(m => m.message)).toEqual(['document exceeds 4000 generated table cells in total (this line chart can show 1800)']);
   });
 
+  it('is refused without room for it in a hidden branch too, and so is a table; every= makes it smaller', () => {
+    const series = Array.from({ length: 8 }, (_, i) => `::series[S${i}]{value=row.paid}`).join('\n');
+    const chart = (every = '') => LINE(`from=y0 next="step(row)" limit=200${every}`, series);
+    const table = `:::table[T]{from=y0 next="step(row)" limit=200}\n::col[A]{value=row.year}\n::col[B]{value=row.year}\n::col[C]{value=row.year}\n:::\n`;
+    const after = (...blocks: string[]) => render([chart(), chart(), ...blocks].join('\n')).messages.map(m => m.message);
+    const hidden = (block: string) => `::::when[years > 5]\n${block}::::\n`;
+    expect(after(hidden(chart()))).toEqual(['document exceeds 4000 generated table cells in total (this line chart can show 1800)']);
+    expect(after(hidden(table))).toEqual(['document exceeds 4000 generated table cells in total (this table can show 600)']);
+    // 21 of the 200 rows, with 9 cells each.
+    expect(after(chart(' every=10'), chart(' every=10'))).toEqual([]);
+    expect(after(chart(' every=10'), chart(' every=10'), chart(' every=10'))).toEqual(['document exceeds 4000 generated table cells in total (this line chart can show 189)']);
+  });
+
+  it('evaluates no title and no label in a hidden branch', () => {
+    const chart = ':::line[T {{1 / (years - 3)}}]{from=y0 next="step(row)" limit=3}\n::series[S {{1 / (fee - 1)}}]{value=row.paid}\n:::\n';
+    expect(messages(chart)).toEqual([[8, 'error', 'chart label: 1 / (years - 3): division by zero'], [9, 'error', 'chart label: 1 / (fee - 1): division by zero']]);
+    expect(messages(`::::when[years > 5]\n${chart}::::\n`)).toEqual([]);
+  });
+
+  it('tells its readers that until= was not reached', () => {
+    const status = (attrs: string) => dom(render(LINE(`from=y0 next="step(row)" limit=4${attrs}`, '::series[P]{value=row.paid}')).html).querySelector('.active-chart-status')!.textContent;
+    expect([status(''), status(' until="row.year >= 50"')]).toEqual(['', 'Stopped at limit=4 rows; until was not reached.']);
+  });
+
+  it('reports why its rows stop before what is known about their number', () => {
+    expect(messages(LINE('from=0 rows="range(1, 0)" until="1 / row > 1" limit=3', '::series[P]{value=row}')).map(([, severity, message]) => [severity, message])).toEqual([
+      ['error', 'line "Balance": until (row 1): division by zero'], ['warning', 'line "Balance": rows is always an empty array, so only the from row is shown']]);
+  });
+
   it('is not evaluated in a hidden branch, and warns that a document row is hidden', () => {
     const hidden = render(`::::when[years > 5]\n${LINE('from=y0 next="step(row)" until="1 / (years - 3) > 1" limit=5', '::series[P]{value=row.paid}')}::::\n`);
     expect(hidden.messages).toEqual([]);

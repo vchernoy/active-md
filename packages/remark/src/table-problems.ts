@@ -1,20 +1,10 @@
 import type { CompiledRows, ScalarResult } from '@vchernoy/calc';
-import { toneCells, toneConditions, type Tone } from './cell-tone.js';
+import { toneConditions, type Tone } from './cell-tone.js';
 import type { ChartProblem } from './chart-items.js';
 import type { GeneratedTable } from './generated-table.js';
 import type { Column } from './table-columns.js';
 
 type Rows = Pick<CompiledRows<ScalarResult>, 'problems' | 'stringColumns'>;
-
-/**
- * What each row is computed from: the value of every column, then the tone conditions and last the sort key, which the page
- * doesn't show. So they have the same row, dependencies and limits as the values. A column shows a missing number (#547); a
- * condition and the key decide something, so they refuse one.
- */
-export function tableCells(columns: readonly Column[], sortBy: string | undefined): { cells: string[]; displayColumns: number; missing: number } {
-  const cells = [...columns.map(c => c.expression), ...toneCells(columns.map(c => c.tone)), ...(sortBy !== undefined ? [sortBy] : [])];
-  return { cells, displayColumns: columns.length, missing: columns.length };
-}
 
 /** What an expression of the table is for: a column's value, one of its tone conditions or, without a column, the sort key. */
 type Part = { column?: Column; tone?: Tone };
@@ -24,7 +14,7 @@ const nameOf = ({ column, tone }: Part): string => (column ? `column "${column.h
 const problemOf = (part: Part, message: string, row?: number): ChartProblem =>
   ({ problem: `${nameOf(part)}${row === undefined ? '' : ` (row ${row + 1})`}: ${message}`, ...(part.column ? { where: part.column.node } : {}) });
 
-/** The problems of the expressions, in the order of `tableCells`. */
+/** The problems of the expressions, in the order of `rowCells`. */
 function cellProblems({ problems }: Rows, columns: readonly Column[]): { part: Part; message: string }[] {
   const tones = toneConditions(columns.map(c => c.tone)).flatMap((conditions, i) => conditions.map(({ tone, at }) => ({ at, part: { column: columns[i]!, tone } })));
   return problems.flatMap(({ part, diagnostic: { message } }) => {

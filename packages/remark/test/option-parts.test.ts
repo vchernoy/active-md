@@ -106,6 +106,11 @@ describe('the name of a text constant as an option', () => {
     expect(warning(`::option[A]{value=${name || '""'}}`, name)).toBeUndefined();
   });
 
+  it('isn\'t meant by an expression, even if its value is a text', () => {
+    expect(setup('').ctx.session.compileDisplay('(VOO)', 'control-attribute').evaluate()).toEqual({ kind: 'string', value: 'Vanguard' });
+    expect(warning('::option[A]{value=(VOO)}', '(VOO)')).toBeUndefined();
+  });
+
   it('means the text if it is in quotes', () => {
     for (const block of ['{value="VOO"}', "{value='VOO'}", '{ value = "VOO" }']) expect(warning(`::option[A]${block}`, 'VOO')).toBeUndefined();
   });

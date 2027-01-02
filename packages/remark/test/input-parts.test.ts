@@ -399,11 +399,19 @@ describe('a control on the page', () => {
     const { html, messages } = renderActive(`${calc}:slider{input=n output=none} :input[n]{widget=slider output=none prefix=A} :edit{input=n prefix=B}`);
     expect(messages).toEqual([]);
     expect(html.match(/<output/g)).toHaveLength(1);
+    // That of the :input, which is after the first slider.
+    expect(html.indexOf('<output')).toBeGreaterThan(html.lastIndexOf('type="range"'));
     expect(html.match(/active-edit-prefix">[^<]*/g)).toEqual(['active-edit-prefix">B']);
+  });
+
+  it('shows the number of a slider in the format of the slider, and none beside a box', () => {
+    const shown = (control: string) => /<output[^>]*>([^<]*)/.exec(renderActive(calc + control).html)?.[1];
+    expect([shown(':slider{input=n}'), shown(':slider{input=n format=fixed:2}'), shown(':edit{input=n format=fixed:2}')]).toEqual(['3', '3.00', undefined]);
   });
 
   it('is locked by a condition that has no value, which is reported unless the control is hidden', () => {
     const control = ':edit{input=n disabled="1 / 0"}';
+    expect(renderActive(calc + control).messages.map(message => message.severity)).toEqual(['error']);
     expect(errors(control)).toEqual(['7: disabled: division by zero']);
     expect(errors(`:::when[0]\n${control}\n:::`)).toEqual([]);
     expect(renderActive(calc + control).html).toMatch(/<span class="active-error" [^>]*>disabled: division by zero<\/span><input [^>]*disabled/);

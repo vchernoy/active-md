@@ -1,5 +1,5 @@
 import { narrow } from './missing-conditions.js';
-import { cutUnknown } from './missing-open.js';
+import { unknownCutter } from './missing-open.js';
 import type { Analysis, Rule } from './missing-rule.js';
 import { inside, type Place } from './missing-scope.js';
 import { depthOf, elementOf, PRESENT, type Missing } from './missing-values.js';
@@ -43,15 +43,15 @@ const OPEN_DEPTH = 6;
 /**
  * What the state of a loop can be after any number of steps, and after one or more. Each round adds at least one place that
  * can be missing and a type has finitely many, so this ends; the rounds are charged like any other work. `open` is the
- * state's type where that isn't fully known, as `first` or `body` has an error: each round could nest an unknown part
- * deeper. There only places up to a fixed depth count, or to that of the first step, which are finitely many too.
+ * state's type where that or a step's isn't fully known, as `first` or `body` has an error: each round could nest an
+ * unknown part deeper. There only places up to a fixed depth count, or to that of the first step, which are finitely many too.
  */
 export function steadyState(first: Missing, body: Expr, scope: (state: Missing) => Place, { value, values }: Pick<Analysis, 'value' | 'values'>, open?: Type): { state: Missing; step: Missing } {
-  let depth: number | undefined;
+  let cut: ReturnType<typeof unknownCutter> | undefined;
   for (let state = first; ;) {
     const step = value(body, scope(state));
-    depth ??= Math.max(OPEN_DEPTH, depthOf(step));
-    const next = values.join(state, open === undefined ? step : cutUnknown(step, open, depth, values));
+    cut ??= unknownCutter(Math.max(OPEN_DEPTH, depthOf(step)), values);
+    const next = values.join(state, open === undefined ? step : cut(step, open));
     if (next === state) return { state, step };
     state = next;
   }

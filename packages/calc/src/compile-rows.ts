@@ -132,7 +132,7 @@ function rowTypeProblem(from: RowExpression | undefined, next: RowExpression | u
 function openType(from: Type | undefined, next: Type): Type | undefined {
   if (from === undefined || from === 'unknown') return next === 'unknown' || from === 'unknown' ? next : undefined;
   if (next === 'unknown') return from;
-  return holdsUnknown(from) ? refineType(from, next) : undefined;
+  return holdsUnknown(from) || holdsUnknown(next) ? refineType(from, next) : undefined;
 }
 
 /**

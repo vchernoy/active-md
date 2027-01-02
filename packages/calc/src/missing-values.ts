@@ -61,7 +61,7 @@ export class Values {
     const done = this.joins.get(key);
     if (done) return done;
     this.steps.take();
-    // Values of different kinds are a type error, reported elsewhere. The same kind wins in either order, so a loop that
+    // Values of different kinds are a type error, reported elsewhere if their types are known. The same kind wins in either order, so a loop that
     // joins more and more values never comes back to an earlier one.
     let v = KINDS.indexOf(a.k) > KINDS.indexOf(b.k) ? a : b;
     if (a.k === 'arr' && b.k === 'arr') v = this.arrayOf(this.join(a.of, b.of));

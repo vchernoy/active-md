@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import { cutUnknown } from '../src/missing-open.js';
+import { unknownCutter } from '../src/missing-open.js';
 import { MISSING, type Missing } from '../src/missing-values.js';
 import { markUnknown, type Type } from '../src/shapes.js';
 import type { FieldType, Shape } from '../src/types.js';
-import { brief, parts } from './missing-parts.js';
+import { brief, left, parts } from './missing-parts.js';
 
 const { values } = parts(100_000);
 const rec = (fields: Record<string, Missing>) => values.recordOf(new Map(Object.entries(fields)));
@@ -14,7 +14,7 @@ function shape(fields: Record<string, FieldType>, ...unknown: string[]): Shape {
   for (const name of unknown) markUnknown(made, name);
   return made;
 }
-const cut = (v: Missing, type: Type, depth: number) => brief(cutUnknown(v, type, depth, values));
+const cut = (v: Missing, type: Type, depth: number) => brief(unknownCutter(depth, values)(v, type));
 
 it('cuts the parts of a value whose type is unknown, and keeps the others however deep they are', () => {
   const deep = arr(arr(arr(MISSING))), v = rec({ a: deep, b: deep });
@@ -36,6 +36,22 @@ it('takes a value of another type for an unknown one', () => {
 
 it('gives the value itself when nothing is too deep', () => {
   const v = rec({ a: arr(MISSING) });
-  expect(cutUnknown(v, 'unknown', 2, values)).toBe(v);
-  expect(cutUnknown(MISSING, 'unknown', 0, values)).toBe(MISSING);
+  expect(unknownCutter(2, values)(v, 'unknown')).toBe(v);
+  expect(unknownCutter(0, values)(MISSING, 'unknown')).toBe(MISSING);
+});
+
+it('looks at a part that a value shares only once', () => {
+  const { values: own, steps } = parts(1000);
+  let v: Missing = MISSING, type: FieldType = 'number';
+  for (let i = 0; i < 30; i++) {
+    v = own.recordOf(new Map([['a', v], ['b', v]]));
+    type = shape({ a: type, b: type });
+  }
+  const before = left(steps);
+  const again = parts(before);
+  expect(before).toBeGreaterThan(800);
+  let w: Missing = MISSING;
+  for (let i = 0; i < 30; i++) w = again.values.recordOf(new Map([['a', w], ['b', w]]));
+  expect(unknownCutter(2, again.values)(w, type)).toBe(w);
+  expect(left(again.steps)).toBeGreaterThan(before - 300);
 });

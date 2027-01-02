@@ -64,7 +64,7 @@ export type Expr = Preparation & (
   | { kind: 'loop'; mode: 'fold' | 'scan'; state: string; stateSpan: Span; init: Expr; name: string; nameSpan: Span; over: Expr; body: Expr; span: Span; shared?: object;
     /** Fields copied into each record state, nested ones included (#482): a step each. Infinity when the type is known only at the call. */
     stateFields?: number;
-    /** The state's type, if it isn't fully known: the initial value or a step has an error that is reported elsewhere, or is an element of []. */
+    /** The state's type, if that or a step's isn't fully known: the initial value or a step has an error that is reported elsewhere, or is an element of []. */
     open?: FieldType | 'unknown' }
   /**
    * The missing else-branch of an `if` at the end of a `for` body (#396): this element is left out.

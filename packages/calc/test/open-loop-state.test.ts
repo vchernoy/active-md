@@ -68,10 +68,25 @@ describe('a loop that reads a broken value as its state (#929)', () => {
     found('k = b', x => `{ bad: ${x}.bad, a: none, c: ${x}.a, d: ${x}.c, deep: ${nest(`${x}.d + 1`)} }`);
     // And here the step knows the type of the part that `b` leaves unknown.
     found('k = { deep: b, a: none, c: 0, d: 0 }', x => `{ deep: ${nest(`${x}.d`)}, a: ${x}.a, c: ${x}.a, d: ${x}.c }`);
+    // Only the first value knows it, as the whole step has no type.
+    found(`k = { a: none, c: 0, d: 0, deep: ${nest('0')} }`, x => `fold s = b for i in [1] do { a: none, c: ${x}.a, d: ${x}.c, deep: ${nest(`${x}.d`)} }`);
     // Nothing knows it, but it is there after one step.
     for (const step of [`fold s = b for i in [1] do { deep: ${nest('z')} }`, 'h(x)']) {
       expect(messages(`fn h(r) r with { deep: ${nest('z')} }`, `v = fold x = b for y in [1, 2] do ${step}`, `t = v.${deep}`, 'u = if t then 1 else 2'), step).toEqual([expect.stringContaining('6: "t" can be missing')]);
     }
+  });
+
+  it('ends where only a step has an unknown part', () => {
+    const step = (x: string) => `{ n: ${x}.n, a: if ${x}.n > 1 then c else scan t = b for j in [1] do { q: ${x}.a, p: z } }`;
+    const lines = ['k = { n: 1, a: 1 }', 'c = fold x = b for i in [1] do { p: z }'];
+    expect(messages(...lines, `v = fold s = k for i in [1, 2] do ${step('s')}`, 'u = if z then 1 else 2')).toEqual(['6: "z" can be missing, and a condition needs a number']);
+    expect(createSession(document(...lines)).compileRows({ from: 'k', next: step('row'), cells: ['1'] }).problems).toEqual([]);
+  });
+
+  it('looks once at parts that a row shares', () => {
+    const shared = (x: string) => 'd('.repeat(20) + x + ')'.repeat(20);
+    const { problems } = createSession(document('fn d(r) { [{ a: r, b: r }] }')).compileRows({ from: `{ bad: b, c: 0, p: ${shared('0')} }`, next: `{ bad: row.bad, c: z, p: ${shared('row.c')} }`, cells: ['1'] });
+    expect(problems).toEqual([]);
   });
 
   it('follows a part without a known type too, to some depth', () => {

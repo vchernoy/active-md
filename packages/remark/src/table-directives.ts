@@ -1,9 +1,10 @@
 import type { ContainerDirective } from 'mdast-util-directive';
-import type { Directive, NodePosition, RowsDirectiveContext } from './directive-context.js';
+import type { Directive, NodePosition } from './directive-context.js';
 import { rowCapacity, rowsSpec } from './generated-rows.js';
 import { generatedTable } from './generated-table.js';
 import { chainProblem } from './generator-problems.js';
 import type { PageLimit } from './page-limit.js';
+import type { RowsDirectiveContext } from './shown-rows.js';
 import type { StringOutput } from './string-output.js';
 import { rowCells } from './table-cells.js';
 import { readColumns, type ColumnsContext } from './table-columns.js';

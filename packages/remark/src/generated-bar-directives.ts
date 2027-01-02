@@ -3,7 +3,7 @@ import type { ContainerDirective } from 'mdast-util-directive';
 import { BARS_OPTIONS, barsOptionProperties, readBarsOptions } from './bar-options.js';
 import { barsCells, barsLabelCells, barsMissingCells, type BarsTemplate } from './bars-cells.js';
 import type { ChartProblem } from './chart-items.js';
-import type { CaptionFn, ChartTitleFn, NodePosition, RowsDirectiveContext } from './directive-context.js';
+import type { CaptionFn, ChartTitleFn, NodePosition } from './directive-context.js';
 import { generatedBarsFigure } from './generated-bar-figure.js';
 import { partOfCell, partOfProblem } from './generated-bar-places.js';
 import { readBarsTemplate, templateLines, type BarsTemplateContext } from './generated-bar-template.js';
@@ -12,6 +12,7 @@ import { GENERATOR_KEYS, rowCapacity, rowsSpec } from './generated-rows.js';
 import { readGenerator, rowProperties } from './generator-attributes.js';
 import { chainProblem } from './generator-problems.js';
 import type { PageLimit } from './page-limit.js';
+import type { RowsDirectiveContext } from './shown-rows.js';
 import type { BarLines } from './stacked-bars.js';
 import type { StringOutput } from './string-output.js';
 

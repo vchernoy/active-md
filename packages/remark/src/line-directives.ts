@@ -1,5 +1,5 @@
 import type { ContainerDirective } from 'mdast-util-directive';
-import type { ChartTitleFn, NodePosition, RowsDirectiveContext } from './directive-context.js';
+import type { ChartTitleFn, NodePosition } from './directive-context.js';
 import { generatedLine } from './generated-line.js';
 import { rowCapacity, rowsSpec } from './generated-rows.js';
 import { chainProblem } from './generator-problems.js';
@@ -9,6 +9,7 @@ import { readLineOptions, type LineOptionsContext } from './line-options.js';
 import { lineCellProblem, lineRowProblem } from './line-problems.js';
 import { lineTemplate, readSeriesList, type SeriesContext } from './line-series.js';
 import type { PageLimit } from './page-limit.js';
+import type { RowsDirectiveContext } from './shown-rows.js';
 
 /** What `:::line` needs. Its data table counts with the page's generated tables. */
 export type LineContext = RowsDirectiveContext & LineOptionsContext & SeriesContext & LineFigureContext & {

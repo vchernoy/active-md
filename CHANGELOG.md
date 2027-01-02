@@ -20,7 +20,7 @@ All packages share one version.
 
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 
-- Remark internal (#937): split the helpers of generated tables, bars and lines. Reading the attributes, wording the problems of the rows, and making the rows that a page shows are modules with direct tests, and the figures get what they need without the page's context. Pages and messages stay the same.
+- Remark internal (#937): split the helpers of generated tables, bars and lines. Reading the attributes, wording the problems of the rows, and making the rows that a page shows are modules with direct tests, and the figures of tables and generated bars need only their data. Pages and messages stay the same.
 
 - Calc (#858): the name of a function in an array (`xs = [1, f]`) is reported when the document is parsed, `"f" is a function; call it as f(…)`, also when nothing reads the array. So a document that got a result without that element now has an error, as a value already did: `if 1 > 0 then [1] else [f]`, or `[1, e]` with an own function `e`, where the array took the constant 2.718…. Messages about a loop over `_` say `for _`, and a helper of a module `takes 1 argument`, not `1 arguments`.
 

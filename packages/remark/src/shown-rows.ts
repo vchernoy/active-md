@@ -1,6 +1,6 @@
 import { ROW, type CompiledRows, type Program, type RowsResult, type ScalarResult } from '@vchernoy/calc';
 import type { ContainerDirective } from 'mdast-util-directive';
-import type { DirectiveBaseContext } from './directive-context.js';
+import type { BlockErrors, ConstantControlValueFn, DirectiveBaseContext, Session } from './directive-context.js';
 import type { Generator } from './generated-rows.js';
 import { endProblem, lengthProblem } from './generator-problems.js';
 
@@ -23,4 +23,11 @@ export function createShownRows({ program, isVisible, report, at }: DirectiveBas
     },
   };
 }
-export type ShownRows = ReturnType<typeof createShownRows>;
+
+/** Shared helpers for row-generating directives (`:::table`, `:::line`, generated `:::bars`) (#775). */
+export type RowsDirectiveContext = DirectiveBaseContext & BlockErrors & ReturnType<typeof createShownRows> & {
+  locale: string | undefined;
+  session: Session;
+  /** The value of an option that must be constant, as limit= must. */
+  constantControlValue: ConstantControlValueFn;
+};

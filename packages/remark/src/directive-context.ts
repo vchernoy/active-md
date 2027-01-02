@@ -2,7 +2,6 @@ import type { Diagnostic, Format, createSession } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Paragraph } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
-import type { ShownRows } from './shown-rows.js';
 
 export type Directive = TextDirective | LeafDirective | ContainerDirective;
 export type Session = ReturnType<typeof createSession>;
@@ -36,14 +35,6 @@ export type BlockErrors = {
   failBlock: (node: ContainerDirective, message: string, source?: NodePosition) => void;
   /** For a limit of the whole page (`PageLimit`). The author is told in any case, as a block in a hidden branch counts too. */
   overLimit: (node: ContainerDirective, message: string) => void;
-};
-
-/** Shared helpers for row-generating directives (`:::table`, `:::line`, generated `:::bars`) (#775). */
-export type RowsDirectiveContext = DirectiveBaseContext & BlockErrors & ShownRows & {
-  locale: string | undefined;
-  session: Session;
-  /** The value of an option that must be constant, as limit= must. */
-  constantControlValue: ConstantControlValueFn;
 };
 
 /** Helper signatures shared across chart/visual renderers (#775). */

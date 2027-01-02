@@ -4,7 +4,7 @@ import type { BarsContext } from './bar-directives.js';
 import type { createChartHelpers } from './chart-helpers.js';
 import type { createChartLabelRenderers } from './chart-labels.js';
 import type { createControlLabelRenderer } from './control-labels.js';
-import { SHOWS_MISSING, type ConstantControlValueFn, type DirectiveBaseContext, type RowsDirectiveContext, type Session } from './directive-context.js';
+import { SHOWS_MISSING, type ConstantControlValueFn, type DirectiveBaseContext, type Session } from './directive-context.js';
 import { MAX_BAR_ITEMS } from './chart.js';
 import type { createErrorNotes } from './error-notes.js';
 import { renderGeneratedBars, type GeneratedBarsContext } from './generated-bar-directives.js';
@@ -12,7 +12,7 @@ import { MAX_TABLE_CELLS } from './generated-table.js';
 import type { LineContext } from './line-directives.js';
 import { PageLimit } from './page-limit.js';
 import type { PieContext } from './pie-directives.js';
-import { createShownRows } from './shown-rows.js';
+import { createShownRows, type RowsDirectiveContext } from './shown-rows.js';
 import type { StringOutput } from './string-output.js';
 import type { TableContext } from './table-directives.js';
 

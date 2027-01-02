@@ -87,7 +87,7 @@ export function neededArgument(fn: UserFunction, i: number, argument: Expr): Exp
   return read ? { ...argument, fields: argument.fields.filter(f => read.has(f.name)) } : argument;
 }
 /** Stands for an argument that is never evaluated. */
-export const unreadArgument = (argument: Expr): Expr => ({ kind: 'num', value: 0, span: argument.span, steps: 0 });
+export const unreadArgument = (argument: Expr): Expr => ({ kind: 'num', value: 0, span: argument.span, steps: 0, unread: true });
 
 /**
  * A function body reduced to one field of the record it returns (#316): that field's expression

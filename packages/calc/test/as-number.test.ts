@@ -13,7 +13,7 @@ it('takes a number, and says what to do with another value', () => {
   const row = shape({ x: 'number', y: 'number' });
   for (const type of ['string', 'strings', 'array', { rows: row }, { of: 'array' }, { of: { of: 'array' } }, row] as const) expect(use(type)).toEqual(num(0, 4));
   use('array', num(1, 9));
-  asNumber({ t: 'record', shape: row, form: { k: 'ref', name: 'r' }, span: at(5), label: 'r' }, problems);
+  asNumber({ t: 'record', shape: row, form: { k: 'ref', name: 'r', shape: row }, span: at(5), label: 'r' }, problems);
   asNumber(ofType('string', ref('s')), problems, 'not here');
   expect(problems.map(d => `${d.span.start}: ${d.message}`)).toEqual([
     '4: a number is needed here; this is a string',

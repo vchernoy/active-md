@@ -17,7 +17,7 @@ describe('for', () => {
 
   it('gives an array of its bodies, where the name is an element', () => {
     expect(loop({ xs: { rows: a } }, ref('x'))).toMatchObject({ type: { rows: a }, messages: [], open: false });
-    expect([loop({ xs: 'strings' }, ref('x')), loop({ xs: 'array' }, ref('x')), loop({ xs: { of: 'array' } }, ref('x')), loop({ xs: 'empty' }, ref('x'))].map(r => r.type)).toEqual(['strings', 'array', { of: 'array' }, 'array']);
+    expect([loop({ xs: 'strings' }, ref('x')), loop({ xs: 'array' }, ref('x')), loop({ xs: { of: 'array' } }, ref('x')), loop({ xs: 'empty' }, ref('x'))].map(r => r.type)).toEqual(['strings', 'array', { of: 'array' }, 'empty']);
     expect(loop({ xs: 'array', x: 'string' }, ref('x')).type).toBe('array');
   });
 

@@ -3,7 +3,7 @@ import { whole } from './record-form.js';
 import { tooDeep, tooManyLeaves } from './record-limits.js';
 import type { Report } from './resolve-report.js';
 import type { Scope } from './resolve-scope.js';
-import { arrayOf, arrayType, ofType, placeholder, typeName, typeOf, unresolved, type Resolve, type Resolved } from './resolved.js';
+import { arrayOf, arrayType, ofType, openArray, placeholder, typeName, typeOf, unresolved, type Resolve, type Resolved } from './resolved.js';
 import { refineType, whyDifferent } from './shape-match.js';
 import { copies } from './shape-sizes.js';
 import { arrayHoldsRecords, elementType, holdsUnknown, isArrayType, isShape, type Type } from './shapes.js';
@@ -46,7 +46,7 @@ export function resolveFor(e: For, resolve: Resolve, scope: Scope, report: Repor
   const expr: Expr = { ...e, source: from, ...(filter ? { filter } : {}), body: whole(body) };
   // A column of a name with an error: what it holds isn't known, so its readers say nothing more.
   if (body.t === 'unknown' && source.t === 'unknown' && !scope.hasLocals()) return { t: 'unknown', expr };
-  return arrayOf(expr, typeOf(body));
+  return body.t === 'unknown' ? openArray(expr) : arrayOf(expr, typeOf(body));
 }
 
 /**

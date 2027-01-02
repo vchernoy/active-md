@@ -11,9 +11,10 @@ export type Form =
   /**
    * A record-valued name; its scalar fields are the names `name.field…`. `arrays`: for a document
    * record, the cells of document arrays, so an array field (`b.rates`, milestone 4b) is read as
-   * that document array; a block local's array field is a local.
+   * that document array; a block local's array field is a local. `shape`: its own, as the names are: the shape of a
+   * larger record that it is a part of may know more of a field that is unknown here.
    */
-  | { k: 'ref'; name: string; arrays?: (name: string) => ArrayCell | undefined }
+  | { k: 'ref'; name: string; shape: Shape; arrays?: (name: string) => ArrayCell | undefined }
   | { k: 'if'; conds: Expr[]; values: Form[] }
   | { k: 'block'; defs: LocalDefinition[]; result: Form }
   /** A record value computed at run time, such as a call to a function that returns one (#316). */
@@ -22,7 +23,7 @@ export type Form =
 export type Resolved =
   | { t: 'number' | 'string' | 'unknown'; expr: Expr }
   /** An array of numbers (#376), of records of shape `rows` (#507), or of arrays of type `of` (milestone 4c). */
-  /** `open`: a literal whose every element reads a name with an error, so its element type isn't known, and fits any, as that of `[]`. */
+  /** `open`: see `openArray`. */
   | { t: 'array'; expr: Expr; rows?: Shape; empty?: true; of?: ArrayType; strings?: true; open?: true }
   | { t: 'record'; shape: Shape; form: Form; span: Span; label?: string };
 export type ResolvedRecord = Extract<Resolved, { t: 'record' }>;
@@ -40,6 +41,8 @@ export const toArray = (expr: Expr, t: ArrayType): ResolvedArray => ({ t: 'array
 export const arrayOf = (expr: Expr, element: Type): ResolvedArray =>
   toArray(expr, isShape(element) ? { rows: element } : isArrayType(element) ? { of: element } : element === 'string' ? 'strings' : 'array');
 
+/** An array whose elements are all unknown because of an error: like `[]` it fits any array, and it isn't empty. */
+export const openArray = (expr: Expr): ResolvedArray => ({ t: 'array', expr, empty: true, open: true });
 /** Unconstrained [] values, including bindings and generic results (#512). */
 export const isEmptyArray = (r: ResolvedArray): boolean => !!r.empty || (!r.rows && !r.of && r.expr.kind === 'array' && !r.expr.items.length);
 /** An array's type for scopes and document names (#507, milestone 4c). */

@@ -4,7 +4,7 @@ import { literalFields, project, toExpr, unknownDerive, unreadLocals, whole, wit
 import type { Report } from './resolve-report.js';
 import { typeName, type Resolved, type ResolvedRecord } from './resolved.js';
 import { refineType, sameShape, whyDifferent } from './shape-match.js';
-import { copyUnknown, isRows, isShape, isUnknown } from './shapes.js';
+import { copyUnknown, holdsUnknown, isRows, isShape, isUnknown } from './shapes.js';
 import { fieldList, fieldTypeName, kindName } from './type-names.js';
 import type { Expr, FieldType, LocalDefinition, Shape, Span } from './types.js';
 
@@ -74,10 +74,13 @@ function fieldSpan(rec: Expr, field: string): Span {
   return rec.kind === 'record' ? rec.fields.find(f => f.name === field)?.nameSpan ?? rec.span : rec.span;
 }
 
-/** The fields of `base`, those of `rec` with the types they have there; a `[]` in it takes the type of what it replaces. */
+/**
+ * The fields of `base`, those of `rec` with the types they have there; a `[]` in it takes the type of what it replaces.
+ * A field that is partly unknown stays so: its value has no parts for what the base knows.
+ */
 function replaced(base: Shape, rec: Shape): Shape {
   const shape = new Map(base);
-  for (const [name, type] of rec) shape.set(name, refineType(type, base.get(name)!));
+  for (const [name, type] of rec) shape.set(name, holdsUnknown(type) ? type : refineType(type, base.get(name)!));
   copyUnknown(base, shape, name => !rec.has(name));
   copyUnknown(rec, shape);
   return shape;

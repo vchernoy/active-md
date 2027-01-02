@@ -35,8 +35,10 @@ describe('a value whose type is partly unknown, because it reads a name with an 
     ['an array', 'v = [[b], ["s"], [b, b]]'],
     ['if', 'v = if n > 1 then { c: [b] } else { c: [[1]] }'],
     ['an element', 'v = [{ c: "s" }, [b][0]]'],
-  ])('so does an array of such values: %s', (_what, line) => {
-    expect(messages(line)).toEqual([]);
+    ['an array that a loop makes', 'v = [for x in [1] do b, ["s"]]'],
+    ['what reads such an array', 'v = for x in [1, 2] do b', 'u = v[0].q + sum(v) + len(v)', 't = [v, [{ a: 1 }]]'],
+  ])('so does an array of such values: %s', (_what, ...lines) => {
+    expect(messages(...lines)).toEqual([]);
   });
 
   it('still has the problems that do not depend on what is unknown', () => {
@@ -93,6 +95,29 @@ describe('a value whose type is partly unknown, because it reads a name with an 
     expect(session.compileDisplay('a[0].c').evaluate()).toMatchObject(broken('depends on an error in b'));
   });
 
+  it('has no parts where it is unknown, whatever the value next to it knows of them', () => {
+    const lines = ['k = { c: { d: { e: 1, f: "s" } } }', 'v = if n > 5 then k with { c: { d: b } } else k', 'u = if n < 5 then k with { c: { d: b } } else k', 'm = k with { c: { d: b } }',
+      'a = (if n > 5 then m else k).c.d.e', 'e = v == k', 'g = v.c.d.e + 1', 'h = m.c.d.e'];
+    expect(messages(...lines)).toEqual([]);
+    expect(messages(...lines, 'q = v.c.d.q')).toEqual([expect.stringContaining('11: "v.c.d" has no field "q"')]);
+    const session = createSession(document(...lines));
+    for (const [name, result] of Object.entries({ 'v.c.d.e': { value: 1 }, 'v.c.d.f': { value: 's' }, a: { value: 1 }, e: { value: 1 }, g: { value: 2 } })) expect(session.get(name), name).toMatchObject(result);
+    for (const name of ['u.c.d.e', 'u.c.d.f', 'm.c.d', 'h']) expect(session.get(name), name).toMatchObject({ kind: 'error', message: expect.stringContaining('depends on an error in') });
+  });
+
+  it('is read on its own, so large branches are not copied for each of their fields', () => {
+    const fields = (made: (i: number) => string, count: number) => `{ ${Array.from({ length: count }, (_, i) => `f${i}: ${made(i)}`).join(', ')} }`;
+    const large = fields(i => fields(j => (i + j ? 'n + 1' : 'b'), 10), 20);
+    expect(messages(`v = if n > 1 then ${large} else ${large}`)).toEqual([]);
+  });
+
+  it('is no value of another type for an action', () => {
+    const session = createSession(document('input s = "a"', 'input m = 1'));
+    expect(session.checkApply('{ s: "t", m: "u" }', 'm')).toBe('"m" takes a number');
+    expect(session.checkApply('{ s: b }', 's')).toBe(session.checkApply('{ m: b }', 'm'));
+    expect(session.checkApply('{ s: b }', 's') ?? '').not.toContain('takes');
+  });
+
   it('is the same for generated rows', () => {
     const session = createSession(document('k = { c: b }', 's = [{ c: "s" }]'));
     const problems = (spec: RowsSpec) => session.compileRows(spec).problems.map(({ part, diagnostic }) => `${part}: ${diagnostic.message}`);
@@ -105,7 +130,9 @@ describe('a value whose type is partly unknown, because it reads a name with an 
   });
 
   it('does not make the steps of a loop in a function grow without end', () => {
-    const lines = ['z = none', 'fn g(n) fold x = b for y in [1, 2] do { a: n, c: x with { a: 1 } }', 'v = g(z)', 'u = if z then 1 else 2'];
-    expect(messages(...lines)).toEqual(['6: "z" can be missing, and a condition needs a number; use z ?? 0, or test isNone(z) first']);
+    for (const c of ['x with { a: 1 }', 'if y > 1 then x with { a: 1 } else { a: 1, c: 5 }']) {
+      const lines = ['z = none', `fn g(n) fold x = b for y in [1, 2] do { a: n, c: ${c} }`, 'v = g(z)', 'u = if z then 1 else 2'];
+      expect(messages(...lines), c).toEqual(['6: "z" can be missing, and a condition needs a number; use z ?? 0, or test isNone(z) first']);
+    }
   });
 });

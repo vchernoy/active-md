@@ -1,7 +1,7 @@
 import { pageStepsUsed, type Diagnostic } from '@vchernoy/calc';
 import type { VFile } from 'vfile';
 import type { AtFn, NodePosition, Place, ReportFn } from './directive-context.js';
-import { STRING_OUTPUT_LIMIT } from './generator.js';
+import { STRING_OUTPUT_LIMIT } from './string-output.js';
 
 /** Where a message about a node points: the start of the node. */
 export const at: AtFn = node => (node.position ? { line: node.position.start.line, column: node.position.start.column } : undefined);

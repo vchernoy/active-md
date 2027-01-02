@@ -78,6 +78,8 @@ All packages share one version.
 
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.
 
+- Remark internal (#911): split `generator.ts`, which the server and the runtime share. The rows of a generator, the neutral elements, the budget for Calc text, the text and the tone of a cell, tables, the label of a row, the cells of a bar chart, plain bars, stacked bars, the scale and the labels of the value axis, and the cells, the x axis, the data and the drawing of a line chart are modules with one job each and direct tests. `@vchernoy/remark-active/generator` exports the same names. Markup, texts, limits and messages stay the same.
+
 - Remark internal (#892): split `createChartLabelRenderers`. Reading a chart title or item label into text, `{{…}}` and `:value`, checking one expression, the span of a live value with the copy for a second place, and putting the label together are modules with small interfaces and direct tests; only the composition reports. Quiz checks find the `:value` directives of a label with the same module. Charts, messages, their places and order, limits and step counts are the same.
 
 - Remark internal (#910): split `renderGeneratedBars`. The lines of a generated bar chart, the label of a row, the template with its value or segments, the line that a problem belongs to, and the figure are modules with small interfaces and direct tests, as for written bar charts. Messages and markup are the same.

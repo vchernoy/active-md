@@ -3,9 +3,9 @@ import type { ElementContent } from 'hast';
 import type { LabelSpan } from './chart-label-content.js';
 import type { LiveExpression } from './chart-label-expressions.js';
 import type { ControlLabelContext } from './control-labels.js';
-import { STRING_OUTPUT_LIMIT, type StringOutput } from './generator.js';
 import { span } from './hast-nodes.js';
 import { cloneContent } from './plugin-helpers.js';
+import { STRING_OUTPUT_LIMIT, type StringOutput } from './string-output.js';
 
 type SpanContext = {
   readsInput: ControlLabelContext['readsInput'];

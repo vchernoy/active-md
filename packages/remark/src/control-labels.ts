@@ -2,10 +2,10 @@ import { DEFAULT_LIMITS, formatNumber, type Limits } from '@vchernoy/calc';
 import type { Paragraph } from 'mdast';
 import type { VFile } from 'vfile';
 import type { AtFn, Directive as ControlDirective, ReportFn, Session } from './directive-context.js';
-import type { StringOutput } from './generator.js';
 import type { ChoiceOption } from './option-rows.js';
 import { labelSource, labelText, nestedLabelControl } from './plugin-helpers.js';
 import { numericBinding } from './numeric-binding.js';
+import type { StringOutput } from './string-output.js';
 import { blockSpaceHint, scanPlaceholders } from './tex.js';
 
 type ChoiceValue = ChoiceOption['value'];

@@ -7,7 +7,8 @@ type Preparation = { steps?: number; source?: Expr; sourceCost?: number; sourceD
 
 export type Expr = Preparation & (
   | { kind: 'str'; value: string; span: Span }
-  | { kind: 'num'; value: number; span: Span }
+  /** `unread`: it stands for an argument that its function never reads, so messages don't show it. */
+  | { kind: 'num'; value: number; unread?: true; span: Span }
   /** `none` (#547): a number that is missing. The only value that `??` and `isNone` treat apart. */
   | { kind: 'none'; span: Span }
   /** `left ?? right` (#547): `left`, or `right` when `left` is missing. `right` is evaluated only then. */

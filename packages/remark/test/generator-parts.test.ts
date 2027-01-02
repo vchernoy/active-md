@@ -97,6 +97,12 @@ describe('the tone of a cell', () => {
   });
 });
 
+it('reports the first value and the first condition that failed in a column of a table, each on its own', () => {
+  const cells = [[v(1), err('value'), err('tone')], [err('first'), err('later'), err('later')]];
+  const { errors } = generatedTable({ count: 2, shown: [0, 1], cells, end: { kind: 'until' } }, [], 'en-US', 9, true, undefined, undefined, undefined, undefined, [undefined, { bad: 'b' }]);
+  expect(errors).toEqual([{ column: 1, row: 0, message: 'value' }, { column: 1, row: 0, message: 'tone', tone: 'bad' }, { column: 0, row: 1, message: 'first' }]);
+});
+
 describe('the sort key of a table', () => {
   const table = (keys: ScalarResult[], order: 'asc' | 'desc', end: RowsResult['end'] = { kind: 'until' }) => {
     const { rows, ...rest } = generatedTable({ count: 9, shown: keys.map((_, i) => 2 * i), cells: keys.map((key, i) => [v(i), key]), end }, [], 'en-US', 9, true, order);
@@ -165,6 +171,10 @@ describe('the value axis with one fixed end', () => {
   it('runs up from min in round steps, and one step without a value above it', () => {
     expect(lineScale([30, 100], 25).ticks).toEqual([25, 45, 65, 85, 105]);
     expect([lineScale([], 5).ticks, lineScale([1], 5, undefined, 10).ticks]).toEqual([[5, 6], [5, 15]]);
+  });
+
+  it('has one step for a value that is no number', () => {
+    expect(lineScale([NaN], 5).ticks).toEqual([5, 6]);
   });
 
   it('runs down from max to the smallest value or 0', () => {

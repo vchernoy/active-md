@@ -115,6 +115,9 @@ describe('stacked bars', () => {
     const [item] = stackedBars([row([v(1e308), v(1e308), v(0)], undefined, shows(undefined, undefined))], SEGMENTS, OPTIONS).items;
     const [, , parts, before, total] = item!.children as Piece[];
     expect([parts!.props, before!.props, total!.props, total!.children]).toEqual([{ className: ['active-bar-parts'] }, { className: ['active-visually-hidden'], hidden: true }, { className: ['active-chart-share', 'active-visually-hidden'] }, ['']]);
+    // A note of a show= that failed stands there instead.
+    const [failed] = stackedBars([row([v(1e308), v(1e308), v(0)], undefined, shows(undefined, err('c')))], SEGMENTS, OPTIONS).items;
+    expect((failed!.children!.slice(3) as Piece[]).map(html)).toEqual(['<span class="active-visually-hidden">; total </span>', '<span class="active-chart-share active-error">⚠ C: show: c</span>']);
   });
 
   it('names the segment whose value or show= failed', () => {

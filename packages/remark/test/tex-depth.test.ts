@@ -25,6 +25,15 @@ describe('texDepth (#243)', () => {
     expect(texDepth('\\verb|' + '{'.repeat(500) + '|')).toBe(0);
     // After \\url a % is a character, as in its argument.
     expect(texDepth('\\url{%}' + '\\sqrt{'.repeat(500))).toBe(500);
+    // It may start a comment too, and then the group stays open.
+    expect(texDepth('\\url{a}{ % }\n' + '{ % }\n'.repeat(500))).toBe(501);
+    expect(texDepth('\\url{%}{{ % }} % }\n{{{}}}\n{}')).toBe(5);
+    // So does one that only a \\verb between two line feeds closes, which may be in a comment there.
+    expect(texDepth('\\url{a}' + '{\\verb\n}\n'.repeat(500))).toBe(500);
+    expect(texDepth('{\\verb\n}\n'.repeat(500))).toBe(500);
+    // Groups that close on the line with the % don't add up.
+    expect(texDepth('\\url{a%20b}' + '\\frac{1}{2}'.repeat(500))).toBe(1);
+    expect(texDepth('\\url{a%20b}\n'.repeat(3) + '{x}')).toBe(4);
     expect(renderTex('x % ' + '{ '.repeat(MAX_TEX_DEPTH + 1), true)).not.toContain('katex-error');
   });
 

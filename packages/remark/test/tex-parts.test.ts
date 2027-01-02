@@ -35,9 +35,9 @@ describe('the pieces of a formula', () => {
   it.each([
     ['% \\verb|{\nx', 'comment', '% \\verb|{'], ['% a', 'comment', '% a'], ['%', 'comment', '%'],
     ['\\verb|{%|x', 'verbatim', '\\verb|{%|'], ['\\verb*+a+b', 'verbatim', '\\verb*+a+'], ['\\verb a b', 'verbatim', '\\verb a '],
-    ['\\verb||x', 'verbatim', '\\verb||'], ['\\verb*aba', 'verbatim', '\\verb*aba'], ['\\verb**x*', 'verbatim', '\\verb**x*'], ['\\verb\r%\rx', 'verbatim', '\\verb\r%\r'],
+    ['\\verb||x', 'verbatim', '\\verb||'], ['\\verb*aba', 'verbatim', '\\verb*aba'], ['\\verb**x*', 'verbatim', '\\verb**x*'], ['\\verb\r%\rx', 'verbatim', '\\verb\r%\r'], ['\\verb\n%\nx', 'verbatim', '\\verb\n%\n'], ['\\verb*\n|\nx', 'verbatim', '\\verb*\n|\n'],
     // A \\verb that nothing ends on its line is a command, and what follows is read as usual.
-    ...['\\verb|x\ny|', '\\verb|x\ry|', '\\verb|x\u2028y|', '\\verb|x\u2029y|', '\\verb', '\\verb*', '\\verb|', '\\verb*|x', '\\verb\nx\n', '\\verb*\nx\n'].map(tex => [tex, 'command', '\\verb']),
+    ...['\\verb|x\ny|', '\\verb|x\ry|', '\\verb|x\u2028y|', '\\verb|x\u2029y|', '\\verb', '\\verb*', '\\verb|', '\\verb*|x', '\\verb\nx', '\\verb*\nx'].map(tex => [tex, 'command', '\\verb']),
     // KaTeX reads the accent together with the %.
     ['%\u0301x', 'character', '%'], ['%\u036fx', 'character', '%'], ['%\u02ffx', 'comment', '%\u02ffx'], ['%\u0370x', 'comment', '%\u0370x'],
     ['\\verbatim|x|', 'command', '\\verbatim'], ['\\%x', 'command', '\\%'],
@@ -65,6 +65,8 @@ describe('the pieces of a formula', () => {
   it('are no comments after a command in which KaTeX reads % as a character', () => {
     const comments = (tex: string) => pieces(tex).filter(([kind]) => kind === 'comment').map(([, source]) => source);
     for (const name of ['url', 'href', 'includegraphics', 'htmlClass', 'htmlId', 'htmlStyle', 'htmlData']) expect(comments(`% a\n\\${name}{%}\n% b`), name).toEqual(['% a']);
+    // The line feed may end a comment, so it is no delimiter of a \\verb there.
+    expect(pieces('\\url{} % \\verb\n%|\n').filter(([kind]) => kind !== 'character')).toEqual([['command', '\\url'], ['command', '\\verb']]);
     // These aren't that command.
     expect(comments('\\urls % a')).toEqual(['% a']);
     expect(comments('\\\\url % a')).toEqual(['% a']);
@@ -94,6 +96,8 @@ describe('text mode', () => {
     ['{{x}} % {{x}}\n{{x}}', [false, true, false]], ['% {{x}} {{x}}', [true, true]], ['% {{x}} \\text{\n{{x}}', [true, false]], ['\\text % a\n {{x}}', [true]],
     // After \\href a % is a character.
     ['\\href{a%20b}{y} {{x}}', [false]], ['\\url{%} \\text{{x}} % {{x}}', [true, false]],
+    // The next line can't be told from a comment's: KaTeX chooses there.
+    ['\\url{a} % \\text{\n{{x}}', [false]], ['\\url{a%20b}\n\\text{{{x}}} \\verb|{{x}}|', [false, true]], ['\\url{a}\n\\text{{{x}}}', [true]], ['\\url{a}\\verb\n\\text{\n{{x}}', [false]],
     ['\\verb|{{x}}|{{x}}', [true, false]], ['\\verb|{{x}} {{x}}', [false, false]], ['\\text\\verb|a|{{x}}', [false]],
     // Braces that close nothing, and a placeholder whose first brace is escaped.
     ['}} \\text{a}} {{x}}', [false]], ['\\text{ \\{{x}} } {{x}}', [true, false]],

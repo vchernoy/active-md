@@ -15,7 +15,9 @@ const PERCENT_IS_TEXT: ReadonlySet<string> = new Set(['url', 'href', 'includegra
 /**
  * Reads the pieces of a formula. Ask from left to right for the piece at `at`, which is where another one ends, or 0: so
  * all of them together take linear time. After a {@link PERCENT_IS_TEXT} command every `%` is a character. Which ones are
- * in fact depends on what KaTeX does with the arguments, and a command after the others must not be missed.
+ * in fact depends on what KaTeX does with the arguments, and a command after the others must not be missed. So after such
+ * a `%` the rest of its line can be a comment all the same, and after a `\verb` that is read as a command the next line
+ * can be literal: see {@link isDoubtful}.
  */
 export function texReader(tex: string): (at: number) => TexPiece {
   const lastPlace = lastOnLine(tex);
@@ -27,6 +29,15 @@ export function texReader(tex: string): (at: number) => TexPiece {
   };
 }
 
+/**
+ * Whether KaTeX may take what follows a piece for literal text although it is read as usual here: the rest of the line
+ * after a `%`, and the next line after a `\verb`. What comes later must be right in both cases.
+ */
+export const isDoubtful = (piece: TexPiece): boolean => (piece.kind === 'character' && piece.text === '%') || isOpenVerb(piece);
+
+/** Whether a piece is a `\verb` that is read as a command. */
+export const isOpenVerb = ({ kind, text }: TexPiece): boolean => kind === 'command' && text === 'verb';
+
 function readPiece(tex: string, at: number, comments: boolean, lastPlace: ReturnType<typeof lastOnLine>): TexPiece {
   const char = tex[at]!;
   if (char === '%' && comments && !isAccent(tex.charCodeAt(at + 1))) {
@@ -37,7 +48,7 @@ function readPiece(tex: string, at: number, comments: boolean, lastPlace: Return
   const nameEnd = lettersEnd(tex, at + 1);
   const name = nameEnd > at + 1 ? tex.slice(at + 1, nameEnd) : tex[at + 1] ?? '';
   if (name === 'verb') {
-    const end = verbatimEnd(tex, nameEnd, lastPlace);
+    const end = verbatimEnd(tex, nameEnd, comments, lastPlace);
     if (end !== undefined) return { kind: 'verbatim', text: '', end };
   }
   return { kind: 'command', text: name, end: at + 1 + name.length };
@@ -57,13 +68,13 @@ const isAccent = (c: number): boolean => c >= 0x300 && c <= 0x36f;
 
 /**
  * Where a `\verb` ends whose name ends at `at`: after its text between two equal characters, as in KaTeX's lexer.
- * There the character can also be a line feed; here a `\verb` never contains one, so that whatever one line hides,
- * the next one is read.
+ * The characters can also be line feeds, but not where the first one could end a comment instead, which is so when
+ * `comments` aren't told from text.
  */
-function verbatimEnd(tex: string, at: number, lastPlace: ReturnType<typeof lastOnLine>): number | undefined {
+function verbatimEnd(tex: string, at: number, comments: boolean, lastPlace: ReturnType<typeof lastOnLine>): number | undefined {
   const start = tex[at] === '*' ? at + 1 : at;
   const delimiter = tex[start];
-  if (delimiter === undefined || delimiter === '\n' || lastPlace(delimiter, start + 1) < 0) return undefined;
+  if (delimiter === undefined || (delimiter === '\n' && !comments) || lastPlace(delimiter, start + 1) < 0) return undefined;
   return tex.indexOf(delimiter, start + 1) + 1;
 }
 

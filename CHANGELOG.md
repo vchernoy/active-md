@@ -60,6 +60,8 @@ All packages share one version.
 
 - Remark (#877): a problem that is found while a line without a position is evaluated, such as a division by zero in a `::bar` that a plugin added, is reported at the chart instead of nowhere. The same holds for the lines of line charts, flowcharts, number lines and tables and for the options of a control.
 
+- Remark internal (#933): split `tex.ts`. Finding `{{…}}`, the shape of its braces, reading the source of a formula, numbers as TeX, text mode, parentheses, values in a formula, the nesting depth, forbidden commands and the KaTeX settings are modules with one job each and direct tests. Labels of charts, flowcharts, controls and quizzes no longer load anything about TeX to find placeholders. Formulas, labels, messages, limits and public exports stay the same.
+
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
 
 - Quizzes internal (#934): split `validateQuizGroups` and `inspectQuizManifest`. The forms of quiz directives, the walk that knows the enclosing `:::when` blocks, the tally of a question, the group that waits for its submit, the reader of untrusted values, the limits of a whole manifest and its schema are modules with one job each and direct tests. Messages, their order, limits and the result of every manifest stay the same.

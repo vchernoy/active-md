@@ -1,0 +1,209 @@
+import { formatNumber, type Format } from '@vchernoy/calc';
+import { describe, expect, it, vi } from 'vitest';
+import { placeholders, substitute } from '../src/formula-values.js';
+import { katexSettings, renderKatex } from '../src/katex-render.js';
+import { scanPlaceholders } from '../src/placeholder-scan.js';
+import { texLogging, texLoggingMessage, texMacro, texMacroMessage } from '../src/tex-commands.js';
+import { DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, texDepth } from '../src/tex-depth.js';
+import { formattedTexNumber, formattedTextToTex, texNumber } from '../src/tex-number.js';
+import { needsParentheses } from '../src/tex-parentheses.js';
+import { lettersEnd, readTex } from '../src/tex-source.js';
+import { textModeReader } from '../src/tex-text-mode.js';
+import * as entry from '../src/tex.js';
+
+describe('the pieces of a formula', () => {
+  /** Each piece as its kind and its source. */
+  function pieces(tex: string) {
+    const found: [string, string][] = [];
+    for (let at = 0; at < tex.length;) {
+      const { kind, end } = readTex(tex, at);
+      found.push([kind, tex.slice(at, end)]);
+      at = end;
+    }
+    return found;
+  }
+
+  it('are characters and commands', () => {
+    expect(pieces('x\\frac1{\\{é')).toEqual([['character', 'x'], ['command', '\\frac'], ['character', '1'], ['character', '{'], ['command', '\\{'], ['character', 'é']]);
+    expect(readTex('\\frac1', 0).text).toBe('frac');
+    expect(readTex('\\{', 0).text).toBe('{');
+    expect(readTex('a\\\\b', 1)).toEqual({ kind: 'command', text: '\\', end: 3 });
+    // A backslash that ends the formula is a command without a name.
+    expect(readTex('x\\', 1)).toEqual({ kind: 'command', text: '', end: 2 });
+  });
+
+  it.each([
+    ['% \\verb|{\nx', 'comment', '% \\verb|{'], ['% a', 'comment', '% a'], ['%', 'comment', '%'],
+    ['\\verb|{%|x', 'verbatim', '\\verb|{%|'], ['\\verb*+a+b', 'verbatim', '\\verb*+a+'], ['\\verb a b', 'verbatim', '\\verb a '],
+    // Nothing ends these, so they go to the end.
+    ['\\verb|x\ny', 'verbatim', '\\verb|x\ny'], ['\\verb', 'verbatim', '\\verb'], ['\\verb*', 'verbatim', '\\verb*'], ['\\verb|', 'verbatim', '\\verb|'],
+    ['\\verbatim|x|', 'command', '\\verbatim'], ['\\%x', 'command', '\\%'],
+  ])('start %j with a %s', (tex, kind, source) => {
+    expect(pieces(tex)[0]).toEqual([kind, source]);
+  });
+
+  it('have names of ASCII letters', () => {
+    expect([lettersEnd('aZ1', 0), lettersEnd('aZ1', 2), lettersEnd('aé', 0), lettersEnd('ab', 2)]).toEqual([2, 2, 1, 2]);
+  });
+});
+
+describe('text mode', () => {
+  /** For each placeholder, whether it is set as text. */
+  const modes = (tex: string) => scanPlaceholders(tex).matches.map(textModeReader(tex));
+
+  it.each([
+    ['{{x}} \\text{a {{x}} {b {{x}}} {{x}}} {{x}}', [false, true, true, true, false]],
+    // The placeholder is the argument itself; the one after it is not.
+    ['\\text{{x}} {{x}}', [true, false]], ['\\mbox {{x}}{{x}}', [true, false]],
+    // So is a single character.
+    ['\\text a{{x}}', [false]],
+    // The color and the length before the text of a box need no parentheses either.
+    ['\\colorbox{red}{{{x}}} {{x}}', [true, false]], ['\\fcolorbox{a}{{{x}}}{{x}}{{x}}', [true, true, false]], ['\\raisebox{1pt}{a} {{x}}', [false]],
+    ['\\colorbox{\\text{a}}{{x}}', [true]],
+    // Another command takes the place of the one that waits for its argument.
+    ['\\text\\frac{{x}}', [false]], ['\\textcolor{red}{{x}}', [false]],
+    ['{{x}} % {{x}}\n{{x}}', [false, true, false]], ['% {{x}} {{x}}', [true, true]], ['% {{x}} \\text{\n{{x}}', [true, false]], ['\\text % a\n {{x}}', [true]],
+    ['\\verb|{{x}}|{{x}}', [true, false]], ['\\verb|{{x}} {{x}}', [true, true]], ['\\text\\verb|a|{{x}}', [false]],
+    // Braces that close nothing, and a placeholder whose first brace is escaped.
+    ['}} \\text{a}} {{x}}', [false]], ['\\text{ \\{{x}} } {{x}}', [true, false]],
+  ])('reads %s', (tex, expected) => {
+    expect(modes(tex)).toEqual(expected);
+  });
+
+  it('takes linear time', () => {
+    const tex = '\\text{a {{x}} '.repeat(15_000) + '}'.repeat(15_000);
+    const started = performance.now();
+    expect(modes(tex)).toEqual(Array(15_000).fill(true));
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe('parentheses', () => {
+  /** Asks for the number in the place of `#`. */
+  const needs = (tex: string, value: number, number = String(value)) => needsParentheses(tex, { start: tex.indexOf('#'), end: tex.indexOf('#') + 1 }, value, number);
+
+  it('are never needed for a plain number', () => {
+    for (const tex of ['#^2', 'a - #', 'a \\cdot #^2']) expect(needs(tex, 2.5)).toBe(false);
+  });
+
+  it('are needed for a compound number before ^ and after a binary operator', () => {
+    for (const tex of ['#^2', '# \n ^2', 'a+#', 'a \\times  #', '2\\div#', 'x}*#', '\\alpha/ #', ')-#']) expect(needs(tex, -3)).toBe(true);
+    for (const tex of ['#', '#_2', '# 2^2', 'a #', '= #', '\\cdots #', '\\frac#', 'a \\pm #']) expect(needs(tex, -3)).toBe(false);
+  });
+
+  it('are not needed after a sign that is unary', () => {
+    for (const before of ['', ' ', '=', '(', '[', '{', ',', ':', '^', '_', '+', '- ', '*', '/', '\\cdot ', '\\times', '\\div']) expect(needs(`${before}-#`, -3)).toBe(false);
+  });
+
+  it('are not needed after an operator for a positive number with separators', () => {
+    for (const number of ['2{,}000', '2\\,000{,}50', '2.000{,}50']) {
+      expect(needs('a - #', 2000, number)).toBe(false);
+      expect(needs('#^2', 2000, number)).toBe(true);
+    }
+    expect(needs('a - #', -2000, '-2{,}000')).toBe(true);
+    // A negative number that rounds to 0 still counts as negative.
+    for (const number of ['0', '0{,}00']) expect(needs('a - #', -1e-7, number)).toBe(true);
+    for (const number of ['1\\times 10^{24}', '50\\%', '1.2\\text{M}']) expect(needs('a - #', 5, number)).toBe(true);
+  });
+});
+
+describe('numbers as TeX', () => {
+  it('writes a plain number with at most 6 decimals, or as a power of ten', () => {
+    expect([0, -0, 12, -3.5, 1 / 3, 1e-7, 2000000].map(texNumber)).toEqual(['0', '0', '12', '-3.5', '0.333333', '0', '2000000']);
+    expect([1e21, -1.5e300].map(texNumber)).toEqual(['1\\times 10^{21}', '-1.5\\times 10^{300}']);
+  });
+
+  it('escapes what TeX would run, and braces the sign of an exponent', () => {
+    expect(formattedTextToTex('')).toBe('');
+    expect(formattedTextToTex('-1,234.5 %')).toBe('-1{,}234.5\\,\\%');
+    expect(formattedTextToTex('\\a{b}$&#_^~')).toBe('\\backslash{}\\text{a}\\{\\text{b}\\}\\$\\&\\#\\_\\text{\\textasciicircum}\\text{\\textasciitilde}');
+    expect(formattedTextToTex('1E-7')).toBe('1\\text{E}{-}7');
+    expect(formattedTextToTex('a b-')).toBe('\\text{a}\\,\\text{b}{-}');
+  });
+
+  it('raises the exponent of a localized scientific number in math only', () => {
+    const compact: Format = { kind: 'compact', digits: 2 };
+    expect(formattedTexNumber(1234567, compact, 'en-US')).toBe('1.2\\text{M}');
+    const text = formatNumber(3e20, compact, 'fa-IR');
+    expect(text).toBe('۳×۱۰^۲۰');
+    expect(formattedTexNumber(3e20, compact, 'fa-IR')).toBe(`\\TextOrMath{${formattedTextToTex(text)}}{\\text{۳}\\times \\text{۱۰}^{\\text{۲۰}}}`);
+  });
+});
+
+describe('a formula with its values', () => {
+  const value = (n: number) => ({ kind: 'value' as const, value: n });
+
+  it('takes the results in the order of the expressions', () => {
+    const tex = '{{a}} + {{ b | fixed:1 }} + {{x_{1}}} = {{ { y = 2; y } }}';
+    expect(placeholders(tex)).toEqual(['a', 'b', '{ y = 2; y }']);
+    expect(substitute(tex, [1, 2, 3].map(value), 'en-US')).toBe('{1} + {2.0} + {{x_{1}}} = {3}');
+    expect(substitute('no values', [])).toBe('no values');
+  });
+
+  it('shows a red ? for an error, a bad format and a result that is not there, and a dash for a missing number', () => {
+    const tex = '{{a}} {{b | nope}} {{c | nope}} {{d | int}} {{e}}';
+    expect(substitute(tex, [{ kind: 'error', message: '\\secret' }, value(1), { kind: 'none' }, { kind: 'none' }]))
+      .toBe('{\\color{red}?} {\\color{red}?} {\\color{red}?} {\\text{—}} {\\color{red}?}');
+  });
+
+  it('lets KaTeX choose the parentheses in math, and writes the bare number in text', () => {
+    expect(substitute('a - {{x}} \\text{a - {{x}}}', [value(-3), value(-3)])).toBe('a - {\\TextOrMath{-3}{\\left(-3\\right)}} \\text{a - {-3}}');
+    expect(substitute('\\text{ {{x | compact}} }', [value(3e20)], 'fa-IR')).not.toContain('\\times');
+  });
+
+  it('nests deepest for the value that the check of the limit uses', () => {
+    const depth = (n: number) => texDepth(substitute('{{x}}^2', [value(n)]));
+    expect(depth(DEEPEST_TEX_VALUE)).toBe(4);
+    for (const n of [0, -3, 1e21, 1.5, -1e300]) expect(depth(n)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('commands that KaTeX never gets', () => {
+  it('are found by their whole name, the first one in the formula', () => {
+    expect(texMacro('\\show \\letter \\let \\def')).toBe('let');
+    expect(texLogging('\\let \\showcase \\show \\message')).toBe('show');
+    // KaTeX reads @ as a letter, so these are other commands.
+    expect(texLogging('\\show@x')).toBeUndefined();
+    expect(texMacro('\\show@x\\def')).toBe('show@x');
+    // After an escaped character the name is over.
+    expect(texMacro('\\,@ \\{def \\')).toBeUndefined();
+  });
+
+  it('have messages that name them', () => {
+    expect(texMacroMessage('let')).toBe("formula defines a macro with \\let; macro definitions aren't supported in ActiveMD math, so it is shown as source");
+    expect(texMacroMessage('df@tag')).toBe("formula uses KaTeX's internal command \\df@tag; internal commands (with @) aren't supported in ActiveMD math, so it is shown as source");
+    expect(texLoggingMessage('show')).toBe("formula uses console-writing command \\show; logging commands aren't supported in ActiveMD math, so it is shown as source");
+  });
+});
+
+describe('KaTeX', () => {
+  it('gets settings that are safe for untrusted documents', () => {
+    const safe = { throwOnError: false, trust: false, strict: 'ignore', maxSize: 50, maxExpand: 1000 };
+    expect(katexSettings(true)).toEqual({ ...safe, displayMode: true, output: 'mathml' });
+    expect(katexSettings(false, 'htmlAndMathml')).toEqual({ ...safe, displayMode: false, output: 'htmlAndMathml' });
+  });
+
+  it('gets the formula with these settings, and its output is the result', () => {
+    const renderToString = vi.fn(() => '<math/>');
+    expect(renderKatex({ renderToString }, '{'.repeat(MAX_TEX_DEPTH), false, 'htmlAndMathml')).toBe('<math/>');
+    expect(renderToString).toHaveBeenCalledExactlyOnceWith('{'.repeat(MAX_TEX_DEPTH), katexSettings(false, 'htmlAndMathml'));
+  });
+
+  it('gives the first reason to refuse a formula, and a reason for what it throws', () => {
+    const title = (tex: string, error?: Error) => /title="([^"]*)"/.exec(renderKatex({ renderToString: () => { throw error; } }, tex, true))?.[1];
+    const deep = '{'.repeat(MAX_TEX_DEPTH + 1);
+    expect(title(`${deep}\\show\\def`)).toBe('macro definitions aren&#39;t supported in ActiveMD math');
+    expect(title(`${deep}\\show`)).toBe('logging commands aren&#39;t supported in ActiveMD math');
+    expect(title(deep)).toBe('the formula is nested too deeply');
+    expect(title('x', new RangeError('stack'))).toBe('the formula is nested too deeply');
+    expect(title('x', new Error('<secret>'))).toBe('the formula could not be rendered');
+  });
+});
+
+it('keeps the names of the public entry', () => {
+  expect(Object.keys(entry).sort()).toEqual([
+    'DEEPEST_TEX_VALUE', 'MAX_TEX_DEPTH', 'PLACEHOLDER', 'TEX_MACRO_COMMANDS', 'TEX_MAY_BE_TOO_DEEP', 'TEX_TOO_DEEP', 'blockSpaceHint',
+    'formattedTexNumber', 'katexSettings', 'mathBinding', 'placeholders', 'renderKatex', 'scanPlaceholders', 'substitute', 'texDepth',
+    'texLogging', 'texLoggingMessage', 'texMacro', 'texMacroMessage', 'texNumber',
+  ]);
+});

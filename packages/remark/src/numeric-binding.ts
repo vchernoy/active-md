@@ -10,10 +10,12 @@ export type NumericBinding = { expression: string; format?: Format; spec?: strin
 export function numericBinding(source: string): NumericBinding {
   // Split at `|` outside braces and Calc strings only (#217, #873).
   const parts: string[] = [];
-  let depth = 0, from = 0;
+  let depth = 0, from = 0, comment = false;
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
-    if (c === '"') {
+    if (c === '\n') comment = false;
+    else if (c === '/' && source[i + 1] === '/') comment = true;
+    else if (c === '"' && !comment) {
       // Match the Calc lexer: escapes consume the next character, except a newline.
       // Leave validation (including unterminated strings) to Calc itself.
       while (i + 1 < source.length && source[i + 1] !== '\n') {

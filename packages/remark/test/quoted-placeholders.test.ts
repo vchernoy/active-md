@@ -40,6 +40,11 @@ describe('Calc strings in placeholders (#873)', () => {
     expect(scanPlaceholders(String.raw`\sqrt{{a^{2}}} + {{n}}`).matches.map(m => m.source)).toEqual(['n']);
   });
 
+  it('takes a quote in a comment for no string', () => {
+    expect(mathBinding('n // 5" | fixed:2')).toEqual({ expression: 'n // 5"', format, spec: 'fixed:2' });
+    expect(mathBinding('if s == "//|" then n // 5"\n else "a|b" == s | fixed:2').spec).toBe('fixed:2');
+  });
+
   it('still diagnoses two real format separators and an unterminated string', () => {
     expect(mathBinding(expression + ' | fixed:2 | int')).toEqual({ expression, problem: 'use one | format separator' });
     const unterminated = 'if s == "a|b then n else 0';

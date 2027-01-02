@@ -8,14 +8,15 @@ export type BraceIndex = {
    */
   calcShaped(from: number): boolean;
   /**
-   * Whether that text can't be a number in Calc (#873): it has a backslash, a `;` outside its braces, or a Calc string
-   * and nothing that could make a number of it, such as a comparison, a call, a list, a record or a binding.
+   * Whether that text can't be a number in Calc (#873): it has a backslash, a `;` outside its braces, a `"` right after
+   * a value, as in `f"(x)`, or a Calc string and nothing that could make a number of it, such as a comparison, a call,
+   * a list, a record or a binding.
    */
   neverNumber(from: number): boolean;
 };
 
 /** What a text has, its inner braces included. Only `OUTER_SEMICOLON` is about the text outside them. */
-const BRACES = 1, BLOCK = 2, BACKSLASH = 4, OUTER_SEMICOLON = 8, STRING = 16, STRING_USE = 32;
+const BRACES = 1, BLOCK = 2, BACKSLASH = 4, OUTER_SEMICOLON = 8, STRING = 16, STRING_USE = 32, PRIME = 64;
 
 /**
  * Reads a text once, from its end, in linear time. With `strings`, a closed Calc string (`"…"`) is skipped: braces,
@@ -49,7 +50,7 @@ export function braceIndex(text: string, { strings = false }: { strings?: boolea
   return {
     closing: open => (text[open] === '{' ? closing[open + 1]! : -1),
     calcShaped: from => !(shape[from]! & BRACES) || text[nonSpace[from]!] === '{' || (shape[from]! & BLOCK) !== 0,
-    neverNumber: from => (shape[from]! & (BACKSLASH | OUTER_SEMICOLON)) !== 0 || (shape[from]! & (STRING | STRING_USE)) === STRING,
+    neverNumber: from => (shape[from]! & (BACKSLASH | OUTER_SEMICOLON | PRIME)) !== 0 || (shape[from]! & (STRING | STRING_USE)) === STRING,
   };
 }
 
@@ -65,7 +66,20 @@ function charShape(text: string, at: number): number {
   }
   if (char === ';') return BLOCK | OUTER_SEMICOLON;
   if (char === '\\') return BACKSLASH;
+  if (char === '"') return followsValue(text, at) ? PRIME : 0;
   return '=([:'.includes(char) || text.startsWith('in', at) ? STRING_USE : 0;
+}
+
+/** Calc's words that a string can follow. After any other word, a number or a closing bracket it can't. */
+const BEFORE_STRING = new Set(['if', 'then', 'else', 'in', 'and', 'or', 'not', 'do']);
+
+/** Whether a value ends right before `at`, or before the spaces there. Five characters tell each of these words from a longer one. */
+function followsValue(text: string, at: number): boolean {
+  let end = at;
+  while (text[end - 1] === ' ' || text[end - 1] === '\t') end--;
+  if (/[)\]}']/.test(text[end - 1] ?? '')) return true;
+  const word = /[A-Za-z0-9_\u0400-\u0481\u048A-\u04FF]{1,5}$/.exec(text.slice(Math.max(0, end - 5), end))?.[0];
+  return word !== undefined && !BEFORE_STRING.has(word);
 }
 
 /**

@@ -37,4 +37,24 @@ describe('a loop that reads a broken value as its state (#929)', () => {
     // With a known type the steps go on until nothing changes.
     expect(createSession(document('k = { a: 1, b: 1, c: 1 }')).compileRows({ from: 'k', next: '{ a: z, b: row.a, c: row.b }', until: 'row.c > 1', cells: ['1'] }).problems.map(({ part }) => part)).toEqual(['until']);
   });
+
+  it('is followed until nothing changes, however many steps a missing number needs (#950)', () => {
+    const chain = (x: string, last: (value: string) => string) => (bad: string) => `{ bad: ${bad}, a: ${x}.a, c: ${x}.a, d: ${x}.c, e: ${x}.d, f: ${x}.e, g: ${last(`${x}.f`)} }`;
+    for (const [last, read] of [[(value: string) => value, 'g'], [(value: string) => `{ p: { q: [${value}] } }`, 'g.p.q[0]']] as const) {
+      const first = `k = { bad: b, a: none, c: 0, d: 0, e: 0, f: 0, g: ${last('0')} }`;
+      for (const bad of ['bad', 'bad with { p: none }']) {
+        const session = createSession(document(first));
+        const { problems } = session.compileRows({ from: 'k', next: chain('row', last)(`row.${bad}`), cells: [`row.${read} + 1`] });
+        expect(problems.map(({ part, diagnostic }) => `${part}: ${diagnostic.message.replace(/; .*/, '')}`), read).toEqual(['0: this number can be missing, and a value is needed here']);
+        expect(messages(first, `v = fold x = k for y in [1, 2, 3, 4, 5, 6] do ${chain('x', last)(`x.${bad}`)}`, `t = v.${read}`, 'u = if t then 1 else 2'), read).toEqual([expect.stringContaining('6: "t" can be missing')]);
+      }
+    }
+  });
+
+  it('ends when its steps give values of different kinds, and when each holds the state many times', () => {
+    expect(messages('v = fold x = b for y in [1, 2] do { a: if y > 1 then { p: x.a, q: 1 } else x.b, b: z }', 'u = if z then 1 else 2')).toEqual(['4: "z" can be missing, and a condition needs a number']);
+    expect(messages('v = fold x = b for y in [1, 2] do { a: x.c, b: x, c: [if y > 1 then z else x.b], d: x }', 'u = if z then 1 else 2')).toEqual(['4: "z" can be missing, and a condition needs a number']);
+    const fields = Array.from({ length: 50 }, (_, i) => `f${i}: ${i % 3 ? `x.f${(i + 7) % 50}` : i % 2 ? 'x' : `{ p: x, q: [x.f${i + 1}] }`}`);
+    expect(messages(`v = fold x = b for y in [1, 2] do { ${fields.join(', ')}, z: z }`, 'u = if z then 1 else 2')).toEqual(['4: "z" can be missing, and a condition needs a number']);
+  });
 });

@@ -35,8 +35,11 @@ describe('the pieces of a formula', () => {
   it.each([
     ['% \\verb|{\nx', 'comment', '% \\verb|{'], ['% a', 'comment', '% a'], ['%', 'comment', '%'],
     ['\\verb|{%|x', 'verbatim', '\\verb|{%|'], ['\\verb*+a+b', 'verbatim', '\\verb*+a+'], ['\\verb a b', 'verbatim', '\\verb a '],
-    // Nothing ends these, so they go to the end.
-    ['\\verb|x\ny', 'verbatim', '\\verb|x\ny'], ['\\verb', 'verbatim', '\\verb'], ['\\verb*', 'verbatim', '\\verb*'], ['\\verb|', 'verbatim', '\\verb|'],
+    ['\\verb||x', 'verbatim', '\\verb||'], ['\\verb*aba', 'verbatim', '\\verb*aba'], ['\\verb**x*', 'verbatim', '\\verb**x*'], ['\\verb\r%\rx', 'verbatim', '\\verb\r%\r'],
+    // A \\verb that nothing ends on its line is a command, and what follows is read as usual.
+    ...['\\verb|x\ny|', '\\verb|x\ry|', '\\verb|x\u2028y|', '\\verb', '\\verb*', '\\verb|', '\\verb*|x', '\\verb\nx\n', '\\verb*\nx\n'].map(tex => [tex, 'command', '\\verb']),
+    // KaTeX reads the accent together with the %.
+    ['%\u0301x', 'character', '%'], ['%\u036fx', 'character', '%'], ['%\u02ffx', 'comment', '%\u02ffx'], ['%\u0370x', 'comment', '%\u0370x'],
     ['\\verbatim|x|', 'command', '\\verbatim'], ['\\%x', 'command', '\\%'],
   ])('start %j with a %s', (tex, kind, source) => {
     expect(pieces(tex)[0]).toEqual([kind, source]);
@@ -63,7 +66,7 @@ describe('text mode', () => {
     // Another command takes the place of the one that waits for its argument.
     ['\\text\\frac{{x}}', [false]], ['\\textcolor{red}{{x}}', [false]],
     ['{{x}} % {{x}}\n{{x}}', [false, true, false]], ['% {{x}} {{x}}', [true, true]], ['% {{x}} \\text{\n{{x}}', [true, false]], ['\\text % a\n {{x}}', [true]],
-    ['\\verb|{{x}}|{{x}}', [true, false]], ['\\verb|{{x}} {{x}}', [true, true]], ['\\text\\verb|a|{{x}}', [false]],
+    ['\\verb|{{x}}|{{x}}', [true, false]], ['\\verb|{{x}} {{x}}', [false, false]], ['\\text\\verb|a|{{x}}', [false]],
     // Braces that close nothing, and a placeholder whose first brace is escaped.
     ['}} \\text{a}} {{x}}', [false]], ['\\text{ \\{{x}} } {{x}}', [true, false]],
   ])('reads %s', (tex, expected) => {

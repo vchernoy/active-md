@@ -21,6 +21,10 @@ describe('source-local warnings across flattened records (#325)', () => {
     expect(p.diagnostics).toEqual([]);
     expect(evaluate(p).get('x')).toEqual({ kind: 'value', value: 2 });
   });
+  it('counts a call of a local, which is an error, as a use of it', () => {
+    expect(program('x = { f = 1; { a: f(2), b: 3 } }').diagnostics.map(d => d.message)).toEqual(['"f" is a local name here, not a function']);
+    expect(warnings('x = { f = 1; u = 2; { a: f(2), b: 3 } }').map(d => d.message)).toEqual(['the local "u" is not used by the block\'s result']);
+  });
   it('does not confuse shadowed locals with the same name', () => {
     const text = 'x = { t = 9; { a: { t = 1; t }, b: 2 } }';
     expect(warnings(text)).toEqual([expect.objectContaining({ span: expect.objectContaining({ start: text.indexOf('t = 9') }) })]);

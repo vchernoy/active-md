@@ -60,6 +60,12 @@ describe('what is left of each kind of expression', () => {
   ])('%s', (source, left) => { expect(text(simplified(source).expr)).toBe(left); });
 });
 
+it('visits a condition once, also in the condition of another `if`', () => {
+  let source = 'k';
+  for (let i = 0; i < 30; i++) source = `(if ${source} > ${i} then ${i} else k)`;
+  expect(text(simplified(`if ${source} > 3 then 1 + 1 else 3`, new Budget(500)).expr)).toMatch(/, 2, 3\)$/);
+});
+
 describe('what a simplified expression says of itself', () => {
   it('its live names, and a constant', () => {
     expect(simplified('k + c')).toMatchObject({ deps: new Set(['k']) });

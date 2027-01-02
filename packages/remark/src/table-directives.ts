@@ -2,8 +2,12 @@ import type { Format } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Root } from 'mdast';
 import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
+import { MAX_UNIT_LENGTH, cellUnits, unitFits, unitText, type CellUnits } from './cell-text.js';
+import { toneCells, type CellTone } from './cell-tone.js';
 import type { ControlLabelFn, Directive, FormatAttrFn, RowsDirectiveContext } from './directive-context.js';
-import { GENERATOR_KEYS, MAX_COLUMNS, MAX_TABLE_CELLS, MAX_UNIT_LENGTH, cellUnits, generatedTable, rowCapacity, toneCells, unitFits, unitText, type CellTone, type CellUnits, type StringOutput } from './generator.js';
+import { GENERATOR_KEYS, rowCapacity } from './generated-rows.js';
+import { MAX_COLUMNS, MAX_TABLE_CELLS, generatedTable } from './generated-table.js';
+import type { StringOutput } from './string-output.js';
 
 /** What `:::table` needs; `tableCells` and `textOutput` are counts that the whole document shares (#775). */
 export type TableContext = RowsDirectiveContext & {

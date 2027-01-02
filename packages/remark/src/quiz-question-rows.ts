@@ -1,5 +1,5 @@
 import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
-import type { RowsSource } from './generator.js';
+import type { RowsSource } from './generated-rows.js';
 import { MAX_FLOW_PLACEHOLDERS } from './flow.js';
 import { labelSource } from './plugin-helpers.js';
 import { labelBindings, type QuestionCheckContext } from './quiz-question-labels.js';

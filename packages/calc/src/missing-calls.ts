@@ -1,5 +1,5 @@
-import { authored } from './internal-names.js';
-import { callName, clip, nameOf } from './missing-messages.js';
+import { authored, callName } from './internal-names.js';
+import { clip, nameOf } from './missing-messages.js';
 import type { Analysis, Rule } from './missing-rule.js';
 import type { Place } from './missing-scope.js';
 import { PRESENT, UNSURE, type Missing } from './missing-values.js';

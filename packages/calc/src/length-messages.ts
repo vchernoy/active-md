@@ -1,4 +1,4 @@
-import { authored, ownName } from './internal-names.js';
+import { authored, callName } from './internal-names.js';
 import type { Len, Num } from './length-values.js';
 import type { Expr, ExprOf } from './types.js';
 
@@ -14,7 +14,7 @@ export function show(e: Expr, depth = 0): string {
   /** An operand, in parentheses when it is an operation that binds less than `least`. */
   const operand = (x: Expr, least: number): string => (x.kind === 'bin' && (PRECEDENCE[x.op] ?? least) < least ? `(${inside(x)})` : inside(x));
   switch (e.kind) {
-    case 'num': return `${e.value}`;
+    case 'num': return e.unread ? HIDDEN : `${e.value}`;
     // As its author wrote it, without the prefix a module adds inside (#664).
     case 'ref': case 'arrayRef': return authored(e.name) ?? HIDDEN;
     case 'neg': return `-${e.arg.kind === 'neg' ? `(${inside(e.arg)})` : operand(e.arg, 2)}`;
@@ -24,7 +24,10 @@ export function show(e: Expr, depth = 0): string {
       const binds = PRECEDENCE[e.op];
       return binds ? `${operand(e.left, binds)} ${e.op} ${operand(e.right, binds + 1)}` : HIDDEN;
     }
-    case 'call': return `${ownName(e.fn)}(${e.args.length === 1 ? inside(e.args[0]!) : HIDDEN})`;
+    case 'call': {
+      const args = e.args.slice(e.authored?.hidden ?? 0);
+      return `${callName(e)}(${args.length === 1 ? inside(args[0]!) : HIDDEN})`;
+    }
     default: return HIDDEN;
   }
 }

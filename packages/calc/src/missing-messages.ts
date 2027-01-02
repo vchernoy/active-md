@@ -1,6 +1,6 @@
-import { authored, calleeName } from './internal-names.js';
+import { authored } from './internal-names.js';
 import type { Missing } from './missing-values.js';
-import type { Expr, ExprOf } from './types.js';
+import type { Expr } from './types.js';
 
 /** What messages about missing numbers call the code that they are about. */
 
@@ -20,10 +20,6 @@ export function nameOf(e: Expr): string | undefined {
   const of = nameOf(e.of);
   return of && (e.kind === 'field' ? `${of}.${e.name}` : `${of}[…]`);
 }
-
-/** The function of a call as it was written: an instance of a module by its own name. */
-export const callName = (e: ExprOf<'call'>): string =>
-  (!e.authored && e.qualifier && !e.fn.startsWith(`${e.qualifier}.`) ? e.qualifier : calleeName(e));
 
 /** The first place in a value that can be missing: `''` for itself, `.a`, `[…].b`. */
 export function firstPath(v: Missing): string {

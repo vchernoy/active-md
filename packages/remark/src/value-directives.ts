@@ -1,9 +1,10 @@
 import { parseFormat, type Format, type ScalarResult } from '@vchernoy/calc';
 import type { TextDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
+import { MAX_UNIT_LENGTH, cellUnits, unitFits, unitText, type CellUnits } from './cell-text.js';
 import type { DirectiveBaseContext, LiveAttrFn, Session, ShowErrorFn } from './directive-context.js';
-import { STRING_OUTPUT_LIMIT, MAX_UNIT_LENGTH, cellUnits, unitFits, unitText, type CellUnits, type StringOutput } from './generator.js';
 import { labelSource } from './plugin-helpers.js';
+import { STRING_OUTPUT_LIMIT, type StringOutput } from './string-output.js';
 
 const VALUE_KEYS = ['format', 'prefix', 'suffix', 'good', 'bad'];
 

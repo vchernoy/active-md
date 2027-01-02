@@ -107,9 +107,14 @@ function collectCall(expr: Extract<Expr, { kind: 'call' }>, problems: Diagnostic
   const b = builtin(expr.fn);
   const array = arrayFunction(expr.fn);
   if (!b) {
-    let local = false;
-    for (let s = context.scope; s && !expr.qualifier && !local; s = s.parent) local = s.names.has(expr.fn);
-    if (local) problems.push({ severity: 'error', message: localAsFunction(expr.fn), span: expr.span });
+    let scope = expr.qualifier ? undefined : context.scope;
+    while (scope && !scope.names.has(expr.fn)) scope = scope.parent;
+    if (scope) {
+      problems.push({ severity: 'error', message: localAsFunction(expr.fn), span: expr.span });
+      // The call was meant to use it, so it gets no warning that nothing does.
+      scope.used.add(expr.fn);
+      context.onLocalUse?.(scope.names.get(expr.fn)!);
+    }
     // An array function (#376) is checked with the user's functions: a function of the same name, defined above, wins.
     else if (context.calls) context.calls.push({ name: expr.fn, span: expr.span, args: expr.args.length });
     else if (array) {
@@ -118,7 +123,7 @@ function collectCall(expr: Extract<Expr, { kind: 'call' }>, problems: Diagnostic
     else problems.push({ severity: 'error', message: `unknown function "${shownName(expr.fn)}"`, span: expr.span });
   } else if (expr.args.length < b.min || expr.args.length > b.max) {
     const want = b.min === b.max ? `${b.min}` : b.max === Infinity ? `at least ${b.min}` : `${b.min} or ${b.max}`;
-    problems.push({ severity: 'error', message: `${expr.fn} takes ${want} argument${b.max === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
+    problems.push({ severity: 'error', message: `${expr.fn} takes ${want} argument${(b.max === Infinity ? b.min : b.max) === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
   }
 }
 

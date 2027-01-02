@@ -2,7 +2,8 @@ import type { CompiledRows, Diagnostic, Format, RowsResult, RowsSpec, ScalarResu
 import type { ElementContent } from 'hast';
 import type { Paragraph } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
-import type { Generator, Piece } from './generator.js';
+import type { Generator } from './generated-rows.js';
+import type { Piece } from './pieces.js';
 
 export type Directive = TextDirective | LeafDirective | ContainerDirective;
 export type Session = ReturnType<typeof createSession>;

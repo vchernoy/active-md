@@ -5,7 +5,10 @@ import type { VFile } from 'vfile';
 import { renderKatex, type MathOutput } from './tex.js';
 import { barSvg, pieSvg, shownBarLayout, sliceColor, stackLayout, stackSvg, type BarDirection, type BarStack } from './chart.js';
 import { flowSvg, parseFlowEdges, parseFlowSize } from './flow.js';
-import { formatScale, lineDrawing, parseLineValues, svgMarkup } from './generator.js';
+import { parseLineValues } from './line-data.js';
+import { lineDrawing } from './line-drawing.js';
+import { svgMarkup } from './pieces.js';
+import { formatScale } from './value-axis.js';
 import { parseFormat, type Span } from '@vchernoy/calc';
 
 export type KatexOptions = { output?: MathOutput };

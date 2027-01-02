@@ -5,7 +5,11 @@ import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import { readColor } from './chart-items.js';
 import { sliceColor } from './chart.js';
 import type { CaptionFn, ChartLabel, ChartLabelFn, ChartTitleFn, ConstantControlValueFn, FormatAttrFn, LiveAttrFn, RowsDirectiveContext } from './directive-context.js';
-import { GENERATOR_KEYS, MAX_SERIES, MAX_TABLE_CELLS, generatedLine, lineCells, rowCapacity, type LineTemplate, type Piece } from './generator.js';
+import { generatedLine } from './generated-line.js';
+import { GENERATOR_KEYS, rowCapacity } from './generated-rows.js';
+import { MAX_TABLE_CELLS } from './generated-table.js';
+import { MAX_SERIES, lineCells, type LineTemplate } from './line-cells.js';
+import type { Piece } from './pieces.js';
 
 /** Explicit dependencies; tableCells remains shared with generated tables and other line charts. */
 export type LineContext = RowsDirectiveContext & {

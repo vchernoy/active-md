@@ -96,6 +96,12 @@ describe('what has something to check', () => {
   });
 });
 
+it('has nothing to check in any of many arrays', () => {
+  const { span } = expression('1');
+  // Made here, because `parse` has asked for its own expressions before, and the answers are remembered.
+  expect(Array.from({ length: 300 }, (): Expr => ({ kind: 'array', items: [], span })).some(hasCheck)).toBe(false);
+});
+
 describe('the problems found', () => {
   const span = (start: number) => ({ block: 'b', start, end: start + 1, line: 1, column: start + 1 });
   const inCall: Place = { ...at(), site: { span: span(50), fn: '@0:lib::avg', callee: 'cheap.avg' }, owner: 'v' };

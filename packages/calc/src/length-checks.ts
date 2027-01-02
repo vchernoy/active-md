@@ -34,10 +34,9 @@ export function createChecks(which: 'indexes' | 'all' | undefined, reports: Leng
   /** Why an index that is not always inside can be outside. Nothing when a guard could prevent it. */
   function possibleProblem(e: ExprOf<'index'>, len: Len, i: Num, at: Place): string | undefined {
     if (!len.exact) return undefined;
-    if (fromEnd(e, at) !== undefined) {
+    const k = fromEnd(e, at);
+    if (k !== undefined) {
       // The index follows the length, so it is outside exactly when xs has fewer than k elements.
-      // Asked a second time, and its visits count again: with one, the budget of some documents would reach further.
-      const k = fromEnd(e, at)!;
       return len.min < k && disjoint(union(len.deps, namesIn(e.of, work), work), at.guards) ? canBeBeforeStart(e, len, k) : undefined;
     }
     if (!i.exact || !disjoint(i.deps, len.deps)) return undefined;
@@ -73,9 +72,9 @@ export const hasIndex = finder(() => false);
 /** The same, or takes the `mean`, `min` or `max` of an array: only then are there checks to make. */
 export const hasCheck = finder(e => e.args.length === 1 && needsElement(e.fn));
 
-function finder(builtin: (e: ExprOf<'call'>) => boolean): (e: Expr, depth?: number) => boolean {
+function finder(builtin: (e: ExprOf<'call'>) => boolean): (e: Expr) => boolean {
   const known = new WeakMap<Expr, boolean>();
-  return function find(e: Expr, depth = 0): boolean {
+  const find = (e: Expr, depth: number): boolean => {
     const cached = known.get(e);
     if (cached !== undefined) return cached;
     if (depth > 200) return true;
@@ -85,4 +84,5 @@ function finder(builtin: (e: ExprOf<'call'>) => boolean): (e: Expr, depth?: numb
     known.set(e, found);
     return found;
   };
+  return e => find(e, 0);
 }

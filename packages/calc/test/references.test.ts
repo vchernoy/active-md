@@ -35,6 +35,16 @@ describe('what an expression reads', () => {
     expect(collect('{ f = 1; f(f) }').problems).toEqual(['"f" is a local name here, not a function']);
   });
 
+  it('takes a local that is called for used: one mistake, one message', () => {
+    expect(collect('{ xs = [1, 2]; xs(0) }')).toMatchObject({ problems: ['"xs" is a local name here, not a function'], warnings: [] });
+    expect(collect('{ f = 1; { g = 2; f(g) } }').warnings).toEqual([]);
+    expect(collect('{ f = 1; { f = 2; f(3) } }').warnings).toEqual(['the local "f" is not used by the block\'s result']);
+  });
+
+  it('counts one argument in the singular', () => {
+    expect(collect('max() + round()').problems).toEqual(['max takes at least 1 argument, got 0', 'round takes 1 or 2 arguments, got 0']);
+  });
+
   it('warns about a local that nothing reads, once, and not after a redefinition', () => {
     expect(collect('{ a = 1; 2 }').warnings).toEqual(['the local "a" is not used by the block\'s result']);
     expect(collect('for { a, b } in xs do a').warnings).toEqual(['the name "b" in the pattern is not used by the loop']);

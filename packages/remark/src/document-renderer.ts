@@ -1,6 +1,7 @@
 import type { Format, Limits, Program, ScalarResult } from '@vchernoy/calc';
 import type { Root } from 'mdast';
 import type { VFile } from 'vfile';
+import { cellText, type CellUnits } from './cell-text.js';
 import { createChartContexts } from './chart-contexts.js';
 import { createChartHelpers } from './chart-helpers.js';
 import { createChartLabelRenderers } from './chart-labels.js';
@@ -16,10 +17,10 @@ import { createDirectiveRecovery } from './directive-recovery.js';
 import { createDirectiveRenderer, type DirectiveRendererContext } from './directive-renderer.js';
 import { at, createDirectiveReporter } from './document-report.js';
 import { createErrorNotes } from './error-notes.js';
-import { StringOutput, cellText, type CellUnits } from './generator.js';
 import { renderMath, type MathContext } from './math-directives.js';
 import { walk } from './plugin-helpers.js';
 import type { ProgramInputs } from './program-inputs.js';
+import { StringOutput } from './string-output.js';
 import { createWhenRenderer } from './when-directives.js';
 
 export type DocumentRendererContext = {

@@ -1,9 +1,9 @@
 import { formatNumber } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import { element, span, type FigureData } from './hast-nodes.js';
+import { numberLine, type Mark } from './numberline-drawing.js';
 import type { NumberlineMark, failedMark } from './numberline-marks.js';
 import type { NumberlineOptions } from './numberline-options.js';
-import { numberLine, type Mark } from './visuals.js';
 
 export type NumberlineView = {
   title: string;

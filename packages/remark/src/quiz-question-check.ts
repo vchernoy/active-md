@@ -13,7 +13,7 @@ import type { ProgramInputs } from './program-inputs.js';
 import type { QuizInputProblem } from './quiz-inputs.js';
 import { checkChartLabel, checkFlowLabel, type QuestionCheckContext } from './quiz-question-labels.js';
 import { checkGeneratedRows, mayGenerateRows } from './quiz-question-rows.js';
-import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
+import { SHAPE_ARGS, type ShapeKind } from './shape-sizes.js';
 
 export type QuestionContentContext = Omit<QuestionCheckContext, 'checkReads'> & {
   index: Pick<DocumentIndex, 'inQuestion'>;

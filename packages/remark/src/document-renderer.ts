@@ -5,7 +5,6 @@ import { cellText, type CellUnits } from './cell-text.js';
 import { createChartContexts } from './chart-contexts.js';
 import { createChartHelpers } from './chart-helpers.js';
 import { createChartLabelRenderers } from './chart-labels.js';
-import { MISSING_TEXT } from './chart.js';
 import type { Conditions } from './conditions.js';
 import { CALLOUTS } from './container-directives.js';
 import { createControlExpressions } from './control-expressions.js';
@@ -17,12 +16,14 @@ import { createDirectiveRecovery } from './directive-recovery.js';
 import { createDirectiveRenderer, type DirectiveRendererContext } from './directive-renderer.js';
 import { at, createDirectiveReporter } from './document-report.js';
 import { createErrorNotes } from './error-notes.js';
+import { MAX_GRID_CELLS } from './grid-cells.js';
 import { renderMath, type MathContext } from './math-directives.js';
+import { MISSING_TEXT } from './number-results.js';
+import { MAX_NUMBERLINE_ITEMS } from './numberline-drawing.js';
 import { PageLimit } from './page-limit.js';
 import { walk } from './plugin-helpers.js';
 import type { ProgramInputs } from './program-inputs.js';
 import { StringOutput } from './string-output.js';
-import { MAX_GRID_CELLS, MAX_NUMBERLINE_ITEMS } from './visuals.js';
 import { createWhenRenderer } from './when-directives.js';
 
 export type DocumentRendererContext = {

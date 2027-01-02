@@ -3,7 +3,7 @@ import type { RootContent } from 'mdast';
 import type { LeafDirective } from 'mdast-util-directive';
 import { readColor, type ChartProblem } from './chart-items.js';
 import type { ControlLabelFn, LiveAttrFn } from './directive-context.js';
-import { MAX_MARKS } from './visuals.js';
+import { MAX_MARKS } from './numberline-drawing.js';
 
 /** The options of each mark that hold its values, in the order of `expressions` and `results`. */
 const VALUE_OPTIONS = { point: ['value'], range: ['from', 'to'] } as const;

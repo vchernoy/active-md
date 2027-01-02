@@ -2,7 +2,7 @@ import type { Parent } from 'mdast';
 import type { Directive, ShowErrorFn } from './directive-context.js';
 import { renderGrid, renderMeter, renderShape, type VisualContext } from './visual-directives.js';
 import { renderNumberline, type NumberlineContext } from './numberline-directives.js';
-import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
+import { SHAPE_ARGS, type ShapeKind } from './shape-sizes.js';
 import { renderPie, type PieContext } from './pie-directives.js';
 import { renderBars, type BarsContext } from './bar-directives.js';
 import { renderTable, type TableContext } from './table-directives.js';

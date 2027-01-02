@@ -3,8 +3,8 @@ import type { Parent, Root, RootContent } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import { startsLine } from './directive-text.js';
+import { SHAPE_ARGS } from './shape-sizes.js';
 import { createSourcePlaces } from './source-places.js';
-import { SHAPE_ARGS } from './visuals.js';
 
 type Directive = TextDirective | LeafDirective | ContainerDirective;
 type ReportWarning = (message: string, place: { line: number; column: number } | undefined) => void;

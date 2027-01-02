@@ -1,7 +1,7 @@
 import type { Format } from '@vchernoy/calc';
 import type { ContainerDirective } from 'mdast-util-directive';
 import type { ConstantControlValueFn, FormatAttrFn } from './directive-context.js';
-import { ticksOf } from './visuals.js';
+import { ticksOf } from './numberline-ticks.js';
 
 /** The axis of a number line, which is constant: its ends, its ticks with the step= they came from, and the format of its numbers. */
 export type NumberlineOptions = { min: number; max: number; step: number | undefined; ticks: readonly number[]; format: Format };

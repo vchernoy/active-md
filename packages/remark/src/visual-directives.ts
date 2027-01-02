@@ -2,10 +2,12 @@ import { formatNumber, type Format, type Result } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { LeafDirective, TextDirective } from 'mdast-util-directive';
 
-import { parseSliceColor } from './chart.js';
+import { parseSliceColor } from './chart-colors.js';
 import type { ConstantControlValueFn, Directive, DirectiveBaseContext, FormatAttrFn, LiveAttrFn, ShowErrorFn } from './directive-context.js';
+import { MAX_GRID, gridFilled } from './grid-cells.js';
 import type { PageLimit } from './page-limit.js';
-import { MAX_GRID, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, gridFilled, shapeDrawing, shapeProblem, shapeText, type ShapeKind } from './visuals.js';
+import { shapeDrawing } from './shape-drawing.js';
+import { SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, shapeProblem, shapeText, type ShapeKind } from './shape-sizes.js';
 
 /** What meters, grids and shapes need; document-renderer.ts puts it together (#775). */
 export type VisualContext = DirectiveBaseContext & {

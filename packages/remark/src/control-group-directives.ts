@@ -1,6 +1,6 @@
 import type { ContainerDirective } from 'mdast-util-directive';
 import type { ControlLabelFn, ShowErrorFn } from './directive-context.js';
-import { SHAPE_ARGS } from './visuals.js';
+import { SHAPE_ARGS } from './shape-sizes.js';
 
 /** Document-owned callbacks retain label budgets and positioned diagnostics (#775). */
 export type ControlGroupContext = {

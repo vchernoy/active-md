@@ -25,6 +25,8 @@ function unplace(node: Node): void {
   delete node.position;
   if ('children' in node) (node as Parent).children.forEach(unplace);
 }
+/** All the text of a tree, with its elements run together. */
+const textOf = (node: HastRoot | Element): string => node.children.map(child => (child.type === 'text' ? child.value : 'children' in child ? textOf(child as Element) : '')).join('');
 const chartOf = (tree: Root, index = 1) => tree.children[index] as ContainerDirective;
 
 describe('a problem in a line without a position, as a plugin makes it, is at the chart (#877)', () => {
@@ -54,6 +56,16 @@ describe('a problem in a line without a position, as a plugin makes it, is at th
     expect(render(chart, tree => chartOf(tree).children.forEach(unplace)).messages).toEqual([[CHART, message]]);
     // Without a position for the chart there is no place to name, and not that of an earlier directive either.
     expect(render(`::slider[N]{input=n}\n\n${chart}`, tree => unplace(chartOf(tree, 2))).messages).toEqual([[undefined, message]]);
+  });
+
+  it('and a live value in its label is where the author put it, once', () => {
+    const label = (change: (tree: Root) => void) => {
+      const { html, messages } = render(':::bars[T]\n::bar[A :value[n * 2] of {{n}} b]{value=1}\n:::', change);
+      return [messages, textOf(html)];
+    };
+    const written = label(() => {});
+    expect(written).toEqual([[], expect.stringContaining('A 6 of 3 b')]);
+    expect(label(tree => chartOf(tree).children.forEach(unplace))).toEqual(written);
   });
 
   it('at each chart, if a plugin puts the same node into two', () => {

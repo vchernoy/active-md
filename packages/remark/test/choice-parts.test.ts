@@ -200,7 +200,7 @@ describe('the values that the controls of an input share', () => {
   it('are those of the first control, in any order', () => {
     const shared = createSharedChoices(new Set());
     expect([shared.get('n'), shared.conflict('radio', 'n', set(1, 2))]).toEqual([undefined, undefined]);
-    shared.add('n', set(1, 2));
+    shared.add('radio', 'n', set(1, 2));
     expect(shared.conflict('select', 'n', set(2, 1))).toBeUndefined();
     expect(shared.conflict('select', 'other', set(3))).toBeUndefined();
     expect([...shared.get('n')!]).toEqual([1, 2]);
@@ -213,19 +213,34 @@ describe('the values that the controls of an input share', () => {
     ['checkbox', 'checkbox groups sharing an input must have the same option values'],
   ])('can\'t differ in a %s', (kind, message) => {
     const shared = createSharedChoices(new Set());
-    shared.add('n', set(1, 2));
+    shared.add(kind, 'n', set(1, 2));
     expect([set(1), set(1, 2, 3), set(1, 3), set('1', '2')].map(values => shared.conflict(kind, 'n', values))).toEqual([message, message, message, message]);
     // A control that isn't entered decides nothing.
     expect(shared.conflict(kind, 'n', set(1, 2))).toBeUndefined();
+  });
+
+  it.each<[ChoiceKind, ChoiceKind, string]>([
+    ['radio', 'select', 'radio and select controls'],
+    ['select', 'radio', 'radio and select controls'],
+    ['checkbox', 'multiple select', 'checkbox groups and multiple selects'],
+    ['multiple select', 'checkbox', 'checkbox groups and multiple selects'],
+  ])('can\'t differ in a %s and a %s: the message names both', (first, second, controls) => {
+    const shared = createSharedChoices(new Set());
+    shared.add(first, 'n', set(1, 2));
+    const message = `${controls} sharing an input must have the same option values`;
+    expect(shared.conflict(second, 'n', set(1))).toBe(message);
+    // Also when one of its own kind is between them.
+    shared.add(second, 'n', set(1, 2));
+    expect(shared.conflict(second, 'n', set(1))).toBe(message);
   });
 
   it('are 0 and 1 beside a checkbox, whichever comes first', () => {
     const message = 'radio and select controls sharing a checkbox input must offer exactly 0 and 1';
     const toggles = new Set<string>(), shared = createSharedChoices(toggles);
     expect(shared.toggleConflict('b')).toBeUndefined();
-    shared.add('b', set(1, 0));
-    shared.add('n', set(0, 1, 2));
-    shared.add('m', set(0, 2));
+    shared.add('radio', 'b', set(1, 0));
+    shared.add('radio', 'n', set(0, 1, 2));
+    shared.add('select', 'm', set(0, 2));
     expect(['b', 'n', 'm'].map(name => shared.toggleConflict(name))).toEqual([undefined, message, message]);
     toggles.add('b').add('on');
     expect([set(0, 1), set(0), set(0, 1, 2), set('0', '1')].map(values => shared.conflict('radio', 'on', values))).toEqual([undefined, message, message, message]);
@@ -289,13 +304,18 @@ describe('a control with options and several mistakes', () => {
     expect(labels('[ ]')).toEqual(['8: radio needs a nonempty bracket label']);
   });
 
-  it('is warned about a value without an option before it is compared with the other controls', () => {
+  it('has no :value in its label, and only the warning says so', () => {
+    for (const kind of ['radio', 'select']) expect(messages(control(`${kind}[Pick :value[nope]]{input=n}`, 3))).toEqual(['8: :value does not run inside a label. Use {{constant}} for a fixed value or put :value beside the chart or control for a live result']);
+  });
+
+  it('is warned about a value without an option only if it is on the page', () => {
     const gap = (line: number, kind: string, values: string) => `${line}: ${kind} offers no option for ${values} in the calc domain of d; readers can't choose it here`;
     const radio = control('radio[R]{input=d}', 0, 1, 2);
-    expect(messages(`${radio}\n${control('select[S]{input=d}', 0, 1)}`)).toEqual([gap(14, 'select', '[2]'), '14: selects sharing an input must have the same option values']);
+    expect(messages(`${radio}\n${control('select[S]{input=d}', 0, 1)}`)).toEqual(['14: radio and select controls sharing an input must have the same option values']);
+    expect(messages(`${control('select[S]{input=d}', 0, 1)}\n${control('select[S]{input=d}', 1, 0)}`)).toEqual([gap(8, 'select', '[2]'), gap(13, 'select', '[2]')]);
     expect(messages(`:checkbox[On]{input=d}\n\n${control('select[S]{input=d}', 1, 2)}`)).toEqual([
-      gap(8, 'checkbox', '[2]'), gap(10, 'select', '[0]'), '10: radio and select controls sharing a checkbox input must offer exactly 0 and 1']);
-    expect(messages(`${radio}\n:checkbox[On]{input=d}`)).toEqual([gap(14, 'checkbox', '[2]'), '14: radio and select controls sharing a checkbox input must offer exactly 0 and 1']);
+      gap(8, 'checkbox', '[2]'), '10: radio and select controls sharing a checkbox input must offer exactly 0 and 1']);
+    expect(messages(`${radio}\n:checkbox[On]{input=d}`)).toEqual(['14: radio and select controls sharing a checkbox input must offer exactly 0 and 1']);
   });
 
   it('is compared with a checkbox before the number boxes of its input are', () => {

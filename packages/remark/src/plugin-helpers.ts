@@ -66,6 +66,8 @@ export function markCellDirectives(parent: Parent, inCell = false): void {
 
 /** Text directive names the compiler gives meaning to; any other ":name" is literal text. */
 const KNOWN_TEXT_DIRECTIVES = new Set(['input', 'edit', 'slider', 'checkbox', 'value', 'mark', 'answer', 'meter']);
+/** Whether a node is such literal text: with everything in it, it is shown as its source. */
+export const isLiteralDirective = (node: RootContent): boolean => node.type === 'textDirective' && !KNOWN_TEXT_DIRECTIVES.has(node.name);
 
 /**
  * Find the first active binding that would be flattened rather than rendered in a label. A chart label
@@ -74,7 +76,7 @@ const KNOWN_TEXT_DIRECTIVES = new Set(['input', 'edit', 'slider', 'checkbox', 'v
 export function nestedLabelControl(node: Parent, liveValues = false): TextDirective | undefined {
   for (const child of node.children) {
     // Unknown directives are preserved as one literal source string by labelText.
-    if (child.type === 'textDirective' && !KNOWN_TEXT_DIRECTIVES.has(child.name)) continue;
+    if (isLiteralDirective(child)) continue;
     if (child.type === 'textDirective' && liveValues && child.name === 'value') continue;
     if (child.type === 'textDirective' && ['value', 'input', 'edit', 'slider', 'checkbox', 'meter'].includes(child.name)) return child;
     if ('children' in child) {
@@ -92,7 +94,7 @@ export function cloneContent(content: readonly ElementContent[]): ElementContent
 /** The :value directives of a label, in order (#240); unknown directives are literal text, so not searched. */
 export function labelValues(node: Parent, found: TextDirective[]): void {
   for (const child of node.children) {
-    if (child.type === 'textDirective' && !KNOWN_TEXT_DIRECTIVES.has(child.name)) continue;
+    if (isLiteralDirective(child)) continue;
     if (child.type === 'textDirective' && child.name === 'value') { found.push(child); continue; }
     if ('children' in child) labelValues(child, found);
   }
@@ -103,7 +105,7 @@ export function labelValues(node: Parent, found: TextDirective[]): void {
  * source: Markdown reads the ":1" in "3:1" or the ":10" in "16:10" as a directive named "1" or "10".
  */
 export function labelText(node: RootContent, file: VFile): string {
-  if (node.type === 'textDirective' && !KNOWN_TEXT_DIRECTIVES.has(node.name)) return sourceOf(node, file);
+  if (isLiteralDirective(node)) return sourceOf(node as TextDirective, file);
   if ('value' in node && typeof node.value === 'string') return node.value;
   if (node.type === 'image' || node.type === 'imageReference') return node.alt ?? '';
   return 'children' in node ? node.children.map(child => labelText(child as RootContent, file)).join('') : '';

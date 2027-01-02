@@ -1,4 +1,4 @@
-import type { QuizFail, QuizNode } from './quiz-directives.js';
+import type { QuizFail, QuizNode } from './quiz-forms.js';
 import type { WhenChain } from './quiz-walk.js';
 
 /** A question of the group, and the `:::when` blocks around it. */

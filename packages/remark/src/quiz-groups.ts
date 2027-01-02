@@ -1,5 +1,5 @@
 import type { Root } from 'mdast';
-import { quizDirective, type QuizFail, type QuizNode } from './quiz-directives.js';
+import { quizDirective, type QuizFail, type QuizNode } from './quiz-forms.js';
 import { createOpenGroup } from './quiz-open-group.js';
 import { createQuestionTally, type QuestionTally } from './quiz-question-tally.js';
 import { walkWithConditions, type WhenChain } from './quiz-walk.js';

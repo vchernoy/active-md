@@ -1,4 +1,4 @@
-import type { QuizNode } from './quiz-directives.js';
+import type { QuizNode } from './quiz-forms.js';
 
 /**
  * Stands for the exact `:::when` blocks around a node: two nodes have the same blocks around them if this is the same

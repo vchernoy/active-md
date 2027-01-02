@@ -1,6 +1,6 @@
 import type { Root } from 'mdast';
 import { describe, expect, it } from 'vitest';
-import { quizDirective, type QuizNode } from '../src/quiz-directives.js';
+import { quizDirective, type QuizNode } from '../src/quiz-forms.js';
 import { validateQuizGroups } from '../src/quiz-groups.js';
 import { createOpenGroup } from '../src/quiz-open-group.js';
 import { createQuestionTally } from '../src/quiz-question-tally.js';
@@ -223,6 +223,14 @@ describe('the problems of all groups', () => {
       'quiz question and its submit must share the same enclosing when blocks',
     ]);
     expect(found[0]!.node).toBe(inner);
+  });
+
+  it('check a nested question as any other', () => {
+    const inner = question({ points: '-1' });
+    const found = validate(question({ type: 'number' }, inner, answer()), submit());
+    expect(found.map(problem => problem.message)).toEqual([
+      'quiz questions cannot be nested', 'quiz question points must be a finite nonnegative number', 'quiz question type must be number, single or multiple']);
+    expect(found.map(problem => problem.node)).toEqual([inner, inner, inner]);
   });
 
   it('leave what is in a question of the wrong form outside', () => {

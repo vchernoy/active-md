@@ -40,6 +40,8 @@ All packages share one version.
 
 - Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.
 
+- Remark internal (#917): split `limitNesting`. The limit and its message, what each source line is nested in, the guard of quotes, lists and footnotes, the guard of `:::` containers, their place among the parser's extensions, and the flattening of what nests inside a line are units with one job each and direct tests. Trees, messages and limits stay the same.
+
 - Calc internal (#881): split `lengths.ts`. The work an analysis may do, values that are read too deep, intervals and lengths, the names in scope, document names, conditions, the checks and their messages, and the rules for each kind of expression are modules with one owner each and direct tests. Warnings, lengths and simplified programs are the same.
 
 - Fix (#866): a live label of a chart or a flowchart keeps its format when its `{ … }` block has a text with a `|`, as in `{{ { s = "a|b"; if s == "a|b" then n else 0 } | fixed:2 }}`. The browser got a piece of the expression as the format, so the value turned into `⚠ unknown format` at the first change of an input; generated bars ignored the format from the start and refused such a label if it was a text.

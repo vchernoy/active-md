@@ -26,6 +26,8 @@ All packages share one version.
 
 - Calc (#869): messages name the private functions, values and inputs of a module as its author wrote them: `division by zero (in inverse, called on line 4)`, where it said `(in @0:inverse, …)`, and `"parts"` for `"$parts"`. A helper of a calculator is named as the call writes it (`cheap.fee`). What a document can have too keeps its module or instance: `depends on an error in cheap.qty` for `cheap::qty`, and `rates.base` for the `base` of a library. `UserFunction.params` lists the inputs of a module the same way (`price`, not `$price`). The keys of a program stay as they are.
 
+- Calc (#918): a document with `if` nested in the conditions of other `if` expressions is no longer slow to start, and its constants are still worked out in advance. A local that is called like a function gets one message, not also a warning that nothing uses it, and `max()` takes “at least 1 argument”.
+
 - Calc internal (#854): split `parser.ts`. Each kind of statement, expressions, loops, blocks, modules, error recovery, name and call checks, record resolution, input metadata, assertions and host expressions are modules with small interfaces and direct tests; `parse` composes them. Programs, diagnostics (text, order and positions), limits and step counts stay the same.
 
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.

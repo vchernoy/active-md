@@ -3,7 +3,6 @@ import type { Element } from 'hast';
 import type { VFile } from 'vfile';
 import { createActionHandler } from './action-directives.js';
 import type { CheckboxContext } from './checkbox-directives.js';
-import { showChoice } from './choice-check.js';
 import { createChoiceRenderer, type ChoiceContext } from './choice-directives.js';
 import { createChoiceOptions } from './choice-options.js';
 import type { ControlContext } from './control-context.js';
@@ -52,7 +51,7 @@ export function createControlRenderers(ctx: ControlRenderersContext) {
   const { numbers: inputNames, arrays: arrayInputNames, texts: textInputs, single: controlInputs } = inputs;
   const controlName = (node: Directive) => controlNameIn(node, file);
   const choiceOptions = createChoiceOptions({
-    program, session, file, textInputs, controlLabel, constantControlValue, showChoice, brokenNote,
+    program, session, file, textInputs, controlLabel, constantControlValue, brokenNote,
     generatedOptions: optionRows(program, session, inputs.dependent), at, report,
   });
   const choice = createChoiceRenderer({

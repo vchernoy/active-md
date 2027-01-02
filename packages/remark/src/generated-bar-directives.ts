@@ -1,20 +1,25 @@
 import type { CompiledRows, ScalarResult } from '@vchernoy/calc';
 import type { ContainerDirective } from 'mdast-util-directive';
 import { BARS_OPTIONS, barsOptionProperties, readBarsOptions } from './bar-options.js';
+import { barsCells, barsLabelCells, barsMissingCells, type BarsTemplate } from './bars-cells.js';
 import type { ChartProblem } from './chart-items.js';
-import type { CaptionFn, ChartTitleFn, ConstantControlValueFn, NodePosition, RowsDirectiveContext } from './directive-context.js';
+import type { CaptionFn, ChartTitleFn, NodePosition } from './directive-context.js';
 import { generatedBarsFigure } from './generated-bar-figure.js';
 import { partOfCell, partOfProblem } from './generated-bar-places.js';
 import { readBarsTemplate, templateLines, type BarsTemplateContext } from './generated-bar-template.js';
-import { GENERATOR_KEYS, barsCells, barsLabelCells, barsMissingCells, generatedBars, rowCapacity, type BarsTemplate, type StringOutput } from './generator.js';
+import { generatedBars } from './generated-bars.js';
+import { GENERATOR_KEYS, rowCapacity, rowsSpec } from './generated-rows.js';
+import { readGenerator, rowProperties } from './generator-attributes.js';
+import { chainProblem } from './generator-problems.js';
 import type { PageLimit } from './page-limit.js';
+import type { RowsDirectiveContext } from './shown-rows.js';
 import type { BarLines } from './stacked-bars.js';
+import type { StringOutput } from './string-output.js';
 
 /** Document-owned counters and string output are shared with every other renderer. */
 export type GeneratedBarsContext = RowsDirectiveContext & BarsTemplateContext & {
   barItems: PageLimit;
   textOutput: StringOutput;
-  constantControlValue: ConstantControlValueFn;
   chartTitle: ChartTitleFn;
   caption: CaptionFn;
 };
@@ -28,7 +33,7 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
   const attrs = node.attributes ?? {};
   const fail = (message: string, where?: NodePosition) => ctx.failBlock(node, message, where);
   if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, ...BARS_OPTIONS].includes(key))) return fail('a generated bars chart accepts only from, next, rows, until, limit, every, labels, format, max, direction and stack');
-  const gen = ctx.generatorOf(attrs, 'bars chart');
+  const gen = readGenerator(attrs, 'bars chart', ctx.constantControlValue);
   if (typeof gen === 'string') return fail(gen);
   const lines = templateLines(node);
   if ('problem' in lines) return fail(lines.problem, lines.where);
@@ -43,8 +48,8 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
   if ('problem' in template) return fail(template.problem, template.where);
 
   // Only the label placeholders, the first cells, may be strings (#605).
-  const rows = ctx.session.compileRows({ ...ctx.rowsSpec(gen, barsCells(template)), displayColumns: barsLabelCells(template), missing: barsMissingCells(template) });
-  const chain = ctx.chainProblem(rows);
+  const rows = ctx.session.compileRows({ ...rowsSpec(gen, barsCells(template)), displayColumns: barsLabelCells(template), missing: barsMissingCells(template) });
+  const chain = chainProblem(rows);
   if (chain) return fail(`${name}: ${chain}`);
   const problem = cellProblem(rows, template, lines);
   if (problem) return fail(`${name}, ${problem.problem}`, problem.where);
@@ -60,8 +65,8 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
   }
   node.children = [];
   node.data = generatedBarsFigure({
-    title: title.text, caption: ctx.caption(title), options: barsOptionProperties(attrs, options), rows: ctx.rowProperties(gen), template, stack: options.stack, built,
-  }, ctx.toHast);
+    title: title.text, caption: ctx.caption(title), options: barsOptionProperties(attrs, options), rows: rowProperties(gen), template, stack: options.stack, built,
+  });
 }
 
 /** What is wrong with an expression of the template, if anything. The problem of a value or a show condition is named before the label's. */

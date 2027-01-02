@@ -358,3 +358,35 @@ it('Share with your AI copies the page the reader sees, in View only, and never 
   document.getElementById('mode-edit')!.click();
   expect(button.hidden).toBe(true);
 });
+
+it('keeps what the reader types while a shared link is being read, and drops the link from the address', async () => {
+  const share = await import('../src/share');
+  const hash = await share.encodeDocument('# Shared');
+  let read!: (link: { text: string }) => void;
+  vi.doMock('../src/share', () => ({ ...share, decodeShare: () => new Promise(resolve => { read = resolve; }) }));
+  try {
+    history.replaceState(null, '', '/' + hash);
+    await import('../src/main');
+    const source = document.getElementById('source') as HTMLTextAreaElement;
+    source.value = '# Mine'; source.dispatchEvent(new Event('input'));
+    expect(location.hash).toBe('');
+    read({ text: '# Shared' });
+    await new Promise(done => setTimeout(done, 20));
+    expect(source.value).toBe('# Mine');
+    expect(localStorage.getItem('active-md.playground.source.v1')).toBe('# Mine');
+  } finally { vi.doUnmock('../src/share'); }
+});
+
+it('shows no page that works when the reader goes back to Edit before the text is rendered', async () => {
+  localStorage.setItem('active-md.playground.source.v1', '```calc\ninput x = 2\n```\n\n:input[x]');
+  await import('../src/main');
+  await vi.waitFor(() => expect(document.body.dataset.mode).toBe('edit'));
+  await waitForRender();
+  // View and the check in Edit ask for the same text, so they get the same answer.
+  document.getElementById('mode-view')!.click();
+  document.getElementById('mode-edit')!.click();
+  await waitForRender();
+  expect((document.getElementById('share-ai') as HTMLButtonElement).disabled).toBe(true);
+  expect(document.getElementById('doc')!.inert).toBe(true);
+  expect(document.querySelector('[data-active-input="x"]')).toBeNull();
+});

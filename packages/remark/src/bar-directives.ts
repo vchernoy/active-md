@@ -4,21 +4,22 @@ import type { VFile } from 'vfile';
 import { barsFigure, type BarsBody } from './bar-figure.js';
 import { BARS_OPTIONS, barsOptionProperties, readBarsOptions } from './bar-options.js';
 import type { ChartProblem } from './chart-items.js';
-import { MAX_BARS, MAX_BAR_ITEMS } from './chart.js';
-import type { CaptionFn, ChartLabelFn, ChartTitleFn, ConstantControlValueFn, DirectiveBaseContext, LiveAttrFn, NodePosition, Session, ShowErrorFn } from './directive-context.js';
+import { MAX_BARS } from './chart.js';
+import type { BlockErrors, CaptionFn, ChartLabelFn, ChartTitleFn, ConstantControlValueFn, DirectiveBaseContext, LiveAttrFn, NodePosition, Session } from './directive-context.js';
 import { GENERATOR_KEYS } from './generator.js';
+import type { PageLimit } from './page-limit.js';
 import { drawPlainBars, readPlainBars } from './plain-bars.js';
 import { drawStackedBars } from './stacked-bars-view.js';
 import { readStackedBars, type BarLines } from './stacked-bars.js';
 
 /** What bar chart rendering needs; chart-contexts.ts puts it together (#775). */
-export type BarsContext = DirectiveBaseContext & {
+export type BarsContext = DirectiveBaseContext & BlockErrors & {
   file: VFile;
   locale: string | undefined;
   session: Session;
   showsMissing: { missing: true };
-  barItems: number;
-  showError: ShowErrorFn;
+  /** Of the whole page; counted only for a chart that renders. */
+  barItems: PageLimit;
   constantControlValue: ConstantControlValueFn;
   chartTitle: ChartTitleFn;
   chartLabel: ChartLabelFn;
@@ -38,7 +39,7 @@ export function renderBars(node: ContainerDirective, ctx: BarsContext): void {
   // Generated rows (#365): one ::bar line (and its segments) is the template of every row.
   if (Object.keys(attrs).some(key => GENERATOR_KEYS.includes(key))) return ctx.generatedBarsChart(node);
   // A problem in one child line is reported at that line; the chart shows it in place of the bars.
-  const fail = (message: string, where: NodePosition = node) => { ctx.showError(node, message, where); node.children = []; };
+  const fail = (message: string, where?: NodePosition) => ctx.failBlock(node, message, where);
   if (Object.keys(attrs).some(key => !BARS_OPTIONS.includes(key))) return fail('bars accepts only labels, format, max, direction and stack');
   const segmented = node.children.some(child => child.type === 'leafDirective' && child.name === 'segment');
   const options = readBarsOptions(attrs, segmented, 'each ::bar', ctx.constantControlValue);
@@ -49,24 +50,18 @@ export function renderBars(node: ContainerDirective, ctx: BarsContext): void {
   const lines = groupLines(node.children.slice(1));
   if ('problem' in lines) return fail(lines.problem, lines.where);
 
-  /** Bars and segments count toward one budget per document; charged only for a chart that renders. */
-  const charge = (cost: number): boolean => {
-    if (ctx.barItems + cost <= MAX_BAR_ITEMS) { ctx.barItems += cost; return true; }
-    const message = `document exceeds ${MAX_BAR_ITEMS} bars and segments in total`;
-    if (!shown) ctx.report({ message, severity: 'error' }, ctx.at(node));
-    fail(message);
-    return false;
-  };
   let body: BarsBody;
   if (segmented) {
     const chart = readStackedBars(lines, shown, ctx);
     if ('problem' in chart) return fail(chart.problem, chart.where);
-    if (!charge(chart.bars.length * chart.legend.length)) return;
+    const tooMany = ctx.barItems.take(chart.bars.length * chart.legend.length);
+    if (tooMany) return ctx.overLimit(node, tooMany);
     body = drawStackedBars(chart, options, shown, ctx);
   } else {
     const bars = readPlainBars(lines.map(({ bar }) => bar), shown, ctx);
     if ('problem' in bars) return fail(bars.problem, bars.where);
-    if (!charge(bars.length)) return;
+    const tooMany = ctx.barItems.take(bars.length);
+    if (tooMany) return ctx.overLimit(node, tooMany);
     body = drawPlainBars(bars, options, shown, ctx);
   }
   node.children = [];

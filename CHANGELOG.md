@@ -40,6 +40,8 @@ All packages share one version.
 
 - Calc (#855): when one `in` under a `not` stands inside another, each gets its own warning. For `not ([not ([1] in [[1, 2]])] in [[1, 2]])` both say "always 1" at their `not`; the outer one said "always 0".
 
+- Calc (#926): a call of a function that has an error of its own no longer gives a second error about missing numbers, such as `this number can be missing` or, in a loop, `the check needs more than 500000 steps`, which also left the rest of the document unchecked. The message about another missing number no longer names an argument of such a call as the cause.
+
 - Calc internal (#916): split `missing.ts`. What of a value can be missing, the steps, the results kept between expressions and for how long, the names in scope, the problems and their messages, what a condition rules out, what functions return, and the rules for arrays, calls and other expressions are modules with one owner each. Messages, positions, limits and step counts stay the same. The constraint of an input (`array[1..10] of { … }`) is read by a module of its own, `constraint-syntax.ts`, in place of one long function in `input-constraints.ts`.
 
 - Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.
@@ -91,6 +93,8 @@ All packages share one version.
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.
 
 - Remark internal (#911): split `generator.ts`, which the server and the runtime share. The rows of a generator, the neutral elements, the budget for Calc text, the text and the tone of a cell, tables, the label of a row, the cells of a bar chart, plain bars, stacked bars, the scale and the labels of the value axis, and the cells, the x axis, the data and the drawing of a line chart are modules with one job each and direct tests. `@vchernoy/remark-active/generator` exports the same names. Markup, texts, limits and messages stay the same.
+
+- Remark internal (#922): split `renderLine` and `renderTable`. The options of a line chart and of a table, their `::series` and `::col` lines, the line that a problem belongs to, and the markup are modules with small interfaces and direct tests, as for generated bar charts. A limit that the blocks of a page share has one class, `PageLimit`, and one function puts the note in the place of a chart or table that can't be rendered. Messages, their order, limits and markup stay the same.
 
 - Remark internal (#892): split `createChartLabelRenderers`. Reading a chart title or item label into text, `{{…}}` and `:value`, checking one expression, the span of a live value with the copy for a second place, and putting the label together are modules with small interfaces and direct tests; only the composition reports. Quiz checks find the `:value` directives of a label with the same module. Charts, messages, their places and order, limits and step counts are the same.
 

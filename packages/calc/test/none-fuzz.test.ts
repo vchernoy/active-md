@@ -74,9 +74,15 @@ const text = (r: NameResult | undefined): string => JSON.stringify(r?.kind === '
 const missing = (r: NameResult | undefined): boolean => r?.kind === 'none' || (r?.kind === 'array' && r.items.some(x => x === null));
 
 describe('generated programs with missing numbers', () => {
-  it('agree with their source and with the analysis', () => {
+  const PART = 50;
+  const parts = Array.from({ length: 14 }, (_, i) => i * PART);
+  /** What the programs of each part had. */
+  const seen = new Map<number, { clean: number; found: number }>();
+
+  // In parts (#802): together they can take longer than one test may, when other suites run beside them.
+  it.each(parts)('agree with their source and with the analysis, from seed %i', first => {
     let clean = 0, found = 0;
-    for (let seed = 0; seed < 700; seed++) {
+    for (let seed = first; seed < first + PART; seed++) {
       const source = generate(seed, seed % 4 !== 0);
       const p = parse([{ id: 'b', text: source }]);
       const errors = p.diagnostics.filter(d => d.severity === 'error');
@@ -97,8 +103,13 @@ describe('generated programs with missing numbers', () => {
         }
       }
     }
-    // The generator still makes what it is for.
-    expect(clean).toBeGreaterThan(400);
-    expect(found).toBeGreaterThan(1500);
+    seen.set(first, { clean, found });
+  });
+
+  it('are still what the generator is for', ({ skip }) => {
+    if (seen.size < parts.length) skip('needs all parts');
+    const total = (key: 'clean' | 'found') => [...seen.values()].reduce((sum, part) => sum + part[key], 0);
+    expect(total('clean')).toBeGreaterThan(400);
+    expect(total('found')).toBeGreaterThan(1500);
   });
 });

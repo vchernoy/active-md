@@ -2,7 +2,9 @@
 
 All packages share one version.
 
-## Unreleased
+## 0.47.0 (2027-01-02)
+
+- Calc (#925): near a step or nesting limit, session results no longer depend on what the session evaluated before. Arrays reading a shared record fold are not stored without the fold's state (`pass.loops`), and `DocumentArrayStore` matches the exact array expression (`expr.cell.expr`) so simplified and unsimplified source evaluations never reuse each other's cached entries.
 
 - Calc (#949): in a function, `with` or `with new` on a part of a value that has an error gives no second error. With `b = w`, only `unknown name "w"` is reported for `b.d with new { c: p }`, `b[1] with new { c: p }` and `{ a: p } with b.d`, and for the same with a call of a function that reads `b`. The second error also hid the other mistakes of the function, such as a wrong name. Where the fields depend on a parameter, the message `with new needs all the fields of "p" to be known here` stays.
 

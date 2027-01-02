@@ -21,12 +21,25 @@ export function* findFailedWhens(source: string, from: number, to: number): Gene
       // The whole line, which can go on after the text: `*`, `:name` or a link in the condition starts another node.
       const eol = source.indexOf('\n', at);
       const line = source.slice(at, eol < 0 ? source.length : eol);
-      const attributes = line.indexOf(']{');
-      const condition = line.slice(0, attributes < 0 ? line.length : attributes);
-      yield { at, literal: opener[1]!.endsWith('[') && condition.includes('"') };
+      yield { at, literal: opener[1]!.endsWith('[') && condition(line, opener[1]!.length).includes('"') };
     }
     start = text.indexOf('\n', start) + 1 || text.length;
   }
+}
+
+/**
+ * The condition that starts at `from`, as Markdown reads a label: to the `]` that closes it. An open `[` can hide that
+ * one, so the condition also ends before `]{`. Without an end it is the rest of the line.
+ */
+function condition(line: string, from: number): string {
+  let open = 0;
+  for (let i = from; i < line.length; i++) {
+    const char = line[i]!;
+    if (char === '\\' && /[[\]\\]/.test(line[i + 1] ?? '')) i++;
+    else if (char === '[') open++;
+    else if (char === ']' && (open-- === 0 || line[i + 1] === '{')) return line.slice(from, i);
+  }
+  return line.slice(from);
 }
 
 /**

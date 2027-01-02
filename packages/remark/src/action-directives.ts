@@ -1,8 +1,8 @@
-import type { ChoiceContext } from './choice-directives.js';
+import type { ControlContext } from './control-context.js';
 import type { Directive, Session } from './directive-context.js';
 
 /** Existing control/action helpers and seed restrictions are shared with document traversal (#775). */
-export type ActionContext = Pick<ChoiceContext,
+export type ActionContext = Pick<ControlContext,
   'actionKeys' | 'controlName' | 'showError' | 'controlLabel' | 'applyProps'> & {
   session: Session;
   boundSeeds: ReadonlySet<string>;

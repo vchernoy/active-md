@@ -5,8 +5,10 @@ import {
 import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import type { NodePosition } from './directive-context.js';
 
+/** What a reader can choose: a number, or a string for a string input. */
+export type ChoiceValue = number | string;
 /** `node`: its ::option line, which is the template for every option that options= generates. */
-export type ChoiceOption = { value: number | string; label: string; node: LeafDirective };
+export type ChoiceOption = { value: ChoiceValue; label: string; node: LeafDirective };
 /** Why a control can't be rendered. `where`: the ::option line with the problem; without it, the problem is the control's. */
 export type ChoiceProblem = { problem: string; where?: NodePosition };
 

@@ -1,6 +1,12 @@
 // The Playground's use of the published render Worker: its limits, its options and its wording.
-import { createRenderClient, type RenderClient, type RenderFailure } from '@vchernoy/active-runtime/render';
+import { createRenderClient, type RenderClient, type RenderFailure, type RenderOutcome } from '@vchernoy/active-runtime/render';
 import { MAX_DOCUMENT_BYTES } from './share';
+
+/** The page ships KaTeX's CSS and fonts (bundled, no network), so use its HTML output; MathML stays for screen readers. */
+export const MATH_OUTPUT = 'htmlAndMathml' as const;
+
+/** Renders a text with the page's language. `colorCode`: mark the Python code that may be colored. */
+export type Render = (text: string, colorCode?: boolean) => Promise<RenderOutcome>;
 
 /** The existing share-link byte limit also bounds local editor requests. */
 export const createPlaygroundRenderer = (): RenderClient => createRenderClient({
@@ -9,7 +15,7 @@ export const createPlaygroundRenderer = (): RenderClient => createRenderClient({
 });
 
 export const renderOptions = (locale: string, colorCode: boolean) => ({
-  locale, output: 'htmlAndMathml' as const, quizManifest: true, highlightCode: colorCode ? 'viewport' as const : false,
+  locale, output: MATH_OUTPUT, quizManifest: true, highlightCode: colorCode ? 'viewport' as const : false,
 });
 
 export const renderFailureText = (kind: RenderFailure): string => ({

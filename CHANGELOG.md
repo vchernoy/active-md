@@ -54,6 +54,8 @@ All packages share one version.
 
 - Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.
 
+- Calc internal (#940): split `createProgramDraft` and `createActionCheck`. The names of a program, its definitions, its arrays and the inputs that a host sets as a whole have one owner each while a document is read. For the action of a button or a control, `event`, the guard, the fields with the inputs they go to, and the constants that an input refuses are modules of their own, all with direct tests. Programs, messages and which one comes first, limits and step counts stay the same.
+
 - Remark internal (#917): split `limitNesting`. The limit and its message, what each source line is nested in, the guard of quotes, lists and footnotes, the guard of `:::` containers, their place among the parser's extensions, and the flattening of what nests inside a line are units with one job each and direct tests. Trees, messages and limits stay the same.
 
 - Calc internal (#881): split `lengths.ts`. The work an analysis may do, values that are read too deep, intervals and lengths, the names in scope, document names, conditions, the checks and their messages, and the rules for each kind of expression are modules with one owner each and direct tests. Warnings, lengths and simplified programs are the same.

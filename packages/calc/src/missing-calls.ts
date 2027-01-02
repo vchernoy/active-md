@@ -1,4 +1,4 @@
-import { arrayFunction, builtin } from './builtins.js';
+import { isBuiltin } from './builtins.js';
 import { authored, callName } from './internal-names.js';
 import { clip, nameOf } from './missing-messages.js';
 import type { Analysis, Rule } from './missing-rule.js';
@@ -11,7 +11,7 @@ export const analyseCall: Rule<'call'> = (e, at, cx) => {
   const args = e.args.map(a => cx.value(a, at));
   if (e.target) return ofFunction(e, e.target, args, at, cx);
   // A function with an error has its message already, and nobody knows what it would return.
-  return builtin(e.fn) || arrayFunction(e.fn) ? ofBuiltin(e, args, at, cx) : PRESENT;
+  return isBuiltin(e.fn) ? ofBuiltin(e, args, at, cx) : PRESENT;
 };
 
 function ofFunction(e: ExprOf<'call'>, fn: UserFunction, args: readonly Missing[], at: Place, { needs, functions }: Analysis): Missing {

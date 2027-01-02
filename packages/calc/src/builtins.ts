@@ -66,6 +66,8 @@ export const ARRAY_FUNCTIONS: Readonly<Record<string, ArrayFunction>> = Object.f
 export function arrayFunction(name: string): ArrayFunction | undefined {
   return Object.hasOwn(ARRAY_FUNCTIONS, name) ? ARRAY_FUNCTIONS[name] : undefined;
 }
+/** Whether `name` is a built-in of either kind. A call of anything else that has no definition is an error. */
+export const isBuiltin = (name: string): boolean => builtin(name) !== undefined || arrayFunction(name) !== undefined;
 /** Whether an array function takes `count` arguments. */
 export const takes = (f: ArrayFunction, count: number): boolean => count >= f.args && count <= (f.max ?? f.args);
 /** The message for a call with a wrong number of arguments. */

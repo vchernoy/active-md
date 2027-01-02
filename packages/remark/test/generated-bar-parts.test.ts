@@ -59,7 +59,7 @@ describe('the lines of a generated chart', () => {
 describe('the label of a generated row', () => {
   it('reads texts and placeholders, with the format as written', () => {
     expect(labelOf('Year {{ row.year }}: {{row.left | fixed:1}}')).toEqual({ label: ['Year ', { expression: 'row.year' }, ': ', { expression: 'row.left', format: 'fixed:1' }], count: 2 });
-    expect(labelOf('Year')).toEqual({ label: ['Year'], count: 0 });
+    expect(labelOf(' Year ')).toEqual({ label: ['Year'], count: 0 });
   });
 
   it.each([
@@ -189,10 +189,10 @@ describe('the figure of a generated chart', () => {
   });
 });
 
-describe('the first problem of a generated chart', () => {
+describe('the messages of a generated chart', () => {
   const messages = (...lines: string[]) => renderActive(['```calc', 'ys = [{ v: 1, t: "a" }, { v: 2, t: "b" }]', '```', ...lines].join('\n')).messages.map(({ line, message }) => `${line}: ${message}`);
 
-  it('is the chain, then a value or show=, then the label, then a format for a string', () => {
+  it('name first the chain, then a value or show=, then the label, then a format for a string', () => {
     expect(messages(':::bars[C]{rows=no limit=5}', '::bar[{{a}}]{value=b}', ':::')).toEqual(['4: bars "C": rows: unknown name "no"']);
     expect(messages(':::bars[C]{rows=ys limit=5}', '::bar[{{a}}]{value=row.v}', ':::')).toEqual(['5: bars "C", label: unknown name "a"']);
     expect(messages(':::bars[C]{rows=ys limit=5}', '::bar[{{a}}]{value=row.v show=b}', ':::')).toEqual(['5: bars "C", show: unknown name "b"']);
@@ -200,7 +200,11 @@ describe('the first problem of a generated chart', () => {
     expect(messages(':::bars[C]{rows=ys limit=5}', '::bar[{{row.v | int}} {{row.t | int}}]{value=row.v}', ':::')).toEqual(['5: bars "C", label: format requires a number']);
   });
 
-  it('is named with its row when it comes from a value', () => {
+  it('name the row of a wrong value', () => {
     expect(messages(':::bars[C]{rows=ys limit=5}', '::bar[Y]', '::segment[A]{value="1 / (row.v - 2)"}', ':::')).toEqual(['6: bars "C", segment "A" (row 2): division by zero']);
+  });
+
+  it('warn about a row of the document, which the chart hides', () => {
+    expect(messages('```calc', 'row = 1', '```', ':::bars[C]{rows=ys limit=5}', '::bar[Y]{value=row.v}', ':::')).toEqual([expect.stringMatching(/^7: the document defines "row", but inside this chart's next, until and values row is the current row/)]);
   });
 });

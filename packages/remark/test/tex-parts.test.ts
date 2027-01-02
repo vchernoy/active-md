@@ -97,7 +97,7 @@ describe('text mode', () => {
     // After \\href a % is a character.
     ['\\href{a%20b}{y} {{x}}', [false]], ['\\url{%} \\text{{x}} % {{x}}', [true, false]],
     // The next line can't be told from a comment's: KaTeX chooses there.
-    ['\\url{a} % \\text{\n{{x}}', [false]], ['\\url{a%20b}\n\\text{{{x}}} \\verb|{{x}}|', [false, true]], ['\\url{a}\n\\text{{{x}}}', [true]], ['\\url{a}\\verb\n\\text{\n{{x}}', [false]],
+    ['\\url{a} % \\text{\n{{x}}', [false]], ['\\url{a} % \\text{\\\n{{x}}', [false]], ['\\url{a%20b}\n\\text{{{x}}} \\verb|{{x}}|', [false, true]], ['\\url{a}\n\\text{{{x}}}', [true]], ['\\url{a}\\verb\n\\text{\n{{x}}', [false]],
     ['\\verb|{{x}}|{{x}}', [true, false]], ['\\verb|{{x}} {{x}}', [false, false]], ['\\text\\verb|a|{{x}}', [false]],
     // Braces that close nothing, and a placeholder whose first brace is escaped.
     ['}} \\text{a}} {{x}}', [false]], ['\\text{ \\{{x}} } {{x}}', [true, false]],

@@ -28,7 +28,10 @@ describe('texDepth (#243)', () => {
     // It may start a comment too, and then the group stays open.
     expect(texDepth('\\url{a}{ % }\n' + '{ % }\n'.repeat(500))).toBe(501);
     expect(texDepth('\\url{%}{{ % }} % }\n{{{}}}\n{}')).toBe(5);
-    // So does one that only a \\verb between two line feeds closes, which may be in a comment there.
+    // A backslash before the end of the line changes nothing.
+    expect(texDepth('\\url{a}{ % }\\\n' + '{ % }\\\n'.repeat(500))).toBe(501);
+    expect(texDepth('\\url{a}' + '{\\verb\n}\\\n'.repeat(500))).toBe(500);
+    // A \\verb between two line feeds may hide the line that closes the group.
     expect(texDepth('\\url{a}' + '{\\verb\n}\n'.repeat(500))).toBe(500);
     expect(texDepth('{\\verb\n}\n'.repeat(500))).toBe(500);
     // Groups that close on the line with the % don't add up.

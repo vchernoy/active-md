@@ -1,4 +1,4 @@
-import { isDoubtful, isOpenVerb, texReader, type TexPiece } from './tex-source.js';
+import { endsLine, isDoubtful, isOpenVerb, texReader, type TexPiece } from './tex-source.js';
 
 /**
  * The deepest group nesting a formula may have (#243). KaTeX parses groups recursively with no
@@ -23,7 +23,7 @@ export const DEEPEST_TEX_VALUE = -1e21;
  * How deeply a formula's groups nest: `{…}`, `\left…\right` and `\begin…\end`. Escaped braces
  * (`\{`) don't count, nor do `\leftarrow` or `\rightarrow`, nor what is in a comment or a `\verb`.
  * Unbalanced closers stop at 0. Where KaTeX may take text for literal that is read here (`isDoubtful`), the next line
- * starts with the deeper of both readings, so the depth is never too low. Linear time.
+ * starts with the deeper of both readings, so that text never hides a group. Linear time.
  */
 export function texDepth(tex: string): number {
   const read = texReader(tex);
@@ -37,7 +37,7 @@ export function texDepth(tex: string): number {
     else if (isDoubtful(piece)) {
       skipped = Math.max(skipped, depth);
       goesOn ||= isOpenVerb(piece);
-    } else if (piece.kind === 'character' && piece.text === '\n') {
+    } else if (endsLine(piece)) {
       depth = Math.max(depth, skipped);
       skipped = goesOn ? depth : 0;
       goesOn = false;

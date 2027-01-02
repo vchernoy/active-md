@@ -1,4 +1,4 @@
-import { isDoubtful, texReader, type TexPiece } from './tex-source.js';
+import { endsLine, isDoubtful, texReader, type TexPiece } from './tex-source.js';
 
 /**
  * How many arguments of a command count as text. The boxes at the end take a color or a length before their text; no
@@ -32,10 +32,10 @@ export function textModeReader(tex: string): (placeholder: { start: number; end:
   const step = (piece: TexPiece): void => {
     const { kind, text, end } = piece;
     if (isDoubtful(piece)) doubtful = true;
+    if (endsLine(piece)) unsure ||= doubtful;
     if (kind === 'comment' || kind === 'verbatim') literalUntil = end;
     if (kind === 'command' || kind === 'verbatim') awaited = TEXT_ARGUMENTS.get(text) ?? 0;
     if (kind !== 'character') return;
-    if (text === '\n') unsure ||= doubtful;
     if (text === '{') {
       groups.push({ text: inText() || awaited > 0, after: Math.max(0, awaited - 1) });
       awaited = 0;

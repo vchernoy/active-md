@@ -38,6 +38,9 @@ export const isDoubtful = (piece: TexPiece): boolean => (piece.kind === 'charact
 /** Whether a piece is a `\verb` that is read as a command. */
 export const isOpenVerb = ({ kind, text }: TexPiece): boolean => kind === 'command' && text === 'verb';
 
+/** Whether a piece ends a line, which a backslash right before the line feed does too. */
+export const endsLine = ({ text }: TexPiece): boolean => text === '\n';
+
 function readPiece(tex: string, at: number, comments: boolean, lastPlace: ReturnType<typeof lastOnLine>): TexPiece {
   const char = tex[at]!;
   if (char === '%' && comments && !isAccent(tex.charCodeAt(at + 1))) {

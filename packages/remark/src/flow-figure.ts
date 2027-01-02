@@ -1,7 +1,10 @@
 import type { ElementContent } from 'hast';
+import { flowEdgesAttribute, isBackEdge, type FlowEdgeCells } from './flow-attributes.js';
 import type { FlowActive, FlowGraph } from './flow-graph.js';
 import type { FlowLabel } from './flow-labels.js';
-import { FLOW_SHAPES, flowEdgesAttribute, flowPorts, isBackEdge, type FlowDirection, type FlowEdgeCells, type FlowLayout } from './flow.js';
+import type { FlowLayout } from './flow-layout.js';
+import { flowPorts } from './flow-ports.js';
+import { FLOW_SHAPES, type FlowDirection } from './flow-syntax.js';
 import { element, span, text, type FigureData } from './hast-nodes.js';
 
 /** A laid out flow. `content` gives the markup of a label; it is called for each place that shows the label. */

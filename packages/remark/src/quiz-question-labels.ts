@@ -4,7 +4,7 @@ import type { LeafDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import { chartLabelSource, textsAround } from './chart-label-source.js';
 import { SHOWS_MISSING, type NodePosition, type Session } from './directive-context.js';
-import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow.js';
+import { MAX_FLOW_LABEL, MAX_FLOW_PLACEHOLDERS } from './flow-syntax.js';
 import { numericBinding, type NumericBinding } from './numeric-binding.js';
 import { scanPlaceholders } from './placeholder-scan.js';
 import { labelSource } from './plugin-helpers.js';

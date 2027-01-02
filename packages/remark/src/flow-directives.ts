@@ -4,7 +4,8 @@ import type { ControlLabelFn, DirectiveBaseContext, NodePosition } from './direc
 import { flowFigure } from './flow-figure.js';
 import { readFlowGraph } from './flow-graph.js';
 import { flowLabelContent, type FlowLabelContext } from './flow-labels.js';
-import { FLOW_DIRECTIONS, flowLayout, type FlowDirection } from './flow.js';
+import { flowLayout } from './flow-layout.js';
+import { FLOW_DIRECTIONS, type FlowDirection } from './flow-syntax.js';
 
 /** The flow renderer's explicit dependencies; the label budget is shared with every other family. */
 export type FlowContext = DirectiveBaseContext & FlowLabelContext & {

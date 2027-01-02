@@ -3,7 +3,7 @@ import type { RootContent } from 'mdast';
 import type { LeafDirective } from 'mdast-util-directive';
 import type { DirectiveBaseContext } from './directive-context.js';
 import { readFlowLabel, type FlowLabel, type FlowLabelContext } from './flow-labels.js';
-import { FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_NODES, type FlowShape } from './flow.js';
+import { FLOW_ID, FLOW_SHAPES, MAX_FLOW_EDGES, MAX_FLOW_NODES, type FlowShape } from './flow-syntax.js';
 
 /** An active= condition, which highlights a node or an edge while it is true. */
 export type FlowActive = { expression: string; on: boolean };

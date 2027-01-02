@@ -23,6 +23,10 @@ describe('a text in quotes', () => {
     expect(readString(text, 0)).toEqual({ end: text.length, problem: 'unpaired surrogate in string literal' });
   });
 
+  it('names the half of a character first when the text is too long as well', () => {
+    expect(readString(`"${'a'.repeat(5000)}\\uD83D"`, 0)).toEqual({ end: 5008, problem: 'unpaired surrogate in string literal' });
+  });
+
   it('counts the bytes of the value, not of what is written', () => {
     const problem = 'string exceeds 4096 UTF-8 bytes';
     expect(readString(`"${'я'.repeat(2048)}"`, 0)).toEqual({ end: 2050, value: 'я'.repeat(2048) });

@@ -2,7 +2,7 @@ import { tokenize } from './lexer.js';
 import type { ModuleWriter } from './module-writer.js';
 import { InvalidModule } from './plain-data.js';
 
-/** Writes the body of a module that a host gives as Calc source. What it says is checked when the document is parsed. */
+/** Writes the body of a module that a host gives as Calc source. What it says is checked later, when `prepareModules` parses it. */
 export function writeLibrary(source: unknown, out: ModuleWriter): void {
   if (typeof source !== 'string') throw new InvalidModule('expected Calc source');
   out.write(source); // First, so that a source over the limit isn't read.

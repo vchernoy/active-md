@@ -33,6 +33,10 @@ describe('a number', () => {
     expect(read(`${text}+1`)).toEqual([`badly placed "_" in number ${text}`, '+1']);
   });
 
+  it('names the "_" first when a number has two problems', () => {
+    expect(read('1__0e999')).toEqual(['badly placed "_" in number 1__0e999', '']);
+  });
+
   it('says that a number is too large or its exponent has no digits', () => {
     expect(read('1e999 ')).toEqual(['invalid number 1e999', ' ']);
     expect(read('1e+x')).toEqual(['invalid number 1e+', 'x']);

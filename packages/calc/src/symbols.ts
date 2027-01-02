@@ -17,7 +17,7 @@ export function readOperator(text: string, start: number): { end: number; value:
 }
 
 /**
- * The problem with the character at `start`, which nothing in Calc starts with. It is one whole character, an emoji or
+ * The problem with the character at `start`, where no token starts. It is one whole character, an emoji or
  * other astral character included, with a hint for the typographic forms of operators and quotes that documents often
  * contain (#635).
  */

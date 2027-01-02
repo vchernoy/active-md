@@ -47,10 +47,15 @@ function literalText(node: Child, previous: Child | undefined, parent: Parent, c
   // The label of a container is a paragraph too, but no block starts in it.
   if (parent.type === 'paragraph' && !(parent as Paragraph).data?.directiveLabel) {
     const newline = text.indexOf('\n');
-    if (previous ? previous.type === 'break' : !followsCheckbox(parent, container, source[start - 1])) found.firstLine = start;
+    if (startsLine(previous, parent, container, source[start - 1])) found.firstLine = start;
     else if (newline >= 0) found.firstLine = start + newline + 1;
   }
   return found;
+}
+
+/** Whether a block could start where a text in a paragraph starts. `previous` is the node before it, `before` the character. */
+export function startsLine(previous: RootContent | undefined, paragraph: Parent, container: Parent | undefined, before: string | undefined): boolean {
+  return previous ? previous.type === 'break' : !followsCheckbox(paragraph, container, before);
 }
 
 /** `- [ ] text`: the checkbox is taken out of the paragraph, and no block starts after it on its line. */

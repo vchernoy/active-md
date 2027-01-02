@@ -35,11 +35,11 @@ export function inferFor(e: ExprOf<'for'>, cx: Inference): Walked {
 export function inferLoop(e: ExprOf<'loop'>, cx: Inference): Walked {
   const init = cx.walk(e.init);
   const over = cx.operands.array(cx.walk(e.over), e.over, `${e.mode} needs an array after "in", such as [1, 2, 3] or range(1, 10)`);
-  // Asked before the body: what a step gives takes the place of the unknown part.
-  const open = holdsLoose(cx.store, init.t);
   cx.scopes.enter([[e.state, init.t], [e.name, over.of]]);
   const body = cx.walk(e.body);
   cx.scopes.leave();
+  // After the body, which can bring an unknown part into the state (`x == b`), and before the step gives that part a type.
+  const open = holdsLoose(cx.store, init.t);
   checkStep(e, init.t, body.t, cx);
   const node: ExprOf<'loop'> = { ...e, init: init.e, over: over.e, body: body.e, ...(open ? { open } : {}) };
   cx.notes.loops(node, init.t);

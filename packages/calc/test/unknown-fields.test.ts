@@ -130,9 +130,16 @@ describe('a value whose type is partly unknown, because it reads a name with an 
   });
 
   it('does not make the steps of a loop in a function grow without end', () => {
-    for (const c of ['x with { a: 1 }', 'if y > 1 then x with { a: 1 } else { a: 1, c: 5 }']) {
-      const lines = ['z = none', `fn g(n) fold x = b for y in [1, 2] do { a: n, c: ${c} }`, 'v = g(z)', 'u = if z then 1 else 2'];
-      expect(messages(...lines), c).toEqual(['6: "z" can be missing, and a condition needs a number; use z ?? 0, or test isNone(z) first']);
+    for (const loop of [
+      'fold x = b for y in [1, 2] do { a: n, c: x with { a: 1 } }',
+      'fold x = b for y in [1, 2] do { a: n, c: if y > 1 then x with { a: 1 } else { a: 1, c: 5 } }',
+    ]) {
+      const lines = ['z = none', `fn g(n) ${loop}`, 'v = g(z)', 'u = if z then 1 else 2'];
+      expect(messages(...lines), loop).toEqual(['6: "z" can be missing, and a condition needs a number; use z ?? 0, or test isNone(z) first']);
     }
+    // The state is unknown only from the comparison on, and can be missing there.
+    for (const [step, p] of [['{ a: if x == b then n else 1, c: x with { a: 1 } }', '{ a: 1, c: 2 }'], ['{ a: if x == b then x with { a: x } else n, c: n }', 'b']])
+      expect(messages('z = none', `fn g(n, p) fold x = p for y in [1, 2] do ${step}`, `v = g(z, ${p})`, 'u = if z then 1 else 2'), step)
+        .toEqual([expect.stringContaining('5: in g(…): "x.a" can be missing'), expect.stringContaining('6: "z" can be missing')]);
   });
 });

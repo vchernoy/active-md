@@ -3,10 +3,10 @@ import { whole } from './record-form.js';
 import { tooDeep, tooManyLeaves } from './record-limits.js';
 import type { Report } from './resolve-report.js';
 import type { Scope } from './resolve-scope.js';
-import { arrayOf, arrayType, ofType, placeholder, typeName, typeOf, unresolved, type Resolve, type Resolved } from './resolved.js';
+import { arrayOf, arrayType, ofType, openArray, placeholder, typeName, typeOf, unresolved, type Resolve, type Resolved } from './resolved.js';
 import { refineType, whyDifferent } from './shape-match.js';
 import { copies } from './shape-sizes.js';
-import { arrayHoldsRecords, elementType, isArrayType, isShape, type Type } from './shapes.js';
+import { arrayHoldsRecords, elementType, holdsUnknown, isArrayType, isShape, type Type } from './shapes.js';
 import { fieldList, fieldTypeName, kindName } from './type-names.js';
 import type { Expr, FieldType, Span } from './types.js';
 
@@ -46,7 +46,7 @@ export function resolveFor(e: For, resolve: Resolve, scope: Scope, report: Repor
   const expr: Expr = { ...e, source: from, ...(filter ? { filter } : {}), body: whole(body) };
   // A column of a name with an error: what it holds isn't known, so its readers say nothing more.
   if (body.t === 'unknown' && source.t === 'unknown' && !scope.hasLocals()) return { t: 'unknown', expr };
-  return arrayOf(expr, typeOf(body));
+  return body.t === 'unknown' ? openArray(expr) : arrayOf(expr, typeOf(body));
 }
 
 /**
@@ -66,10 +66,11 @@ export function createFoldRule(resolve: Resolve, scope: Scope, report: Report): 
   /**
    * The body, resolved for a state that starts with type `state`, and the state's type. A `[]` in the initial value
    * takes the type a step gives it (milestone 4b), and the body is checked again with that type, until a step gives the
-   * state's own type: so `[]` in a state type still means an empty array at every step (milestone 4c). Undefined after
-   * reporting that this doesn't end.
+   * state's own type: so `[]` in a state type still means an empty array at every step (milestone 4c). An unknown field
+   * takes a type in the same way. Undefined after reporting that this doesn't end.
    */
-  const resolveStep = (e: Loop, element: Type, state: FieldType): { state: FieldType; step: Resolved } | undefined => {
+  const resolveStep = (e: Loop, element: Type, initial: FieldType): { state: FieldType; step: Resolved } | undefined => {
+    let state = initial;
     const mark = report.mark(), forgetEarlyReads = scope.markEarlyReads();
     for (let tries = 0; ; tries++) {
       const step = resolveBody(e, element, state);
@@ -77,6 +78,8 @@ export function createFoldRule(resolve: Resolve, scope: Scope, report: Report): 
       const next = given !== 'unknown' && fits(state, given) ? refineType(state, given) : state;
       if (next === state) return { state, step };
       if (tries >= MAX_REFINES || ++refines > MAX_ALL_REFINES) {
+        // With an unknown field nobody can tell whether it ends.
+        if (holdsUnknown(initial)) return { state: initial, step };
         report.error(e.body.span, `each step of ${e.mode} gives the state a new type, ${fieldTypeName(next)}, so it has no single type; give the initial value its full type`);
         return undefined;
       }
@@ -102,7 +105,7 @@ export function createFoldRule(resolve: Resolve, scope: Scope, report: Report): 
     if (isArrayType(state) && e.mode === 'scan' && tooDeep({ of: state }, e.span, report.problems)) return unresolved(e.span);
     // A step of another kind can't stand in for the state.
     const body = given === 'unknown' || kindName(given) === kindName(state) ? whole(step) : init;
-    const expr: Expr = { ...e, init, over: from, body, ...stateFields(state), ...(given === 'unknown' ? { open: true } : {}) };
+    const expr: Expr = { ...e, init, over: from, body, ...stateFields(state), ...(given === 'unknown' || holdsUnknown(state) ? { open: true } : {}) };
     if (e.mode === 'scan') return arrayOf(expr, state);
     // A document record's fields are separate definitions that each read this fold: `shared` lets
     // them compute it once per pass (the simplifier's copies keep the same object).

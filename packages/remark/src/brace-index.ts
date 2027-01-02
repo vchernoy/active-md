@@ -13,7 +13,7 @@ export type BraceIndex = {
 export function braceIndex(text: string): BraceIndex {
   const closing = closingBraces(text);
   const nonSpace = nextNonSpace(text);
-  // `{ name :` opens a record literal (#298). Exclude Cyrillic non-letters U+0482–U+0489 to match lexer.ts (#742, #748).
+  // `{ name :` opens a record literal (#298). Exclude Cyrillic non-letters U+0482–U+0489 to match name-syntax.ts (#742, #748).
   const recordOpen = /\{\s*[A-Za-z_\u0400-\u0481\u048A-\u04FF][A-Za-z0-9_\u0400-\u0481\u048A-\u04FF]*\s*:/y;
   const braces = countsBefore(text, char => char === '{');
   const semicolons = countsBefore(text, char => char === ';');

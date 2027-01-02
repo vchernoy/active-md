@@ -17,7 +17,7 @@ describe('for', () => {
 
   it('gives an array of its bodies, where the name is an element', () => {
     expect(loop({ xs: { rows: a } }, ref('x'))).toMatchObject({ type: { rows: a }, messages: [], open: false });
-    expect([loop({ xs: 'strings' }, ref('x')), loop({ xs: 'array' }, ref('x')), loop({ xs: { of: 'array' } }, ref('x')), loop({ xs: 'empty' }, ref('x'))].map(r => r.type)).toEqual(['strings', 'array', { of: 'array' }, 'array']);
+    expect([loop({ xs: 'strings' }, ref('x')), loop({ xs: 'array' }, ref('x')), loop({ xs: { of: 'array' } }, ref('x')), loop({ xs: 'empty' }, ref('x'))].map(r => r.type)).toEqual(['strings', 'array', { of: 'array' }, 'empty']);
     expect(loop({ xs: 'array', x: 'string' }, ref('x')).type).toBe('array');
   });
 
@@ -77,7 +77,7 @@ describe('fold and scan', () => {
     const grow = (state: Type): Type => ({ of: state as ArrayType });
     const r = loop('fold', 'empty', grow);
     expect(r).toMatchObject({ type: 'unknown', times: 5 });
-    expect(r.messages[0]).toMatch(/^5: each step of fold gives the state a new type, an array of (arrays of )+empty arrays, so it has no single type; give the initial value its full type$/);
+    expect(r.messages[0]).toMatch(/^5: each step of fold gives the state a new type, an array of (arrays of )+arrays, so it has no single type; give the initial value its full type$/);
   });
 
   it('forgets the early reads of the tries before the last', () => {

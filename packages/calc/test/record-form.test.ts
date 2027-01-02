@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { branchArgs, fieldsOf, literalFields, project, toExpr, unreadLocals, whole, within } from '../src/record-form.js';
 import { arrayOf, arrayType, elementOf, ofType, toArray, typeName, typeOf, type Form, type Resolved, type ResolvedRecord } from '../src/resolved.js';
+import { markUnknown } from '../src/shapes.js';
 import type { Expr, Shape } from '../src/types.js';
 import { at, num, ref, shape } from './resolving.js';
 
@@ -8,6 +9,9 @@ const number = (value: number, start = 0): Resolved => ({ t: 'number', expr: num
 const literal = (fields: Record<string, Resolved>): Form => ({ k: 'lit', fields: new Map(Object.entries(fields)) });
 const record = (s: Shape, form: Form): ResolvedRecord => ({ t: 'record', shape: s, form, span: at(9) });
 const point = shape({ x: 'number', y: 'number' });
+/** A record with a name of its own. */
+const named = (name: string, of: Shape = point): Form => ({ k: 'ref', name, shape: of });
+const holder = shape({ x: 'number', xs: 'array', p: point });
 const local = (name: string, expr: Expr) => ({ name, nameSpan: at(0), expr, span: at(0) });
 
 describe('resolved values', () => {
@@ -41,28 +45,42 @@ describe('reading a field of a record', () => {
 
   it('gives a name of its own for a field of a named record, and the stored array of a document', () => {
     const cell = { expr: num(0) };
-    const form: Form = { k: 'ref', name: 'r', arrays: name => (name === 'r.xs' ? cell : undefined) };
+    const form: Form = { k: 'ref', name: 'r', shape: holder, arrays: name => (name === 'r.xs' ? cell : undefined) };
     expect(project(form, 'x', 'number', at(1))).toEqual({ t: 'number', expr: ref('r.x', 1) });
     expect(project(form, 'xs', 'array', at(1))).toEqual({ t: 'array', expr: { kind: 'arrayRef', name: 'r.xs', cell, span: at(1) } });
-    expect(project({ k: 'ref', name: 'r' }, 'xs', 'array', at(1))).toEqual({ t: 'array', expr: ref('r.xs', 1) });
-    expect(project(form, 'p', point, at(1))).toMatchObject({ t: 'record', form: { k: 'ref', name: 'r.p' }, label: 'r.p' });
-    expect(project({ k: 'ref', name: '#r' }, 'p', point, at(1))).not.toHaveProperty('label');
+    expect(project(named('r', holder), 'xs', 'array', at(1))).toEqual({ t: 'array', expr: ref('r.xs', 1) });
+    expect(project(form, 'p', point, at(1))).toMatchObject({ t: 'record', form: named('r.p'), label: 'r.p' });
+    expect(project(named('#r', holder), 'p', point, at(1))).not.toHaveProperty('label');
   });
 
   it('reads through the branches of an if, the locals of a block and a run-time value', () => {
     const branches: Form = { k: 'if', conds: [num(1)], values: [literal({ x: number(2) }), { k: 'expr', expr: ref('f') }] };
     const read: Expr = { kind: 'field', of: ref('f'), name: 'x', nameSpan: at(1), span: at(1) };
     expect(project(branches, 'x', 'number', at(1))).toEqual({ t: 'number', expr: { kind: 'if', args: [num(1), num(2), read], span: at(1) } });
-    expect(project({ k: 'if', conds: [num(1)], values: [{ k: 'ref', name: 'a' }, { k: 'ref', name: 'b' }] }, 'p', point, at(1), 'r'))
-      .toEqual({ t: 'record', shape: point, form: { k: 'if', conds: [num(1)], values: [{ k: 'ref', name: 'a.p' }, { k: 'ref', name: 'b.p' }] }, span: at(1), label: 'r.p' });
+    expect(project({ k: 'if', conds: [num(1)], values: [named('a', holder), named('b', holder)] }, 'p', point, at(1), 'r'))
+      .toEqual({ t: 'record', shape: point, form: { k: 'if', conds: [num(1)], values: [named('a.p'), named('b.p')] }, span: at(1), label: 'r.p' });
     const defs = [local('t', num(5))];
     expect(project({ k: 'block', defs, result: literal({ x: number(2) }) }, 'x', 'number', at(1))).toEqual({ t: 'number', expr: { kind: 'block', defs, result: num(2), span: at(1) } });
+  });
+
+  it('reads a field that is unknown in a branch at run time, whatever the other branches know of it (#931)', () => {
+    // `a` is a name and `c` a literal whose `p` reads a name with an error; `b` knows that `p` is a point.
+    const unknownP = shape({ x: 'number', xs: 'array', p: 'number' });
+    markUnknown(unknownP, 'p');
+    const branches: Form = { k: 'if', conds: [num(1), num(2)], values: [named('a', unknownP), named('b', holder), literal({ p: { t: 'unknown', expr: ref('bad') } })] };
+    const p = project(branches, 'p', point, at(1)) as ResolvedRecord;
+    expect(p).toMatchObject({ t: 'record', shape: point, form: { k: 'if', values: [{ k: 'expr', expr: ref('a.p', 1) }, named('b.p'), { k: 'expr', expr: ref('bad') }] } });
+    const read = (of: Expr): Expr => ({ kind: 'field', of, name: 'x', nameSpan: at(2), span: at(2) });
+    expect(project(p.form, 'x', 'number', at(2))).toEqual({ t: 'number', expr: { kind: 'if', args: [num(1), read(ref('a.p', 1)), num(2), ref('b.p.x', 2), read(ref('bad'))], span: at(2) } });
+    // As a whole, `a` has its own fields, not the ones that only `b` has.
+    const a = toExpr(record(holder, { k: 'if', conds: [num(1)], values: [named('a', unknownP), named('b', holder)] }));
+    expect(a).toMatchObject({ args: [num(1), { fields: [{ name: 'x' }, { name: 'xs' }, { name: 'p', expr: ref('a.p', 9) }] }, { fields: [{}, {}, { name: 'p', expr: { kind: 'record' } }] }] });
   });
 });
 
 describe('a whole record', () => {
   it('becomes one expression, each part once', () => {
-    const inner = record(point, { k: 'ref', name: 'p' });
+    const inner = record(point, named('p'));
     const r = record(shape({ p: point, n: 'number' }), literal({ p: inner, n: number(3, 7) }));
     const p: Expr = { kind: 'record', span: at(9), fields: [{ name: 'x', nameSpan: at(9), expr: ref('p.x', 9) }, { name: 'y', nameSpan: at(9), expr: ref('p.y', 9) }] };
     expect(whole(r)).toEqual({ kind: 'record', span: at(9), fields: [{ name: 'p', nameSpan: at(9), expr: p }, { name: 'n', nameSpan: at(7), expr: num(3, 7) }] });
@@ -75,7 +93,7 @@ describe('a whole record', () => {
   it('becomes a name for each leaf, in written order', () => {
     const nested: [string, Shape][] = [];
     const xs = toArray(ref('q'), 'array');
-    const r = record(shape({ p: point, s: 'string', xs: 'array' }), literal({ p: record(point, { k: 'ref', name: 'p' }), s: { t: 'string', expr: ref('s') }, xs }));
+    const r = record(shape({ p: point, s: 'string', xs: 'array' }), literal({ p: record(point, named('p')), s: { t: 'string', expr: ref('s') }, xs }));
     expect(fieldsOf('r', r, nested)).toEqual([['r.p.x', ref('p.x', 9)], ['r.p.y', ref('p.y', 9)], ['r.s', ref('s'), undefined, 'string'], ['r.xs', ref('q'), xs]]);
     expect(nested).toEqual([['r.p', point]]);
   });
@@ -84,10 +102,10 @@ describe('a whole record', () => {
 it('wraps a record around the field that is read, and a number around itself', () => {
   const defs = [local('t', num(5))];
   expect(within(defs, number(1, 2))).toEqual({ t: 'number', expr: { kind: 'block', defs, result: num(1, 2), span: at(2) } });
-  expect(within(defs, record(point, { k: 'ref', name: 'p' }))).toMatchObject({ t: 'record', form: { k: 'block', defs, result: { k: 'ref', name: 'p' } } });
+  expect(within(defs, record(point, named('p')))).toMatchObject({ t: 'record', form: { k: 'block', defs, result: named('p') } });
 });
 
 it('finds a field in every literal a record can end in, with the locals it can read', () => {
-  const form: Form = { k: 'if', conds: [num(1)], values: [literal({ x: number(1) }), { k: 'block', defs: [local('t', ref('big'))], result: literal({ x: number(2, 3) }) }, literal({ y: number(4) }), { k: 'ref', name: 'r' }] };
+  const form: Form = { k: 'if', conds: [num(1)], values: [literal({ x: number(1) }), { k: 'block', defs: [local('t', ref('big'))], result: literal({ x: number(2, 3) }) }, literal({ y: number(4) }), named('r')] };
   expect(literalFields(form, 'x')).toEqual([num(1), { kind: 'block', defs: [{ ...local('t', num(0)), scopeOnly: true }], result: num(2, 3), span: at(3) }]);
 });

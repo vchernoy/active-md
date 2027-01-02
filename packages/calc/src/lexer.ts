@@ -1,4 +1,9 @@
-import { type Span, utf8Bytes, MAX_STRING_BYTES } from './types.js';
+import { nameEnd, startsName } from './name-syntax.js';
+import { readNumber, startsNumber } from './number-literal.js';
+import { createOpenBrackets } from './open-brackets.js';
+import { readString } from './string-literal.js';
+import { readOperator, unexpectedCharacter } from './symbols.js';
+import type { Span } from './types.js';
 
 export type Token =
   | { t: 'num'; value: number; span: Span }
@@ -10,16 +15,8 @@ export type Token =
   | { t: 'bad'; message: string; span: Span }
   | { t: 'eof'; span: Span };
 
-// Letters only: exclude U+0482 (symbol) and U+0483..U+0489 (combining marks) from U+0400..U+04FF (#742).
-const NAME_START = /[A-Za-z_\u0400-\u0481\u048A-\u04FF]/;
-const NAME_PART = /[A-Za-z0-9_\u0400-\u0481\u048A-\u04FF]/;
-/** Characters that look like an operator or a quote, and what to write instead. */
-const LOOKALIKES: Record<string, string> = {
-  '≤': '"<="', '≥': '">="', '≠': '"!="', '−': '"-" (a plain hyphen-minus)', '–': '"-" (a plain hyphen-minus)',
-  '“': 'straight double quotes "…"', '”': 'straight double quotes "…"', '‘': 'straight double quotes "…"', '’': 'straight double quotes "…"',
-};
-
-const OPS = ['??', '==', '!=', '<=', '>=', '<', '>', '..', '(', ')', '{', '}', '[', ']', ':', ',', '=', '+', '-', '*', '/', '%', '^', '×', '÷'];
+/** A place in the line that is being read. */
+type SpanOf = (start: number, end: number) => Span;
 
 /**
  * Tokenize one block. Newlines and semicolons separate statements at the top level and directly
@@ -28,92 +25,58 @@ const OPS = ['??', '==', '!=', '<=', '>=', '<', '>', '..', '(', ')', '{', '}', '
  */
 export function tokenize(block: string, text: string): Token[] {
   const tokens: Token[] = [];
+  const brackets = createOpenBrackets();
   let i = 0, line = 1, lineStart = 0;
-  const open: ('(' | '{' | '[')[] = [];
-  // Inside `( )` and an array's `[ ]` (#376) no statement can end, so newlines are spaces and `;` is an error.
-  const inParens = (): boolean => open[open.length - 1] === '(' || open[open.length - 1] === '[';
-  const span = (start: number, end: number): Span => ({ block, start, end, line, column: start - lineStart + 1 });
+  const span: SpanOf = (start, end) => ({ block, start, end, line, column: start - lineStart + 1 });
   while (i < text.length) {
     const c = text[i]!;
+    if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
     if (c === '\n') {
-      if (!inParens()) tokens.push({ t: 'nl', span: span(i, i + 1) });
+      if (brackets.canEndStatement()) tokens.push({ t: 'nl', span: span(i, i + 1) });
       i++; line++; lineStart = i; continue;
     }
-    if (c === ';' && !inParens()) { tokens.push({ t: 'sep', value: ';', span: span(i, i + 1) }); i++; continue; }
-    if (c === ' ' || c === '\t' || c === '\r') { i++; continue; }
-    if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
-    if (c === '"') {
-      const start = i++;
-      let closed = false;
-      while (i < text.length && text[i] !== '\n') {
-        const ch = text[i++];
-        if (ch === '"') { closed = true; break; }
-        if (ch === '\\' && i < text.length && text[i] !== '\n') i++;
-      }
-      const at = span(start, i);
-      if (!closed) tokens.push({ t: 'bad', message: 'unterminated string literal', span: at });
-      else {
-        try {
-          const value: string = JSON.parse(text.slice(start, i));
-          if (/[\uD800-\uDFFF]/u.test(value))
-            tokens.push({ t: 'bad', message: 'unpaired surrogate in string literal', span: at });
-          else if (utf8Bytes(value) > MAX_STRING_BYTES)
-            tokens.push({ t: 'bad', message: 'string exceeds 4096 UTF-8 bytes', span: at });
-          else tokens.push({ t: 'str', value, span: at });
-        } catch {
-          tokens.push({ t: 'bad', message: 'invalid JSON escape or control character in string literal', span: at });
-        }
-      }
-      continue;
-    }
-    // Field access (#298): a `.` right after a name, `)`, `}` or `]` (an element, #507), and not part of `..`.
-    if (c === '.' && text[i + 1] !== '.') {
-      const prev = tokens[tokens.length - 1];
-      if (prev && prev.span.end === i && (prev.t === 'name' || (prev.t === 'op' && (prev.value === ')' || prev.value === '}' || prev.value === ']')))) {
-        if (NAME_START.test(text[i + 1] ?? '')) tokens.push({ t: 'op', value: '.', span: span(i, i + 1) });
-        else tokens.push({ t: 'bad', message: 'expected a field name after "."', span: span(i, i + 1) });
-        i++;
-        continue;
-      }
-    }
-    if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(text[i + 1] ?? ''))) {
-      const start = i;
-      while (i < text.length && /[0-9_]/.test(text[i]!)) i++;
-      if (text[i] === '.' && text[i + 1] !== '.') { i++; while (i < text.length && /[0-9_]/.test(text[i]!)) i++; }
-      if ((text[i] === 'e' || text[i] === 'E') && /[0-9+-]/.test(text[i + 1] ?? '')) {
-        i++; if (text[i] === '+' || text[i] === '-') i++;
-        while (i < text.length && /[0-9]/.test(text[i]!)) i++;
-      }
-      const raw = text.slice(start, i);
-      const value = Number(raw.replace(/_/g, ''));
-      if (/_$|__|_\.|\._/.test(raw)) tokens.push({ t: 'bad', message: `badly placed "_" in number ${raw}`, span: span(start, i) });
-      else if (!Number.isFinite(value)) tokens.push({ t: 'bad', message: `invalid number ${raw}`, span: span(start, i) });
-      else tokens.push({ t: 'num', value, span: span(start, i) });
-      continue;
-    }
-    if (NAME_START.test(c)) {
-      const start = i;
-      while (i < text.length && NAME_PART.test(text[i]!)) i++;
-      tokens.push({ t: 'name', value: text.slice(start, i), span: span(start, i) });
-      continue;
-    }
-    const op = OPS.find(o => text.startsWith(o, i));
-    if (op) {
-      if (op === '(' || op === '{' || op === '[') open.push(op);
-      // A mismatched closer is left to the parser to report; it doesn't change the bracket stack.
-      if ((op === ')' && open[open.length - 1] === '(') || (op === '}' && open[open.length - 1] === '{') || (op === ']' && open[open.length - 1] === '[')) open.pop();
-      const value = op === '×' ? '*' : op === '÷' ? '/' : op;
-      tokens.push({ t: 'op', value, span: span(i, i + op.length) });
-      i += op.length;
-      continue;
-    }
-    // One whole character, an emoji or other astral character included, with a hint for the
-    // typographic forms of operators and quotes that documents often contain (#635).
-    const ch = String.fromCodePoint(text.codePointAt(i)!);
-    const hint = LOOKALIKES[ch];
-    tokens.push({ t: 'bad', message: `unexpected character "${ch}"${hint ? `; use ${hint}` : ''}`, span: span(i, i + ch.length) });
-    i += ch.length;
+    if (c === '/' && text[i + 1] === '/') { i = lineEnd(text, i); continue; }
+    const token: Token = c === ';' && brackets.canEndStatement() ? { t: 'sep', value: ';', span: span(i, i + 1) }
+      : readToken(text, i, tokens[tokens.length - 1], span);
+    if (token.t === 'op') brackets.pass(token.value);
+    tokens.push(token);
+    i = token.span.end;
   }
   tokens.push({ t: 'eof', span: span(i, i) });
   return tokens;
+}
+
+function lineEnd(text: string, start: number): number {
+  const end = text.indexOf('\n', start);
+  return end < 0 ? text.length : end;
+}
+
+/** The token that starts at `start`. `previous`: the one before it, if any. */
+function readToken(text: string, start: number, previous: Token | undefined, span: SpanOf): Token {
+  if (text[start] === '"') {
+    const read = readString(text, start), at = span(start, read.end);
+    return 'problem' in read ? { t: 'bad', message: read.problem, span: at } : { t: 'str', value: read.value, span: at };
+  }
+  if (readsField(text, start, previous)) {
+    const at = span(start, start + 1);
+    return startsName(text, start + 1) ? { t: 'op', value: '.', span: at } : { t: 'bad', message: 'expected a field name after "."', span: at };
+  }
+  if (startsNumber(text, start)) {
+    const read = readNumber(text, start), at = span(start, read.end);
+    return 'problem' in read ? { t: 'bad', message: read.problem, span: at } : { t: 'num', value: read.value, span: at };
+  }
+  if (startsName(text, start)) {
+    const end = nameEnd(text, start);
+    return { t: 'name', value: text.slice(start, end), span: span(start, end) };
+  }
+  const op = readOperator(text, start);
+  if (op) return { t: 'op', value: op.value, span: span(start, op.end) };
+  const { end, problem } = unexpectedCharacter(text, start);
+  return { t: 'bad', message: problem, span: span(start, end) };
+}
+
+/** Field access (#298): a `.` right after a name, `)`, `}` or `]` (an element, #507), and not part of `..`. */
+function readsField(text: string, i: number, previous: Token | undefined): boolean {
+  if (text[i] !== '.' || text[i + 1] === '.' || previous?.span.end !== i) return false;
+  return previous.t === 'name' || (previous.t === 'op' && (previous.value === ')' || previous.value === '}' || previous.value === ']'));
 }

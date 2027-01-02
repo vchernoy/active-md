@@ -60,7 +60,10 @@ export const analyseIf: Rule<'if'> = (e, at, cx) => {
 export const analyseBlock: Rule<'block'> = (e, at, { value }) => {
   const names = new Map<string, Missing>(), block = inside(at, names);
   for (const d of e.defs) names.set(d.name, isUnread(d) ? PRESENT : value(d.expr, block));
-  return value(e.result, block);
+  const result = value(e.result, block);
+  // A `with` on a value of unknown type, because of an error (`unknownDerive`), is unknown too. Its block ends in that value
+  // only to reach the error, and a loop whose state holds its own earlier value like this would nest deeper each round.
+  return e.defs[0]?.name === `${UNREAD}derive` ? PRESENT : result;
 };
 /**
  * A part of a record literal that nothing reads is kept only to check its names (#298). It is never

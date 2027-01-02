@@ -79,8 +79,8 @@ function resolveLists(r: Input, types: DocumentTypes, open: (e: Expr, result: Re
     const t = result.t === 'array' ? arrayType(result) : undefined;
     const untyped = !found.length && open(list.expr, result);
     if (untyped) typed = false;
-    if (t === 'empty') problems.push({ severity: 'error', span: list.expr.span, message: 'a domain needs at least one value' });
-    else if (!found.length && !untyped && t !== 'array' && t !== 'strings') problems.push({ severity: 'error', span: list.expr.span,
+    else if (t === 'empty') problems.push({ severity: 'error', span: list.expr.span, message: 'a domain needs at least one value' });
+    else if (!found.length && t !== 'array' && t !== 'strings') problems.push({ severity: 'error', span: list.expr.span,
       message: `a domain inside a constraint lists numbers or strings, such as ["A", "B"]; this is ${t !== undefined ? `an array of ${isRows(t) ? 'records' : 'arrays'}` : result.t === 'record' ? 'a record' : result.t === 'string' ? 'a string' : list.expr.kind === 'none' ? 'none, a missing number' : 'a number'}` });
     const expr = result.t === 'array' ? result.expr : list.expr;
     lists.push(expr);
@@ -180,6 +180,7 @@ function numberDomain(e: Expr, types: DocumentTypes, problems: Diagnostic[]): Ex
     if (result.t !== 'unknown') problems.push({ severity: 'error', span: e.span, message: `a domain is a list of numbers, such as in [10, 15, 20], or a range in a..b; this is ${result.t === 'record' ? 'a record' : result.t === 'string' ? 'a string' : 'a number'}` });
     return e;
   }
+  if (result.open) return result.expr;
   const t = arrayType(result);
   if (t === 'empty') problems.push({ severity: 'error', span: e.span, message: 'a domain needs at least one value' });
   else if (t !== 'array') problems.push({ severity: 'error', span: e.span, message: `a domain is a list of numbers; this is an array of ${isRows(t) ? 'records' : t === 'strings' ? 'strings' : 'arrays'}` });

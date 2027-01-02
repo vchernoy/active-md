@@ -42,7 +42,11 @@ All packages share one version.
 
 - Calc (#894): near the limit on nesting, an array that a session already had could make a later expression fail with “nested too deeply” or “too many steps” where a fresh session gives a value. Now an array that another one has paid for is free wherever it is read.
 
+- Calc internal (#939): split `prepareModules` and `tokenize`. Plain data that is read from a host without running its code, the text of modules within their shared limit, Calc sources and datasets as module bodies, and names, numbers, texts, operators and open brackets in Calc text are modules with one job each and direct tests. Tokens, blocks, messages, positions, limits and what is read of a host's objects stay the same.
+
 - Calc (#855): when one `in` under a `not` stands inside another, each gets its own warning. For `not ([not ([1] in [[1, 2]])] in [[1, 2]])` both say "always 1" at their `not`; the outer one said "always 0".
+
+- Calc (#931): a record field that reads a value with an error no longer counts as a number. So `v = [{ c: b }, { c: "s" }]`, where only `b` has an error, no longer gets a second message about different types, which also hid a wrong name inside the same expression. The same goes for `if`, `with`, `fold`, `scan`, comparisons, generated rows and arrays such as `[b]`. The field takes its type from the others, so their real differences are still reported. In a function, a loop with such a state no longer stops the check with `the check needs more than 500000 steps`. Messages call `[]` `an array` instead of `an empty array`. The elements of `[]` are unknown in the same way, so a loop over `[]` whose state holds one is no longer compared with its steps: `for q in [] do fold x = { c: q } for y in [1] do { c: { d: x } }` has no message now, as it never runs.
 
 - Calc (#929): a `fold`, a `scan` or generated rows whose first value or step reads a value that has an error no longer give a second error about the number of steps when each step nests the one before. In a document, it also left everything after the loop unchecked.
 

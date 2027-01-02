@@ -61,6 +61,14 @@ it('sends at most 8 blocks, and no more bytes than a burst may', async () => {
   expect(heavy.ended.mock.calls).toEqual([['more']]);
 });
 
+it('sends exactly as many bytes as a burst may', async () => {
+  const block = `${'x'.repeat(191)}\n`.repeat(10) + 'x'.repeat(127) + '\n';
+  const { worker, run } = started(Array.from({ length: 5 }, () => block));
+  run();
+  for (let i = 0; i < 6; i++) { worker.answer(); await turn(); }
+  expect(worker.sources().join('')).toHaveLength(LIMITS.aggregate);
+});
+
 it.each([
   ['says no', { id: 0, ready: false, segments: null }],
   ['sends colors too', { id: 0, ready: true, segments: [] }],
@@ -97,6 +105,16 @@ it('gives up on a worker that is not ready in time, does not answer, or fails', 
   broken.run();
   broken.worker.dispatchEvent(new Event('error')); await turn();
   expect(broken.ended.mock.calls).toEqual([['over']]);
+});
+
+it('ends a worker that still loads when the document has no more time', async () => {
+  const { ended, worker, run } = started(['a\n'], { budget: { ...createHighlightBudget(), startBurst: () => 100 } });
+  run();
+  await vi.advanceTimersByTimeAsync(99);
+  expect(ended).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(ended.mock.calls).toEqual([['over']]);
+  expect(worker.ended).toBe(1);
 });
 
 it('gives up when its whole time is over, although every reply came in time', async () => {

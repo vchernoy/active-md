@@ -42,7 +42,7 @@ export function highlightViewport(blocks: readonly CodeBlock[], createWorker: ()
       if (hidden()) schedule.pause();
       else schedule.review();
     };
-    /** The end, whatever the reason. It comes once: a closed schedule doesn't ask for it, and the abort is no longer heard. */
+    /** The end, whatever the reason. A closed schedule doesn't ask for it again, and a second call changes nothing. */
     const finish = () => {
       schedule.close();
       observer.disconnect();

@@ -53,7 +53,9 @@ export function createBurstSchedule({ hidden, next, exhausted, createBurst, fini
   const start = () => {
     timer = undefined;
     const block = first();
-    if (!block) return;
+    // An observer that answers at once while a block is dropped has called this schedule in the meantime.
+    clearTimer();
+    if (!block || closed) return;
     // Known before it runs: the host's worker factory can already end the pass.
     burst = createBurst();
     void burst.run(block, end => {

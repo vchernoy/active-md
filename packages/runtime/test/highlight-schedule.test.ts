@@ -13,7 +13,7 @@ const quiet = VIEWPORT.delayMs;
 
 /** A schedule whose bursts run until the test ends them. */
 function scheduled() {
-  const page = { hidden: false, next: block as CodeBlock | undefined, exhausted: false };
+  const page = { hidden: false, next: block as CodeBlock | undefined, exhausted: false, /** Called once, by the next look for a block. */ onNext: undefined as (() => void) | undefined };
   const bursts: { first: CodeBlock; end(end: BurstEnd): void; stop: ReturnType<typeof vi.fn>; left: ReturnType<typeof vi.fn> }[] = [];
   const finish = vi.fn(() => { plan.close(); });
   const createBurst = (): Burst => {
@@ -21,7 +21,7 @@ function scheduled() {
     return { stop, left, run: async (first, ended) => { bursts.push({ first, end: ended, stop, left }); } };
   };
   const plan = createBurstSchedule({
-    hidden: () => page.hidden, next: () => page.next, exhausted: () => page.exhausted, createBurst, finish,
+    hidden: () => page.hidden, next: () => { const call = page.onNext; page.onNext = undefined; call?.(); return page.next; }, exhausted: () => page.exhausted, createBurst, finish,
   });
   return { page, bursts, finish, plan };
 }
@@ -62,6 +62,20 @@ it('waits for the next review when no block is near the viewport, also if it lef
   vi.advanceTimersByTime(quiet);
   expect(bursts).toHaveLength(0);
   expect(finish).not.toHaveBeenCalled();
+});
+
+it('starts one burst, or none after the end, when looking for a block brings a review or the end', () => {
+  const once = scheduled();
+  once.plan.review();
+  once.page.onNext = () => { once.plan.review(); };
+  vi.advanceTimersByTime(quiet * 3);
+  expect(once.bursts).toHaveLength(1);
+  const over = scheduled();
+  over.plan.review();
+  over.page.onNext = () => { over.plan.close(); };
+  vi.advanceTimersByTime(quiet * 3);
+  expect(over.bursts).toHaveLength(0);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('starts nothing in a hidden tab, and stops what runs or waits', () => {

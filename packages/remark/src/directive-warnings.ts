@@ -34,7 +34,7 @@ const RENDERER_ATTRS = new Set([
 const MAX_WARNINGS = 50;
 const BOUNDARY_BEFORE = /[\p{L}\p{N}_)\]"'`}\\]/u;
 /** An opener with a label, or a `:::when` with attributes in place of its condition. */
-const MISPLACED_BLOCK = /(?<![\w:`\\])(:{2,})(?:([a-z][a-z0-9_-]*)\[|when\{)/gi;
+const MISPLACED_BLOCK = /(?<![\w:`\\]|&#58;|&#x3a;|&colon;)(:{2,})(?:([a-z][a-z0-9_-]*)\[|(when)\{)/gi;
 const FAILED_WHEN = /^:{3,}when[[{]$/;
 const PROSE_TEMPLATE = /(?<![\\`])\{\{([^}\r\n]{1,120})\}\}/g;
 
@@ -96,8 +96,9 @@ export function warnProseDirectives(tree: Root, file: VFile): void {
 
   /** `opensBlock`: a block can start where the text does, also after the mark of a list or a footnote. */
   function warnMisplaced(start: number, end: number, opensBlock: boolean): void {
-    for (const { 0: found, 1: colons = '', 2: name = 'when', index } of source.slice(start, end).matchAll(MISPLACED_BLOCK)) {
+    for (const { 0: found, 1: colons = '', 2: known, 3: when = '', index } of source.slice(start, end).matchAll(MISPLACED_BLOCK)) {
       if (remaining <= 0) return;
+      const name = known ?? when;
       if (!ALL_KNOWN.has(name.toLowerCase())) continue;
       const { line, column } = placeOf(start + index);
       // At the start of a line (with optional blockquote markers/spaces) it is a block opener, not mid-sentence prose.

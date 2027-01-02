@@ -1,4 +1,4 @@
-import type { Paragraph, Parent } from 'mdast';
+import type { Paragraph, Parent, RootContent } from 'mdast';
 import type { LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import { numericBinding, type NumericBinding } from './numeric-binding.js';
@@ -17,33 +17,39 @@ export type ChartLabelSource = { source: string; values: LabelValue[] };
 
 /** Finds the source of a label and its :value directives, in order. */
 export function chartLabelSource(label: LeafDirective | Paragraph, file: VFile): ChartLabelSource {
+  const found = valuesIn(label);
+  if (found.length && [...label.children, ...found].some(node => !placeOf(node))) return writeLabel(label, file);
+  const base = label.children[0] && placeOf(label.children[0])?.start;
+  return { source: labelSource(label, file), values: found.map(node => labelValue(node, placeOf(node)!.start - base!, placeOf(node)!.end - base!, file)) };
+}
+
+/** Where a node is in the document. A node that a plugin makes is nowhere. */
+function placeOf({ position }: RootContent): { start: number; end: number } | undefined {
+  const start = position?.start.offset, end = position?.end.offset;
+  return start === undefined || end === undefined ? undefined : { start, end };
+}
+
+function valuesIn(node: Parent): TextDirective[] {
   const found: TextDirective[] = [];
-  labelValues(label, found);
-  const source = labelSource(label, file), base = label.children[0]?.position?.start.offset;
-  const values: LabelValue[] = [];
-  for (const node of found) {
-    const start = node.position?.start.offset, end = node.position?.end.offset;
-    if (base === undefined || start === undefined || end === undefined) return writeLabel(label, file);
-    values.push(labelValue(node, start - base, end - base, file));
-  }
-  return { source, values };
+  labelValues(node, found);
+  return found;
 }
 
 const labelValue = (node: TextDirective, start: number, end: number, file: VFile): LabelValue =>
   ({ kind: 'value', expression: labelSource(node, file).trim(), node, start, end });
 
-/** A label with a :value that isn't in the source, as a plugin makes it: its source is its text, with each :value in its place. */
+/** A label with live values in which a plugin made something. The rest is as written, and what was made is in its place. */
 function writeLabel(label: Parent, file: VFile): ChartLabelSource {
   const values: LabelValue[] = [];
   let source = '';
   const write = (parent: Parent): void => {
     for (const node of parent.children) {
-      const start = source.length;
+      const start = source.length, place = placeOf(node);
       if (node.type === 'textDirective' && node.name === 'value') {
         source += sourceOf(node, file);
         values.push(labelValue(node, start, source.length, file));
-      } else if ('children' in node && !isLiteralDirective(node)) write(node);
-      else source += labelText(node, file);
+      } else if ('children' in node && !isLiteralDirective(node) && valuesIn(node).length) write(node);
+      else source += place ? String(file.value).slice(place.start, place.end) : labelText(node, file);
     }
   };
   write(label);

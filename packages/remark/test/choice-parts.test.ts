@@ -227,7 +227,11 @@ describe('the values that the controls of an input share', () => {
   ])('can\'t differ in a %s and a %s: the message names both', (first, second, controls) => {
     const shared = createSharedChoices(new Set());
     shared.add(first, 'n', set(1, 2));
-    expect(shared.conflict(second, 'n', set(1))).toBe(`${controls} sharing an input must have the same option values`);
+    const message = `${controls} sharing an input must have the same option values`;
+    expect(shared.conflict(second, 'n', set(1))).toBe(message);
+    // Also when one of its own kind is between them.
+    shared.add(second, 'n', set(1, 2));
+    expect(shared.conflict(second, 'n', set(1))).toBe(message);
   });
 
   it('are 0 and 1 beside a checkbox, whichever comes first', () => {

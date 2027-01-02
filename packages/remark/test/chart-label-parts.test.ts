@@ -56,12 +56,17 @@ describe('the source of a chart label', () => {
     const strong = node.children.find(child => child.type === 'strong')!;
     delete strong.children[1]!.position;
     const label = chartLabelSource(node, file);
-    expect(textsAround(label)).toEqual(['3:1 a c :foo[:value[k]] b ', ' d']);
-    expect(label).toMatchObject({ source: '3:1 a c :foo[:value[k]] b :value[n] d', values: [{ kind: 'value', expression: 'n', node: { attributes: { format: 'int' } } }] });
+    expect(textsAround(label)).toEqual(['3:1 *a* `c` :foo[:value[k]] b ', ' d']);
+    expect(label).toMatchObject({ source: '3:1 *a* `c` :foo[:value[k]] b :value[n] d', values: [{ kind: 'value', expression: 'n', node: { attributes: { format: 'int' } } }] });
     // Or the text before it has none, so nobody knows where the label starts.
     const added = labelNode('a :value[n] b');
     delete added.node.children[0]!.position;
     expect(textsAround(chartLabelSource(added.node, added.file))).toEqual(['a ', ' b']);
+    // Or text was added after it. An escape in the rest stays one.
+    const longer = labelNode('\\{{n}} :value[n] b');
+    longer.node.children.push({ type: 'text', value: ' END' });
+    const pieces = readChartLabel(chartLabelSource(longer.node, longer.file)).pieces;
+    expect(pieces).toEqual(['{{n}} ', expect.objectContaining({ kind: 'value', expression: 'n' }), ' b END']);
     // Without any position the text is the same: the label isn't in the source at all.
     const made = { type: 'leafDirective' as const, name: 'x', children: [
       { type: 'text' as const, value: 'a {{n}} ' }, { type: 'textDirective' as const, name: 'value', children: [{ type: 'text' as const, value: 'n' }] }, { type: 'text' as const, value: ' b' }] };

@@ -19,7 +19,7 @@ const MIXED: Record<ChoiceKind, string> = {
  * `toggles`: the inputs that have a checkbox so far. It switches between 0 and 1, so the others must offer just these.
  */
 export function createSharedChoices(toggles: ReadonlySet<string>) {
-  const shared = new Map<string, { kind: ChoiceKind; values: Values }>();
+  const shared = new Map<string, { kinds: Set<ChoiceKind>; values: Values }>();
   return {
     /** The values of an input that has a control with options on the page. */
     get: (name: string): Values | undefined => shared.get(name)?.values,
@@ -28,7 +28,7 @@ export function createSharedChoices(toggles: ReadonlySet<string>) {
       if (toggles.has(name) && !isBinary(values)) return BESIDE_CHECKBOX;
       const other = shared.get(name);
       if (!other || (other.values.size === values.size && [...values].every(value => other.values.has(value)))) return undefined;
-      return `${(other.kind === kind ? SAME : MIXED)[kind]} sharing an input must have the same option values`;
+      return `${([...other.kinds].every(earlier => earlier === kind) ? SAME : MIXED)[kind]} sharing an input must have the same option values`;
     },
     /** Why an input can't have a checkbox too. */
     toggleConflict(name: string): string | undefined {
@@ -37,7 +37,7 @@ export function createSharedChoices(toggles: ReadonlySet<string>) {
     },
     /** Enters a control, once it is sure to be on the page. */
     add(kind: ChoiceKind, name: string, values: Values): void {
-      shared.set(name, { kind, values });
+      shared.set(name, { kinds: new Set(shared.get(name)?.kinds).add(kind), values });
     },
   };
 }

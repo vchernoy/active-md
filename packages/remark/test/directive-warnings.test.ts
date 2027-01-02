@@ -95,6 +95,8 @@ describe('diagnostic accuracy for failing :value and misspelled/misplaced direct
       expect(messages('[^1]: :::when[x] y\n\na[^1]')).toEqual(['1:7 Malformed when opener']);
       // Nothing else says what is wrong with the others.
       expect(messages('- ::edit[x] y')).toEqual(['1:3 misplaced ::edit in prose']);
+      expect(messages('- ::when[x] y')).toEqual(['1:3 misplaced ::when in prose']);
+      expect(messages('- :::WHEN[x] y')).toEqual(['1:3 misplaced :::WHEN in prose']);
       expect(messages('- a :::when[x] y')).toEqual(['1:5 misplaced :::when in prose']);
       expect(messages('- *a* :::when[x] y')).toEqual(['1:7 misplaced :::when in prose']);
       expect(messages('# :::when[x] y')).toEqual(['1:3 misplaced :::when in prose']);
@@ -103,6 +105,7 @@ describe('diagnostic accuracy for failing :value and misspelled/misplaced direct
     it('has nothing about an escaped opener, and names the place in the source of the others', () => {
       expect(messages('a \\::::when[x]')).toEqual([]);
       expect(messages('a \\::note[x]')).toEqual([]);
+      expect(messages('a &#58;::note[x] &#x3A;::note[x] &colon;::note[x]')).toEqual([]);
       expect(messages('\\*\\*\\* &amp; ::edit[x]')).toEqual(['1:14 misplaced ::edit in prose']);
       expect(messages('> a \n>   b ::edit[x]\n> c :::note[x] ::Edit[y]')).toEqual(['2:7 misplaced ::edit in prose', '3:5 misplaced :::note in prose', '3:16 misplaced ::Edit in prose']);
     });
@@ -110,7 +113,12 @@ describe('diagnostic accuracy for failing :value and misspelled/misplaced direct
     it('finds a :::when with attributes in place of its condition', () => {
       expect(messages('- [ ] :::when{x} y')).toEqual(['1:7 misplaced :::when in prose']);
       expect(messages('a :::when{x}')).toEqual(['1:3 misplaced :::when in prose']);
+      expect(messages('a :::When{x}')).toEqual(['1:3 misplaced :::When in prose']);
       expect(messages('a :::note{x} :::whenever{x}')).toEqual([]);
+    });
+
+    it('has at most 50 of them', () => {
+      expect(messages('a ::edit[x] '.repeat(60))).toHaveLength(50);
     });
 
     it('takes no longer for each line when there are more of them', () => {

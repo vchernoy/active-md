@@ -12,7 +12,7 @@ import { columnProblem, shownProblems } from '../src/table-problems.js';
 
 const gen = { from: 'a', next: 'b', limit: 5, every: 1 };
 const formatAttribute = (raw: string | null | undefined) => (raw ? parseFormat(raw) : { kind: 'auto' as const });
-const options = (attrs: Record<string, string | null>) => readTableOptions({ from: 'a', ...attrs }, { formatAttribute, generatorOf: attrs => ('next' in attrs ? 'no rows' : gen) });
+const options = (attrs: Record<string, string | null>) => readTableOptions({ from: 'a', next: 'b', limit: '5', ...attrs }, { formatAttribute, constantControlValue: Number });
 
 /** The lines of a table, the first of them on line 2. */
 function read(...lines: string[]) {
@@ -37,7 +37,7 @@ describe('the options of a table', () => {
     [{ sortBy: ' ' }, 'table sortBy needs a numeric key expression'],
     [{ order: 'desc' }, 'table order needs sortBy'],
     [{ sortBy: 'row.a', order: 'up' }, 'table order must be asc or desc'],
-    [{ next: 'b', format: 'nope' }, 'no rows'],
+    [{ limit: '0', format: 'nope' }, 'limit must be a whole number from 1 to 200'],
     [{ format: 'nope' }, 'unknown format "nope"'],
   ])('%j: %s', (attrs, problem) => {
     expect(String(options(attrs)).slice(0, problem.length)).toBe(problem);
@@ -121,16 +121,14 @@ describe('the problems of a table', () => {
 describe('the figure of a table', () => {
   const draw = (more: Partial<TableView>, table: Partial<TableOptions> = {}) => {
     const { columns } = read('::col[A]{value=row.a}', '::col[B]{value=row.b format=int prefix=$ suffix=%  good=1 bad=0}');
-    const figure = tableFigure({ title: 'T', spec: undefined, options: { ...options({}) as TableOptions, ...table }, columns, built: undefined, ...more }, {
-      rowProperties: () => ({ dataActiveRowLimit: '5' }), toHast: piece => ({ type: 'text', value: typeof piece === 'string' ? piece : piece.children!.join('') }),
-    });
+    const figure = tableFigure({ title: 'T', spec: undefined, options: { ...options({}) as TableOptions, ...table }, columns, built: undefined, ...more });
     const find = (name: string, inside: ElementContent[] = figure.hChildren): Element[] => inside.flatMap(el => (el.type !== 'element' ? [] : [...(el.tagName === name ? [el] : []), ...find(name, el.children)]));
     return { figure, find };
   };
 
   it('has the headers with their expressions, and no rows in a hidden table', () => {
     const { figure, find } = draw({});
-    expect(figure.hProperties).toEqual({ className: ['active-table'], dataActiveChart: 'table', dataActiveRowLimit: '5' });
+    expect(figure.hProperties).toEqual({ className: ['active-table'], dataActiveChart: 'table', dataActiveRowFrom: 'a', dataActiveRowNext: 'b', dataActiveRowLimit: '5' });
     expect(find('th').map(th => [th.properties, th.children])).toEqual([
       [{ scope: 'col', dataActiveCell: 'row.a' }, [{ type: 'text', value: 'A' }]],
       [{ scope: 'col', dataActiveCell: 'row.b', dataActiveFormat: 'int', dataActiveCellPrefix: '$', dataActiveCellSuffix: '%', dataActiveCellGood: '1', dataActiveCellBad: '0' }, [{ type: 'text', value: 'B' }]],
@@ -145,7 +143,7 @@ describe('the figure of a table', () => {
     const { figure, find } = draw({ built, spec: null }, { hiddenCaption: true, sort: { by: 'row.a', order: 'desc' } });
     expect(figure.hProperties).toMatchObject({ dataActiveSortBy: 'row.a', dataActiveOrder: 'desc', dataActiveFormat: '' });
     expect(find('caption')[0]!.properties.className).toEqual(['active-chart-title', 'active-visually-hidden']);
-    expect(find('tbody')[0]!.children).toEqual([{ type: 'text', value: 'row' }]);
+    expect(find('tbody')[0]!.children).toEqual([{ type: 'element', tagName: 'tr', properties: {}, children: [{ type: 'text', value: 'row' }] }]);
     expect(find('p')[0]).toMatchObject({ properties: { hidden: false }, children: [{ value: 'cut' }] });
   });
 });

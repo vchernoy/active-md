@@ -1,10 +1,10 @@
 import type { LeafDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import { MAX_FLOW_PLACEHOLDERS } from './flow.js';
-import type { LabelPart } from './generator.js';
 import { numericBinding } from './numeric-binding.js';
 import { labelSource } from './plugin-helpers.js';
 import { scanPlaceholders } from './placeholder-scan.js';
+import type { LabelPart } from './row-label.js';
 
 export type RowLabelContext = {
   file: VFile;

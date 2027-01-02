@@ -6,7 +6,7 @@ import { BARS_OPTIONS, barsOptionProperties, readBarsOptions } from './bar-optio
 import type { ChartProblem } from './chart-items.js';
 import { MAX_BARS } from './chart.js';
 import type { BlockErrors, CaptionFn, ChartLabelFn, ChartTitleFn, ConstantControlValueFn, DirectiveBaseContext, LiveAttrFn, NodePosition, Session } from './directive-context.js';
-import { GENERATOR_KEYS } from './generator.js';
+import { GENERATOR_KEYS } from './generated-rows.js';
 import type { PageLimit } from './page-limit.js';
 import { drawPlainBars, readPlainBars } from './plain-bars.js';
 import { drawStackedBars } from './stacked-bars-view.js';

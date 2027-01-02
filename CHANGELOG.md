@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark (#912): better messages. Two different controls that share an input and don't agree are both named, and a control that isn't shown gets no note about values it doesn't offer. A failed `:::when` in a list item or a footnote is no longer called misplaced too, nor is an escaped `\::::when[x]` or an indented opener at the start of its line, and `:::when{x}` in the middle of a line gets a hint. Columns are right after an escape. A problem in the constant label of a chart starts with `chart label:`.
+
 - Remark (#867): invalid options, labels, values and show conditions of plain bar and pie items report the item’s source line, rather than the chart opening; the chart still displays the same inline error. A child that is no `::bar` or `::slice` is reported at its own line too, and a line without a position, as a plugin makes it, at the chart.
 
 - Calc (#844): several missing fields of a pattern are reported in source order, placeholders included, in a statement, block, loop or `fn`; a redefinition error no longer brings an unused-local warning for the other names of the same statement; an array pattern (`[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`, `fn f([p, q])`) gets the hint `array patterns are not supported; bind the array to a name and read x = a[0]` and a statement's names still count as defined, instead of `a line must start with a name` or `expected a name or a pattern`. Docs: a number on the right of a statement pattern is reported at the right side, as before.
@@ -13,6 +15,8 @@ All packages share one version.
 - Calc (#843): a `fold`/`scan` state pattern that binds no readable name (`fold { t: _ } = …`) is rejected like `fold _ = …`, at the pattern. An unused name in a loop pattern over record elements now warns `the name "x" in the pattern is not used by the loop`, like every other loop pattern (it said `the local "x" is not used by the block's result`).
 
 - Calc internal (#854): split `records.ts`. The types of values, how they match, their sizes, names and limits, records kept apart until a field is read, the names in scope, the reports, and the rules for each kind of expression (calls, comparisons, `if`, arrays, loops, records, `with`, blocks) are modules with small interfaces and direct tests. Results, messages and limits stay the same.
+
+- Remark internal (#935): split `checkWhenControls`. Which conditions can hide or lock an input, which inputs an expression depends on, the cycles between conditions, and the steps that all of them share are modules with direct tests. Messages, their order and the limit stay the same.
 
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 
@@ -39,6 +43,8 @@ All packages share one version.
 - Calc (#894): near the limit on nesting, an array that a session already had could make a later expression fail with “nested too deeply” or “too many steps” where a fresh session gives a value. Now an array that another one has paid for is free wherever it is read.
 
 - Calc (#855): when one `in` under a `not` stands inside another, each gets its own warning. For `not ([not ([1] in [[1, 2]])] in [[1, 2]])` both say "always 1" at their `not`; the outer one said "always 0".
+
+- Calc (#929): a `fold`, a `scan` or generated rows whose first value or step reads a value that has an error no longer give a second error about the number of steps when each step nests the one before. In a document, it also left everything after the loop unchecked.
 
 - Calc (#926): a call of a function that has an error of its own no longer gives a second error about missing numbers, such as `this number can be missing` or, in a loop, `the check needs more than 500000 steps`, which also left the rest of the document unchecked. The message about another missing number no longer names an argument of such a call as the cause.
 

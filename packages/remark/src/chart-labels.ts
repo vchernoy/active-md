@@ -6,9 +6,8 @@ import { joinLabel, sourceLabel, textLabel, type LabelPart } from './chart-label
 import { checkPlaceholder, checkValue, hasLiveValue, type CompileLabelExpression, type LiveExpression } from './chart-label-expressions.js';
 import { chartLabelSource, readChartLabel, type ChartLabelSource } from './chart-label-source.js';
 import { problemSpan, repeatContent, valueSpan } from './chart-label-spans.js';
-import type { ControlLabelContext, createControlLabelRenderer } from './control-labels.js';
+import { warnAboutControl, type ControlLabelContext, type createControlLabelRenderer } from './control-labels.js';
 import type { ChartLabel, NodePosition } from './directive-context.js';
-import { nestedLabelControl } from './plugin-helpers.js';
 
 /** Live and repeated chart labels share the document's existing quotas and callbacks (#775). */
 export type ChartLabelContext = ControlLabelContext & {
@@ -36,22 +35,12 @@ export function createChartLabelRenderers(ctx: ChartLabelContext) {
    */
   function chartLabel(node: LeafDirective | Paragraph, shown: boolean, copies = 1): ChartLabel {
     const label = chartLabelSource(node, file);
-    if (!hasLiveValue(label, compile)) return textLabel(controlLabel(node).trim());
-    warnAboutControl(node);
+    if (!hasLiveValue(label, compile)) return textLabel(controlLabel(node, undefined, 1, 'chart').trim());
+    warnAboutControl(node, ctx, true);
     const parts = renderParts(label, node, shown, copies);
     if (typeof parts !== 'string') return joinLabel(label.source, parts);
     reportProblem(parts, node);
     return sourceLabel(label.source);
-  }
-
-  /** Controls (:slider, :edit …) still cannot run inside a label. */
-  function warnAboutControl(node: LeafDirective | Paragraph): void {
-    const control = nestedLabelControl(node, true);
-    if (!control) return;
-    report({
-      message: `:${control.name} does not run inside a label. Use {{constant}} for a fixed value or put :value beside the chart or control for a live result`,
-      severity: 'warning',
-    }, at(control));
   }
 
   /** The parts of a live label, or the problem that leaves the whole label as written. The parts before a problem have counted in the limits. */

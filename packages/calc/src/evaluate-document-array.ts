@@ -17,9 +17,9 @@ export function evalArrayRef(expr: ExprOf<'arrayRef'>, cx: Evaluation): Value {
     pass.reuse?.again(expr.name);
     return done;
   }
-  const stored = pass.reuse?.take(expr.name, cx.budget);
+  const stored = pass.reuse?.take(expr.name, cx.budget, expr.cell.expr);
   if (stored !== undefined) return pass.array(expr.name, stored);
-  const build = pass.reuse?.start(expr.name, cx.budget);
+  const build = pass.reuse?.start(expr.name, cx.budget, expr.cell.expr);
   let value: Value;
   try {
     value = cx.evaluate(expr.cell.expr);

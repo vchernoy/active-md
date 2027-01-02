@@ -1,6 +1,6 @@
 import { endsInNone } from './expr-facts.js';
 import { show, type Term } from './infer-types.js';
-import { holdsLoose, unify } from './infer-unify.js';
+import { unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
 import { onlyNumbers } from './resolved.js';
 import type { ExprOf } from './types.js';
@@ -38,10 +38,8 @@ export function inferLoop(e: ExprOf<'loop'>, cx: Inference): Walked {
   cx.scopes.enter([[e.state, init.t], [e.name, over.of]]);
   const body = cx.walk(e.body);
   cx.scopes.leave();
-  // After the body, which can bring an unknown part into the state (`x == b`), and before the step gives that part a type.
-  const open = holdsLoose(cx.store, init.t);
   checkStep(e, init.t, body.t, cx);
-  const node: ExprOf<'loop'> = { ...e, init: init.e, over: over.e, body: body.e, ...(open ? { open } : {}) };
+  const node: ExprOf<'loop'> = { ...e, init: init.e, over: over.e, body: body.e };
   cx.notes.loops(node, init.t);
   return { t: e.mode === 'scan' ? { k: 'arr', of: init.t } : init.t, e: node };
 }

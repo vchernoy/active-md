@@ -30,20 +30,21 @@ export const analyseFor: Rule<'for'> = (e, at, cx) => {
 
 export const analyseLoop: Rule<'loop'> = (e, at, cx) => {
   const init = cx.value(e.init, at), element = elementOf(cx.value(e.over, at));
-  const { state, step } = steadyState(init, e.body, s => inside(at, new Map([[e.state, s], [e.name, element]])), cx);
+  const { state, step } = steadyState(init, e.body, s => inside(at, new Map([[e.state, s], [e.name, element]])), cx, e.open);
   // A fold over no elements is its initial value; a scan holds only the states after a step.
   return e.mode === 'scan' ? cx.values.arrayOf(step) : state;
 };
 
 /**
  * What the state of a loop can be after any number of steps, and after one or more. Each round adds at least one place that
- * can be missing and a type has finitely many, so this ends; the rounds are charged like any other work.
+ * can be missing and a type has finitely many, so this ends; the rounds are charged like any other work. An `open` state
+ * has no known type, as `first` has an error, and each round could nest it deeper: so it gets one round, for the problems of `body`.
  */
-export function steadyState(first: Missing, body: Expr, scope: (state: Missing) => Place, { value, values }: Pick<Analysis, 'value' | 'values'>): { state: Missing; step: Missing } {
+export function steadyState(first: Missing, body: Expr, scope: (state: Missing) => Place, { value, values }: Pick<Analysis, 'value' | 'values'>, open = false): { state: Missing; step: Missing } {
   for (let state = first; ;) {
     const step = value(body, scope(state));
     const next = values.join(state, step);
-    if (next === state) return { state, step };
+    if (next === state || open) return { state: next, step };
     state = next;
   }
 }

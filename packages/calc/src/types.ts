@@ -63,7 +63,9 @@ export type Expr = Preparation & (
   /** `shared`: a record-valued fold (#482); in document scope its value is computed once per pass and shared by the fields read from it. */
   | { kind: 'loop'; mode: 'fold' | 'scan'; state: string; stateSpan: Span; init: Expr; name: string; nameSpan: Span; over: Expr; body: Expr; span: Span; shared?: object;
     /** Fields copied into each record state, nested ones included (#482): a step each. Infinity when the type is known only at the call. */
-    stateFields?: number }
+    stateFields?: number;
+    /** The state has no known type, as its initial value has an error that is reported elsewhere. */
+    open?: true }
   /**
    * The missing else-branch of an `if` at the end of a `for` body (#396): this element is left out.
    * The parser only builds it there, and only where the body's value is the result (a tail position).

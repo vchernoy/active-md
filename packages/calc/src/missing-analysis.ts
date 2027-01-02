@@ -108,10 +108,10 @@ export class MissingAnalysis {
     });
     return { value, diagnostics };
   }
-  /** What a value that starts as `first` can be after any number of steps of `next`, which reads it as `name`. */
-  steady(first: Missing, next: Expr, name: string): Checked {
+  /** What a value that starts as `first` can be after any number of steps of `next`, which reads it as `name`. `open`: see `steadyState`. */
+  steady(first: Missing, next: Expr, name: string, open = false): Checked {
     let value = UNSURE;
-    const diagnostics = this.host(next.span, at => { value = steadyState(first, next, state => inside(at, new Map([[name, state]])), this.cx).state; });
+    const diagnostics = this.host(next.span, at => { value = steadyState(first, next, state => inside(at, new Map([[name, state]])), this.cx, open).state; });
     return { value, diagnostics };
   }
   /** What a generated row can be: `first`, or an element of the array `rows`. */

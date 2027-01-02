@@ -93,7 +93,7 @@ export function createFoldRule(resolve: Resolve, scope: Scope, report: Report): 
     const { from, element } = loopSource(e.mode, resolve(e.over), e.over.span, report);
     // An initial value left open by an error reported elsewhere (or an element of []): the
     // state stays open too, so its uses report nothing more.
-    if (initial === 'unknown') return { t: 'unknown', expr: { ...e, init, over: from, body: whole(resolveBody(e, element, initial)) } };
+    if (initial === 'unknown') return { t: 'unknown', expr: { ...e, init, over: from, body: whole(resolveBody(e, element, initial)), open: true } };
     const resolved = resolveStep(e, element, initial);
     if (!resolved) return unresolved(e.span);
     const { state, step } = resolved;

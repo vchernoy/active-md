@@ -125,6 +125,7 @@ export type LocalDefinition = { name: string; nameSpan: Span; expr: Expr; span: 
  * A type in a function's inferred signature (#316). A `var` is a type the body leaves open; the
  * same id in two places is the same type. `needs` are the fields the body reads from a value of
  * that type, so any record with at least those fields fits (open requirements, exact values).
+ * `byError`: an error leaves it open, such as a wrong name that the body reads (#949).
  */
 export type SigType =
   | { k: 'str' }
@@ -132,7 +133,7 @@ export type SigType =
   /** An array (#406) of elements of type `of`: numbers, records (CALC-NESTED milestone 1, #507) or arrays (milestone 4c). */
   | { k: 'arr'; of: SigType }
   | { k: 'rec'; fields: ReadonlyMap<string, SigType> }
-  | { k: 'var'; id: number; needs: ReadonlyMap<string, SigType> };
+  | { k: 'var'; id: number; needs: ReadonlyMap<string, SigType>; byError?: true };
 
 /** A function's inferred signature (#316): checked at every call with fresh copies of its vars. */
 /**

@@ -39,7 +39,7 @@ function toSig(store: TypeStore, t: Term, ids: Map<number, number>, memo: Map<Te
   let id = ids.get(t.id);
   if (id === undefined) ids.set(t.id, id = ids.size);
   const needs = new Map<string, SigType>();
-  const out: SigType = { k: 'var', id, needs };
+  const out: SigType = { k: 'var', id, needs, ...(store.isOpenFor('error', t) && !store.isOpenFor('parameter', t) ? { byError: true as const } : {}) };
   memo.set(t, out);
   for (const [name, n] of store.needed(t) ?? []) needs.set(name, toSig(store, n, ids, memo, depth + 1));
   return out;
@@ -67,7 +67,7 @@ export function instantiate(store: TypeStore, sig: Signature): CallCopy {
     }
     let v = vars.get(s.id);
     if (!v) {
-      vars.set(s.id, v = store.fresh());
+      vars.set(s.id, v = s.byError ? store.openFor('error', store.fresh()) : store.fresh());
       memo.set(s, v);
       const needs = store.needsOf(v);
       for (const [name, n] of s.needs) needs.set(name, go(n));

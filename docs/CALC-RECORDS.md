@@ -281,6 +281,10 @@ fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) i
 An error is reported once, where it is. A value that depends on a name with an error has an
 unknown type, so reading its fields, deriving from it or using it as an `if` branch adds no
 diagnostic of its own. Evaluation reports "depends on an error in …" instead (#331, #334).
+In a function, a part of such a value (`b.d`, `b[0]`) and a call that gives one are open only
+because of that error, so `with` and `with new`, which need all the fields there, add no diagnostic
+either (#949). A type that is a parameter's too, as in `if c then b.d else p`, depends on the call
+all the same, so its diagnostic stays.
 
 All positioned:
 

@@ -1102,7 +1102,9 @@ Folded nodes retain their original evaluation step charges. Evaluation falls bac
 original expression when a restrictive remaining budget or failed referenced name could
 make the optimized path observably different; sessions use the original dependency graph
 when a host budget could affect definition results. This keeps step-limit and dependency
-errors intact, including their source positions.
+errors intact, including their source positions. A session keeps apart what an array takes
+in each of the two, so what it evaluated before doesn't change whether an expression reaches
+a limit (#925).
 
 `CompiledExpression.constant`, when present, identifies a successful value proven for
 all supported input values, rather than the authored default. Rendered conditions expose

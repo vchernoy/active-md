@@ -157,7 +157,9 @@ function simplifyShared(call: Expr, known: Facts, names: Program['names'], budge
 }
 
 export function simplifyExpression(program: Program, expr: Expr, budget = new Budget(DEFAULT_LIMITS.maxSteps)): Simplified {
-  const known = facts.get(program) ?? new Map();
+  // A program that runs as written has no facts. They are kept all the same: they hold its simplified arrays, which its expressions share.
+  let known = facts.get(program);
+  if (!known) facts.set(program, known = new Map());
   let prepared = preparedFunctions.get(program);
   if (!prepared) preparedFunctions.set(program, prepared = new Map());
   try { return simplify(expr, known, program.names, budget, prepared); }

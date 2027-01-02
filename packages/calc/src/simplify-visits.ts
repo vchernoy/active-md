@@ -1,4 +1,5 @@
 import type { Facts, Locals } from './simplify-facts.js';
+import { unchanged } from './simplify-unchanged.js';
 import type { Expr } from './types.js';
 
 /** At most this many document arrays are simplified nested in one another; see `Visits.array`. */
@@ -52,13 +53,22 @@ export function createVisits(known: Facts, rule: (e: Expr, scope: Locals) => Exp
     level--;
     return simplified;
   };
+  /**
+   * A simplified array stands for itself: a copy of a prepared function is simplified again, and must read the same array.
+   * One that is as it was written stays the same object, as a session knows by it what the array takes (#925).
+   */
+  const keep = (array: Expr, simplified: Expr): Expr => {
+    const kept = unchanged(array, simplified) ? array : simplified;
+    done.set(array, kept).set(kept, kept);
+    return kept;
+  };
   const simplifyArray = (array: Expr): Expr => {
     const finished = done.get(array);
     if (finished) return finished;
     if (pending >= MAX_PENDING_ARRAYS || (pending > 0 && level >= MAX_VISIT_LEVELS)) throw new Defer(array);
     if (pending > 0) {
       pending++;
-      try { const simplified = visit(array); done.set(array, simplified); return simplified; }
+      try { return keep(array, visit(array)); }
       finally { pending--; }
     }
     const todo = [array];
@@ -67,7 +77,7 @@ export function createVisits(known: Facts, rule: (e: Expr, scope: Locals) => Exp
       const next = todo[todo.length - 1]!;
       if (done.has(next)) { todo.pop(); continue; }
       pending = 1;
-      try { done.set(next, visit(next)); todo.pop(); }
+      try { keep(next, visit(next)); todo.pop(); }
       catch (error) { if (!(error instanceof Defer)) throw error; todo.push(error.array); level = base; }
       finally { pending = 0; }
     }

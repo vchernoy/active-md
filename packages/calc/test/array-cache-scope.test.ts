@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
-import { DEFAULT_LIMITS, createSession, evaluateExpr, parse, parseExpression, withinPage, type Expr, type Program, type Result } from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_LIMITS, createSession, evaluateExpr, parse, parseExpression, withinPage, type Expr, type Limits, type Program, type Result } from '../src/index.js';
 import { Budget } from '../src/budget.js';
-import { DocumentArrayStore } from '../src/document-array-store.js';
+import { DocumentArrayStore, MAX_STORED_ARRAY_ELEMENTS } from '../src/document-array-store.js';
 
 // Error guards inspect result kinds too; count numeric value reads, not metadata lookups.
 const source = 'input filing = 1 in 1..2\nxs = if filing == 1 then [10, 20] else [30, 40]\n';
@@ -246,6 +246,123 @@ it.each([['simplified', ''], ['as written', asWritten]])('shares the arrays of a
   });
   // Only the first expression runs the fold.
   expect(after).toEqual(after.map(() => after[0]));
+});
+
+describe('near a limit, an expression gives the same in a new session and in a used one (#925)', () => {
+  /** What `expression` gives after each list of other expressions, in sessions of their own. */
+  const after = (text: string, limits: Limits, expression: string, used: readonly (readonly string[])[]): (number | string)[] => used.map(before => {
+    const session = createSession(parse([{ id: 'main', text }], limits), limits);
+    for (const other of before) expect(session.compile(other).evaluate().kind).toBe('value');
+    const result = session.compile(expression).evaluate();
+    return result.kind === 'value' ? result.value : result.message;
+  });
+  const fold = 'input k = 1\ng = fold s = { p: [k], q: [k] } for i in range(0, 90) do { p: s.q, q: [k, sum(for j in range(0, 12) do j)] }';
+
+  it('where one fold gives two of its arrays: it is paid for once', () => {
+    const used = [[], ['g.p[0]'], ['g.q[0]'], ['g.p[0]', 'g.q[0]'], ['g.p[0] + g.q[0]']];
+    expect(after(fold, { ...DEFAULT_LIMITS, maxSteps: 6500 }, 'g.p[0] + g.q[0]', used)).toEqual(used.map(() => 2));
+  });
+
+  it('where an array was read after another of its fold: it still costs the fold', () => {
+    const tooMany = 'the calculation took too many steps (limit 6350)', more = 'g.q[0] + sum(for i in range(0, 50) do i)';
+    expect(after(fold, { ...DEFAULT_LIMITS, maxSteps: 6350 }, more, [[], ['g.p[0] + g.q[0]']])).toEqual([tooMany, tooMany]);
+  });
+
+  it('where an array as written takes fewer steps than the simplified one: a folded constant is charged the most it could take', () => {
+    const text = 'input k = 1\na = for x in [k, 2, 3] do x + sum(for i in range(0, 3) do i)';
+    const long = 'a[0] + sum(for i in range(0, 900) do sum(for j in [k, 2, 3] do j))';
+    expect(after(text, { ...DEFAULT_LIMITS, maxSteps: 130_000 }, long, [[], ['a[0]']])).toEqual([5413, 5413]);
+  });
+
+  it('where an array as written nests deeper than the simplified one', () => {
+    const text = 'input k = 1\nfn id(x) x\nfn w(x) id(x + 1)\na0 = [k]\na1 = for x in a0 do x + w(w(1))';
+    const limits = { ...DEFAULT_LIMITS, maxDepth: 5 }, tooDeep = 'the calculation is nested too deeply (limit 25)';
+    expect(after(text, limits, 'id(id(a1[0]))', [[], ['a1[0]']])).toEqual([4, 4]);
+    expect(after(text, limits, 'id(id(id(a1[0])))', [[], ['a1[0]']])).toEqual([tooDeep, tooDeep]);
+  });
+});
+
+describe('an expression takes the same steps and nesting whatever the store has (#925)', () => {
+  const fold = 'g = fold s = { p: [k], q: [2, 3] } for i in [1, 2] do { p: for x in s.q do x + i, q: s.p }';
+  const documents: Record<string, [text: string, arrays: string[]]> = {
+    'arrays over arrays': ['a = [k, 2]\nb = for x in a do x + sum(for y in a do sum([x, y]))\nc = [a[0] + b[1], b[0]]\nd = [sum([sum([b[0]])]), c[0], a[1]]', ['a', 'b', 'c', 'd']],
+    'arrays of a fold': [fold + '\nb = for x in g.p do x + sum([sum([g.q[0]])])', ['g.p', 'g.q', 'b']],
+    'a fold over the arrays of another': [fold + '\nh = fold s = { p: g.q, q: g.p } for i in g.p do { p: s.q, q: [i, s.p[0]] }', ['g.p', 'h.p', 'h.q']],
+    'a fold that starts with the record of another': [fold + '\nh = fold s = g for i in [1, 2] do { p: s.q, q: [i, s.p[0]] }\nb = for x in h.p do x + h.q[0]', ['g.q', 'h.p', 'h.q', 'b']],
+    'scans': ['s = scan t = k for i in range(1, 3) do t + i\nu = scan t = 0 for x in s do t + x + s[0]', ['s', 'u']],
+    'arrays of records': ['rs = for i in [1, 2] do { a: i + k, b: sum(for j in [1, 2, 3] do i * j) }\nb = for r in rs do r.b\nc = for r in rs do r.a + r.b\nd = [c[0], b[1]]', ['b', 'c', 'd']],
+    'a fold that keeps records': ['g = fold s = { p: [k], rows: [{ a: k }] } for i in [1, 2] do { p: for r in s.rows do r.a, rows: [{ a: i + sum(s.p) }] }\nb = for r in g.rows do r.a + g.p[0]', ['g.p', 'b']],
+    'arrays read by functions': ['fn id(x) x\na = [k, id(id(1))]\nfn f(x) { p: [x, a[0]], q: id(id(id(a[1]))) + x }\nr = f(k)\nb = for x in a do f(x).q', ['a', 'r.p', 'b']],
+  };
+  const lookup = (name: string): Result | undefined => (name === 'k' ? { kind: 'value', value: 1 } : undefined);
+
+  it.each(Object.entries(documents))('%s', (_, [text, arrays]) => {
+    const program = parse([{ id: 'main', text: 'input k = 1\n' + text }]);
+    expect(program.diagnostics).toEqual([]);
+    const reads = [...arrays.map(a => `${a}[0]`), ...arrays.flatMap(a => arrays.map(b => `${a}[0] + ${b}[0]`))];
+    // Each one simplified and as written: a session can evaluate either.
+    const expressions = reads.map(read => parseExpression(program, read).expr!).flatMap(({ source: written, sourceCost: _c, sourceDepth: _d, guards: _g, ...simplified }) => [simplified as Expr, written!]);
+    const run = (expr: Expr, nesting: number, store?: DocumentArrayStore) => {
+      const budget = new Budget(1000, nesting, false, false, store);
+      const result = evaluateExpr(expr, lookup, budget), { used, work } = budget.mark();
+      return { result, used, work };
+    };
+    const different: unknown[] = [];
+    let failures = 0;
+    for (const expr of expressions) for (let nesting = 1, done = false; !done; nesting++) {
+      const expected = run(expr, nesting);
+      done = expected.result.kind === 'value';
+      if (!done) failures++;
+      for (const before of expressions) {
+        const store = new DocumentArrayStore();
+        run(before, 100, store);
+        for (const got of [run(expr, nesting, store), run(expr, nesting, store)])
+          if (JSON.stringify(got) !== JSON.stringify(expected)) different.push({ before, expr, nesting, got, expected });
+      }
+    }
+    expect(different).toEqual([]);
+    expect(failures).toBeGreaterThan(expressions.length);
+  });
+});
+
+/** What an expression leaves of a pass's steps, and how often it reads `k`. Every other name is 2. */
+function measured(expr: Expr, store?: DocumentArrayStore): { reads: number; left: number } {
+  let reads = 0;
+  const lookup = (name: string): Result => (name === 'k' ? { kind: 'value', get value() { reads++; return 1; } } : { kind: 'value', value: 2 });
+  const budget = new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, store);
+  expect(evaluateExpr(expr, lookup, budget).kind).toBe('value');
+  return { reads, left: budget.own() };
+}
+
+it('runs a fold again for another of its arrays without charging for it, and keeps that array (#925)', () => {
+  const program = parse([{ id: 'main', text: 'input k = 1\ng = fold s = { p: [k], q: [k] } for i in range(1, 30) do { p: s.q, q: [s.p[0] + k] }' }]);
+  const run = (text: string, store?: DocumentArrayStore) => measured(parseExpression(program, text).expr!, store);
+  const both = run('g.p[0] + g.q[0]'), one = run('g.q[0]'), store = new DocumentArrayStore();
+  // The second one takes `g.p` from the store, and needs the fold's other array.
+  expect(['g.p[0]', 'g.p[0] + g.q[0]', 'g.p[0] + g.q[0]', 'g.q[0]'].map(text => run(text, store))).toEqual([one, both, { ...both, reads: 0 }, { ...one, reads: 0 }]);
+  expect([one.reads, both.reads]).toEqual([32, 32]);
+  // The two arrays of one element; the fold's state takes no room.
+  expect(store.remaining()).toBe(MAX_STORED_ARRAY_ELEMENTS - 2);
+});
+
+it('keeps the arrays of a fold as far as there is room for them alone (#925)', () => {
+  const program = parse([{ id: 'main', text: 'input k = 1\nys = range(1, 50)\ng = fold s = { p: ys, q: ys } for i in [1, 2] do { p: for x in s.q do x + k, q: for x in s.p do x }' }]);
+  const both = parseExpression(program, 'g.p[0] + g.q[0]').expr!, expected = measured(both);
+  // `ys` takes 50 elements too. Without room for `g.q`, each pass runs the fold for it again, and takes the same steps.
+  for (const [room, left, reads] of [[150, 0, 0], [149, 49, 100]] as const) {
+    const store = new DocumentArrayStore(room);
+    expect([measured(both, store), measured(both, store), store.remaining()]).toEqual([expected, { ...expected, reads }, left]);
+  }
+});
+
+it('evaluates an array once for the expressions as written and the simplified ones, unless simplifying changed it (#925)', () => {
+  const program = parse([{ id: 'main', text: 'input k = 1\nrate = 2\na = for i in range(0, 20) do i + k\nb = for x in a do x + k\nc = for x in b do x * rate + k' }]);
+  const reads = (text: string) => {
+    const expr = parseExpression(program, text).expr!, store = new DocumentArrayStore();
+    return [expr.source!, { ...expr, source: undefined }, expr.source!].map(form => measured(form as Expr, store).reads);
+  };
+  // A constant in the place of `rate`: what `c` takes has to be measured for each, but `a` and `b` are evaluated once.
+  expect([reads('b[1]'), reads('c[1]')]).toEqual([[42, 0, 0], [63, 21, 0]]);
 });
 
 it('respects the element cap and avoids caching arrays of lazy records (#481)', () => {

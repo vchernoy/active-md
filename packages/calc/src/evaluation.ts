@@ -23,6 +23,8 @@ export type Lookup = (name: string) => NameResult | ArrayRead | undefined;
 /** Evaluates expressions against the results that `lookup` gives, within `budget`. Each kind of expression has a rule, which gets this to evaluate what is inside it. */
 export class Evaluation {
   constructor(readonly lookup: Lookup, readonly budget: Budget) {}
+  /** The same evaluation within another budget. */
+  within(budget: Budget): Evaluation { return new Evaluation(this.lookup, budget); }
 
   /**
    * One level of evaluation: nesting is counted here. A level costs this frame and at most the frame

@@ -2,6 +2,10 @@
 
 All packages share one version.
 
+## Unreleased
+
+- Calc (#925): near a limit on steps or nesting, an expression gives the same in a session that has evaluated others as in a new one. After `g.p[0]`, `g.p[0] + g.q[0]` could fail with “too many steps”, as the fold that gives both arrays ran again for the second one and was charged again. An expression could also get past a limit only because of what was evaluated before it. What a new session gives doesn't change, and the limits are the same. Pages whose cells read several arrays that read one another are faster after a change: these arrays are now kept between the cells whatever the order, as are the arrays of a `fold`.
+
 ## 0.47.1 (2027-01-02)
 
 - Calc (#964, #965): takes back two changes of 0.47.0, as both did harm in documents without a mistake. In these two places Calc works as in 0.46.0 again.

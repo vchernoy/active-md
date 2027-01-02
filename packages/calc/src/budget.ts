@@ -17,7 +17,7 @@ export class Budget {
   private depth = 0;
   /** The deepest nesting since the last `mark`; kept only for a pass that measures arrays. */
   private peakDepth = 0;
-  private readonly page = currentPage();
+  private page = currentPage();
   private worked: PassValues | undefined;
   /**
    * `whole` is for a pass over a document's definitions. It counts for the page but the page's limit doesn't stop it:
@@ -35,6 +35,13 @@ export class Budget {
   static metadata(max: number, maxNesting: number): Budget { return new Budget(max, maxNesting, true, true); }
   /** A budget of `max` steps for a trial within this one. Its steps count for the page; `spend` them here if it is used. */
   trial(max: number): Budget { return new Budget(max, this.room(), this.whole, this.metadata); }
+  /** A budget for what this pass has paid for and needs the value of: what it takes counts for nothing. The pass stays the same. */
+  prepaid(): Budget {
+    const budget = new Budget(Infinity, Infinity);
+    budget.page = undefined;
+    budget.worked = this.pass;
+    return budget;
+  }
 
   enter(): void {
     if (++this.depth > this.maxNesting) { this.depth--; throw this.tooDeep(); }
@@ -77,11 +84,8 @@ export class Budget {
   /** Whether something that takes `cost` ends here without reaching a limit. */
   fits(cost: Cost): boolean { return !(this.own() < cost.steps || this.page?.spent(cost.work)) && this.fitsNesting(cost.peakDepth); }
   /** Takes what something cost when it was evaluated, in place of evaluating it. */
-  charge(cost: Cost): void {
-    this.step(cost.steps, cost.work);
-    this.peakDepth = Math.max(this.peakDepth, this.depth + cost.peakDepth);
-  }
-  /** Starts to measure what is evaluated from here on; `since` ends it. One can be inside another. */
+  charge(cost: Cost): void { this.step(cost.steps, cost.work); }
+  /** Starts to measure what is evaluated from here on; `since` ends it. One can be inside another, whose nesting doesn't count for the outer one. */
   mark(): Mark {
     const mark = { depth: this.depth, used: this.used, work: this.workUsed, peakDepth: this.peakDepth };
     this.peakDepth = this.depth;
@@ -89,7 +93,7 @@ export class Budget {
   }
   since(mark: Mark): Cost {
     const peakDepth = this.peakDepth - mark.depth;
-    this.peakDepth = Math.max(mark.peakDepth, this.peakDepth);
+    this.peakDepth = mark.peakDepth;
     return { steps: this.used - mark.used, work: this.workUsed - mark.work, peakDepth };
   }
 }

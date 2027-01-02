@@ -9,26 +9,23 @@ import type { Value } from './values.js';
  * It is evaluated in document scope, never in the frame of the code reading it.
  */
 export function evalArrayRef(expr: ExprOf<'arrayRef'>, cx: Evaluation): Value {
-  if (!expr.cell.expr) throw dependsOnError(readName(expr), expr.span);
-  const { pass } = cx.budget;
-  if (pass.failedArrays) return metadataArray(expr.name, expr.cell.expr, cx, pass.failedArrays);
-  const done = pass.arrays.get(expr.name);
+  const { name } = expr, array = expr.cell.expr;
+  if (!array) throw dependsOnError(readName(expr), expr.span);
+  const { pass } = cx.budget, { reuse } = pass;
+  if (pass.failedArrays) return metadataArray(name, array, cx, pass.failedArrays);
+  const done = pass.arrays.get(name);
   if (done !== undefined) {
-    pass.reuse?.again(expr.name);
+    reuse?.read(name, array, cx.budget);
     return done;
   }
-  const stored = pass.reuse?.take(expr.name, cx.budget);
-  if (stored !== undefined) return pass.array(expr.name, stored);
-  const build = pass.reuse?.start(expr.name, cx.budget);
-  let value: Value;
+  const taken = reuse?.take(name, array, cx);
+  if (taken !== undefined) return pass.array(name, taken);
+  const build = reuse?.start(cx.budget);
   try {
-    value = cx.evaluate(expr.cell.expr);
-  } catch (error) {
-    if (build) pass.reuse!.fail(build, cx.budget);
-    throw error;
-  }
-  if (build) pass.reuse!.finish(build, value, cx.budget);
-  return pass.array(expr.name, value);
+    const value = cx.evaluate(array);
+    reuse?.finish(build, name, array, value, cx.budget);
+    return pass.array(name, value);
+  } catch (error) { reuse?.fail(build); throw error; }
 }
 
 /**

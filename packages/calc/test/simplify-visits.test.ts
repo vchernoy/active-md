@@ -43,6 +43,22 @@ describe('simplifying document arrays', () => {
     expect(counting().array(a!)).not.toBe(done);
   });
 
+  it('takes a simplified array for itself when an expression is simplified again (#965)', () => {
+    const { array, visit } = counting(), [a, b] = chain(2);
+    const inner = array(a!), outer = array(b!);
+    expect(array(inner)).toBe(inner);
+    expect(array(outer)).toBe(outer);
+    expect(visit(read(inner))).toMatchObject({ cell: { expr: { items: [{ value: 1 }] } } });
+  });
+
+  it('leaves an array as it is, with those that read it, if nothing changes in it (#925)', () => {
+    const ref: Expr = { kind: 'ref', name: 'k', span }, a: Expr = { kind: 'array', items: [ref, { kind: 'neg', arg: ref, span }], span };
+    const b: Expr = { kind: 'array', items: [read(a), ref], span }, changed: Expr = { kind: 'array', items: [read(b), num(1)], span };
+    const last: Expr = { kind: 'array', items: [read(changed)], span }, { array } = counting();
+    expect([a, b, changed, last].map(x => array(x) === x)).toEqual([true, true, false, false]);
+    expect(array(changed)).toMatchObject({ items: [{ cell: { expr: b } }, { value: 2 }] });
+  });
+
   it('visits each array of a short chain once', () => {
     const arrays = chain(32), { array, seen } = counting();
     array(arrays[31]!);

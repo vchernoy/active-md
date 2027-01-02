@@ -219,6 +219,7 @@ describe('arrays of arrays: == and in', () => {
     const always = (value: number, column: number) => ({ message: `always ${value}: the left side has 1 element, every element of the array has 2`, line: 1, column });
     expect(warningsAt('v = not ([not ([1] in [[1, 2]])] in [[1, 2]])')).toEqual([always(1, 11), always(1, 5)]);
     expect(warningsAt('v = not ([[1] in [[1, 2]]] in [[1, 2]])')).toEqual([always(0, 11), always(1, 5)]);
+    expect(warningsAt('v = [[1] not in [[1, 2]]] not in [[1, 2]]')).toEqual([always(1, 6), always(1, 5)]);
   });
 
   it('refuses values of different types, positioned', () => {

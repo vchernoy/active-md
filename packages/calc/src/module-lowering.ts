@@ -9,7 +9,7 @@ import type { Declarations } from './declarations.js';
 import type { ModuleSource } from './module-syntax.js';
 import { ParseError } from './parse-error.js';
 import { MAX_FIELDS } from './record-limits.js';
-import { functionAsValue, functionScope } from './references.js';
+import { functionAsValue, functionScope, localAsFunction } from './references.js';
 import { rewriteNames, type NameRewrite } from './rewrite-names.js';
 import type { Statement, StatementOf } from './statement.js';
 import { DEFAULT_LIMITS, type CalculatorHelper, type Diagnostic, type Expr, type LocalDefinition, type RecordField, type Span } from './types.js';
@@ -68,7 +68,9 @@ function createMemberNames({ name, imports }: ModuleSource, scope: Declarations)
       },
       call(e, bound) {
         const root = e.qualifier ?? e.fn;
-        if (!bound.has(root)) {
+        if (bound.has(root)) {
+          if (!e.qualifier) throw new ParseError(localAsFunction(e.fn), e.span);
+        } else {
           const key = keys.get(e.fn);
           if (key) return key;
           if (builtin(e.fn) || (arrayFunction(e.fn) && !scope.isShadowed(e.fn))) return e.fn;
@@ -160,10 +162,10 @@ function captureMembers(names: MemberNames, lifted: ReadonlyMap<string, Calculat
     call(e, bound) {
       const helper = lifted.get(e.fn);
       if (!helper) {
-        if (names.key(e.fn)) throw new ParseError(`"${e.fn}" is not a function`, e.span);
+        if (!bound.has(e.fn) && names.key(e.fn)) throw new ParseError(`"${e.fn}" is not a function`, e.span);
         return names.rewrite.call(e, bound);
       }
-      if (bound.has(e.fn)) throw new ParseError(`"${e.fn}" is not a function here`, e.span);
+      if (bound.has(e.fn)) throw new ParseError(localAsFunction(e.fn), e.span);
       if (e.args.length !== helper.arity) throw new ParseError(`wrong argument count for "${e.fn}"`, e.span);
       const args = [...helper.inputs.map(n => capture(n, e.span)), ...e.args];
       return { ...e, fn: helper.fn, args, authored: { name: e.fn, hidden: helper.inputs.length } };

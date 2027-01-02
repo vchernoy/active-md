@@ -22,7 +22,8 @@ export type Statement =
   /** `record`: an array field of that document record (CALC-NESTED milestone 4b), named `record.field`. */
   | { kind: 'array'; name: string; nameSpan: Span; span: Span; expr: Expr; type: ArrayType; cell: ArrayCell; record?: string }
   /** A statement that failed to parse but clearly defines `name`; the name exists, as an error. */
-  | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; /** The problems after the first one, reported right after it (#844). */ more?: readonly Diagnostic[]; function?: true; array?: true }
+  /** `locals`: where the locals at the top of its body are written. Nobody checks which of them it reads. */
+  | { kind: 'broken'; name: string; nameSpan: Span; error: Diagnostic; /** The problems after the first one, reported right after it (#844). */ more?: readonly Diagnostic[]; function?: true; array?: true; locals?: readonly Span[] }
   /**
    * `assert expr` or `assert expr, "message"` (#553, #595): checked during analysis, never evaluated for
    * readers. It defines no name: `name` is a private key no document name can spell, `nameSpan` the

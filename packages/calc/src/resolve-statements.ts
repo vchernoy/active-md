@@ -61,7 +61,11 @@ function failed(s: Statement, failure: Failure, types: DocumentTypes): Statement
   // A pattern's checks come before the name that carries them: back to the order they are written in (#844).
   const problems = s.kind === 'value' && s.checked ? [...failure.problems].sort((a, b) => a.span.start - b.span.start) : failure.problems;
   defineUnknown(s, types);
-  return { kind: 'broken', name: s.name, nameSpan: s.nameSpan, error: problems[0]!, ...(problems.length > 1 ? { more: problems.slice(1) } : {}), ...(s.kind === 'function' ? { function: true as const } : {}), ...(failure.array ? { array: true as const } : {}) };
+  const locals = s.kind === 'function' && s.body.kind === 'block' ? s.body.defs.map(d => d.nameSpan) : [];
+  return {
+    kind: 'broken', name: s.name, nameSpan: s.nameSpan, error: problems[0]!, ...(problems.length > 1 ? { more: problems.slice(1) } : {}),
+    ...(s.kind === 'function' ? { function: true as const } : {}), ...(failure.array ? { array: true as const } : {}), ...(locals.length ? { locals } : {}),
+  };
 }
 
 /** A repeated name is reported as such and never analysed, but the checks it carries are for the whole pattern (#844). */

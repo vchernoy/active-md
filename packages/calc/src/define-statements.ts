@@ -76,7 +76,9 @@ function define(s: Exclude<Statement, { kind: 'assert' }>, check: StatementCheck
     case 'array': return defineArray(s, check, tools);
     case 'function': return defineFunction(s, check, tools);
     case 'record': return draft.addRecord(s.name, s.nameSpan, s.shape, s.nested);
-    case 'broken': return addBroken(s, s.function ? 'function' : s.array ? 'array' : 'value', own, tools);
+    case 'broken':
+      if (s.locals) tools.uses.unchecked(s.locals);
+      return addBroken(s, s.function ? 'function' : s.array ? 'array' : 'value', own, tools);
   }
 }
 

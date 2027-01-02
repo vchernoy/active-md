@@ -120,5 +120,8 @@ it('lists the parts of a finished program in a fixed order, each only when it ha
   draft.addArray('ys', at(2), 'array', {}, ref('xs'), new Set(['xs']));
   draft.addStructuredInput({ name: 'xs', type: 'strings', default: [], span: at(1) });
   draft.addInput({ kind: 'input', text: true, name: 't', default: '', span: at(3), deps: new Set() }, at(3));
-  expect(Object.keys(draft.finish())).toEqual(['definitions', 'names', 'broken', 'functions', 'modules', 'inputs', 'textInputs', 'records', 'strings', 'arrays', 'arrayDeps', 'stringArrays', 'arrayInputs', 'recordInputs']);
+  const program = draft.finish();
+  expect(Object.keys(program)).toEqual(['definitions', 'names', 'broken', 'functions', 'modules', 'inputs', 'textInputs', 'records', 'strings', 'arrays', 'arrayDeps', 'stringArrays', 'arrayInputs', 'recordInputs']);
+  // An input array reads nothing but itself.
+  expect([...program.arrayDeps!.keys()]).toEqual(['ys']);
 });

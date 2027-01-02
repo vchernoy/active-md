@@ -10,7 +10,7 @@ import type { Program, Shape } from './types.js';
 export type ActionEvent = {
   readonly name: 'event';
   readonly type: Shape;
-  /** The problem of an expression that reads it where there is none. */
+  /** The problem of an expression that reads it where it can't: there is no edit, or the document has a name `event` of its own. */
   readonly conflict?: string;
 };
 

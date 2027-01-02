@@ -15,7 +15,8 @@ const PACKAGES = {
     'dist/render-protocol.js', 'dist/render-protocol.d.ts',
     'dist/render-worker-notices.txt',
     'highlight.css', 'highlight-notices.txt', 'css.d.ts'],
-  'packages/cli': ['dist/check.js', 'dist/evaluate.js', 'dist/worker.js', 'dist/scenarios.js', 'dist/bounded-json.js', 'dist/modules.js', 'bin/activemd.js'],
+  'packages/cli': ['dist/check.js', 'dist/arguments.js', 'dist/help.js', 'dist/read-input.js', 'dist/deadline.js', 'dist/run-worker.js', 'dist/report.js',
+    'dist/evaluate.js', 'dist/worker.js', 'dist/scenarios.js', 'dist/bounded-json.js', 'dist/modules.js', 'bin/activemd.js'],
 };
 const ALLOWED = [/^package\.json$/, /^README\.md$/, /^LICENSE$/, /^dist\//];
 

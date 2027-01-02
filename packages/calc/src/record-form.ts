@@ -30,7 +30,11 @@ export function project(form: Form, field: string, type: FieldType, span: Span, 
     }
     case 'ref': {
       const name = `${form.name}.${field}`;
-      if (isShape(type)) return { t: 'record', shape: type, form: { k: 'ref', name, ...(form.arrays ? { arrays: form.arrays } : {}) }, span, ...labelOf(name) };
+      if (isShape(type)) {
+        const own = form.shape.get(field)!;
+        if (!isShape(own)) return { t: 'unknown', expr: { kind: 'ref', name, span } };
+        return { t: 'record', shape: type, form: { k: 'ref', name, shape: own, ...(form.arrays ? { arrays: form.arrays } : {}) }, span, ...labelOf(name) };
+      }
       if (type === 'number' || type === 'string') return { t: type, expr: { kind: 'ref', name, span } };
       // A document record's array field is a document array (milestone 4b), read where it is used.
       const cell = form.arrays?.(name);
@@ -38,13 +42,16 @@ export function project(form: Form, field: string, type: FieldType, span: Span, 
     }
     case 'if': {
       const values = form.values.map(v => project(v, field, type, span, sub, keep));
-      if (isShape(type)) return { t: 'record', shape: type, form: { k: 'if', conds: form.conds, values: values.map(v => (v as ResolvedRecord).form) }, span, ...(sub ? { label: sub } : {}) };
+      if (isShape(type)) return { t: 'record', shape: type, form: { k: 'if', conds: form.conds, values: values.map(formOf) }, span, ...(sub ? { label: sub } : {}) };
       return ofType(type, { kind: 'if', args: branchArgs(form.conds, values.map(v => (v as { expr: Expr }).expr)), span });
     }
     case 'expr': return ofType(type, { kind: 'field', of: form.expr, name: field, nameSpan: span, span });
     case 'block': return within(form.defs, project(form.result, field, type, span, sub, keep), span);
   }
 }
+
+/** The form of a value that stands for a record; one that is unknown because of an error is read at run time, whatever its fields. */
+export const formOf = (r: Resolved): Form => (r.t === 'record' ? r.form : { k: 'expr', expr: r.expr });
 
 /** `r` as the result of a block with these locals. */
 export function within(defs: LocalDefinition[], r: Resolved, span?: Span): Resolved {
@@ -80,7 +87,7 @@ export function toExpr(r: ResolvedRecord): Expr {
   const go = (form: Form, shape: Shape, span: Span): Expr => {
     switch (form.k) {
       case 'expr': return form.expr;
-      case 'ref': return recordFromFields(form.name, shape, span, form.arrays);
+      case 'ref': return recordFromFields(form.name, form.shape, span, form.arrays);
       case 'lit': return {
         kind: 'record', span,
         fields: [...form.fields].map(([name, f]) => ({ name, nameSpan: f.t === 'record' ? f.span : f.expr.span, expr: whole(f) })),

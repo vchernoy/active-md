@@ -4,6 +4,7 @@ import { parseRowExpression } from './host-expressions.js';
 import type { InputStore } from './input-store.js';
 import { missingIn } from './missing.js';
 import { arrayTypeName, isArrayType, sameArray, sameShape } from './records.js';
+import { isUnknown } from './shapes.js';
 import { suggestion } from './suggest.js';
 import type { Expr, FieldType, Limits, Program, Shape } from './types.js';
 
@@ -33,7 +34,8 @@ export function targetProblem(program: Program, inputs: Pick<InputStore, 'names'
 /** The first field that has no input that the action may write, or an input of another type. */
 export function fieldProblem(program: Program, inputs: Pick<InputStore, 'names' | 'type'>, types: Shape, protectedNames: ReadonlySet<string> | undefined): string | undefined {
   for (const [name, type] of types) {
-    const problem = targetProblem(program, inputs, name, protectedNames) ?? typeProblem(name, inputs.type(name)!, type);
+    // The type of a field that reads a name with an error isn't known.
+    const problem = targetProblem(program, inputs, name, protectedNames) ?? (isUnknown(types, name) ? undefined : typeProblem(name, inputs.type(name)!, type));
     if (problem) return problem;
   }
   return undefined;

@@ -1,8 +1,8 @@
 import { asNumber } from './as-number.js';
 import { endsInNone } from './expr-facts.js';
-import { branchArgs } from './record-form.js';
+import { branchArgs, formOf } from './record-form.js';
 import type { Report } from './resolve-report.js';
-import { arrayType, onlyNumbers, toArray, typeName, type Form, type Resolved } from './resolved.js';
+import { arrayType, onlyNumbers, toArray, typeName, type Resolved } from './resolved.js';
 import { refine, refineArray, sameArray, sameShape } from './shape-match.js';
 import { differ, lists } from './type-names.js';
 import type { ArrayType, Expr } from './types.js';
@@ -68,6 +68,5 @@ function recordBranches(e: If, conds: Expr[], branches: readonly Branch[], repor
     if (why) return report.fail(r.span, `the branches of if give records ${differ(shape, r.shape)}${lists(shape, r.shape)}; ${why}`, e.span);
     shape = refine(shape, r.shape);
   }
-  const values = branches.map(({ value }): Form => (value.t === 'record' ? value.form : { k: 'expr', expr: value.expr }));
-  return { t: 'record', shape, form: { k: 'if', conds, values }, span: e.span };
+  return { t: 'record', shape, form: { k: 'if', conds, values: branches.map(b => formOf(b.value)) }, span: e.span };
 }

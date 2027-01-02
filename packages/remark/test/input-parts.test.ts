@@ -7,6 +7,7 @@ import { createDisabledConditions } from '../src/input-disabled.js';
 import { numberProperties, textBoxProperties, type NumberControl } from '../src/input-element.js';
 import { readBoxFormat } from '../src/input-format.js';
 import { inputMarkup, type InputView } from '../src/input-markup.js';
+import { readNumberControl, type NumberControlContext } from '../src/input-number.js';
 import { elementStep, readRange, showRange, startProblem } from '../src/input-range.js';
 import { noInputMessage, readWidget, type ControlAttributes } from '../src/input-target.js';
 import { createTextBoxReader } from '../src/input-text.js';
@@ -308,6 +309,60 @@ describe('what stands around an <input>', () => {
     const output = (format: string | undefined) => markup({ output: { value: 1234.5, format }, locale: 'de-DE' }).children[1] as Element;
     expect([output(undefined).properties, textOf(output(undefined))]).toEqual([{ className: ['active-value'], dataActiveValue: 'n', ariaLive: 'polite' }, '1.234,5']);
     expect([output('fixed:2').properties.dataActiveFormat, textOf(output('fixed:2'))]).toEqual(['fixed:2', '1.234,50']);
+  });
+});
+
+describe('a number box or a slider', () => {
+  const read = (directive: string, attrs: ControlAttributes, more: Partial<NumberControlContext> & { current?: number; default?: number; range?: { min: number; max: number } } = {}) => {
+    const { current, default: start = 1, range = { min: 0, max: 1 }, ...ctx } = more;
+    return readNumberControl(directive, attrs, { kind: 'input', name: 'n', default: start, range } as unknown as Parameters<typeof readNumberControl>[2], {
+      session: { get: () => (current === undefined ? undefined : { kind: 'value', value: current }) }, locale: 'de-DE', constantControlValue: Number,
+      sharedRanges: createSharedRanges(), toggleNames: new Set(), toggleRangeError: 'the checkbox needs 0 and 1', ...ctx,
+    });
+  };
+
+  it('has the current value of the input, or else its default', () => {
+    expect(read('edit', {})).toEqual({ widget: 'number', start: 1, range: { lo: 0, hi: 1, step: undefined }, step: 'any', format: undefined, binary: false });
+    expect(read('edit', {}, { current: 0 })).toMatchObject({ start: 0 });
+    expect(read('slider', { widget: 'slider' })).toMatchObject({ widget: 'slider', step: 0.01 });
+    expect(read('edit', {}, { session: { get: () => ({ kind: 'error', message: 'broken' }) } })).toMatchObject({ start: 1 });
+  });
+
+  it('takes just 0 and 1 if its range and its step say so', () => {
+    const binary = (attrs: ControlAttributes, range?: { min: number; max: number }) => read('edit', attrs, range && { range });
+    expect(binary({ step: '1' })).toMatchObject({ binary: true });
+    expect([binary({}), binary({ step: '0.5' }), binary({ step: '1' }, { min: 0, max: 2 }), binary({ step: '1' }, { min: -1, max: 1 })].map(control => 'binary' in control && control.binary)).toEqual([false, false, false, false]);
+  });
+
+  it('has to take just those if its input has a checkbox', () => {
+    const toggle = { toggleNames: new Set(['n']) };
+    expect(read('edit', { step: '1' }, toggle)).toMatchObject({ binary: true });
+    expect(read('edit', {}, toggle)).toEqual({ problem: 'the checkbox needs 0 and 1' });
+    expect(read('edit', {}, { toggleNames: new Set(['b']) })).toMatchObject({ binary: false });
+  });
+
+  it('has a format only as a box of :edit', () => {
+    const big = { default: 1234, range: { min: 0, max: 9999 } };
+    expect(read('edit', { format: 'int' }, big)).toMatchObject({ format: { spec: 'int', text: '1.234' } });
+    // The others show their number with it.
+    expect([read('input', { format: 'int' }, big), read('slider', { widget: 'slider', format: 'int' }, big)]).toMatchObject([{ format: undefined }, { format: undefined }]);
+    // The steps of a box with a format start anywhere.
+    expect(read('edit', { format: 'int', step: '10' }, big)).toMatchObject({ step: 10 });
+    expect(read('input', { format: 'int', step: '10' }, big)).toEqual({ problem: expect.stringContaining('n starts at 1234, but step 10') });
+  });
+
+  it('gives the first problem', () => {
+    const shared = createSharedRanges();
+    shared.add('n', { lo: 0, hi: 9 }, false, 4);
+    const all = { sharedRanges: shared, toggleNames: new Set(['n']), default: 5, range: { min: 0, max: 10 } };
+    expect([
+      { widget: 'dial', min: '-1', max: '2', format: 'int', step: '0.5' }, { min: '-1', max: '2', format: 'int', step: '0.5' }, { max: '2', format: 'int', step: '0.5' },
+      { max: '9', format: 'int', step: '0.5' }, { max: '9', format: 'int', step: '1' },
+    ].map(attrs => read('edit', attrs, all))).toEqual([
+      'unknown widget "dial" (use number or slider)', "min -1 is outside n's range 0..10; min and max can only narrow it", 'every control of n must use the same range: 0..9 (line 4), not 0..2',
+      'step 0.5 needs more decimals than format=int shows', 'the checkbox needs 0 and 1',
+    ].map(problem => ({ problem })));
+    expect(read('edit', { max: '2', format: 'int', step: '0.5' }, { ...all, sharedRanges: createSharedRanges() })).toEqual({ problem: "n starts at 5, outside this control's range 0..2" });
   });
 });
 

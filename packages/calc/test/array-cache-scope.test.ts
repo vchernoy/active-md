@@ -194,6 +194,29 @@ it('gives an expression the same value whatever was evaluated before it, near th
   }
 });
 
+it('gives two fields of one shared fold the same result in a fresh and a used session (#925)', () => {
+  const text = 'input k = 1\ng = fold s = { p: [k], q: [k] } for i in range(0, 9000) do { p: s.q, q: [k, sum(for j in range(0, 12) do j)] }';
+  const program = parse([{ id: 'main', text }]);
+  const fresh = createSession(program);
+  const used = createSession(program);
+  expect(fresh.compile('g.p[0] + g.q[0]').evaluate()).toEqual({ kind: 'value', value: 2 });
+  expect(used.compile('g.p[0]').evaluate()).toEqual({ kind: 'value', value: 1 });
+  expect(used.compile('g.p[0] + g.q[0]').evaluate()).toEqual({ kind: 'value', value: 2 });
+});
+
+it('does not reuse simplified cached arrays when evaluating unsimplified source near maxDepth (#925)', () => {
+  const limits = { ...DEFAULT_LIMITS, maxDepth: 5 };
+  const text = 'input k = 1\nfn id(x) x\nfn w(x) id(x + 1)\na0 = [k]\na1 = for x in a0 do x + w(w(1))';
+  const program = parse([{ id: 'main', text }], limits);
+  const fresh = createSession(program, limits);
+  const used = createSession(program, limits);
+  const freshResult = fresh.compile('id(id(id(a1[0])))').evaluate();
+  expect(used.compile('a1[0]').evaluate()).toEqual({ kind: 'value', value: 4 });
+  const usedResult = used.compile('id(id(id(a1[0])))').evaluate();
+  expect(freshResult.kind).toBe('error');
+  expect(usedResult).toEqual(freshResult);
+});
+
 it('respects the element cap and avoids caching arrays of lazy records (#481)', () => {
   const plain = parse([{
     id: 'cap',

@@ -94,3 +94,21 @@ describe('the decision of', () => {
     expect(analyse('x == r.a').problems).toEqual([`${X} "==" can't compare a missing number`, `"r.a" can be missing because "x" can be missing, and "==" can't compare a missing number`]);
   });
 });
+
+describe('a call of a function with an error (#926)', () => {
+  const messages = (...lines: string[]) => parse([{ id: 'b', text: ['z = none', ...lines].join('\n') }]).diagnostics.map(d => `${d.span.line}: ${d.message.replace(/; .*/, '')}`);
+
+  it.each([
+    ['a condition', 'fn f(a) a + w', 'v = if f(z) > 1 then 1 else 2'],
+    ['an index', 'fn f(a) a + w', 'v = [1, 2][f(z)]'],
+    ['a function with the name of a built-in', 'fn range(a) a + w', 'v = if range(z) then 1 else 2'],
+    ['the state of a loop', 'fn f({ a, b }) a + b + w', 'v = fold x = 0 for y in [1, 2] do f({ a: z, b: x })'],
+    ['the state of a scan', 'fn f({ a, b }) a + b + w', 'v = scan x = 0 for y in [1, 2] do f({ a: z, b: x })'],
+  ])('has only the message of the function in %s', (_where, fn, call) => {
+    expect(messages(fn, call)).toEqual(['2: unknown name "w"']);
+  });
+
+  it('still has the problems of its arguments', () => {
+    expect(messages('fn f(a) a + w', 'v = f(if z then 1 else 2)')).toEqual(['2: unknown name "w"', '3: "z" can be missing, and a condition needs a number']);
+  });
+});

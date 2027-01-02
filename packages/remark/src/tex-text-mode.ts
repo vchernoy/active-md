@@ -1,4 +1,4 @@
-import { readTex, type TexPiece } from './tex-source.js';
+import { texReader, type TexPiece } from './tex-source.js';
 
 /**
  * How many arguments of a command count as text. The boxes at the end take a color or a length before their text; no
@@ -16,6 +16,7 @@ const TEXT_ARGUMENTS: ReadonlyMap<string, number> = new Map([
  * from left to right, each one once: the formula is read only forward, so all answers together take linear time.
  */
 export function textModeReader(tex: string): (placeholder: { start: number; end: number }) => boolean {
+  const read = texReader(tex);
   /** The open groups. `after`: the text arguments that the command before the group still takes when it closes. */
   const groups: { text: boolean; after: number }[] = [{ text: false, after: 0 }];
   const inText = (): boolean => groups[groups.length - 1]!.text;
@@ -38,7 +39,7 @@ export function textModeReader(tex: string): (placeholder: { start: number; end:
 
   return ({ start, end }) => {
     while (cursor < start) {
-      const piece = readTex(tex, cursor);
+      const piece = read(cursor);
       step(piece);
       cursor = piece.end;
     }

@@ -2058,8 +2058,8 @@ and the author gets a positioned message naming the command. This enforces the r
 reader values are never logged. Matching uses whole TeX command names, skipping comments and `\verb` text;
 commands that merely share a prefix are unaffected. Only what KaTeX takes as literal too is skipped: a `\verb` has to
 close on its line, and a `%` with an accent is a character. In some arguments, such as that of `\url`, KaTeX reads `%` as
-a character. Which ones depends on the commands around them, so a formula with such a command (`PERCENT_IS_TEXT` in
-`tex-commands.ts`) is checked as if it had no comments.
+a character. Which ones depends on the commands around them, so after such a command (`PERCENT_IS_TEXT` in
+`tex-source.ts`) no `%` starts a comment. The nesting limit and live values read formulas in the same way.
 
 **No macro definitions (#250).** A formula that uses `\def`, `\gdef`, `\edef`, `\xdef`, `\let`,
 `\futurelet`, `\global`, `\newcommand`, `\renewcommand` or `\providecommand` is not passed to KaTeX: it shows

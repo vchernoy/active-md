@@ -1,18 +1,35 @@
 /**
  * One step through the source of a formula; the next one starts at `end`.
  * - `comment`: from a `%` to the end of the line, and `verbatim`: a `\verb` with its text. Both are literal text, and
- *   only where KaTeX reads them so too: what is skipped here is never checked. A `%` with an accent is a character, and
- *   a `\verb` that doesn't close on its line is a command.
+ *   only where KaTeX reads them so too: what is skipped here is never checked. A `%` with an accent is a character, as
+ *   is one after a command such as `\url`, and a `\verb` that doesn't close on its line is a command.
  * - `command`: `text` is its name, without the backslash. An escaped character, such as `\{`, is a command too. A name
  *   ends before an `@`, which KaTeX takes as a letter: `\df@tag` gives `df`.
  * - `character`: `text` is any other character.
  */
 export type TexPiece = { kind: 'comment' | 'verbatim' | 'command' | 'character'; text: string; end: number };
 
-/** Reads the piece of a formula at `at`, which is where another one ends, or 0. */
-export function readTex(tex: string, at: number): TexPiece {
+/** Commands with an argument in which KaTeX reads `%` as a character, such as `\url{a%20b}`. */
+const PERCENT_IS_TEXT: ReadonlySet<string> = new Set(['url', 'href', 'includegraphics', 'htmlClass', 'htmlId', 'htmlStyle', 'htmlData']);
+
+/**
+ * Reads the pieces of a formula. Ask from left to right for the piece at `at`, which is where another one ends, or 0: so
+ * all of them together take linear time. After a {@link PERCENT_IS_TEXT} command every `%` is a character. Which ones are
+ * in fact depends on what KaTeX does with the arguments, and a command after the others must not be missed.
+ */
+export function texReader(tex: string): (at: number) => TexPiece {
+  const lastPlace = lastOnLine(tex);
+  let comments = true;
+  return at => {
+    const piece = readPiece(tex, at, comments, lastPlace);
+    if (piece.kind === 'command' && PERCENT_IS_TEXT.has(piece.text)) comments = false;
+    return piece;
+  };
+}
+
+function readPiece(tex: string, at: number, comments: boolean, lastPlace: ReturnType<typeof lastOnLine>): TexPiece {
   const char = tex[at]!;
-  if (char === '%' && !isAccent(tex.charCodeAt(at + 1))) {
+  if (char === '%' && comments && !isAccent(tex.charCodeAt(at + 1))) {
     const end = tex.indexOf('\n', at);
     return { kind: 'comment', text: '', end: end < 0 ? tex.length : end };
   }
@@ -20,7 +37,7 @@ export function readTex(tex: string, at: number): TexPiece {
   const nameEnd = lettersEnd(tex, at + 1);
   const name = nameEnd > at + 1 ? tex.slice(at + 1, nameEnd) : tex[at + 1] ?? '';
   if (name === 'verb') {
-    const end = verbatimEnd(tex, nameEnd);
+    const end = verbatimEnd(tex, nameEnd, lastPlace);
     if (end !== undefined) return { kind: 'verbatim', text: '', end };
   }
   return { kind: 'command', text: name, end: at + 1 + name.length };
@@ -40,18 +57,35 @@ const isAccent = (c: number): boolean => c >= 0x300 && c <= 0x36f;
 
 /**
  * Where a `\verb` ends whose name ends at `at`: after its text between two equal characters, as in KaTeX's lexer.
- * There the character can also be a line break; here a `\verb` never goes past its line, so that whatever one line
- * hides, the next one is read.
+ * There the character can also be a line feed; here a `\verb` never contains one, so that whatever one line hides,
+ * the next one is read.
  */
-function verbatimEnd(tex: string, at: number): number | undefined {
+function verbatimEnd(tex: string, at: number, lastPlace: ReturnType<typeof lastOnLine>): number | undefined {
   const start = tex[at] === '*' ? at + 1 : at;
   const delimiter = tex[start];
-  if (delimiter === undefined || delimiter === '\n') return undefined;
-  const close = tex.indexOf(delimiter, start + 1);
-  if (close < 0) return undefined;
-  const text = tex.slice(start + 1, close);
-  return LINE_BREAKS.some(char => text.includes(char)) ? undefined : close + 1;
+  if (delimiter === undefined || delimiter === '\n' || lastPlace(delimiter, start + 1) < 0) return undefined;
+  return tex.indexOf(delimiter, start + 1) + 1;
 }
 
 /** What `.` doesn't match in KaTeX's pattern. */
-const LINE_BREAKS = ['\n', '\r', '\u2028', '\u2029'];
+const LINE_BREAKS: ReadonlySet<string> = new Set(['\n', '\r', '\u2028', '\u2029']);
+
+/**
+ * Tells where a character stands last on the line around `from`, its break included, or -1 if it isn't there at `from` or
+ * after it. A search for each `\verb` would read the same line again and again when none of them closes.
+ */
+function lastOnLine(tex: string): (char: string, from: number) => number {
+  let last = new Map<string, number>(), end = 0;
+  return (char, from) => {
+    if (from >= end) {
+      last = new Map();
+      for (end = from; end < tex.length;) {
+        const next = tex[end]!;
+        last.set(next, end++);
+        if (LINE_BREAKS.has(next)) break;
+      }
+    }
+    const at = last.get(char) ?? -1;
+    return at < from ? -1 : at;
+  };
+}

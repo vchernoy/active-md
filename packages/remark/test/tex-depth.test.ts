@@ -23,6 +23,8 @@ describe('texDepth (#243)', () => {
     expect(texDepth('x % ' + '{ '.repeat(MAX_TEX_DEPTH + 1))).toBe(0);
     expect(texDepth('{ % }\n'.repeat(MAX_TEX_DEPTH + 1) + 'x' + ' }'.repeat(MAX_TEX_DEPTH + 1))).toBe(MAX_TEX_DEPTH + 1);
     expect(texDepth('\\verb|' + '{'.repeat(500) + '|')).toBe(0);
+    // After \\url a % is a character, as in its argument.
+    expect(texDepth('\\url{%}' + '\\sqrt{'.repeat(500))).toBe(500);
     expect(renderTex('x % ' + '{ '.repeat(MAX_TEX_DEPTH + 1), true)).not.toContain('katex-error');
   });
 

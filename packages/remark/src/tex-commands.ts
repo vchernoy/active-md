@@ -1,4 +1,4 @@
-import { lettersEnd, readTex } from './tex-source.js';
+import { lettersEnd, texReader } from './tex-source.js';
 
 /**
  * The TeX commands that define macros (#250). A macro can build nesting or work that the source
@@ -9,9 +9,6 @@ const macroCommands = new Set(TEX_MACRO_COMMANDS);
 
 /** Commands that write to the console (#405). */
 const loggingCommands = new Set(['message', 'errmessage', 'show']);
-
-/** Commands with an argument in which KaTeX reads `%` as a character, such as `\url{a%20b}`. */
-const PERCENT_IS_TEXT = /\\(?:url|href|includegraphics|html(?:Class|Id|Style|Data))(?![a-zA-Z@])/;
 
 /**
  * The first macro-defining command in a formula (`'newcommand'` for `\newcommand`), or undefined. A KaTeX
@@ -39,14 +36,12 @@ export const texLoggingMessage = (name: string): string =>
 /**
  * The name of the first command that matches. Names are whole control words, as KaTeX reads them, so `\definecolor`
  * and `\letter` are not `\def` and `\let`, nor is `\\def` (a line break, then text). Comments and `\verb` texts never
- * run commands, but a formula with a {@link PERCENT_IS_TEXT} command is read as if it had no comments: which `%` starts
- * one depends on what KaTeX does with the arguments, and a command after the others must not be missed.
+ * run commands.
  */
 function findCommand(tex: string, matches: (name: string) => boolean): string | undefined {
-  const comments = !PERCENT_IS_TEXT.test(tex);
+  const read = texReader(tex);
   for (let at = 0; at < tex.length;) {
-    if (!comments && tex[at] === '%') { at++; continue; }
-    const piece = readTex(tex, at);
+    const piece = read(at);
     if (piece.kind === 'command') {
       const name = controlWord(tex, at + 1);
       if (matches(name)) return name;

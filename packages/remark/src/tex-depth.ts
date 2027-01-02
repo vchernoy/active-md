@@ -1,4 +1,4 @@
-import { readTex, type TexPiece } from './tex-source.js';
+import { texReader, type TexPiece } from './tex-source.js';
 
 /**
  * The deepest group nesting a formula may have (#243). KaTeX parses groups recursively with no
@@ -25,9 +25,10 @@ export const DEEPEST_TEX_VALUE = -1e21;
  * Unbalanced closers stop at 0. Linear time.
  */
 export function texDepth(tex: string): number {
+  const read = texReader(tex);
   let depth = 0, max = 0;
   for (let at = 0; at < tex.length;) {
-    const piece = readTex(tex, at);
+    const piece = read(at);
     if (opensGroup(piece)) max = Math.max(max, ++depth);
     else if (closesGroup(piece)) depth = Math.max(0, depth - 1);
     at = piece.end;

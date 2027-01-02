@@ -40,6 +40,8 @@ All packages share one version.
 
 - Calc (#929): a `fold`, a `scan` or generated rows that start with a value that has an error no longer give a second error about the number of steps when each step nests the one before. In a document, it also left everything after the loop unchecked.
 
+- Calc (#926): a call of a function that has an error of its own no longer gives a second error about missing numbers, such as `this number can be missing` or, in a loop, `the check needs more than 500000 steps`, which also left the rest of the document unchecked. The message about another missing number no longer names an argument of such a call as the cause.
+
 - Calc internal (#916): split `missing.ts`. What of a value can be missing, the steps, the results kept between expressions and for how long, the names in scope, the problems and their messages, what a condition rules out, what functions return, and the rules for arrays, calls and other expressions are modules with one owner each. Messages, positions, limits and step counts stay the same. The constraint of an input (`array[1..10] of { … }`) is read by a module of its own, `constraint-syntax.ts`, in place of one long function in `input-constraints.ts`.
 
 - Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.

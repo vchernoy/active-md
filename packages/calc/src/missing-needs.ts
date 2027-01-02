@@ -1,3 +1,4 @@
+import { isBuiltin } from './builtins.js';
 import { authored, fullName } from './internal-names.js';
 import { clip, firstPath, nameOf } from './missing-messages.js';
 import { isLocal, type Names, type Place } from './missing-scope.js';
@@ -40,7 +41,7 @@ export class Needs {
       case 'neg': return this.sourceOf(e.arg, at);
       case 'bin': return ARITHMETIC.has(e.op) ? first([e.left, e.right]) : undefined;
       case 'coalesce': return this.sourceOf(e.right, at);
-      case 'call': return e.target || e.fn === 'isNone' ? undefined : first(e.args);
+      case 'call': return e.target || e.fn === 'isNone' || !isBuiltin(e.fn) ? undefined : first(e.args);
       case 'array': return first(e.items);
       case 'if': return first(e.args.filter((_, i) => i % 2 === 1 || i === e.args.length - 1));
       default: return undefined;

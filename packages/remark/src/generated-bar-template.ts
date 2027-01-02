@@ -2,14 +2,14 @@ import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import { readColor, type ChartProblem } from './chart-items.js';
 import { MAX_SEGMENTS, sliceColor } from './chart.js';
 import { readRowLabel, type RowLabelContext } from './generated-bar-label.js';
-import type { BarsTemplate } from './generator.js';
+import type { BarsTemplate } from './bars-cells.js';
 import type { BarLines } from './stacked-bars.js';
 
 type Segment = NonNullable<BarsTemplate['segments']>[number];
 
 export type BarsTemplateContext = RowLabelContext & {
   /** A segment's name. `copies` is how often the page repeats it. */
-  controlLabel: (node: LeafDirective, optionValue: undefined, copies: number) => string;
+  controlLabel: (node: LeafDirective, optionValue: undefined, copies: number, of: 'chart') => string;
 };
 
 /** The one ::bar line of a generated chart, the template of every row, with the ::segment lines after it. */
@@ -66,7 +66,7 @@ function readSegments(bar: LeafDirective, lines: readonly LeafDirective[], copie
 function readSegment(line: LeafDirective, before: readonly Segment[], copies: number, ctx: BarsTemplateContext): Segment | string {
   const attrs = line.attributes ?? {};
   if (!attrs.value?.trim() || !onlyItemOptions(attrs)) return 'each segment needs value= with a calc expression over row, and optionally color= and show=';
-  const label = ctx.controlLabel(line, undefined, copies).trim();
+  const label = ctx.controlLabel(line, undefined, copies, 'chart').trim();
   if (!label) return 'each segment needs a nonempty bracket label';
   if (before.some(segment => segment.label === label)) return `segment "${label}" appears twice; the segments of a bar need different labels`;
   const color = readColor(attrs.color, 'segment');

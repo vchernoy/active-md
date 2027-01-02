@@ -2,6 +2,8 @@ import { suggestion } from '@vchernoy/calc';
 import type { Parent, Root, RootContent } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
+import { startsLine } from './directive-text.js';
+import { createSourcePlaces } from './source-places.js';
 import { SHAPE_ARGS } from './visuals.js';
 
 type Directive = TextDirective | LeafDirective | ContainerDirective;
@@ -31,7 +33,9 @@ const RENDERER_ATTRS = new Set([
 
 const MAX_WARNINGS = 50;
 const BOUNDARY_BEFORE = /[\p{L}\p{N}_)\]"'`}\\]/u;
-const MISPLACED_BLOCK = /(?<![\w:`\\])(:{2,})([a-z][a-z0-9_-]*)\[/gi;
+/** An opener with a label, or a `:::when` with attributes in place of its condition. */
+const MISPLACED_BLOCK = /(?<![\w:`\\]|&#58;|&#x3a;|&colon;)(:{2,})(?:([a-z][a-z0-9_-]*)\[|(when)\{)/gi;
+const FAILED_WHEN = /^:{3,}when[[{]$/;
 const PROSE_TEMPLATE = /(?<![\\`])\{\{([^}\r\n]{1,120})\}\}/g;
 
 function warn(file: VFile, message: string, line: number, column: number): void {
@@ -81,6 +85,7 @@ export function warnUnknownDirective(node: Directive, file: VFile, report: Repor
  */
 export function warnProseDirectives(tree: Root, file: VFile): void {
   const source = String(file.value);
+  const placeOf = createSourcePlaces(source);
   let remaining = MAX_WARNINGS;
 
   const skip = (node: RootContent): boolean =>
@@ -89,49 +94,46 @@ export function warnProseDirectives(tree: Root, file: VFile): void {
     || (node.type === 'paragraph' && node.data?.directiveLabel === true)
     || (node.type === 'containerDirective' && !PROSE_CONTAINERS.has(node.name));
 
-  const isStartOfLine = (absOffset: number | undefined, lineBefore: string): boolean => {
-    if (absOffset === undefined) return !/\S/.test(lineBefore);
-    const nl = source.lastIndexOf('\n', absOffset - 1);
-    const docBefore = source.slice(nl + 1, absOffset);
-    // Treat start-of-line (with optional blockquote markers/spaces) as a block opener, not mid-sentence prose.
-    return /^[ \t>]*$/.test(docBefore);
-  };
+  /** `opensBlock`: a block can start where the text does, also after the mark of a list or a footnote. */
+  function warnMisplaced(start: number, end: number, opensBlock: boolean): void {
+    for (const { 0: found, 1: colons = '', 2: known, 3: when = '', index } of source.slice(start, end).matchAll(MISPLACED_BLOCK)) {
+      if (remaining <= 0) return;
+      const name = known ?? when;
+      if (!ALL_KNOWN.has(name.toLowerCase())) continue;
+      const { line, column } = placeOf(start + index);
+      // At the start of a line (with optional blockquote markers/spaces) it is a block opener, not mid-sentence prose.
+      if (/^[ \t>]*$/.test(source.slice(start + index - column + 1, start + index))) continue;
+      // So is a :::when at the start of a list item. It has a hint of its own (failed-when.ts).
+      if (opensBlock && index === 0 && FAILED_WHEN.test(found)) continue;
+      const hint = colons === '::' && TEXT_NAMES.has(name.toLowerCase()) ? ` or use :${name.toLowerCase()} inline` : '';
+      warn(file, `misplaced ${colons}${name} in prose; put block directives at the start of a line${hint}`, line, column);
+      remaining--;
+    }
+  }
 
-  const visit = (parent: Parent, inEmphasis = false): void => {
-    for (const node of parent.children) {
+  function warnTemplates(text: string, { line, column }: { line: number; column: number }): void {
+    for (const { 1: inner = '', index } of text.matchAll(PROSE_TEMPLATE)) {
+      if (remaining <= 0) return;
+      const before = text.slice(0, index).split('\n'), expr = inner.trim();
+      const col = before.length === 1 ? column + index : before.at(-1)!.length + 1;
+      warn(file, `{{${expr}}} in prose is shown as literal text; use :value[${expr}] outside math`, line + before.length - 1, col);
+      remaining--;
+    }
+  }
+
+  const visit = (parent: Parent, container?: Parent, inEmphasis = false): void => {
+    for (const [i, node] of parent.children.entries()) {
       if (remaining <= 0) return;
       if (skip(node)) continue;
       if (node.type === 'text' && node.position) {
-        const { line, column, offset } = node.position.start;
-        const text = node.value;
-        MISPLACED_BLOCK.lastIndex = 0;
-        let match: RegExpExecArray | null;
-        while (!inEmphasis && remaining > 0 && (match = MISPLACED_BLOCK.exec(text))) {
-          const colons = match[1]!;
-          const name = match[2]!.toLowerCase();
-          if (!ALL_KNOWN.has(name)) continue;
-          const prefix = text.slice(0, match.index);
-          const lineOffset = prefix.split('\n').length - 1;
-          const lineBefore = lineOffset === 0 ? text.slice(0, match.index) : prefix.slice(prefix.lastIndexOf('\n') + 1);
-          const absOffset = offset !== undefined ? offset + match.index : undefined;
-          if (isStartOfLine(absOffset, lineBefore)) continue;
-          const col = lineOffset === 0 ? column + match.index : prefix.length - prefix.lastIndexOf('\n');
-          const hint = colons === '::' && TEXT_NAMES.has(name) ? ` or use :${name} inline` : '';
-          warn(file, `misplaced ${colons}${match[2]} in prose; put block directives at the start of a line${hint}`, line + lineOffset, col);
-          remaining--;
+        const { start, end } = node.position;
+        // In the source an escape (`\:`) is still there, and the spaces that Markdown drops at the end of a line.
+        if (!inEmphasis && start.offset !== undefined && end.offset !== undefined) {
+          const opensBlock = parent.type === 'paragraph' && startsLine(parent.children[i - 1], parent, container, source[start.offset - 1]);
+          warnMisplaced(start.offset, end.offset, opensBlock);
         }
-        PROSE_TEMPLATE.lastIndex = 0;
-        while (remaining > 0 && (match = PROSE_TEMPLATE.exec(text))) {
-          const expr = match[1]!.trim();
-          const prefix = text.slice(0, match.index);
-          const lineOffset = prefix.split('\n').length - 1;
-          const col = lineOffset === 0 ? column + match.index : prefix.length - prefix.lastIndexOf('\n');
-          warn(file, `{{${expr}}} in prose is shown as literal text; use :value[${expr}] outside math`, line + lineOffset, col);
-          remaining--;
-        }
-        continue;
-      }
-      if ('children' in node) visit(node as Parent, inEmphasis || node.type === 'emphasis');
+        warnTemplates(node.value, start);
+      } else if ('children' in node) visit(node as Parent, parent, inEmphasis || node.type === 'emphasis');
     }
   };
   visit(tree);

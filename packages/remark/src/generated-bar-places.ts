@@ -1,5 +1,6 @@
 import type { LeafDirective } from 'mdast-util-directive';
-import { barsLabelCells, type BarsTemplate, type GeneratedBars } from './generator.js';
+import { barsLabelCells, type BarsTemplate } from './bars-cells.js';
+import type { GeneratedBars } from './bars-rows.js';
 import type { BarLines } from './stacked-bars.js';
 
 /** The part of a generated chart's template that a problem is in: how messages call it, and its line. */

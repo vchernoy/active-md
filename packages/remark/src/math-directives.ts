@@ -3,7 +3,10 @@ import type { VFile } from 'vfile';
 import type { DirectiveBaseContext, Session } from './directive-context.js';
 import type { NumberResult } from './chart.js';
 import { numericBinding } from './numeric-binding.js';
-import { blockSpaceHint, DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, scanPlaceholders, substitute, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth, texMacro, texMacroMessage, texLogging, texLoggingMessage } from './tex.js';
+import { substitute } from './formula-values.js';
+import { blockSpaceHint, scanPlaceholders } from './placeholder-scan.js';
+import { texLogging, texLoggingMessage, texMacro, texMacroMessage } from './tex-commands.js';
+import { DEEPEST_TEX_VALUE, MAX_TEX_DEPTH, TEX_MAY_BE_TOO_DEEP, TEX_TOO_DEEP, texDepth } from './tex-depth.js';
 
 /** Math views use the document's existing evaluation and diagnostic context (#775). */
 export type MathContext = DirectiveBaseContext & {

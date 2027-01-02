@@ -4,9 +4,8 @@ import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import type { AtFn, ConstantControlValueFn, Directive, ReportFn, Session } from './directive-context.js';
 import { labelText } from './plugin-helpers.js';
-import type { ChoiceOption, ChoiceProblem } from './option-rows.js';
+import type { ChoiceOption, ChoiceProblem, ChoiceValue } from './option-rows.js';
 
-type ChoiceValue = ChoiceOption['value'];
 export type ChoiceOptions = (node: ContainerDirective, kind: string, strings: boolean, constraint?: InputConstraint, domain?: readonly ChoiceValue[]) => ChoiceOption[] | ChoiceProblem | undefined;
 
 /** The same document-owned helpers and counters used by every choice control (#775). */

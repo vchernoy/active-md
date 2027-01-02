@@ -34,7 +34,7 @@ describe('the braces of a text', () => {
 
   it.each([
     ['n + 1', false], ['"a" + 1', true], ['"a" == s', false], ['"a" in s', false], ['f("a")', false], ['["a"]', false], ['{ a: "a" }', false],
-    ['f"(x) = g"(x)', true], ['12 "(x) = 1"', true], ["y' \"(x) = 1\"", true], ['b == 1 and "a" == s', false], ['(1) < 2 or "a" == s', false],
+    ['f"(x) = g"(x)', true], ['12 "(x) = 1"', true], ['in"(x) = g"(x)', true], ["y' \"(x) = 1\"", true], ['b == 1 and "a" == s', false], ['(1) < 2 or "a" == s', false],
     ['if "a" == s then "b" == s else "c" in s', false], ['\\sin x', true], ['"\\n" == s', false], ['a; b', true], ['{ a; b }', false],
   ])('knows that %j can or can\'t be a number: %s', (source, expected) => {
     expect(braceIndex(`{${source}}`, { strings: true }).neverNumber(1)).toBe(expected);

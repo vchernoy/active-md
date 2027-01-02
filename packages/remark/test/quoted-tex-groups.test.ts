@@ -21,6 +21,8 @@ it.each([
   String.raw`{{5"} \over {6"}} + {{n}}`,
   String.raw`{{(a + b)"} \over {y'" = [c]"}} + {{n}}`,
   String.raw`{{x "(t) + sin "(t)}^2} + {{n}}`,
+  // Calc's `in` takes an array, never a string.
+  String.raw`{{in"(x)} \over {g"(x)}} + {{n}}`,
   // The string would hide the closing braces.
   String.raw`\sqrt{{a_{1} = "}} + 5" + {{n}}`,
 ])('keeps valid TeX quotes and later placeholders: %s', tex => {

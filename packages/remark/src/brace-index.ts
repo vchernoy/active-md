@@ -70,8 +70,10 @@ function charShape(text: string, at: number): number {
   return '=([:'.includes(char) || text.startsWith('in', at) ? STRING_USE : 0;
 }
 
-/** Calc's words that a string can follow. After any other word, a number or a closing bracket it can't. */
-const BEFORE_STRING = new Set(['if', 'then', 'else', 'in', 'and', 'or', 'not', 'do']);
+/**
+ * Calc's words that a string can follow. After any other word, a number or a closing bracket it can't; `in` needs an array.
+ */
+const BEFORE_STRING = new Set(['if', 'then', 'else', 'and', 'or', 'not', 'do']);
 
 /** Whether a value ends right before `at`, or before the spaces there. Five characters tell each of these words from a longer one. */
 function followsValue(text: string, at: number): boolean {

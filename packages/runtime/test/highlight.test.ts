@@ -466,3 +466,33 @@ it('cancels a cold worker when its demand leaves or the tab hides, ignores late 
     expect(workers.every(w => w.stopped === 1)).toBe(true);
   });
 });
+
+it('takes a document of 8 blocks at once, and a longer one as it is read', async () => {
+  await withViewport(async () => {
+    for (const [blocks, eager] of [[8, true], [9, false]] as const) {
+      const worker = new TestWorker(), controller = new AbortController();
+      const pass = highlightCode(longMount(blocks), { mode: 'viewport', signal: controller.signal, createWorker: () => worker.asWorker() });
+      expect(worker.sends.length > 0).toBe(eager);
+      controller.abort();
+      await pass;
+    }
+  });
+});
+
+it('does nothing for a host that has aborted before', async () => {
+  const createWorker = vi.fn();
+  await highlightCode(mounted(fence('a')), { createWorker, signal: AbortSignal.abort() });
+  expect(createWorker).not.toHaveBeenCalled();
+});
+
+it('keeps a later pass cancelable after the end of the one that it replaced', async () => {
+  const root = mounted(fence('print(1)')), workers: TestWorker[] = [];
+  const pass = () => highlightCode(root, { createWorker: () => { const worker = new TestWorker(); workers.push(worker); return worker.asWorker(); } });
+  const first = pass(), second = pass();
+  await first;
+  const third = pass();
+  expect(workers.map(worker => worker.stopped)).toEqual([1, 1, 0]);
+  workers[2]!.reply(pythonHighlightReply(workers[2]!.sends[0]));
+  await Promise.all([second, third]);
+  expect(colored(root)).not.toHaveLength(0);
+});

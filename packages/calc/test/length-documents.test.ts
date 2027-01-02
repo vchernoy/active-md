@@ -28,7 +28,7 @@ function reading(world: Partial<World>, budget = 1_000_000) {
     } finally { nesting.leave(); }
   };
   const nesting = new Nesting(work, value), documents = new DocumentLengths({ ...nothing, ...world }, value, nesting, work, root);
-  return { documents, places, analysed: () => places.map(([name]) => name), read: (name: string) => nesting.start(() => documents.read(name)),
+  return { work, documents, places, analysed: () => places.map(([name]) => name), read: (name: string) => nesting.start(() => documents.read(name)),
     referred: (name: string, e: Expr) => nesting.start(() => documents.referred(name, e)) };
 }
 /** v0 = 1, and each vN the one before it, below `levels` negations. */
@@ -102,9 +102,12 @@ describe('an array whose reference has its expression', () => {
   });
 
   it('is not remembered when the budget ran out', () => {
-    const { referred, analysed } = reading({}, 1);
-    expect([referred('xs', neg(num(1))), referred('xs', neg(num(1)))]).toEqual([undefined, undefined]);
-    expect(analysed()).toEqual(['xs']);
+    const { referred, analysed, work } = reading({}, 5);
+    const before = work.mark();
+    for (let i = 0; i < 4; i++) work.visit();
+    expect(referred('xs', neg(num(1)))).toBeUndefined();
+    work.abandon(before);
+    expect([referred('xs', neg(num(1))), analysed()]).toEqual([point(-1), ['xs', 'xs']]);
     const roomy = reading({});
     expect([roomy.referred('xs', neg(ref('xs'))), roomy.referred('xs', num(1))]).toEqual([undefined, undefined]);
   });

@@ -113,6 +113,7 @@ function collectCall(expr: Extract<Expr, { kind: 'call' }>, problems: Diagnostic
       problems.push({ severity: 'error', message: localAsFunction(expr.fn), span: expr.span });
       // The call was meant to use it, so it gets no warning that nothing does.
       scope.used.add(expr.fn);
+      context.onLocalUse?.(scope.names.get(expr.fn)!);
     }
     // An array function (#376) is checked with the user's functions: a function of the same name, defined above, wins.
     else if (context.calls) context.calls.push({ name: expr.fn, span: expr.span, args: expr.args.length });

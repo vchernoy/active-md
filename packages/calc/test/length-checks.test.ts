@@ -97,7 +97,9 @@ describe('what has something to check', () => {
 });
 
 it('has nothing to check in any of many arrays', () => {
-  expect(Array.from({ length: 300 }, () => expression('[k, 2]')).some(hasCheck)).toBe(false);
+  const { span } = expression('1');
+  // Made here, because `parse` has asked for its own expressions before, and the answers are remembered.
+  expect(Array.from({ length: 300 }, (): Expr => ({ kind: 'array', items: [], span })).some(hasCheck)).toBe(false);
 });
 
 describe('the problems found', () => {

@@ -277,8 +277,15 @@ describe('with on a value whose fields the types do not know, but that has a val
     expect(value('u = (b with { a: k.a[5] }).a')).toEqual(['depends on an error in b', 'depends on an error in b']);
     expect(value('u = ({ a: k.a[5] } with b).a')).toEqual(['depends on an error in b', 'depends on an error in b']);
     expect(value('fn f(p) { a: k.a[p] } with b.d', 'u = f(5).a')).toEqual(Array(2).fill('depends on an error in b (in f, called on line 4)'));
+    // The base comes first, for `with` and `with new`.
+    for (const op of ['with', 'with new']) {
+      expect(value('c = x', `u = (b ${op} c).a`), op).toEqual(['depends on an error in b', 'depends on an error in b']);
+      expect(value('c = x', `fn f(p) (b.d ${op} c.d).a + p`, 'u = f(1)'), op).toEqual(Array(2).fill('depends on an error in b (in f, called on line 5)'));
+    }
     // The types know the fields of this right side, so it isn't evaluated for the others.
     const g = 'fn g(p) (if 1 then p else b) with (if 1 then [{ c: 1 }][5] else { c: 2 })';
+    expect(value(g, 'fn h(p) (if 1 then p else b) with { c: 3 }', 'u = h(g({ a: 9, c: 1 })).c')).toEqual([3, 3]);
+    expect(value('fn h(p) (if 1 then p else b) with { c: 3 }', 'u = h({ a: 9, c: 1 } with (if 1 then [{ c: 1 }][5] else { c: 2 })).c')).toEqual([3, 3]);
     expect(value(g, 'u = g({ a: 9, c: 1 }).a')).toEqual([9, 9]);
     expect(value(g, 'u = g({ a: 9, c: 1 }).c')).toEqual([index, index]);
     expect(value('fn f(p) (if 1 then p else b) with new { c: k.a[5] }', 'u = f({ a: 9 }).a')).toEqual([9, 9]);

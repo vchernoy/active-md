@@ -29,6 +29,8 @@ export function cost(e: Expr): number {
   return (e.steps ?? 1) + children(e).reduce((n, c) => n + cost(c), 0)
     + (e.kind === 'bin' && e.op !== 'in' ? (e.compareArrays ? arrayCompareCost(e) : e.compareSteps ?? 0) : 0)
     + (e.kind === 'call' && e.target ? bodyCost(e.target) : 0)
+    // The fields that evaluation checks (#964), if their number is known.
+    + (e.kind === 'with' && e.unknown ? e.names?.length ?? Infinity : 0)
     + arrayCost(e);
 }
 /**

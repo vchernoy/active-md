@@ -292,6 +292,7 @@ and a value of one can exist, as in `(if len(rows) == 0 then p else rows[0].pos)
 `p with { a: 2 }` after `p == b`. There evaluation does the `with` and checks what the types could
 not (#964): every field of the right side must be in the base for `with`, and none for `with new`.
 This reads the base, and the right side if its fields aren't known, so an error there is the result.
+Each field of the right side takes a step there (DESIGN §4.10). Other `with`s take none for their fields.
 
 All positioned:
 

@@ -42,7 +42,9 @@ export function equal(a: Value, b: Value, expr: Expr, cx: Evaluation): boolean {
   try {
     const names = a.names();
     const other = b.names();
-    if (names.length !== other.length || other.some(n => !names.includes(n))) throw failure('records with different fields can\'t be compared', expr.span);
+    // Mostly the order is the same. Otherwise a set: to search the list for each name isn't counted, and can be long.
+    let all: Set<string> | undefined;
+    if (names.length !== other.length || other.some((n, i) => n !== names[i] && !(all ??= new Set(names)).has(n))) throw failure('records with different fields can\'t be compared', expr.span);
     let same = true;
     for (const name of names) {
       cx.budget.step();

@@ -60,6 +60,8 @@ All packages share one version.
 
 - Runtime internal (#775): split `mountPage`. Reading the document, control values, choice domains, messages, keeping controls in step, action buttons, number boxes, browser-restored values and the formula queue have modules with their own interfaces; `mount` composes them, and `index.ts` only exports. No change in behavior or in the public API.
 
+- Runtime internal (#899): split `highlightViewport`, which colors the code blocks of a long document near the viewport. The blocks that wait, the limits of a document, when a burst starts, one burst with its worker, one reply, one message to the worker and the pass for short documents are modules with small interfaces and direct tests. What is sent to the worker and when, the limits, the page and the public API stay the same.
+
 - Remark internal (#775): isolate directive dispatch with explicit prepared renderer contexts, preserving quiz/action ordering, family traversal, mark rendering and source-recovery indexes.
 
 - Remark internal (#775): split the rest of `activeTransform`, which is now a list of phases. Reading the host's modules, indexing the document, taking out Calc blocks, parsing, the checks of questions, seeds and answers, conditions, the contexts of controls and charts, the render walk, dead ends and publishing a quiz are modules with their own interfaces and tests. No change in output, messages or the public API.

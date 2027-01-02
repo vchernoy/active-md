@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Math: the check for commands that a formula can't use, such as `\def` and `\message`, reads `%` and `\verb` as KaTeX does: a `\verb` that doesn't close on its line is no literal text, and neither is a `%` with an accent. KaTeX reads `%` as a character in some arguments of `\url`, `\href`, `\includegraphics`, `\htmlClass`, `\htmlId`, `\htmlStyle` and `\htmlData`, so after one of these the check reads on after every `%`, and such a command can't be named in a comment there any more. The nesting limit counts what follows such a `%` too, and a live value there gets the parentheses it needs, as in `\href{a%20b}{y} {{x}}^2`.
+
 - Calc (#950): a number that can be missing is found again in a loop or in generated rows with an unknown field. When one field of the first value read a value with an error, the steps were followed only four times, so a missing number that needs more steps to reach a field was not reported there. Now they are followed until nothing changes. Only a part of the value whose type is unknown is followed to a fixed depth, as each step could nest it deeper.
 
 - Remark (#912): better messages. Two different controls that share an input and don't agree are both named, and a control that isn't shown gets no note about values it doesn't offer. A failed `:::when` in a list item or a footnote is no longer called misplaced too, nor is an escaped `\::::when[x]` or an indented opener at the start of its line, and `:::when{x}` in the middle of a line gets a hint. Columns are right after an escape. A problem in the constant label of a chart starts with `chart label:`.

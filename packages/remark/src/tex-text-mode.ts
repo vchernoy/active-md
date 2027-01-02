@@ -1,4 +1,4 @@
-import { readTex, type TexPiece } from './tex-source.js';
+import { endsLine, isDoubtful, texReader, type TexPiece } from './tex-source.js';
 
 /**
  * How many arguments of a command count as text. The boxes at the end take a color or a length before their text; no
@@ -14,17 +14,25 @@ const TEXT_ARGUMENTS: ReadonlyMap<string, number> = new Map([
  * Tells which placeholders of a formula are set as text: in the argument of a command such as `\text`, in a comment or
  * in a `\verb`. Inserting `\left` there would turn a valid numeric label into a KaTeX error. Ask for the placeholders
  * from left to right, each one once: the formula is read only forward, so all answers together take linear time.
+ * After a line that KaTeX may take for literal in part (`isDoubtful`) nobody can tell, and the answer is no: a value set
+ * as math is right in text too, as KaTeX chooses.
  */
 export function textModeReader(tex: string): (placeholder: { start: number; end: number }) => boolean {
+  const read = texReader(tex);
   /** The open groups. `after`: the text arguments that the command before the group still takes when it closes. */
   const groups: { text: boolean; after: number }[] = [{ text: false, after: 0 }];
   const inText = (): boolean => groups[groups.length - 1]!.text;
   /** The text arguments that the last command still takes. */
   let awaited = 0;
   let cursor = 0, literalUntil = 0;
+  /** Whether this line is such a one, and whether one before it was. */
+  let doubtful = false, unsure = false;
 
   const takeArgument = (): void => { awaited = Math.max(0, awaited - 1); };
-  const step = ({ kind, text, end }: TexPiece): void => {
+  const step = (piece: TexPiece): void => {
+    const { kind, text, end } = piece;
+    if (isDoubtful(piece)) doubtful = true;
+    if (endsLine(piece)) unsure ||= doubtful;
     if (kind === 'comment' || kind === 'verbatim') literalUntil = end;
     if (kind === 'command' || kind === 'verbatim') awaited = TEXT_ARGUMENTS.get(text) ?? 0;
     if (kind !== 'character') return;
@@ -38,11 +46,11 @@ export function textModeReader(tex: string): (placeholder: { start: number; end:
 
   return ({ start, end }) => {
     while (cursor < start) {
-      const piece = readTex(tex, cursor);
+      const piece = read(cursor);
       step(piece);
       cursor = piece.end;
     }
-    const textMode = start < literalUntil || inText() || awaited > 0;
+    const textMode = start < literalUntil || (!unsure && (inText() || awaited > 0));
     // Literal text may have been read past the placeholder. Its value is one group, so it can be an argument itself.
     cursor = Math.max(cursor, end);
     takeArgument();

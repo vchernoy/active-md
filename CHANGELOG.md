@@ -26,15 +26,21 @@ All packages share one version.
 
 - Calc (#869): messages name the private functions, values and inputs of a module as its author wrote them: `division by zero (in inverse, called on line 4)`, where it said `(in @0:inverse, …)`, and `"parts"` for `"$parts"`. A helper of a calculator is named as the call writes it (`cheap.fee`). What a document can have too keeps its module or instance: `depends on an error in cheap.qty` for `cheap::qty`, and `rates.base` for the `base` of a library. `UserFunction.params` lists the inputs of a module the same way (`price`, not `$price`). The keys of a program stay as they are.
 
+- Calc (#918): a document with `if` nested in the conditions of other `if` expressions is no longer slow to start, and its constants are still worked out in advance. A local that is called like a function gets one message, not also a warning that nothing uses it, and `max()` takes “at least 1 argument”.
+
 - Calc internal (#854): split `parser.ts`. Each kind of statement, expressions, loops, blocks, modules, error recovery, name and call checks, record resolution, input metadata, assertions and host expressions are modules with small interfaces and direct tests; `parse` composes them. Programs, diagnostics (text, order and positions), limits and step counts stay the same.
 
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.
 
 - Calc internal (#880): split `evaluate.ts`. The steps of a pass and of a page, the errors of evaluation, values, frames, arrays kept for the next pass, each kind of expression, values from and for a host, the check of values that a host sets, and generated rows are modules with direct tests. Results, messages, positions, limits and step counts stay the same.
 
+- Calc (#894): near the limit on nesting, an array that a session already had could make a later expression fail with “nested too deeply” or “too many steps” where a fresh session gives a value. Now an array that another one has paid for is free wherever it is read.
+
 - Calc (#855): when one `in` under a `not` stands inside another, each gets its own warning. For `not ([not ([1] in [[1, 2]])] in [[1, 2]])` both say "always 1" at their `not`; the outer one said "always 0".
 
 - Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.
+
+- Remark internal (#917): split `limitNesting`. The limit and its message, what each source line is nested in, the guard of quotes, lists and footnotes, the guard of `:::` containers, their place among the parser's extensions, and the flattening of what nests inside a line are units with one job each and direct tests. Trees, messages and limits stay the same.
 
 - Calc internal (#881): split `lengths.ts`. The work an analysis may do, values that are read too deep, intervals and lengths, the names in scope, document names, conditions, the checks and their messages, and the rules for each kind of expression are modules with one owner each and direct tests. Warnings, lengths and simplified programs are the same.
 
@@ -79,6 +85,8 @@ All packages share one version.
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.
 
 - Remark internal (#911): split `generator.ts`, which the server and the runtime share. The rows of a generator, the neutral elements, the budget for Calc text, the text and the tone of a cell, tables, the label of a row, the cells of a bar chart, plain bars, stacked bars, the scale and the labels of the value axis, and the cells, the x axis, the data and the drawing of a line chart are modules with one job each and direct tests. `@vchernoy/remark-active/generator` exports the same names. Markup, texts, limits and messages stay the same.
+
+- Remark internal (#922): split `renderLine` and `renderTable`. The options of a line chart and of a table, their `::series` and `::col` lines, the line that a problem belongs to, and the markup are modules with small interfaces and direct tests, as for generated bar charts. A limit that the blocks of a page share has one class, `PageLimit`, and a block that can't be rendered is replaced by its note in one place. Messages, their order, limits and markup stay the same.
 
 - Remark internal (#892): split `createChartLabelRenderers`. Reading a chart title or item label into text, `{{…}}` and `:value`, checking one expression, the span of a live value with the copy for a second place, and putting the label together are modules with small interfaces and direct tests; only the composition reports. Quiz checks find the `:value` directives of a label with the same module. Charts, messages, their places and order, limits and step counts are the same.
 

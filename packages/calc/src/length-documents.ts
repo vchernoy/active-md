@@ -43,10 +43,13 @@ export class DocumentLengths {
     if (found !== undefined) return found ?? undefined;
     return this.nesting.remembered(() => {
       const v = this.value(expr, { ...this.root, owner: name });
-      this.found.set(name, v ?? null);
+      if (!this.isUnfinished(v)) this.found.set(name, v ?? null);
       return v;
     }, () => { this.referred(name, expr); });
   }
+
+  /** Nothing is known because the analysis ran out of budget. That is not remembered as a result. */
+  private isUnfinished(v: Value | undefined): boolean { return v === undefined && this.work.isSpent(); }
 
   private analyse(name: string): Value | undefined {
     this.chain++;
@@ -54,8 +57,7 @@ export class DocumentLengths {
     try {
       const { expr, known } = this.meaning(name);
       const v = expr ? this.value(expr, { ...this.root, owner: name }) : known;
-      // An unfinished analysis (out of budget) is not remembered as a result.
-      if (v === undefined && this.work.isSpent()) this.found.delete(name);
+      if (this.isUnfinished(v)) this.found.delete(name);
       else this.found.set(name, v ?? null);
       return v;
     } catch (e) {

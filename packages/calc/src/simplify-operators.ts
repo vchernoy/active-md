@@ -18,13 +18,13 @@ export function simplifyIf(e: ExprOf<'if'>, scope: Locals, { visit, budget }: Si
   let steps = e.steps ?? 1;
   while (args.length > 1) {
     const condition = visit(args[0]!, scope);
-    if (condition.kind !== 'num') break;
+    // The condition is not visited again: conditions nested in each other would double the visits at each level.
+    if (condition.kind !== 'num') return foldClosed({ ...e, steps, args: [condition, ...args.slice(1).map(a => visit(a, scope))] }, budget);
     steps += cost(condition);
     if (condition.value !== 0) return charged(visit(args[1]!, scope), steps);
     args.splice(0, 2);
   }
-  if (args.length === 1) return charged(visit(args[0]!, scope), steps);
-  return foldClosed({ ...e, steps, args: args.map(a => visit(a, scope)) }, budget);
+  return charged(visit(args[0]!, scope), steps);
 }
 
 export function simplifyBinary(e: ExprOf<'bin'>, scope: Locals, { visit, known, budget }: Simplification): Expr {

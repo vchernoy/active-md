@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Math: the check for commands that a formula can't use, such as `\def` and `\message`, reads `%` and `\verb` as KaTeX does: a `\verb` that doesn't close on its line is no literal text, and neither is a `%` with an accent. A formula with `\url`, `\href`, `\includegraphics`, `\htmlClass`, `\htmlId`, `\htmlStyle` or `\htmlData` is checked after each `%` too, so it can't name such a command in a comment any more.
+
 - Remark (#912): better messages. Two different controls that share an input and don't agree are both named, and a control that isn't shown gets no note about values it doesn't offer. A failed `:::when` in a list item or a footnote is no longer called misplaced too, nor is an escaped `\::::when[x]` or an indented opener at the start of its line, and `:::when{x}` in the middle of a line gets a hint. Columns are right after an escape. A problem in the constant label of a chart starts with `chart label:`.
 
 - Remark (#867): invalid options, labels, values and show conditions of plain bar and pie items report the item’s source line, rather than the chart opening; the chart still displays the same inline error. A child that is no `::bar` or `::slice` is reported at its own line too, and a line without a position, as a plugin makes it, at the chart.

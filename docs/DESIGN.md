@@ -520,7 +520,7 @@ if the number there *can* be missing:
 The message says what can be missing, why, and what to write: `"total" can be missing because "x" can be missing,
 and ">" can't compare a missing number; use total ?? 0, or test isNone(total) first`.
 
-**What "can be missing" means.** A pass over the source, before simplification (`packages/calc/src/missing.ts`), follows
+**What "can be missing" means.** A pass over the source, before simplification (`packages/calc/src/missing-analysis.ts`), follows
 every value: a number is present or can be missing, a record says it for each field and an array for its elements.
 It never decides a condition, even a constant one, so `x = if 1 then 5 else none` can be missing. This makes the
 answer the same whatever the simplifier folds.
@@ -1068,7 +1068,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
 | Nesting of records in an inferred type | 64 levels | `infer-types.ts` (`MAX_TYPE_DEPTH`) |
-| Steps to find where a number can be missing, for the document / one page expression | 500,000 / 100,000 | `missing.ts` |
+| Steps to find where a number can be missing, for the document / one page expression | 500,000 / 100,000 | `missing-steps.ts` |
 | Inputs / exported values of one module | 64 / 64 | `module-syntax.ts` / `module-lowering.ts` (the `MAX_FIELDS` record limit) |
 
 **Proposed** with features that don't exist yet: a recursion depth (§4.7). Generated rows (#365) have their own limits, listed above.

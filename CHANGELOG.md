@@ -38,6 +38,8 @@ All packages share one version.
 
 - Calc (#855): when one `in` under a `not` stands inside another, each gets its own warning. For `not ([not ([1] in [[1, 2]])] in [[1, 2]])` both say "always 1" at their `not`; the outer one said "always 0".
 
+- Calc internal (#916): split `missing.ts`. What of a value can be missing, the steps, the results kept between expressions and for how long, the names in scope, the problems and their messages, what a condition rules out, what functions return, and the rules for arrays, calls and other expressions are modules with one owner each. Messages, positions, limits and step counts stay the same. The constraint of an input (`array[1..10] of { … }`) is read by a module of its own, `constraint-syntax.ts`, in place of one long function in `input-constraints.ts`.
+
 - Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.
 
 - Remark internal (#917): split `limitNesting`. The limit and its message, what each source line is nested in, the guard of quotes, lists and footnotes, the guard of `:::` containers, their place among the parser's extensions, and the flattening of what nests inside a line are units with one job each and direct tests. Trees, messages and limits stay the same.
@@ -61,6 +63,8 @@ All packages share one version.
 - Extract shared chart attribute/title helpers from the remark transform with explicit session and label-renderer references; preserve rendered output and diagnostics (#775).
 
 - Playground internal (#893): split `enableSourceGutter`, which draws line numbers and marks of problems beside the editor. What to show for a text, the editor's size and styles, the hidden copy that is measured, the visible lines, the rows, when to paint and the remembered setting are modules with small interfaces and direct tests. Rows, notes and the time of a paint stay the same.
+
+- Playground internal (#915): split `main.ts` and `readerText`. What the address asks for, the draft, the reader's values, the check of the source, the page that View shows, the sharing options, making a link and opening the first document are modules with small interfaces and direct tests, without shared variables; `main.ts` puts them together. The text for an AI chat has one function for each of its steps. Texts, focus, storage and addresses stay the same.
 
 - Remark (#872): a mistake in a `::point` or `::range` of a number line, or in one `::option` of a select, radio or checkbox group, is reported at that line instead of the first line of the chart or control; the page shows the same message in the same place. That includes a repeated value, one outside the input's range, domain or constraint, and the warning about two spellings of the same text. With `options=` these are at the `::option` template, and problems with the array at the control. Mistakes about the whole chart or control, such as a missing default, stay at its first line.
 

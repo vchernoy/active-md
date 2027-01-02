@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { authored, calleeName, fullName, isPlaceholder, ownName, placeholder, shownName } from '../src/internal-names.js';
-import type { Expr } from '../src/types.js';
+import { authored, calleeName, callName, fullName, isPlaceholder, ownName, placeholder, shownName } from '../src/internal-names.js';
+import type { Expr, ExprOf } from '../src/types.js';
 
 const span = { block: 'calc', start: 7, end: 8, line: 1, column: 8 };
 
@@ -63,4 +63,12 @@ describe('internal names in messages (#869)', () => {
       ({ kind: 'call', fn, args: [], span, ...(name && { authored: { name, hidden: 1 } }) });
     expect([call('order::fee', 'cheap.fee'), call('order::fee'), call('@0:inverse'), call('sum')].map(calleeName)).toEqual(['cheap.fee', 'fee', 'inverse', 'sum']);
   });
+});
+
+it('a call has the name that was written, an instance of a module its own', () => {
+  const call = (fn: string, more: Partial<ExprOf<'call'>> = {}) => callName({ kind: 'call', fn, args: [], span, ...more });
+  expect(call('f')).toBe('f');
+  expect(call('cheap::@call', { qualifier: 'cheap' })).toBe('cheap');
+  expect(call('cheap.fee', { qualifier: 'cheap' })).toBe('cheap.fee');
+  expect(call('cheap::fee', { qualifier: 'cheap', authored: { name: 'cheap.fee', hidden: 1 } })).toBe('cheap.fee');
 });

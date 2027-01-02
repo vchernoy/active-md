@@ -3,7 +3,7 @@ import { ARR, MAX_TYPE_DEPTH, NUM, STR, tooLarge, type TypeStore, type Term } fr
 import { isArrayType, isRows, isUnknown, markUnknown, type Type } from './shapes.js';
 import type { ArraysOf, ArrayType, FieldType, Shape } from './types.js';
 
-/** A resolver shape as a store type; a field left open by an error elsewhere is a fresh variable. */
+/** A resolver shape as a store type; a field of unknown type, as an error or an empty list leaves it, is a fresh variable. */
 function fromShape(store: TypeStore, shape: Shape, memo = new Map<Shape, Term>(), depth = 0): Term {
   if (depth > MAX_TYPE_DEPTH) tooLarge();
   const done = memo.get(shape);
@@ -31,9 +31,11 @@ export function fromType(store: TypeStore, t: Type): Term {
 
 /**
  * A store type as a resolver type: a number, an exact shape, or unknown if it is still open. A
- * type stays open only because of an error elsewhere (a name or function with an error). An open
- * field keeps its record's shape: it is marked unknown, so reading it reports nothing more and
- * evaluation reaches that error.
+ * type stays open because of an error elsewhere (a name or function with an error), or because
+ * nothing fixes it: "pos" in `for r in rows do { pos: r.pos }`, when `rows` is `[]`. An open
+ * field keeps its record's shape: it is marked unknown, so reading it reports nothing more.
+ * Evaluation reaches the error, or finds no element. But an open type can also be that of a
+ * value that exists, as in `if len(rows) == 0 then p else rows[0].pos`, so it proves no error (#964).
  */
 export function toType(store: TypeStore, t: Term, memo = new Map<Term, Type>(), depth = 0): Type {
   if (depth > MAX_TYPE_DEPTH) tooLarge();

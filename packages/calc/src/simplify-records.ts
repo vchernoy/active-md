@@ -19,8 +19,9 @@ export function simplifyField(e: ExprOf<'field'>, scope: Locals, cx: Simplificat
   const own = (e.steps ?? 1) + (of.steps ?? 1);
   if (of.kind === 'record') return charged(of.fields.find(f => f.name === e.name)!.expr, own);
   // A field of a derived record (#323) is the right side's field if it has one, otherwise the base's.
-  // The right side's fields are known from its literal or its inferred type (`names`).
-  if (of.kind === 'with' && (of.rec.kind === 'record' || of.names)) return charged(derivedField(e, of, scope, cx), own);
+  // The right side's fields are known from its literal or its inferred type (`names`). One with `unknown` fields stays:
+  // evaluation checks them.
+  if (of.kind === 'with' && !of.unknown && (of.rec.kind === 'record' || of.names)) return charged(derivedField(e, of, scope, cx), own);
   if (of.kind === 'call' && of.target) return fieldOfCall(e, of, of.target, scope, cx);
   return foldClosed({ ...e, of }, cx.budget);
 }

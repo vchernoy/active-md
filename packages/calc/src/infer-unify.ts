@@ -1,6 +1,10 @@
 /** Makes two types one: what the constraints of Hindley–Milner inference come down to (#316). */
 import { MAX_TYPE_DEPTH, show, tooLarge, type RecordTerm, type Term, type TypeStore, type VarTerm } from './infer-types.js';
 
+/** The types directly in the pruned `t`: of a record's fields, an array's elements, or the fields a variable needs. */
+const partsOf = (store: TypeStore, t: Term): Iterable<Term> =>
+  (t.k === 'var' ? store.needed(t)?.values() : t.k === 'rec' ? t.fields.values() : t.k === 'arr' ? [t.of] : undefined) ?? [];
+
 /** Whether variable `id` occurs in `t`, including the fields other variables need. Iterative: types can be deep. */
 export function occurs(store: TypeStore, id: number, t: Term): boolean {
   const seen = new Set<Term>();
@@ -9,13 +13,23 @@ export function occurs(store: TypeStore, id: number, t: Term): boolean {
     const u = store.prune(stack.pop()!);
     if (seen.has(u)) continue;
     seen.add(u);
-    if (u.k === 'var') {
-      if (u.id === id) return true;
-      stack.push(...(store.needed(u)?.values() ?? []));
-    } else if (u.k === 'rec') stack.push(...u.fields.values());
-    else if (u.k === 'arr') stack.push(u.of);
+    if (u.k === 'var' && u.id === id) return true;
+    stack.push(...partsOf(store, u));
   }
   return false;
+}
+
+/**
+ * What is open in `part`, a part of `whole` or the same type, is open because of an error if `whole` is (#949). That stays
+ * true of `part`, as whatever its variables are bound to shares it too. So each type is gone through once, however often it is bound.
+ */
+export function shareError(store: TypeStore, whole: Term, part: Term): void {
+  if (!store.isByError(whole)) return;
+  const stack = [part];
+  while (stack.length) {
+    const u = store.prune(stack.pop()!);
+    if (store.noteByError(u)) stack.push(...partsOf(store, u));
+  }
 }
 
 /**
@@ -63,6 +77,8 @@ function idOf(o: object): number {
 function bind(store: TypeStore, v: VarTerm, t: Term, flipped: boolean, seen: Set<string>, depth: number): string | undefined {
   const needs = store.needed(v);
   if (occurs(store, v.id, t)) return 'would have to contain itself';
+  shareError(store, v, t);
+  shareError(store, t, v);
   if (t.k === 'num' || t.k === 'str' || t.k === 'arr') {
     if (needs?.size) return flipped ? `is used as ${show(store, v)}, but ${show(store, t)} is needed` : `is ${show(store, t)}, but ${show(store, v)} is needed`;
     store.bind(v, t);

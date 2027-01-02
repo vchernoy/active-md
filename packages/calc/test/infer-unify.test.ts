@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ARR, MAX_TYPE_DEPTH, NUM, show, STR, TooLarge, TypeStore, type Term } from '../src/infer-types.js';
-import { occurs, unify } from '../src/infer-unify.js';
+import { occurs, shareError, unify } from '../src/infer-unify.js';
 
 const rec = (fields: Record<string, Term>): Term => ({ k: 'rec', fields: new Map(Object.entries(fields)) });
 const arr = (of: Term): Term => ({ k: 'arr', of });
@@ -66,6 +66,39 @@ describe('unify', () => {
     const r = store.fresh(), s = store.fresh();
     store.needsOf(r).set('a', s);
     expect(unify(store, s, r)).toBe('would have to contain itself');
+  });
+
+  it('keeps that a type is open because of an error, for the other side and for all its parts (#949)', () => {
+    const store = new TypeStore();
+    const needing = (type: Term) => { const v = store.fresh(); store.needsOf(v).set('a', type); return v; };
+    // Whichever side it is on, and in what a variable needs, in records and in arrays.
+    const parts = Array.from({ length: 5 }, () => store.fresh());
+    const [needed, asked, field, element, other] = parts;
+    expect(unify(store, store.unknown(), needing(needed!))).toBeUndefined();
+    expect(unify(store, needing(asked!), store.unknown())).toBeUndefined();
+    expect(unify(store, rec({ x: field! }), store.unknown())).toBeUndefined();
+    expect(unify(store, store.unknown(), arr(element!))).toBeUndefined();
+    expect(unify(store, other!, needed!)).toBeUndefined();
+    expect(parts.map(t => store.isByError(t))).toEqual(parts.map(() => true));
+    // Only an unknown type reports nothing more, and nothing else shares the error.
+    expect(parts.map(t => store.isLoose(t))).toEqual(parts.map(() => false));
+    const [a, b] = [store.fresh(), store.fresh()];
+    expect(unify(store, needing(a), needing(b))).toBeUndefined();
+    expect([a, b, NUM].map(t => store.isByError(t))).toEqual([false, false, false]);
+  });
+
+  it('goes through a type for its open parts once, however often it is bound (#964)', () => {
+    const store = new TypeStore();
+    const parts = Array.from({ length: 1000 }, () => store.fresh());
+    const large = rec(Object.fromEntries(parts.map((part, i) => [`f${i}`, part])));
+    const prune = vi.spyOn(store, 'prune');
+    const work = (run: () => void): number => { const before = prune.mock.calls.length; run(); return prune.mock.calls.length - before; };
+    expect(work(() => shareError(store, store.unknown(), large))).toBeGreaterThan(1000);
+    expect(work(() => shareError(store, store.unknown(), arr(large)))).toBeLessThan(20);
+    // What a part becomes later shares it, so the type needn't be gone through again.
+    const field = store.fresh();
+    expect(unify(store, parts[0]!, rec({ x: field }))).toBeUndefined();
+    expect([parts[999]!, field].map(t => store.isByError(t))).toEqual([true, true]);
   });
 
   it('compares a shared part once', () => {

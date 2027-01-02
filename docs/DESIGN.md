@@ -124,7 +124,7 @@ It's built for authors writing prose, not for programmers writing code.
 
 Block-local usage diagnostics refer to the authored block: when a record becomes separate numeric field definitions, uses across those copies are combined. A genuinely unused local is warned about once at its source declaration (#325).
 
-A record derive whose operand has an earlier author error propagates that dependency error when evaluated; the other operand remains statically checked, without forcing valid discarded fields (#331).
+A record derive whose operand has an earlier author error propagates that dependency error when evaluated; the other operand remains statically checked, without forcing valid discarded fields (#331). An operand of unknown type can have a value after all, such as a parameter that shares its type with the broken value; then the derive is done, and evaluation checks its fields, as the types could not (#964).
 
 ## 4. The calc language
 

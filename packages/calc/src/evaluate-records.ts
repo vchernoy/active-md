@@ -36,6 +36,7 @@ export function evalWith(expr: ExprOf<'with'>, cx: Evaluation, frame: Frame | un
   };
   const base = side(expr.base), rec = side(expr.rec);
   const names = expr.names ? new Set(expr.names) : undefined;
+  if (expr.unknown) checkFields(expr, base(), names ?? rec().names());
   return {
     cell: name => (names ? (names.has(name) ? rec().cell(name) : base().cell(name)) : rec().cell(name) ?? base().cell(name)),
     // The fields are known from the types unless the base is an open parameter: then ask the base.
@@ -46,6 +47,15 @@ export function evalWith(expr: ExprOf<'with'>, cx: Evaluation, frame: Frame | un
       return all;
     },
   };
+}
+
+/** `names` are the right side's fields: `with` replaces fields of `base`, and `with new` adds others. The types check this where they know the fields. */
+function checkFields({ add, rec }: ExprOf<'with'>, base: RecordValue, names: Iterable<string>): void {
+  for (const name of names) {
+    const old = base.cell(name);
+    if (add && old) throw failure(`the record already has "${name}"; use with to replace it`, rec.span);
+    if (!add && !old) throw failure(`the record has no field "${name}". Use with new to add a field`, rec.span);
+  }
 }
 
 export function evalField(expr: ExprOf<'field'>, cx: Evaluation, frame: Frame | undefined): Value {

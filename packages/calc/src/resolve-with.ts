@@ -1,6 +1,6 @@
 import { describe } from './expr-facts.js';
 import { fieldHint } from './field-hint.js';
-import { literalFields, project, toExpr, unknownDerive, unreadLocals, whole, within } from './record-form.js';
+import { literalFields, project, toExpr, unreadLocals, whole, within } from './record-form.js';
 import type { Report } from './resolve-report.js';
 import { typeName, type Resolved, type ResolvedRecord } from './resolved.js';
 import { refineType, sameShape, whyDifferent } from './shape-match.js';
@@ -23,7 +23,10 @@ export function resolveWith(e: With, base: Resolved, rec: Resolved, report: Repo
     const what = describe(side);
     return report.fail(side.span, `${what ? `"${what}"` : 'this value'} is ${typeName(r)}, not a record; ${e.add ? 'with new' : 'with'} needs a record on each side`, e.span);
   }
-  if (base.t !== 'record' || rec.t !== 'record') return { t: 'unknown', expr: unknownDerive(whole(base), whole(rec), base.t === 'unknown', e.span) };
+  if (base.t !== 'record' || rec.t !== 'record') {
+    const names = rec.t === 'record' ? { names: [...rec.shape.keys()] } : {};
+    return { t: 'unknown', expr: { ...e, ...names, base: whole(base), rec: whole(rec), unknown: true } };
+  }
   for (const name of rec.shape.keys()) {
     const problem = replacementProblem(e, base, rec.shape, name);
     if (problem) return report.fail(fieldSpan(e.rec, name), problem, e.span);

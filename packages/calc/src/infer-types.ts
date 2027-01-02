@@ -29,10 +29,22 @@ export class TypeStore {
   private readonly bound = new Map<number, Term>();
   private readonly needs = new Map<number, Map<string, Term>>();
   private readonly loose = new Set<number>();
+  /** What is open because of an error or an empty list: variables by id, and the records and arrays in which everything open is. */
+  private readonly byError = new Set<number | Term>();
   fresh(): VarTerm { return { k: 'var', id: this.next++ }; }
-  /** A variable for a type left open by an error reported elsewhere: it reports nothing more. */
-  unknown(): VarTerm { const v = this.fresh(); this.loose.add(v.id); return v; }
+  /** A variable for a type left open by an error reported elsewhere, or by an empty list: it reports nothing more. */
+  unknown(): VarTerm { const v = this.fresh(); this.loose.add(v.id); this.noteByError(v); return v; }
   isLoose(t: Term): boolean { const p = this.prune(t); return p.k === 'var' && this.loose.has(p.id); }
+  /**
+   * Whether `t` is open only because of an error or an empty list, as an `unknown` type and all that was made one with it
+   * or with its parts is (#949). Unlike for an `unknown` one, what the body needs of it is still checked.
+   */
+  isByError(t: Term): boolean { const p = this.prune(t); return p.k === 'var' && this.byError.has(p.id); }
+  /** Notes that what is open in the pruned `t` is so because of an error. Returns whether that is new. */
+  noteByError(t: Term): boolean {
+    const key = t.k === 'var' ? t.id : t;
+    return !this.byError.has(key) && !!this.byError.add(key);
+  }
   bind(v: VarTerm, t: Term): void { this.bound.set(v.id, t); }
   /** What `t` is bound to so far: a variable only if nothing is known of it but the fields it needs. */
   prune(t: Term): Term {

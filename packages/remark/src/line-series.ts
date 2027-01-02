@@ -1,7 +1,7 @@
 import type { ElementContent } from 'hast';
 import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
+import { sliceColor } from './chart-colors.js';
 import { readColor, type ChartProblem, type ShowCondition } from './chart-items.js';
-import { sliceColor } from './chart.js';
 import type { ChartLabelFn, LiveAttrFn } from './directive-context.js';
 import { MAX_SERIES, type LineTemplate } from './line-cells.js';
 

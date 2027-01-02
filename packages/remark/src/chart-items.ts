@@ -1,7 +1,8 @@
 import type { CompiledMissingExpression } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { LeafDirective } from 'mdast-util-directive';
-import { parseSliceColor, shownBy } from './chart.js';
+import { parseSliceColor } from './chart-colors.js';
+import { shownBy } from './chart-values.js';
 import type { ChartLabelFn, CompiledExpr, DirectiveBaseContext, LiveAttrFn, NodePosition, Session } from './directive-context.js';
 
 /** What the lines of a pie or a written bar chart need to be read and evaluated. */

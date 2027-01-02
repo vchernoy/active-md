@@ -1,5 +1,5 @@
 import type { RowsResult } from '@vchernoy/calc';
-import type { NumberResult } from './chart.js';
+import type { NumberResult } from './number-results.js';
 
 /** Series of one line chart: one per chart color. */
 export const MAX_SERIES = 8;

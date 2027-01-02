@@ -2,7 +2,7 @@ import type { ElementContent } from 'hast';
 import type { LeafDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
 import { itemOptionsProblem, readColor, readShow, readValue, type ChartItemContext, type ChartProblem, type ItemValue, type ShowCondition } from './chart-items.js';
-import { MAX_SEGMENTS } from './chart.js';
+import { MAX_SEGMENTS } from './chart-limits.js';
 import { createStackLegend, type LegendSegment, type SegmentedBar } from './stack-legend.js';
 
 /** A ::bar line with the ::segment lines that follow it. */

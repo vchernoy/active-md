@@ -1,7 +1,9 @@
 import { parseFormat, type Format } from '@vchernoy/calc';
 import type { ContainerDirective } from 'mdast-util-directive';
-import { BAR_DIRECTIONS, BAR_LABELS, BAR_STACKS, STACK_LABELS, type BarDirection, type BarLabels, type BarStack, type StackLabels } from './chart.js';
+import { BAR_DIRECTIONS, type BarDirection } from './bar-drawing.js';
+import { BAR_LABELS, STACK_LABELS, type BarLabels, type StackLabels } from './bar-texts.js';
 import type { ConstantControlValueFn } from './directive-context.js';
+import { BAR_STACKS, type BarStack } from './stack-state.js';
 
 /** The options of every :::bars chart, written (#160, #364) or generated (#365). */
 export const BARS_OPTIONS: readonly string[] = ['labels', 'format', 'max', 'direction', 'stack'];

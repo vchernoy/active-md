@@ -1,5 +1,5 @@
 import { formatNumber, parseFormat, type ScalarResult } from '@vchernoy/calc';
-import { MISSING_TEXT } from './chart.js';
+import { MISSING_TEXT } from './number-results.js';
 import type { Piece } from './pieces.js';
 import { StringOutput } from './string-output.js';
 

@@ -1,5 +1,9 @@
+import { shownBarLayout } from './bar-layout.js';
+import { barState } from './bar-state.js';
+import { barTexts } from './bar-texts.js';
 import { failedShow, labelSpan, rowProblem, trackSpan, valueSpan, type BarsChart, type BarsOptions, type BarsRow } from './bars-rows.js';
-import { barState, barTexts, shownBarLayout, shownBy, sliceColor } from './chart.js';
+import { sliceColor } from './chart-colors.js';
+import { shownBy } from './chart-values.js';
 
 /** Generated bars without segments: one value for each row, all in one color. */
 export function plainBars(rows: readonly BarsRow[], explicitColor: number | undefined, o: BarsOptions): BarsChart {

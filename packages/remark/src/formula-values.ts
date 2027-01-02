@@ -1,5 +1,5 @@
 import { formatNumber, type Format } from '@vchernoy/calc';
-import { MISSING_TEXT, type NumberResult } from './chart.js';
+import { MISSING_TEXT, type NumberResult } from './number-results.js';
 import { numericBinding } from './numeric-binding.js';
 import { scanPlaceholders, type PlaceholderMatch } from './placeholder-scan.js';
 import { formattedTextToTex, formattedTexNumber, texNumber } from './tex-number.js';

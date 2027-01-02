@@ -5,7 +5,7 @@ import type { createChartHelpers } from './chart-helpers.js';
 import type { createChartLabelRenderers } from './chart-labels.js';
 import type { createControlLabelRenderer } from './control-labels.js';
 import { SHOWS_MISSING, type ConstantControlValueFn, type DirectiveBaseContext, type Session } from './directive-context.js';
-import { MAX_BAR_ITEMS } from './chart.js';
+import { MAX_BAR_ITEMS } from './chart-limits.js';
 import type { createErrorNotes } from './error-notes.js';
 import { renderGeneratedBars, type GeneratedBarsContext } from './generated-bar-directives.js';
 import { MAX_TABLE_CELLS } from './generated-table.js';

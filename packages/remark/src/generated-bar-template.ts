@@ -1,6 +1,7 @@
 import type { ContainerDirective, LeafDirective } from 'mdast-util-directive';
 import { readColor, type ChartProblem } from './chart-items.js';
-import { MAX_SEGMENTS, sliceColor } from './chart.js';
+import { sliceColor } from './chart-colors.js';
+import { MAX_SEGMENTS } from './chart-limits.js';
 import { readRowLabel, type RowLabelContext } from './generated-bar-label.js';
 import type { BarsTemplate } from './bars-cells.js';
 import type { BarLines } from './stacked-bars.js';

@@ -1,5 +1,5 @@
 import type { ElementContent } from 'hast';
-import { NOTHING_SHOWN } from './chart.js';
+import { NOTHING_SHOWN } from './chart-values.js';
 import { element, text, type FigureData } from './hast-nodes.js';
 
 /** What plain and stacked bars each draw in their own way: the rows, and what the figure around them needs to know. */

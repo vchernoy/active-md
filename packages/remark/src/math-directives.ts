@@ -1,7 +1,7 @@
 import type { InlineMath, Math } from 'mdast-util-math';
 import type { VFile } from 'vfile';
 import type { DirectiveBaseContext, Session } from './directive-context.js';
-import type { NumberResult } from './chart.js';
+import type { NumberResult } from './number-results.js';
 import { numericBinding } from './numeric-binding.js';
 import { substitute } from './formula-values.js';
 import { blockSpaceHint, scanPlaceholders } from './placeholder-scan.js';

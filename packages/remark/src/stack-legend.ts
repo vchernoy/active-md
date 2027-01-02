@@ -1,8 +1,8 @@
 import type { ElementContent } from 'hast';
 import type { LeafDirective } from 'mdast-util-directive';
 import type { VFile } from 'vfile';
+import { sliceColor } from './chart-colors.js';
 import type { ChartProblem } from './chart-items.js';
-import { sliceColor } from './chart.js';
 import type { ChartLabel, ChartLabelFn } from './directive-context.js';
 import { labelSource } from './plugin-helpers.js';
 

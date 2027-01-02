@@ -1,7 +1,7 @@
 import type { RowsResult, ScalarResult } from '@vchernoy/calc';
 import { readBarsCells, type BarsTemplate } from './bars-cells.js';
 import { failedShow, rowProblem, type BarsOptions, type BarsProblem, type BarsRow, type GeneratedBars } from './bars-rows.js';
-import { NOTHING_SHOWN } from './chart.js';
+import { NOTHING_SHOWN } from './chart-values.js';
 import { plainBars } from './generated-plain-bars.js';
 import { rowsStatus } from './generated-rows.js';
 import { stackedBars } from './generated-stacked-bars.js';

@@ -1,9 +1,8 @@
-import { sliceColor } from './chart.js';
+import { sliceColor } from './chart-colors.js';
 import type { LineData } from './line-data.js';
 import { scaleAt, type LineScale } from './line-scale.js';
 import type { SvgPiece } from './pieces.js';
-
-const round4 = (n: number) => { const r = Math.round(n * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
+import { round4 } from './rounding.js';
 
 /** A line across the plot at this height. */
 const across = (className: string, y: string): SvgPiece => ({ tag: 'line', attrs: [['class', className], ['x1', '0'], ['x2', '1'], ['y1', y], ['y2', y]] });

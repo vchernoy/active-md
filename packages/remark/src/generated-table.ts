@@ -1,8 +1,8 @@
 import type { Format, RowsResult, ScalarResult } from '@vchernoy/calc';
 import { cellText, type CellUnits } from './cell-text.js';
 import { checkTone, toneConditions, type CellTone, type Tone } from './cell-tone.js';
-import { MISSING_TEXT } from './chart.js';
 import { rowsStatus } from './generated-rows.js';
+import { MISSING_TEXT } from './number-results.js';
 import type { Piece } from './pieces.js';
 import { STRING_OUTPUT_LIMIT, StringOutput } from './string-output.js';
 

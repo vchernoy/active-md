@@ -1,10 +1,11 @@
 import { formatNumber, type Format, type Result, type RowsResult } from '@vchernoy/calc';
-import { MISSING_TEXT, NOTHING_SHOWN, shownBy, type NumberResult } from './chart.js';
+import { NOTHING_SHOWN, shownBy } from './chart-values.js';
 import { rowsStatus } from './generated-rows.js';
 import { seriesPoints, xResults, type LineTemplate, type SeriesPoints } from './line-cells.js';
 import { lineValuesAttribute, type LineData } from './line-data.js';
 import { lineDrawing } from './line-drawing.js';
 import { rowTexts, xLabels, type RowX } from './line-x-axis.js';
+import { MISSING_TEXT, type NumberResult } from './number-results.js';
 import type { Piece, SvgPiece } from './pieces.js';
 import { formatScale, scaleLabels } from './value-axis.js';
 

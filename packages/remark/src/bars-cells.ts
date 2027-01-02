@@ -1,5 +1,5 @@
 import type { Result, ScalarResult } from '@vchernoy/calc';
-import type { NumberResult } from './chart.js';
+import type { NumberResult } from './number-results.js';
 import type { LabelPart } from './row-label.js';
 
 /**

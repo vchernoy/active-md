@@ -1,10 +1,12 @@
 import type { ElementContent } from 'hast';
 import type { BarsBody } from './bar-figure.js';
 import type { BarsOptions } from './bar-options.js';
+import { barTextHidden } from './bar-texts.js';
 import { evaluateShow, type ChartItemContext } from './chart-items.js';
-import { barTextHidden, stackState, stackTexts } from './chart.js';
 import { element, span } from './hast-nodes.js';
 import type { LegendSegment } from './stack-legend.js';
+import { stackState } from './stack-state.js';
+import { stackTexts } from './stack-texts.js';
 import type { StackedBar, StackedBars } from './stacked-bars.js';
 
 type ViewContext = Pick<ChartItemContext, 'at' | 'report'> & { locale: string | undefined };

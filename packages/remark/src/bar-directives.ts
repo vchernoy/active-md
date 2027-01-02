@@ -4,7 +4,7 @@ import type { VFile } from 'vfile';
 import { barsFigure, type BarsBody } from './bar-figure.js';
 import { BARS_OPTIONS, barsOptionProperties, readBarsOptions } from './bar-options.js';
 import type { ChartProblem } from './chart-items.js';
-import { MAX_BARS } from './chart.js';
+import { MAX_BARS } from './chart-limits.js';
 import type { BlockErrors, CaptionFn, ChartLabelFn, ChartTitleFn, ConstantControlValueFn, DirectiveBaseContext, LiveAttrFn, NodePosition, Session } from './directive-context.js';
 import { GENERATOR_KEYS } from './generated-rows.js';
 import type { PageLimit } from './page-limit.js';

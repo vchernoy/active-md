@@ -1,7 +1,11 @@
 import type { BarsTemplate } from './bars-cells.js';
 import { failedShow, labelSpan, rowProblem, trackSpan, valueSpan, type BarsChart, type BarsOptions, type BarsRow } from './bars-rows.js';
-import { shownBy, sliceColor, stackLayout, stackState, stackTexts } from './chart.js';
+import { sliceColor } from './chart-colors.js';
+import { shownBy } from './chart-values.js';
 import { span, type Piece } from './pieces.js';
+import { stackLayout } from './stack-layout.js';
+import { stackState } from './stack-state.js';
+import { stackTexts } from './stack-texts.js';
 
 /** What one bar shows. */
 type BarView = {

@@ -1,8 +1,9 @@
 import type { LeafDirective } from 'mdast-util-directive';
 import type { BarsBody } from './bar-figure.js';
 import type { BarsOptions } from './bar-options.js';
+import { barState } from './bar-state.js';
+import { barTextHidden, barTexts } from './bar-texts.js';
 import { evaluateShow, readChartItem, type ChartItem, type ChartItemContext, type ChartProblem } from './chart-items.js';
-import { barState, barTextHidden, barTexts } from './chart.js';
 import { element, span } from './hast-nodes.js';
 
 /** Reads the ::bar[Label]{value=expr color=N show=expr} lines of a chart without segments. */

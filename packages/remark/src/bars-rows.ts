@@ -1,8 +1,9 @@
 import type { Format } from '@vchernoy/calc';
+import { barTextHidden, type BarLabels, type StackLabels } from './bar-texts.js';
 import type { BarsResults } from './bars-cells.js';
-import { barTextHidden, type BarLabels, type BarStack, type StackLabels } from './chart.js';
 import { span, type Piece } from './pieces.js';
 import type { RowLabel } from './row-label.js';
+import type { BarStack } from './stack-state.js';
 import { STRING_OUTPUT_LIMIT } from './string-output.js';
 
 /* What plain and stacked generated bars share: their options, rows and result, and the pieces that both have. */

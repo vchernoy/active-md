@@ -1,8 +1,8 @@
 import type { ElementContent } from 'hast';
 import type { BarsTemplate } from './bars-cells.js';
 import type { GeneratedBars } from './bars-rows.js';
-import type { BarStack } from './chart.js';
 import { element, fromPiece, span, text, type FigureData } from './hast-nodes.js';
+import type { BarStack } from './stack-state.js';
 
 export type GeneratedBarsView = {
   /** The chart's name for screen readers. */

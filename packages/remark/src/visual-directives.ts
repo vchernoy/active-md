@@ -4,12 +4,13 @@ import type { LeafDirective, TextDirective } from 'mdast-util-directive';
 
 import { parseSliceColor } from './chart.js';
 import type { ConstantControlValueFn, Directive, DirectiveBaseContext, FormatAttrFn, LiveAttrFn, ShowErrorFn } from './directive-context.js';
-import { MAX_GRID, MAX_GRID_CELLS, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, gridFilled, shapeDrawing, shapeProblem, shapeText, type ShapeKind } from './visuals.js';
+import type { PageLimit } from './page-limit.js';
+import { MAX_GRID, SHAPE_ARGS, SHAPE_LABEL, SHAPE_NAMES, gridFilled, shapeDrawing, shapeProblem, shapeText, type ShapeKind } from './visuals.js';
 
 /** What meters, grids and shapes need; document-renderer.ts puts it together (#775). */
 export type VisualContext = DirectiveBaseContext & {
   locale: string | undefined;
-  gridCells: number;
+  gridCells: PageLimit;
   showError: ShowErrorFn;
   constantControlValue: ConstantControlValueFn;
   formatAttribute: FormatAttrFn;
@@ -88,14 +89,12 @@ export function renderGrid(node: LeafDirective, ctx: VisualContext): void {
   const filled = result.kind === 'error' ? result.message : gridFilled(result.value, total);
   if (shown && typeof filled === 'string') ctx.report({ message: `grid "${label}": ${filled}`, severity: 'error' }, ctx.at(node));
   const count = shown && typeof filled === 'number' ? filled : 0;
-  // Charged only for a grid that renders its cells; reported even in a hidden branch, since it is
-  // about the document, not the branch.
-  if (ctx.gridCells + total > MAX_GRID_CELLS) {
-    const message = `document exceeds ${MAX_GRID_CELLS} grid cells in total`;
-    if (!shown) ctx.report({ message, severity: 'error' }, ctx.at(node));
-    return ctx.showError(node, message);
+  const tooMany = ctx.gridCells.take(total);
+  if (tooMany) {
+    // Reported even in a hidden branch, since it is about the document, not the branch.
+    if (!shown) ctx.report({ message: tooMany, severity: 'error' }, ctx.at(node));
+    return ctx.showError(node, tooMany);
   }
-  ctx.gridCells += total;
   node.children = [];
   node.data = {
     hName: 'figure',

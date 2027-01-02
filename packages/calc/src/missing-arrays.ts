@@ -35,16 +35,20 @@ export const analyseLoop: Rule<'loop'> = (e, at, cx) => {
   return e.mode === 'scan' ? cx.values.arrayOf(step) : state;
 };
 
+/** How often the steps of a loop with an open state are followed. */
+const OPEN_ROUNDS = 4;
+
 /**
  * What the state of a loop can be after any number of steps, and after one or more. Each round adds at least one place that
  * can be missing and a type has finitely many, so this ends; the rounds are charged like any other work. An `open` state
- * has no known type, as `first` has an error, and each round could nest it deeper: so it gets one round, for the problems of `body`.
+ * has no known type, as `first` or `body` has an error, and each round could nest it deeper. It gets a few rounds, as a step can
+ * have a problem with what an earlier one gives.
  */
 export function steadyState(first: Missing, body: Expr, scope: (state: Missing) => Place, { value, values }: Pick<Analysis, 'value' | 'values'>, open = false): { state: Missing; step: Missing } {
-  for (let state = first; ;) {
+  for (let state = first, round = 1; ; round++) {
     const step = value(body, scope(state));
     const next = values.join(state, step);
-    if (next === state || open) return { state: next, step };
+    if (next === state || (open && round === OPEN_ROUNDS)) return { state: next, step };
     state = next;
   }
 }

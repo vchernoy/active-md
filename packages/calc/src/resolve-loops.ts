@@ -102,7 +102,7 @@ export function createFoldRule(resolve: Resolve, scope: Scope, report: Report): 
     if (isArrayType(state) && e.mode === 'scan' && tooDeep({ of: state }, e.span, report.problems)) return unresolved(e.span);
     // A step of another kind can't stand in for the state.
     const body = given === 'unknown' || kindName(given) === kindName(state) ? whole(step) : init;
-    const expr: Expr = { ...e, init, over: from, body, ...stateFields(state) };
+    const expr: Expr = { ...e, init, over: from, body, ...stateFields(state), ...(given === 'unknown' ? { open: true } : {}) };
     if (e.mode === 'scan') return arrayOf(expr, state);
     // A document record's fields are separate definitions that each read this fold: `shared` lets
     // them compute it once per pass (the simplifier's copies keep the same object).

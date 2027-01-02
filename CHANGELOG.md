@@ -38,7 +38,7 @@ All packages share one version.
 
 - Calc (#855): when one `in` under a `not` stands inside another, each gets its own warning. For `not ([not ([1] in [[1, 2]])] in [[1, 2]])` both say "always 1" at their `not`; the outer one said "always 0".
 
-- Calc (#929): a `fold`, a `scan` or generated rows that start with a value that has an error no longer give a second error about the number of steps when each step nests the one before. In a document, it also left everything after the loop unchecked.
+- Calc (#929): a `fold`, a `scan` or generated rows whose first value or step reads a value that has an error no longer give a second error about the number of steps when each step nests the one before. In a document, it also left everything after the loop unchecked.
 
 - Calc (#926): a call of a function that has an error of its own no longer gives a second error about missing numbers, such as `this number can be missing` or, in a loop, `the check needs more than 500000 steps`, which also left the rest of the document unchecked. The message about another missing number no longer names an argument of such a call as the cause.
 

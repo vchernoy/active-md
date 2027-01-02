@@ -138,7 +138,7 @@ function missingProblems(program: Program, spec: RowsSpec, { from, next, list, u
   let row = PRESENT;
   if (from?.expr) { const r = analysis.expression(from.expr); row = r.value; note('from', r.diagnostics); }
   if (list?.expr) { const r = analysis.rows(row, list.expr); row = r.value; note('rows', r.diagnostics); }
-  if (next?.expr) { const r = analysis.steady(row, next.expr, ROW, from?.type === 'unknown'); row = r.value; note('next', r.diagnostics); }
+  if (next?.expr) { const r = analysis.steady(row, next.expr, ROW, from?.type === 'unknown' || next.type === 'unknown'); row = r.value; note('next', r.diagnostics); }
   const scope = { name: ROW, value: row };
   if (until?.expr) note('until', analysis.expression(until.expr, { scope, need: 'a condition needs a number' }).diagnostics);
   cells.forEach((c, i) => {

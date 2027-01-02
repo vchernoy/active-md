@@ -101,7 +101,7 @@ function resolveName(e: Extract<Expr, { kind: 'ref' }>, scope: Scope): Resolved 
   const arrays = from === 'document' ? scope.arrays : undefined;
   // A record bound at run time has its fields read at run time, never as names; the others are names of their own.
   // A document record's array fields are document arrays (milestone 4b); a block local's are locals.
-  if (isShape(type)) return { t: 'record', shape: type, form: from === 'value' ? { k: 'expr', expr: e } : { k: 'ref', name: e.name, ...(arrays ? { arrays } : {}) }, span: e.span, ...labelOf(e.name) };
+  if (isShape(type)) return { t: 'record', shape: type, form: from === 'value' ? { k: 'expr', expr: e } : { k: 'ref', name: e.name, shape: type, ...(arrays ? { arrays } : {}) }, span: e.span, ...labelOf(e.name) };
   // A document array is read where it is used (#376); a block local stays a local.
   // It stays a read of that name, evaluated in document scope, so this expression's locals
   // can't capture the names the array reads.

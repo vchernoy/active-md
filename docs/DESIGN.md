@@ -520,7 +520,7 @@ if the number there *can* be missing:
 The message says what can be missing, why, and what to write: `"total" can be missing because "x" can be missing,
 and ">" can't compare a missing number; use total ?? 0, or test isNone(total) first`.
 
-**What "can be missing" means.** A pass over the source, before simplification (`packages/calc/src/missing.ts`), follows
+**What "can be missing" means.** A pass over the source, before simplification (`packages/calc/src/missing-analysis.ts`), follows
 every value: a number is present or can be missing, a record says it for each field and an array for its elements.
 It never decides a condition, even a constant one, so `x = if 1 then 5 else none` can be missing. This makes the
 answer the same whatever the simplifier folds.
@@ -653,7 +653,7 @@ Status: proposal (it needs §4.6 functions first).
 
 User functions ([CALC-FUNCTIONS.md](CALC-FUNCTIONS.md), 0.20.0) keep recursion out: a function calls only functions defined above it, so the call graph has no cycles. Options for adding it, measured against the code and real documents, are in [CALC-RECURSION.md](CALC-RECURSION.md).
 
-A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `evaluate.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `expr-nesting.ts`). Most documents should not need recursion: arrays with `for`, `fold … for` and `scan … for` cover loops ([CALC-LOOPS.md](CALC-LOOPS.md)).
+A function may call itself only within its own clauses. Calls would be limited by a depth budget and `maxSteps` (§4.10). Today `maxDepth` (default 200) bounds expression nesting in the parser, evaluation nesting is capped at 5 × `maxDepth` (`Budget` in `budget.ts`), and a function, or an expression calling one, that would nest more than 1000 levels through the functions it calls is an error at its definition (`MAX_NESTING` in `expr-nesting.ts`). Most documents should not need recursion: arrays with `for`, `fold … for` and `scan … for` cover loops ([CALC-LOOPS.md](CALC-LOOPS.md)).
 
 ### 4.8 Lists (v2)
 
@@ -954,7 +954,7 @@ Status: proposal. The original v1–v3 lists, without the entries that the table
 | Steps per full evaluation (`maxSteps`): one pass over the definitions, or one expression on the page | 1,000,000 |
 | Steps of the whole page (`maxPageSteps`, optional), in one render or one update (#661) | 10 × `maxSteps`, and at least 10,000,000 |
 | Expression nesting depth (`maxDepth`) | 200 |
-| Evaluation nesting (block locals, calls), derived from `maxDepth` | 5 × `maxDepth` (1000 by default; `Budget` in `evaluate.ts`) |
+| Evaluation nesting (block locals, calls), derived from `maxDepth` | 5 × `maxDepth` (1000 by default; `Budget` in `budget.ts`) |
 
 **The whole page (#661).** `maxPageSteps` adds up every expression, generated row and array read in one render, in
 `mount`'s first pass, or in one update after an input changes. Past it, each further expression shows `the page took
@@ -989,12 +989,12 @@ most twice `maxSteps` steps.
 |---|---|---|
 | `when` nesting | 8 | `document-index.ts` (`MAX_WHEN_DEPTH`) |
 | Options in one `select` / `radio` | 1–256 | `choice-options.ts` |
-| Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `control-labels.ts`, `chart-labels.ts`, `flow-labels.ts`, `generated-bar-directives.ts` (one counter, from `document-renderer.ts`) |
+| Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `control-labels.ts`, `chart-labels.ts`, `flow-labels.ts`, `generated-bar-label.ts` (one counter, from `document-renderer.ts`) |
 | Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
 | Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
-| Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generator.ts` (`MAX_ROWS`, `MAX_COLUMNS`) |
-| Generated table cells per document (most shown rows × columns of every generated table, plus most shown rows × (series + 1) of every line chart) | 4,000 | `generator.ts` (`MAX_TABLE_CELLS`) |
-| Series in one line chart | 1–8 | `generator.ts` (`MAX_SERIES`) |
+| Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generated-rows.ts` (`MAX_ROWS`), `generated-table.ts` (`MAX_COLUMNS`) |
+| Generated table cells per document (most shown rows × columns of every generated table, plus most shown rows × (series + 1) of every line chart) | 4,000 | `generated-table.ts` (`MAX_TABLE_CELLS`) |
+| Series in one line chart | 1–8 | `line-cells.ts` (`MAX_SERIES`) |
 | Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
 | Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
 | Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
@@ -1002,19 +1002,19 @@ most twice `maxSteps` steps.
 | Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `visual-directives.ts` |
 | Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
 | Shapes in one drawing | 600 | `visuals.ts` |
-| Nesting of the Markdown: quotes, list items, footnotes, `:::` containers, emphasis, links and directive labels, counted together | 50 | `nesting.ts` (`MAX_MARKDOWN_DEPTH`; deeper markers are shown as text with an error, #670) |
-| Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
-| Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex.ts` (refused before KaTeX on the server and live, #405) |
-| Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
+| Nesting of the Markdown: quotes, list items, footnotes, `:::` containers, emphasis, links and directive labels, counted together | 50 | `nesting-limit.ts` (`MAX_MARKDOWN_DEPTH`; deeper markers are shown as text with an error, #670) |
+| Nesting of groups in a formula | 100 | `tex-depth.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
+| Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex-commands.ts` (refused before KaTeX on the server and live, #405) |
+| Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex-commands.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
 | Source characters of one interpolated label | 4,096, or the host's smaller `maxSourceLength` | `control-labels.ts`, `chart-labels.ts` |
 | Rows of `:::controls` / `:::checkboxes` | 1–256 | `control-group-directives.ts` |
-| Options in one checkbox group; list-box `size` | 1–256; 1–256 | `choice-options.ts`; `choice-directives.ts` |
+| Options in one checkbox group; list-box `size` | 1–256; 1–256 | `choice-options.ts`; `choice-attributes.ts` (`MAX_SIZE`) |
 | Action bindings (`apply=` on buttons and controls) per document | 256 | `action-directives.ts` |
-| Reactive `disabled=` conditions per document | 256 | `input-directives.ts` |
-| Text editors (`:edit` on a string input) per document | 64 | `input-directives.ts` |
+| Reactive `disabled=` conditions per document | 256 | `input-disabled.ts` (`MAX_DISABLED_CONDITIONS`) |
+| Text editors (`:edit` on a string input) per document | 64 | `input-text.ts` (`MAX_TEXT_BOXES`) |
 | Controls with `options=` / generated options / generated option text, per document | 64 / 2,048 / 256 KiB | `option-rows.ts` |
-| `prefix` / `suffix` of one `::col` | 16 characters each | `generator.ts` (`MAX_UNIT_LENGTH`) |
-| Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `generator.ts` (`StringOutput`) |
+| `prefix` / `suffix` of one `::col` | 16 characters each | `cell-text.ts` (`MAX_UNIT_LENGTH`) |
+| Calc text kept in the rendered document (string results in views, cells and labels, each repeat counted) | 256 KiB | `string-output.ts` (`StringOutput`) |
 
 Grid cells count toward the document budget in source order, including grids inside
 `when` branches. Even a constant-false branch consumes cells before it is removed,
@@ -1068,7 +1068,7 @@ Quiz metadata has its own budgets (§7, normalized quiz metadata).
 | Text in one string result or one structured replacement | 256 KiB | `types.ts` (`MAX_STRING_RESULT_BYTES`) |
 | Nodes in one host result (`session.get`) | 100,000 | `types.ts` (`MAX_HOST_ITEMS`) |
 | Nesting of records in an inferred type | 64 levels | `infer-types.ts` (`MAX_TYPE_DEPTH`) |
-| Steps to find where a number can be missing, for the document / one page expression | 500,000 / 100,000 | `missing.ts` |
+| Steps to find where a number can be missing, for the document / one page expression | 500,000 / 100,000 | `missing-steps.ts` |
 | Inputs / exported values of one module | 64 / 64 | `module-syntax.ts` / `module-lowering.ts` (the `MAX_FIELDS` record limit) |
 
 **Proposed** with features that don't exist yet: a recursion depth (§4.7). Generated rows (#365) have their own limits, listed above.
@@ -1800,7 +1800,7 @@ what the reader sees.
   reads "$1,234" in the cell, as in a hand-written table. No `aria-description`.
 - **Live updates:** the texts travel as `data-active-cell-prefix` and `data-active-cell-suffix` on the column's
   `<th scope="col">` (both allowed by the sanitize schema). The runtime reads them once at mount, drops a text the
-  renderer would refuse, and builds each cell with the same `cellText` in `generator.ts` as the server, so a rebuilt
+  renderer would refuse, and builds each cell with the same `cellText` in `cell-text.ts` as the server, so a rebuilt
   row is the row a fresh render gives. **Renderer and runtime must be the same version:** a runtime older than this
   feature ignores the two attributes and drops the units on the first update.
 - **`caption=hidden` on `:::table`** keeps the title for assistive technology only. The bracket title stays required
@@ -2064,7 +2064,7 @@ its source in KaTeX's error style ("macro definitions aren't supported in Active
 positioned error naming the command when the formula is visible. A macro can build nesting or work that the source
 doesn't show, so the depth limit could not bound it. Whole command names are matched as KaTeX reads them (letters
 and `@`), skipping `%` comments and `\verb` text, so `\definecolor` or `\letter` are not affected (`texMacro` in
-`tex.ts`). The server render and live updates share the check through `renderKatex`.
+`tex-commands.ts`). The server render and live updates share the check through `renderKatex`.
 
 ### Calc blocks
 

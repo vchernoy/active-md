@@ -1,8 +1,7 @@
-import type { CompiledRows, Diagnostic, Format, RowsResult, RowsSpec, ScalarResult, createSession } from '@vchernoy/calc';
+import type { Diagnostic, Format, createSession } from '@vchernoy/calc';
 import type { ElementContent } from 'hast';
 import type { Paragraph } from 'mdast';
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive';
-import type { Generator, Piece } from './generator.js';
 
 export type Directive = TextDirective | LeafDirective | ContainerDirective;
 export type Session = ReturnType<typeof createSession>;
@@ -30,18 +29,12 @@ export type DirectiveBaseContext = {
   isVisible: (node: object) => boolean;
 };
 
-/** Shared helpers for row-generating directives (`:::table`, `:::line`, generated `:::bars`) (#775). */
-export type RowsDirectiveContext = DirectiveBaseContext & {
-  locale: string | undefined;
-  session: Session;
-  generatorOf: (attrs: Record<string, string | null | undefined>, what: string) => Generator | string;
-  rowsSpec: (g: Generator, cells: readonly string[]) => RowsSpec;
-  chainProblem: (rows: CompiledRows<ScalarResult>) => string | undefined;
-  warnRowShadow: (node: ContainerDirective, what: string) => void;
-  reportRows: (node: ContainerDirective, label: string, result: RowsResult<ScalarResult>, limit: number, hasUntil: boolean) => void;
-  reportRowsLength: (node: ContainerDirective, label: string, rows: CompiledRows<ScalarResult>, g: Generator) => void;
-  rowProperties: (g: Generator) => Record<string, string>;
-  toHast: (piece: Piece | string) => ElementContent;
+/** How a container that can't be rendered says so: a note takes its place, its lines included. */
+export type BlockErrors = {
+  /** The author is told too, but not of a block in a hidden branch. `source`: the line with the problem, if it isn't the block's own. */
+  failBlock: (node: ContainerDirective, message: string, source?: NodePosition) => void;
+  /** For a limit of the whole page (`PageLimit`). The author is told in any case, as a block in a hidden branch counts too. */
+  overLimit: (node: ContainerDirective, message: string) => void;
 };
 
 /** Helper signatures shared across chart/visual renderers (#775). */

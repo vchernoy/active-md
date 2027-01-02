@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { DEFAULT_LIMITS, createSession, evaluateExpr, parse, withinPage, type Expr, type Program, type Result } from '../src/index.js';
-import { Budget, DocumentArrayStore } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
+import { DocumentArrayStore } from '../src/document-array-store.js';
 
 // Error guards inspect result kinds too; count numeric value reads, not metadata lookups.
 const source = 'input filing = 1 in 1..2\nxs = if filing == 1 then [10, 20] else [30, 40]\n';
@@ -180,6 +181,17 @@ it('preserves nesting limit errors when a cached array is later read deeper (#48
   expect(shallow).toEqual({ kind: 'value', value: 1 });
   expect(deepCached).toEqual(deepFresh);
   expect(deepCached.kind).toBe('error');
+});
+
+it('gives an expression the same value whatever was evaluated before it, near the nesting limit (#894)', () => {
+  const chain = Array.from({ length: 490 }, (_, i) => `a${i + 1} = for x in a${i} do x`);
+  const text = ['input k = 1', 'a0 = [k]', ...chain, 'c = for x in a490 do x'].join('\n');
+  const deep = `c[0] + ${'(1 + '.repeat(20)}a490[0]${')'.repeat(20)}`;
+  for (const before of [[], ['c[0]']]) {
+    const session = createSession(parse([{ id: 'main', text }]));
+    expect(before.map(source => session.compile(source).evaluate())).toEqual(before.map(() => ({ kind: 'value', value: 1 })));
+    expect(session.compile(deep).evaluate()).toEqual({ kind: 'value', value: 22 });
+  }
 });
 
 it('respects the element cap and avoids caching arrays of lazy records (#481)', () => {

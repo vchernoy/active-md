@@ -7,7 +7,8 @@ type Preparation = { steps?: number; source?: Expr; sourceCost?: number; sourceD
 
 export type Expr = Preparation & (
   | { kind: 'str'; value: string; span: Span }
-  | { kind: 'num'; value: number; span: Span }
+  /** `unread`: it stands for an argument that its function never reads, so messages don't show it. */
+  | { kind: 'num'; value: number; unread?: true; span: Span }
   /** `none` (#547): a number that is missing. The only value that `??` and `isNone` treat apart. */
   | { kind: 'none'; span: Span }
   /** `left ?? right` (#547): `left`, or `right` when `left` is missing. `right` is evaluated only then. */
@@ -62,7 +63,9 @@ export type Expr = Preparation & (
   /** `shared`: a record-valued fold (#482); in document scope its value is computed once per pass and shared by the fields read from it. */
   | { kind: 'loop'; mode: 'fold' | 'scan'; state: string; stateSpan: Span; init: Expr; name: string; nameSpan: Span; over: Expr; body: Expr; span: Span; shared?: object;
     /** Fields copied into each record state, nested ones included (#482): a step each. Infinity when the type is known only at the call. */
-    stateFields?: number }
+    stateFields?: number;
+    /** The state has no known type: its initial value or a step has an error that is reported elsewhere, or is an element of []. */
+    open?: true }
   /**
    * The missing else-branch of an `if` at the end of a `for` body (#396): this element is left out.
    * The parser only builds it there, and only where the body's value is the result (a tail position).

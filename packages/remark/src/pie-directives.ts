@@ -3,7 +3,7 @@ import type { ElementContent } from 'hast';
 import type { ContainerDirective } from 'mdast-util-directive';
 import { evaluateShow, readChartItem, type ChartItem } from './chart-items.js';
 import { MAX_SLICES, PIE_LABELS, pieState, pieTexts, sliceColor, type NumberResult, type PieLabels } from './chart.js';
-import type { CaptionFn, ChartLabel, ChartTitleFn, DirectiveBaseContext, LiveAttrFn, NodePosition, Session, ShowErrorFn } from './directive-context.js';
+import type { BlockErrors, CaptionFn, ChartLabel, ChartTitleFn, DirectiveBaseContext, LiveAttrFn, NodePosition, Session } from './directive-context.js';
 import type { LeafDirective } from 'mdast-util-directive';
 import type { Paragraph } from 'mdast';
 
@@ -11,7 +11,7 @@ export type PieContext = DirectiveBaseContext & {
   locale: string | undefined;
   session: Session;
   showsMissing: { readonly missing: true };
-  showError: ShowErrorFn;
+  failBlock: BlockErrors['failBlock'];
   chartTitle: ChartTitleFn;
   chartLabel: (node: LeafDirective | Paragraph, shown: boolean) => ChartLabel;
   liveAttribute: LiveAttrFn;
@@ -26,7 +26,7 @@ export type PieContext = DirectiveBaseContext & {
 export function renderPie(node: ContainerDirective, ctx: PieContext): void {
   const attrs = node.attributes ?? {};
   // As in a bar chart: a problem in one child line is at that line.
-  const fail = (message: string, where: NodePosition = node) => { ctx.showError(node, message, where); node.children = []; };
+  const fail = (message: string, where?: NodePosition) => ctx.failBlock(node, message, where);
   if (Object.keys(attrs).some(key => !['labels', 'share', 'digits', 'format'].includes(key))) return fail('pie accepts only labels, share (or digits), and format');
   const labels = (attrs.labels ?? 'percent') as PieLabels;
   if (!PIE_LABELS.includes(labels)) return fail(`unknown labels "${attrs.labels ?? ''}" (use percent, value, both or none)`);

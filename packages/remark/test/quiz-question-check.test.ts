@@ -19,15 +19,17 @@ start = { year: 0, value: 0, picked: 0 }` }]);
 if (program.diagnostics.length) throw new Error('invalid fixture');
 
 /** The lines that the check reports, each with the input that a quiz can't read. */
-function lines(content: string, limits?: Parameters<typeof createSession>[1]): string[] {
+const lines = (content: string, limits?: Parameters<typeof createSession>[1]): string[] => places(content, limits).map(({ line, input }) => `${line}: ${input}`);
+
+function places(content: string, limits?: Parameters<typeof createSession>[1]): { line: number; column: number; input: string | undefined }[] {
   const source = `::::::::question{type=number}\n${content}\n::::::::`;
   const file = new VFile(source);
   const tree: Root = createProcessor().parse(source);
   const inputs = listInputs(program);
-  const found: string[] = [];
+  const found: ReturnType<typeof places> = [];
   checkQuestionContent(tree, {
     file, session: createSession(program), limits, index: indexDocument(tree), inputs, inputProblem: createQuizInputProblem(program, inputs),
-    report: (d, place) => found.push(`${place!.line - 1}: ${/input "(\w+)"/.exec(d.message)?.[1]}`),
+    report: (d, place) => found.push({ line: place!.line - 1, column: place!.column, input: /input "(\w+)"/.exec(d.message)?.[1] }),
   });
   return found;
 }
@@ -117,6 +119,11 @@ describe('a chart label', () => {
     [':value[total]{zzz=1} :value[total]', 1], [':value[total]{format=nope} :value[total]{format=int}', 1], [':value[t]{format=int} :value[missing] :value[t]', 1],
   ])('%s', (label, count) => {
     expect(slice(label)).toHaveLength(count);
+  });
+
+  it('has a problem at its :value, and that of a placeholder at the chart or item', () => {
+    expect(places(block('pie', '', '::slice[A {{total}} :value[t]]{value=n}'))).toEqual([{ line: 2, column: 1, input: 'a' }, { line: 2, column: 21, input: 't' }]);
+    expect(places(':::pie[A {{total}} :value[t]]\n::slice[A]{value=n}\n:::')).toEqual([{ line: 1, column: 1, input: 'a' }, { line: 1, column: 20, input: 't' }]);
   });
 
   it('is not read past the limits on its length and placeholders', () => {

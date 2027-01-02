@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Remark (#912): better messages. Two different controls that share an input and don't agree are both named, and a control that isn't shown gets no note about values it doesn't offer. A failed `:::when` in a list item or a footnote is no longer called misplaced too, nor is an escaped `\::::when[x]` or an indented opener at the start of its line, and `:::when{x}` in the middle of a line gets a hint. Columns are right after an escape. A problem in the constant label of a chart starts with `chart label:`.
+
 - Remark (#867): invalid options, labels, values and show conditions of plain bar and pie items report the item’s source line, rather than the chart opening; the chart still displays the same inline error. A child that is no `::bar` or `::slice` is reported at its own line too, and a line without a position, as a plugin makes it, at the chart.
 
 - Calc (#844): several missing fields of a pattern are reported in source order, placeholders included, in a statement, block, loop or `fn`; a redefinition error no longer brings an unused-local warning for the other names of the same statement; an array pattern (`[x, y] = a`, `for [i, j] in …`, `fold [s, t] = …`, `fn f([p, q])`) gets the hint `array patterns are not supported; bind the array to a name and read x = a[0]` and a statement's names still count as defined, instead of `a line must start with a name` or `expected a name or a pattern`. Docs: a number on the right of a statement pattern is reported at the right side, as before.
@@ -14,7 +16,11 @@ All packages share one version.
 
 - Calc internal (#854): split `records.ts`. The types of values, how they match, their sizes, names and limits, records kept apart until a field is read, the names in scope, the reports, and the rules for each kind of expression (calls, comparisons, `if`, arrays, loops, records, `with`, blocks) are modules with small interfaces and direct tests. Results, messages and limits stay the same.
 
+- Remark internal (#935): split `checkWhenControls`. Which conditions can hide or lock an input, which inputs an expression depends on, the cycles between conditions, and the steps that all of them share are modules with direct tests. Messages, their order and the limit stay the same.
+
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
+
+- Remark internal (#937): split the helpers of generated tables, bars and lines. Reading the attributes, wording the problems of the rows, and making the rows that a page shows are modules with direct tests, and the figures of tables and generated bars need only their data. Pages and messages stay the same.
 
 - Calc (#858): the name of a function in an array (`xs = [1, f]`) is reported when the document is parsed, `"f" is a function; call it as f(…)`, also when nothing reads the array. So a document that got a result without that element now has an error, as a value already did: `if 1 > 0 then [1] else [f]`, or `[1, e]` with an own function `e`, where the array took the constant 2.718…. Messages about a loop over `_` say `for _`, and a helper of a module `takes 1 argument`, not `1 arguments`.
 
@@ -22,13 +28,39 @@ All packages share one version.
 
 - Calc internal (#849): split `createSession`. The input values, transactions, the graph of definitions, pass budgets, batches, computed arrays, action checks and the compiling of expressions and row generators are modules with small interfaces and direct tests. Results, change sets, messages and step budgets stay the same.
 
+- Calc (#875): four messages are right now. The advice to write `then` in a loop says `for _` as written, not `for { … }`. A value of a calculator is no longer "not used" when a helper with an error reads it. Calling a parameter or a local gives `"sum" is a local name here, not a function`, in a module too, where it was `unknown function`, and for an array too, where it was "a number". A problem in a function names it as the call is written: `in cheap.fee(…)`, not `in fee(…)`. An argument that the function doesn't read is no longer shown as 0, as in `fix(0)[7]` for `fix(9)[7]`.
+
 - Calc (#869): messages name the private functions, values and inputs of a module as its author wrote them: `division by zero (in inverse, called on line 4)`, where it said `(in @0:inverse, …)`, and `"parts"` for `"$parts"`. A helper of a calculator is named as the call writes it (`cheap.fee`). What a document can have too keeps its module or instance: `depends on an error in cheap.qty` for `cheap::qty`, and `rates.base` for the `base` of a library. `UserFunction.params` lists the inputs of a module the same way (`price`, not `$price`). The keys of a program stay as they are.
+
+- Calc (#918): a document with `if` nested in the conditions of other `if` expressions is no longer slow to start, and its constants are still worked out in advance. A local that is called like a function gets one message, not also a warning that nothing uses it, and `max()` takes “at least 1 argument”.
 
 - Calc internal (#854): split `parser.ts`. Each kind of statement, expressions, loops, blocks, modules, error recovery, name and call checks, record resolution, input metadata, assertions and host expressions are modules with small interfaces and direct tests; `parse` composes them. Programs, diagnostics (text, order and positions), limits and step counts stay the same.
 
 - Runtime internal (#775): split `buildScope`. Each family of views (values, number lines, meters, grids, shapes, pies, bars, tables, line charts, flowcharts, formulas) is a module that takes a small context and returns its views; conditions, live labels and the order of redrawing have modules and tests of their own. No change in behavior.
 
+- Calc internal (#880): split `evaluate.ts`. The steps of a pass and of a page, the errors of evaluation, values, frames, arrays kept for the next pass, each kind of expression, values from and for a host, the check of values that a host sets, and generated rows are modules with direct tests. Results, messages, positions, limits and step counts stay the same.
+
+- Calc (#894): near the limit on nesting, an array that a session already had could make a later expression fail with “nested too deeply” or “too many steps” where a fresh session gives a value. Now an array that another one has paid for is free wherever it is read.
+
+- Calc internal (#939): split `prepareModules` and `tokenize`. Plain data that is read from a host without running its code, the text of modules within their shared limit, Calc sources and datasets as module bodies, and names, numbers, texts, operators and open brackets in Calc text are modules with one job each and direct tests. Tokens, blocks, messages, positions, limits and what is read of a host's objects stay the same.
+
+- Calc (#855): when one `in` under a `not` stands inside another, each gets its own warning. For `not ([not ([1] in [[1, 2]])] in [[1, 2]])` both say "always 1" at their `not`; the outer one said "always 0".
+
+- Calc (#931): a record field that reads a value with an error no longer counts as a number. So `v = [{ c: b }, { c: "s" }]`, where only `b` has an error, no longer gets a second message about different types, which also hid a wrong name inside the same expression. The same goes for `if`, `with`, `fold`, `scan`, comparisons, generated rows and arrays such as `[b]`. The field takes its type from the others, so their real differences are still reported. In a function, a loop with such a state no longer stops the check with `the check needs more than 500000 steps`. Messages call `[]` `an array` instead of `an empty array`. The elements of `[]` are unknown in the same way, so a loop over `[]` whose state holds one is no longer compared with its steps: `for q in [] do fold x = { c: q } for y in [1] do { c: { d: x } }` has no message now, as it never runs.
+
+- Calc (#929): a `fold`, a `scan` or generated rows whose first value or step reads a value that has an error no longer give a second error about the number of steps when each step nests the one before. In a document, it also left everything after the loop unchecked.
+
+- Calc (#926): a call of a function that has an error of its own no longer gives a second error about missing numbers, such as `this number can be missing` or, in a loop, `the check needs more than 500000 steps`, which also left the rest of the document unchecked. The message about another missing number no longer names an argument of such a call as the cause.
+
+- Calc internal (#916): split `missing.ts`. What of a value can be missing, the steps, the results kept between expressions and for how long, the names in scope, the problems and their messages, what a condition rules out, what functions return, and the rules for arrays, calls and other expressions are modules with one owner each. Messages, positions, limits and step counts stay the same. The constraint of an input (`array[1..10] of { … }`) is read by a module of its own, `constraint-syntax.ts`, in place of one long function in `input-constraints.ts`.
+
 - Calc internal (#861): the modules of `records` and `infer` no longer import each other in a circle when the code runs. New tests cover four rules of resolving.
+
+- Calc internal (#940): split `createProgramDraft` and `createActionCheck`. The names of a program, its definitions, its arrays and the inputs that a host sets as a whole have one owner each while a document is read. For the action of a button or a control, `event`, the guard, the fields with the inputs they go to, and the constants that an input refuses are modules of their own, all with direct tests. Programs, messages and which one comes first, limits and step counts stay the same.
+
+- Remark internal (#917): split `limitNesting`. The limit and its message, what each source line is nested in, the guard of quotes, lists and footnotes, the guard of `:::` containers, their place among the parser's extensions, and the flattening of what nests inside a line are units with one job each and direct tests. Trees, messages and limits stay the same.
+
+- Calc internal (#881): split `lengths.ts`. The work an analysis may do, values that are read too deep, intervals and lengths, the names in scope, document names, conditions, the checks and their messages, and the rules for each kind of expression are modules with one owner each and direct tests. Warnings, lengths and simplified programs are the same.
 
 - Fix (#866): a live label of a chart or a flowchart keeps its format when its `{ … }` block has a text with a `|`, as in `{{ { s = "a|b"; if s == "a|b" then n else 0 } | fixed:2 }}`. The browser got a piece of the expression as the format, so the value turned into `⚠ unknown format` at the first change of an input; generated bars ignored the format from the start and refused such a label if it was a text.
 
@@ -36,15 +68,31 @@ All packages share one version.
 
 - Remark (#877): a problem that is found while a line without a position is evaluated, such as a division by zero in a `::bar` that a plugin added, is reported at the chart instead of nowhere. The same holds for the lines of line charts, flowcharts, number lines and tables and for the options of a control.
 
+- Remark internal (#933): split `tex.ts`. Finding `{{…}}`, the shape of its braces, reading the source of a formula, numbers as TeX, text mode, parentheses, values in a formula, the nesting depth, forbidden commands and the KaTeX settings are modules with one job each and direct tests. Labels of charts, flowcharts, controls and quizzes no longer load anything about TeX to find placeholders. Formulas, labels, messages, limits and public exports stay the same.
+
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
+
+- Quizzes internal (#934): split `validateQuizGroups` and `inspectQuizManifest`. The forms of quiz directives, the walk that knows the enclosing `:::when` blocks, the tally of a question, the group that waits for its submit, the reader of untrusted values, the limits of a whole manifest and its schema are modules with one job each and direct tests. Messages, their order, limits and the result of every manifest stay the same.
 
 - Remark internal (#883): split `warnUnquotedAttributes`. The walk of the document, attribute blocks in a text, problems in a block, failed `:::when` lines, the words of a hint, places in the source and the limit of 50 hints are modules with small interfaces and direct tests. Hints, their places and their order are the same.
 
+- Remark (#885): the hint about a `:::when` that failed to parse no longer comes where no block can start, in the label of a container and after the checkbox of a task. The hint about a block directive in the middle of a line, which stays there, also knows fences of four and more colons. It tells to move a string comparison to Calc only if the quote is in the condition, not if it comes later in the line, as in `:::when[x] *y* ::z{a=1"b}`. Hints have the right line in a document whose lines end with CR only.
+
+- Calc (#902): parsing no longer takes twice as long for each line of a chain of conditions that choose between arrays of records, as in `a2 = if k then a1 else a1`. The length analysis reads each field of such a union once. Results are the same. A document that used up the limit of the analysis this way can get warnings and errors now that were missing.
+
+- Fix (#888): a blank number is no longer 0. In `:edit`, `:slider` and `:input`, a blank `min`, `max` or `step` is the same as none, and with spaces in it too. In charts, meters, grids, number lines and generated rows it is an error, as in `::meter[Score]{value=score min=""}`. A box with `format=int` can start at a large number such as 1.5e21.
+
 - Extract shared chart attribute/title helpers from the remark transform with explicit session and label-renderer references; preserve rendered output and diagnostics (#775).
+
+- Playground internal (#893): split `enableSourceGutter`, which draws line numbers and marks of problems beside the editor. What to show for a text, the editor's size and styles, the hidden copy that is measured, the visible lines, the rows, when to paint and the remembered setting are modules with small interfaces and direct tests. Rows, notes and the time of a paint stay the same.
+
+- Playground internal (#915): split `main.ts` and `readerText`. What the address asks for, the draft, the reader's values, the check of the source, the page that View shows, the sharing options, making a link and opening the first document are modules with small interfaces and direct tests, without shared variables; `main.ts` puts them together. The text for an AI chat has one function for each of its steps. Texts, focus, storage and addresses stay the same.
 
 - Remark (#872): a mistake in a `::point` or `::range` of a number line, or in one `::option` of a select, radio or checkbox group, is reported at that line instead of the first line of the chart or control; the page shows the same message in the same place. That includes a repeated value, one outside the input's range, domain or constraint, and the warning about two spellings of the same text. With `options=` these are at the `::option` template, and problems with the array at the control. Mistakes about the whole chart or control, such as a missing default, stay at its first line.
 
 - Runtime internal (#775): split `mountPage`. Reading the document, control values, choice domains, messages, keeping controls in step, action buttons, number boxes, browser-restored values and the formula queue have modules with their own interfaces; `mount` composes them, and `index.ts` only exports. No change in behavior or in the public API.
+
+- Runtime internal (#899): split `highlightViewport`, which colors the code blocks of a long document near the viewport. The blocks that wait, the limits of a document, when a burst starts, one burst with its worker, one reply, one message to the worker and the pass for short documents are modules with small interfaces and direct tests. What is sent to the worker and when, the limits, the page and the public API stay the same.
 
 - Remark internal (#775): isolate directive dispatch with explicit prepared renderer contexts, preserving quiz/action ordering, family traversal, mark rendering and source-recovery indexes.
 
@@ -52,11 +100,23 @@ All packages share one version.
 
 - Remark internal (#775): isolate shared control-expression checks, retaining input-dependency state, finite-constant rules, source limits and diagnostics.
 
+- Remark internal (#884): split `createInputRenderer`. Which input a control edits, text boxes, the range and step, the format of a number box, the attributes of the `<input>`, the condition of `disabled=`, what stands around the control, and the range that the controls of one input share are modules with their own interfaces and tests. No change in output, messages or limits.
+
 - Remark internal (#775): keep shared finite-domain diagnostics with choice renderers, preserving value formatting, validation order and numeric-checkbox compatibility.
 
 - Remark internal (#775): isolate shared generated table/bar/line helpers, preserving generator validation, runtime metadata and row diagnostics.
 
+- Remark internal (#898): split `createChoiceRenderers`, which checked and rendered `:::radio` and `:::select` with one function, `:::select{multiple}` and `:::checkbox` with another. One function renders all four now. The attributes, the input that a control edits, the values it may offer, the checks of its options, the values that the controls of one input share, and the markup are modules with their own interfaces and tests. No change in output, messages or limits.
+
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.
+
+- Remark internal (#911): split `generator.ts`, which the server and the runtime share. The rows of a generator, the neutral elements, the budget for Calc text, the text and the tone of a cell, tables, the label of a row, the cells of a bar chart, plain bars, stacked bars, the scale and the labels of the value axis, and the cells, the x axis, the data and the drawing of a line chart are modules with one job each and direct tests. `@vchernoy/remark-active/generator` exports the same names. Markup, texts, limits and messages stay the same.
+
+- Remark internal (#922): split `renderLine` and `renderTable`. The options of a line chart and of a table, their `::series` and `::col` lines, the line that a problem belongs to, and the markup are modules with small interfaces and direct tests, as for generated bar charts. A limit that the blocks of a page share has one class, `PageLimit`, and one function puts the note in the place of a chart or table that can't be rendered. Messages, their order, limits and markup stay the same.
+
+- Remark internal (#892): split `createChartLabelRenderers`. Reading a chart title or item label into text, `{{…}}` and `:value`, checking one expression, the span of a live value with the copy for a second place, and putting the label together are modules with small interfaces and direct tests; only the composition reports. Quiz checks find the `:value` directives of a label with the same module. Charts, messages, their places and order, limits and step counts are the same.
+
+- Remark internal (#910): split `renderGeneratedBars`. The lines of a generated bar chart, the label of a row, the template with its value or segments, the line that a problem belongs to, and the figure are modules with small interfaces and direct tests, as for written bar charts. Messages and markup are the same.
 
 - Remark internal (#775): split `renderBars` and `renderFlow`. The options of a chart, the options of its lines, the legend of stacked bars, plain bars, stacked bars, and the labels, graph and figure of a flowchart are modules with their own interfaces and tests. Written and generated bar charts read their options with the same code, and so do the lines of pies and bar charts. No change in output, messages or the public API.
 

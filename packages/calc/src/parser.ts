@@ -1,8 +1,8 @@
 /** Parses the calc blocks of a document, in document order, into one program. Each step is a module of its own. */
 import { checkAssertion } from './assertion-check.js';
+import { Budget } from './budget.js';
 import { defineStatements } from './define-statements.js';
 import { blockLines, parseDocument, type SourceBlock } from './document-parser.js';
-import { Budget } from './evaluate.js';
 import { checkLengths } from './lengths.js';
 import { withGlueHint } from './line-continuation.js';
 import { spanKey } from './local-uses.js';

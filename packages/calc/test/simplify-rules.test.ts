@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Budget } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
 import { createSession, evaluateExpr, parse, type Expr } from '../src/index.js';
 import { simplifyExpression } from '../src/simplify.js';
 import { written } from './expression-helpers.js';
@@ -58,6 +58,12 @@ describe('what is left of each kind of expression', () => {
     ['{ x: k, y: 2 }.y', '2'], ['({ x: k, y: 2 } with { y: m }).y', 'm'], ['({ x: k, y: 2 } with { y: m }).x', 'k'],
     ['rec(k, 7).y', '7'], ['pass({ x: k, y: 5 }).x', 'k'], ['rec(k, m).x', 'rec(k, 0)'],
   ])('%s', (source, left) => { expect(text(simplified(source).expr)).toBe(left); });
+});
+
+it('visits a condition once, also in the condition of another `if`', () => {
+  let source = 'k';
+  for (let i = 0; i < 30; i++) source = `(if ${source} > ${i} then ${i} else k)`;
+  expect(text(simplified(`if ${source} > 3 then 1 + 1 else 3`, new Budget(500)).expr)).toMatch(/, 2, 3\)$/);
 });
 
 describe('what a simplified expression says of itself', () => {

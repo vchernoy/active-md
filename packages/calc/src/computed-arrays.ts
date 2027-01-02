@@ -1,4 +1,6 @@
-import { Budget, evaluateArray, type Lookup } from './evaluate.js';
+import { Budget } from './budget.js';
+import { evaluateArray } from './evaluate-expression.js';
+import type { Lookup } from './evaluation.js';
 import { fullName } from './internal-names.js';
 import { sameArrayResult } from './same-result.js';
 import type { Expr, Limits, NameResult, Program } from './types.js';

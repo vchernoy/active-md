@@ -1,6 +1,7 @@
 import type { Format, Limits, Program, ScalarResult } from '@vchernoy/calc';
 import type { Root } from 'mdast';
 import type { VFile } from 'vfile';
+import { cellText, type CellUnits } from './cell-text.js';
 import { createChartContexts } from './chart-contexts.js';
 import { createChartHelpers } from './chart-helpers.js';
 import { createChartLabelRenderers } from './chart-labels.js';
@@ -16,10 +17,12 @@ import { createDirectiveRecovery } from './directive-recovery.js';
 import { createDirectiveRenderer, type DirectiveRendererContext } from './directive-renderer.js';
 import { at, createDirectiveReporter } from './document-report.js';
 import { createErrorNotes } from './error-notes.js';
-import { StringOutput, cellText, type CellUnits } from './generator.js';
 import { renderMath, type MathContext } from './math-directives.js';
+import { PageLimit } from './page-limit.js';
 import { walk } from './plugin-helpers.js';
 import type { ProgramInputs } from './program-inputs.js';
+import { StringOutput } from './string-output.js';
+import { MAX_GRID_CELLS, MAX_NUMBERLINE_ITEMS } from './visuals.js';
 import { createWhenRenderer } from './when-directives.js';
 
 export type DocumentRendererContext = {
@@ -46,7 +49,7 @@ export function createDocumentRenderer(ctx: DocumentRendererContext) {
   const { report, within } = createDirectiveReporter(ctx.report);
   const base: DirectiveBaseContext = { at, report, isVisible };
 
-  // Two of the limits that the families share; chart-contexts.ts owns the others.
+  // Two of the limits that the families share; chart-contexts.ts owns those of the charts and tables.
   const renderLimits = { labelExpressions: 0 };
   const textOutput = new StringOutput();
 
@@ -62,18 +65,18 @@ export function createDocumentRenderer(ctx: DocumentRendererContext) {
   const { liveAttribute, formatAttribute, titleOf, caption } = chartHelpers;
   const { recoverDirective, restoreSource } = createDirectiveRecovery({ file, conditions, at, report });
   const controls = createControlRenderers({
-    ...base, ...notes, file, program, session, locale, inputs, seeds, controlLabel, constantControlValue, restoreSource,
+    ...base, ...notes, file, program, session, locale, inputs, seeds, controlLabel, titleOf, constantControlValue, restoreSource,
   });
-  const visuals = { ...base, locale, showError, constantControlValue, formatAttribute, titleOf, liveAttribute, caption };
+  const visuals = { ...base, ...notes, locale, constantControlValue, formatAttribute, titleOf, liveAttribute, caption };
   const directive = createDirectiveRenderer({
     ...controls.renderers,
     ...createChartContexts({
-      ...base, ...chartHelpers, ...chartLabels, showError, file, program, session, locale, renderLimits, textOutput, controlLabel, constantControlValue,
+      ...base, ...notes, ...chartHelpers, ...chartLabels, file, program, session, locale, renderLimits, textOutput, controlLabel, constantControlValue,
     }),
     quizNodes, isChoice, showError, recoverDirective,
     renderWhen: createWhenRenderer({ ...base, file, session, conditions }),
-    visualCtx: { ...visuals, gridCells: 0 },
-    numberlineCtx: { ...visuals, controlLabel, numberlineItems: 0 },
+    visualCtx: { ...visuals, gridCells: new PageLimit(MAX_GRID_CELLS, 'grid cells') },
+    numberlineCtx: { ...visuals, controlLabel, numberlineItems: new PageLimit(MAX_NUMBERLINE_ITEMS, 'number-line ticks and marks') },
     flowCtx: { ...base, file, session, limits: renderLimits, showsMissing: SHOWS_MISSING, controlLabel, show },
     valueCtx: { ...base, file, session, textOutput, showsMissing: SHOWS_MISSING, showError, liveAttribute, show },
     containerCtx: { titles: CALLOUTS },

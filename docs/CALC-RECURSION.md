@@ -55,9 +55,9 @@ itself, with a record or array state and with `:::table rows=` for every row
 
 ## The stack
 
-`evalExpr` recurses on the JS stack: one small frame per expression level, and one more, of the
+`Evaluation.evaluate` recurses on the JS stack: one small frame per expression level, and one more, of the
 kind's own function, for a reference, an `if`, an index, a loop, a call or a record. Evaluation
-nesting is capped at 5 × `maxDepth` = 1000 levels (`Budget` in `evaluate.ts`). Measured in Node 22
+nesting is capped at 5 × `maxDepth` = 1000 levels (`Budget` in `budget.ts`). Measured in Node 22
 with the default stack, in a fresh process (frames are largest before the code is optimized):
 
 - nested `neg` nodes and `+` chains overflow at about 5,000 levels;
@@ -71,7 +71,7 @@ levels, around the cap itself. If the stack runs out first anyway (a smaller sta
 raises `maxDepth`), the entry points (`evaluateDisplay`, `evaluateArray`, `evaluateChanges`,
 `evaluateRows`) return the same "nested too deeply" error value and the pass goes on: evaluation
 never throws a `RangeError`. The simplifier and the length analysis bound their own nesting
-separately (`MAX_VISIT_LEVELS` in `simplify-visits.ts`, `MAX_LIVE` in `lengths.ts`).
+separately (`MAX_VISIT_LEVELS` in `simplify-visits.ts`, `MAX_LIVE` in `length-nesting.ts`).
 
 One step of a recurrence such as
 `fn bal(y) { if(y == 0, start, bal(y - 1) * g + c) }` costs about 5 levels. That allows 40 years

@@ -154,7 +154,7 @@ rules:
 - **Flow labels and control labels** used `indexOf('{{')` and `indexOf('}}')` loops in
   `plugin.ts`. Text with an inner brace was rejected as malformed.
 
-All three now use one shared scanner, `scanPlaceholders` in `tex.ts` (#234), with these rules:
+All three now use one shared scanner, `scanPlaceholders` in `placeholder-scan.ts` (#234), with these rules:
 
 - **Where a placeholder opens (D1, decided: option A).** In a run of opening braces, the
   placeholder opens at the last two. Extra braces before them are TeX in math, and literal text

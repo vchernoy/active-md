@@ -1,7 +1,8 @@
-import { Budget, isStackOverflow } from './evaluate.js';
+import { Budget } from './budget.js';
+import { isStackOverflow } from './evaluation-error.js';
 import { callsFunction, nesting } from './expr-nesting.js';
 import { references } from './free-names.js';
-import { arrayInputDeclarations } from './lengths.js';
+import { arrayInputDeclarations } from './length-world.js';
 import { findSharedCalls, readPath } from './shared-calls.js';
 import type { Rule, Simplification } from './simplification.js';
 import { simplifyArray, simplifyArrayRef, simplifyFor, simplifyIndex, simplifyLoop } from './simplify-arrays.js';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Budget } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
 import { foldClosed } from '../src/simplify-fold.js';
 import type { Expr, ExprOf, Span } from '../src/types.js';
 

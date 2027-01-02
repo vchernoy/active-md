@@ -1,5 +1,6 @@
 import type { ActionCheck } from './action-check.js';
-import { Budget, evaluateChanges } from './evaluate.js';
+import { Budget } from './budget.js';
+import { evaluateChanges } from './evaluate-expression.js';
 import { naming, type InputStore } from './input-store.js';
 import { CAPACITY_PROBLEM, createTransaction, type InputTransaction, type ValidateInput } from './input-transaction.js';
 import type { SessionResults } from './session-results.js';

@@ -64,7 +64,7 @@ calc block for `fn` (F1).
 
    Implemented: a block's evaluation frame points to its parent frame, but a call frame has no
    parent. It holds only the parameters, and its lookups go from parameters and locals straight
-   to document names (`Frame` in `evaluate.ts`).
+   to document names (`Frame` in `frames.ts`).
 
 3. **Parameters behave like locals.** A parameter may shadow a document name, input included
    (CALC-BLOCKS D3). Duplicate parameters are an error. A body local can't reuse a parameter

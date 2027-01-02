@@ -5,14 +5,14 @@ import { controlName, isSelection } from './control-nodes.js';
 import { SHOWS_MISSING, type Directive, type ReportFn } from './directive-context.js';
 import type { DocumentIndex } from './document-index.js';
 import { at } from './document-report.js';
-import { GENERATOR_KEYS } from './generator.js';
+import { GENERATOR_KEYS } from './generated-rows.js';
 import { numericBinding } from './numeric-binding.js';
+import { scanPlaceholders } from './placeholder-scan.js';
 import { labelSource, walk } from './plugin-helpers.js';
 import type { ProgramInputs } from './program-inputs.js';
 import type { QuizInputProblem } from './quiz-inputs.js';
 import { checkChartLabel, checkFlowLabel, type QuestionCheckContext } from './quiz-question-labels.js';
 import { checkGeneratedRows, mayGenerateRows } from './quiz-question-rows.js';
-import { scanPlaceholders } from './tex.js';
 import { SHAPE_ARGS, type ShapeKind } from './visuals.js';
 
 export type QuestionContentContext = Omit<QuestionCheckContext, 'checkReads'> & {

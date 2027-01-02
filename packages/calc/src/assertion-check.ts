@@ -4,9 +4,11 @@
  * with a warning. Nothing is added to the program: an assertion is never evaluated for readers and never narrows what later
  * code knows.
  */
-import { Budget, evaluateDisplay, pageStepsUsed } from './evaluate.js';
+import { Budget } from './budget.js';
+import { evaluateDisplay } from './evaluate-expression.js';
 import { fullName } from './internal-names.js';
 import { checkIndexes } from './lengths.js';
+import { pageStepsUsed } from './page-steps.js';
 import { inputBehind, provenConstant } from './proven-constants.js';
 import { simplifyExpression } from './simplify.js';
 import type { Diagnostic, Expr, Limits, Program, Result, Span } from './types.js';

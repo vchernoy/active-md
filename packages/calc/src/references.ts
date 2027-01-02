@@ -78,7 +78,7 @@ export function collectRefs(expr: Expr, refs: Map<string, Span>, problems: Diagn
     case 'arrayRef': if (!refs.has(expr.name)) refs.set(expr.name, expr.span); return;
     case 'for': {
       // The 0.23.0 filter `if c do e` still works; the body form `if c then e` is the one to use (#396).
-      if (expr.doFilter) context.warnings?.push({ severity: 'warning', span: expr.doFilter, message: `write "then" here: for ${expr.name.startsWith(UNREAD) ? '{ … }' : expr.name} in … if condition then value; "if … do" is the older form` });
+      if (expr.doFilter) context.warnings?.push({ severity: 'warning', span: expr.doFilter, message: `write "then" here: for ${shownName(expr.name)} in … if condition then value; "if … do" is the older form` });
       // The source is read outside the loop; the name is visible in the filter and the body (#376).
       visit(expr.source);
       const scope: Scope = { names: new Map([[expr.name, expr.nameSpan]]), visible: new Set([expr.name]), used: new Set(), ...(context.scope ? { parent: context.scope } : {}) };
@@ -107,9 +107,14 @@ function collectCall(expr: Extract<Expr, { kind: 'call' }>, problems: Diagnostic
   const b = builtin(expr.fn);
   const array = arrayFunction(expr.fn);
   if (!b) {
-    let local = false;
-    for (let s = context.scope; s && !expr.qualifier && !local; s = s.parent) local = s.names.has(expr.fn);
-    if (local) problems.push({ severity: 'error', message: `"${shownName(expr.fn)}" is a number here, not a function`, span: expr.span });
+    let scope = expr.qualifier ? undefined : context.scope;
+    while (scope && !scope.names.has(expr.fn)) scope = scope.parent;
+    if (scope) {
+      problems.push({ severity: 'error', message: localAsFunction(expr.fn), span: expr.span });
+      // The call was meant to use it, so it gets no warning that nothing does.
+      scope.used.add(expr.fn);
+      context.onLocalUse?.(scope.names.get(expr.fn)!);
+    }
     // An array function (#376) is checked with the user's functions: a function of the same name, defined above, wins.
     else if (context.calls) context.calls.push({ name: expr.fn, span: expr.span, args: expr.args.length });
     else if (array) {
@@ -118,7 +123,7 @@ function collectCall(expr: Extract<Expr, { kind: 'call' }>, problems: Diagnostic
     else problems.push({ severity: 'error', message: `unknown function "${shownName(expr.fn)}"`, span: expr.span });
   } else if (expr.args.length < b.min || expr.args.length > b.max) {
     const want = b.min === b.max ? `${b.min}` : b.max === Infinity ? `at least ${b.min}` : `${b.min} or ${b.max}`;
-    problems.push({ severity: 'error', message: `${expr.fn} takes ${want} argument${b.max === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
+    problems.push({ severity: 'error', message: `${expr.fn} takes ${want} argument${(b.max === Infinity ? b.min : b.max) === 1 ? '' : 's'}, got ${expr.args.length}`, span: expr.span });
   }
 }
 
@@ -188,6 +193,9 @@ export function unknownName(ref: string, at: Span, locals: ReadonlyMap<string, S
   if (!local || (local.block !== at.block && lines?.modules?.has(local.block))) return `unknown name "${name}"${suggestion(ref, names)}`;
   return `unknown name "${name}"; "${name}" is local to the ${loopNames.get(local) ?? 'block'}${lines ? ` ${linePlace(local, at, lines)}` : ''}`;
 }
+
+/** A call to a name that is a parameter, a local or the name of a loop there. What it holds is not always known here: it can be an array too, or in a module a record. */
+export const localAsFunction = (name: string): string => `"${shownName(name)}" is a local name here, not a function`;
 
 /** A function name used without a call (#275). */
 export function functionAsValue(ref: string): string {

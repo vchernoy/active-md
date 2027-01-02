@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSession, DEFAULT_LIMITS, evaluate, parse, parseExpression, evaluateExpr } from '../src/index.js';
-import { Budget } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
 const program = parse([{ id: 'test', text: 'input x = 0' }]);
 function result(text: string, steps = 1000) {
   const c = parseExpression(program, text);

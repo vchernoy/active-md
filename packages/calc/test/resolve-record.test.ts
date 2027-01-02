@@ -43,7 +43,7 @@ describe('a field', () => {
   });
 
   it('must be one the record has', () => {
-    expect(read({ t: 'record', shape: point, form: { k: 'ref', name: 'v' }, span: at(4), label: 'v' })).toEqual({ result: { t: 'unknown', expr: num(0, 5) }, messages: ['6: "v" has no field "z"; did you mean "x"? It has x, y'] });
+    expect(read({ t: 'record', shape: point, form: { k: 'ref', name: 'v', shape: point }, span: at(4), label: 'v' })).toEqual({ result: { t: 'unknown', expr: num(0, 5) }, messages: ['6: "v" has no field "z"; did you mean "x"? It has x, y'] });
     expect(read(value(point), 'total').messages).toEqual(['6: the record has no field "total"; It has x, y']);
   });
 

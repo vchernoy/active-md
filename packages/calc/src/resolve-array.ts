@@ -2,7 +2,7 @@ import { describe, endsInNone } from './expr-facts.js';
 import { whole } from './record-form.js';
 import { tooDeep, tooManyLeaves } from './record-limits.js';
 import type { Report } from './resolve-report.js';
-import { arrayOf, elementOf, isEmptyArray, onlyNumbers, placeholder, typeName, typeOf, unresolved, type Resolve, type Resolved } from './resolved.js';
+import { arrayOf, elementOf, isEmptyArray, onlyNumbers, openArray, placeholder, typeName, typeOf, unresolved, type Resolve, type Resolved } from './resolved.js';
 import { refineType, whyDifferent } from './shape-match.js';
 import { isArrayType, isShape } from './shapes.js';
 import { fieldTypeName, kindName } from './type-names.js';
@@ -33,7 +33,7 @@ export function resolveArray(e: Extract<Expr, { kind: 'array' }>, resolve: Resol
     items.push(whole(r));
   }
   const expr: Expr = { ...e, items };
-  if (!first) return { t: 'array', expr, ...(items.length ? { open: true } : { empty: true }) };
+  if (!first) return items.length ? openArray(expr) : { t: 'array', expr, empty: true };
   const { type } = first;
   if (isShape(type) && tooManyLeaves(type, e.span, report.problems, 'the records in this array have')) return unresolved(e.span);
   if (isArrayType(type) && tooDeep({ of: type }, e.span, report.problems)) return unresolved(e.span);

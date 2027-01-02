@@ -4,7 +4,8 @@
  * one shared call, which the evaluator runs once per pass.
  */
 import { describe, expect, it } from 'vitest';
-import { Budget, evaluateDisplay } from '../src/evaluate.js';
+import { Budget } from '../src/budget.js';
+import { evaluateDisplay } from '../src/evaluate-expression.js';
 import { createSession, DEFAULT_LIMITS, evaluate, parse, type Program } from '../src/index.js';
 
 const program = (text: string) => parse([{ id: 'b', text }]);

@@ -1,14 +1,13 @@
 import { DEFAULT_LIMITS, formatNumber, type Limits } from '@vchernoy/calc';
-import type { Paragraph } from 'mdast';
+import type { Paragraph, Parent } from 'mdast';
 import type { VFile } from 'vfile';
 import type { AtFn, Directive as ControlDirective, ReportFn, Session } from './directive-context.js';
-import type { StringOutput } from './generator.js';
-import type { ChoiceOption } from './option-rows.js';
+import type { ChoiceValue } from './option-rows.js';
 import { labelSource, labelText, nestedLabelControl } from './plugin-helpers.js';
 import { numericBinding } from './numeric-binding.js';
-import { blockSpaceHint, scanPlaceholders } from './tex.js';
+import type { StringOutput } from './string-output.js';
+import { blockSpaceHint, scanPlaceholders } from './placeholder-scan.js';
 
-type ChoiceValue = ChoiceOption['value'];
 
 /** Shared quotas and dependency checks remain owned by document traversal (#775). */
 export type ControlLabelContext = {
@@ -22,23 +21,27 @@ export type ControlLabelContext = {
   report: ReportFn;
 };
 
+/** Controls (:slider, :edit …) can't run inside a label, and a :value only in that of a chart (`liveValues`). */
+export function warnAboutControl(label: Parent, { at, report }: Pick<ControlLabelContext, 'at' | 'report'>, liveValues = false): void {
+  const control = nestedLabelControl(label, liveValues);
+  if (!control) return;
+  report({
+    message: `:${control.name} does not run inside a label. Use {{constant}} for a fixed value or put :value beside the chart or control for a live result`,
+    severity: 'warning',
+  }, at(control));
+}
+
 export function createControlLabelRenderer(ctx: ControlLabelContext) {
   const { file, session, options, renderLimits, textOutput, readsInput, at, report } = ctx;
-  /** A constant label as plain text. `copies`: how many times the page repeats it, for the budget of Calc text. */
-  return function controlLabel(node: ControlDirective | Paragraph, optionValue?: ChoiceValue, copies = 1): string {
-    const directive = nestedLabelControl(node);
-    if (directive) {
-      report({
-        message: `:${directive.name} does not run inside a label. Use {{constant}} for a fixed value or put :value beside the chart or control for a live result`,
-        severity: 'warning',
-      }, at(directive));
-    }
+  /** A constant label as plain text. `copies`: how many times the page repeats it, for the budget of Calc text. `of`: what it is a label of, for the messages. */
+  return function controlLabel(node: ControlDirective | Paragraph, optionValue?: ChoiceValue, copies = 1, of: 'control' | 'chart' = 'control'): string {
+    warnAboutControl(node, ctx);
     const source = labelSource(node, file);
     if (!source.includes('{{')) return labelText(node, file);
     const literals = typeof optionValue === 'number' ? new Map([['value', optionValue]]) : undefined;
     const limit = Math.min(4096, (options.limits ?? DEFAULT_LIMITS).maxSourceLength);
     const fail = (message: string) => {
-      report({ message: `control label: ${message}`, severity: 'error' }, at(node));
+      report({ message: `${of} label: ${message}`, severity: 'error' }, at(node));
       return source;
     };
     if (source.length > limit) return fail('interpolated label exceeds the source limit');
@@ -66,7 +69,7 @@ export function createControlLabelRenderer(ctx: ControlLabelContext) {
         return fail('use {{value}} alone to show a string option');
       const diagnostic = compiled.diagnostics[0];
       if (diagnostic) return fail(diagnostic.message + blockSpaceHint(source, piece));
-      if (readsInput(compiled)) return fail('interpolation depends on a Calc input. Control labels use constants. Use :value beside the control to show a live result');
+      if (readsInput(compiled)) return fail(`interpolation depends on a Calc input. ${of === 'control' ? 'Control labels use' : 'This label uses'} constants. Use :value beside the ${of} to show a live result`);
       if (compiled.string) {
         // A string that reads no input is a constant (#605): plain text, never Markdown, Calc or HTML.
         if (format) return fail('format requires a number');

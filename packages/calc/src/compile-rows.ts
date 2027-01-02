@@ -5,7 +5,8 @@ import { possibleLength, type LengthRange } from './lengths.js';
 import { missingIn, PRESENT } from './missing.js';
 import { parseRowExpression } from './parser.js';
 import { fieldList, sameShape } from './records.js';
-import { holdsUnknown } from './shapes.js';
+import { refineType } from './shape-match.js';
+import { holdsUnknown, type Type } from './shapes.js';
 import type { Diagnostic, Program, Result, ScalarResult, Shape } from './types.js';
 
 /** The expressions of a row generator (#365), as written in a document. */
@@ -127,6 +128,13 @@ function rowTypeProblem(from: RowExpression | undefined, next: RowExpression | u
   return message ? { part, diagnostic: { severity: 'error', message, span: after.expr.span } } : undefined;
 }
 
+/** The type of the rows if an error elsewhere leaves it or a part of it unknown, as far as `from` and `next` tell. */
+function openType(from: Type | undefined, next: Type): Type | undefined {
+  if (from === undefined || from === 'unknown') return next === 'unknown' || from === 'unknown' ? next : undefined;
+  if (next === 'unknown') return from;
+  return holdsUnknown(from) || holdsUnknown(next) ? refineType(from, next) : undefined;
+}
+
 /**
  * Where a row can hold a missing number (#547). Rows can; the stop condition and, unless the host shows
  * missing numbers (the first `mayMiss` cells), each cell can't.
@@ -139,7 +147,7 @@ function missingProblems(program: Program, spec: RowsSpec, { from, next, list, u
   let row = PRESENT;
   if (from?.expr) { const r = analysis.expression(from.expr); row = r.value; note('from', r.diagnostics); }
   if (list?.expr) { const r = analysis.rows(row, list.expr); row = r.value; note('rows', r.diagnostics); }
-  if (next?.expr) { const r = analysis.steady(row, next.expr, ROW, next.type === 'unknown' || (!!from?.type && (from.type === 'unknown' || holdsUnknown(from.type)))); row = r.value; note('next', r.diagnostics); }
+  if (next?.expr) { const r = analysis.steady(row, next.expr, ROW, openType(from?.type, next.type)); row = r.value; note('next', r.diagnostics); }
   const scope = { name: ROW, value: row };
   if (until?.expr) note('until', analysis.expression(until.expr, { scope, need: 'a condition needs a number' }).diagnostics);
   cells.forEach((c, i) => {

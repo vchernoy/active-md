@@ -1,5 +1,5 @@
 import type { Program } from '@vchernoy/calc';
-import type { Directive, DirectiveBaseContext, ShowErrorFn } from './directive-context.js';
+import type { BlockErrors, Directive, DirectiveBaseContext, ShowErrorFn } from './directive-context.js';
 import { at } from './document-report.js';
 
 /** Puts a note in the place of a directive that can't be rendered. */
@@ -14,6 +14,17 @@ export function createErrorNotes({ program, isVisible, report }: Pick<DirectiveB
     note(node, message);
   };
 
+  const failBlock: BlockErrors['failBlock'] = (node, message, source) => {
+    showError(node, message, source);
+    node.children = [];
+  };
+
+  const overLimit: BlockErrors['overLimit'] = (node, message) => {
+    report({ message, severity: 'error' }, at(node));
+    note(node, message);
+    node.children = [];
+  };
+
   /**
    * A control whose input=, or whose options=, names a declaration that failed (#603): the declaration's own error
    * is already reported, so don't add a second, misleading one. A note marks the place on the page.
@@ -25,5 +36,5 @@ export function createErrorNotes({ program, isVisible, report }: Pick<DirectiveB
     return true;
   }
 
-  return { showError, brokenNote };
+  return { showError, failBlock, overLimit, brokenNote };
 }

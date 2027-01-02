@@ -35,13 +35,13 @@ export function renderCheckbox(node: TextDirective | LeafDirective, ctx: Checkbo
   const offered = [0, 1].map(value => ({ value, node }));
   const outside = domainProblem('checkbox', name, offered, def.domain);
   if (outside) return fail(outside.problem);
-  const gap = domainGap('checkbox', name, offered, def.domain);
-  if (gap) report({ message: gap, severity: 'warning' }, at(node));
   if (def.range && (def.range.min > 0 || def.range.max < 1)) return fail('checkbox input range must include both 0 and 1');
   const conflict = sharedChoices.toggleConflict(name);
   if (conflict) return fail(conflict);
   if (sharedRanges.get(name)?.binary === false) return fail(toggleRangeError);
   toggleNames.add(name);
+  const gap = domainGap('checkbox', name, offered, def.domain);
+  if (gap) report({ message: gap, severity: 'warning' }, at(node));
   node.children = [];
   node.data = { hName: 'label', hProperties: { className: ['active-toggle'] }, hChildren: [
     { type: 'element', tagName: 'input', properties: { type: 'checkbox', dataActiveInput: name, ...applyProps(node), checked: def.default === 1 }, children: [] },

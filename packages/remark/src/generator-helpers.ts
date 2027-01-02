@@ -71,11 +71,20 @@ export function createGeneratorHelpers(ctx: GeneratorHelperContext) {
     if (program.names.has(ROW) && isVisible(node)) report({ message: `the document defines "${ROW}", but inside this ${what}'s next, until and values ${ROW} is the current row (from still reads the document's ${ROW}); rename the document's ${ROW} to use it there`, severity: 'warning' }, at(node));
   }
 
+  /** The rows that a generated block shows now, undefined in a hidden one. `name`: how messages call the block, which say what stopped the rows or what is cut. */
+  function showRows<T extends ScalarResult>(node: ContainerDirective, name: string, rows: CompiledRows<T>, g: Generator): RowsResult<T> | undefined {
+    if (!isVisible(node)) return undefined;
+    const result = rows.evaluate(g.limit, g.every);
+    reportRows(node, name, result, g);
+    reportRowsLength(node, name, rows, g);
+    return result;
+  }
+
   /** Reports a generated control's stop reason at render: an error in from/next/until, or until not reached within limit (a warning). */
-  function reportRows(node: ContainerDirective, label: string, result: RowsResult<ScalarResult>, limit: number, hasUntil: boolean): void {
+  function reportRows(node: ContainerDirective, label: string, result: RowsResult<ScalarResult>, { until, limit }: Generator): void {
     const end = result.end;
     if (end.kind === 'error') report({ message: `${label}: ${end.part}${end.part === 'from' ? '' : ` (row ${end.row + 1})`}: ${end.message}`, severity: 'error' }, at(node));
-    else if (end.kind === 'max' && hasUntil) report({ message: `${label}: until was not reached within limit=${limit} rows; the rows stop there`, severity: 'warning' }, at(node));
+    else if (end.kind === 'max' && until !== undefined) report({ message: `${label}: until was not reached within limit=${limit} rows; the rows stop there`, severity: 'warning' }, at(node));
   }
 
   /**
@@ -83,7 +92,7 @@ export function createGeneratorHelpers(ctx: GeneratorHelperContext) {
    * always empty, or, without until=, it can have more rows than limit= shows (the rest are cut with no note).
    */
   function reportRowsLength(node: ContainerDirective, label: string, rows: CompiledRows<ScalarResult>, g: Generator): void {
-    if (g.rows === undefined || !isVisible(node)) return;
+    if (g.rows === undefined) return;
     const length = rows.rowsLength();
     if (!length) return;
     const prefix = g.from !== undefined ? 1 : 0;
@@ -97,5 +106,5 @@ export function createGeneratorHelpers(ctx: GeneratorHelperContext) {
     report({ message: `${label}: rows can have up to ${length.max} elements${prefix ? ' after from' : ''}, more than limit=${g.limit} shows; the rows past the limit are cut without a note (${fix})`, severity: 'warning' }, at(node));
   }
 
-  return { toHast, generatorOf, rowsSpec, rowProperties, chainProblem, warnRowShadow, reportRows, reportRowsLength };
+  return { toHast, generatorOf, rowsSpec, rowProperties, chainProblem, warnRowShadow, showRows };
 }

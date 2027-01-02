@@ -42,12 +42,12 @@ export function createChoiceRenderer(ctx: ChoiceContext): (node: ContainerDirect
     if ('problem' in options) return fail(options.problem, options.where);
     const wrong = optionsProblem(kind, name, options, allowed);
     if (wrong) return fail(wrong.problem, wrong.where);
-    const gap = domainGap(kind, name, options, allowed.members);
-    if (gap) report({ message: gap, severity: 'warning' }, at(node));
     const values = new Set(options.map(option => option.value));
     const conflict = sharedChoices.conflict(kind, name, values);
     if (conflict) return fail(conflict);
-    sharedChoices.add(name, values);
+    sharedChoices.add(kind, name, values);
+    const gap = domainGap(kind, name, options, allowed.members);
+    if (gap) report({ message: gap, severity: 'warning' }, at(node));
 
     const markup = choiceMarkup({ ...control, name, title, options, chosen: allowed.defaults, action: applyProps(node) });
     node.children = [];

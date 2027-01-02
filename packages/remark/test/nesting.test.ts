@@ -1,4 +1,5 @@
-import type { Nodes } from 'mdast';
+import type { Nodes, Root } from 'mdast';
+import { VFile } from 'vfile';
 import { describe, expect, it } from 'vitest';
 import { MAX_MARKDOWN_DEPTH as MAX, createProcessor, renderActive } from '../src/index.js';
 import { MARKDOWN_TOO_DEEP } from '../src/nesting.js';
@@ -95,6 +96,46 @@ describe('Markdown nesting (#670)', () => {
       expect(pages.map(page => String(p.processSync(page)))).toEqual(expected);
       expect(p.processSync(nested('- ', '', MAX + 1)).messages).toHaveLength(1);
     }
+  });
+
+  describe('with an extension that works on the tree while the processor parses', () => {
+    /** A processor whose first parse runs `transform`. */
+    const extended = (transform: (tree: Root) => void) => {
+      const processor = createProcessor().freeze();
+      const data = processor.data() as { fromMarkdownExtensions: unknown[] };
+      let ran = false;
+      data.fromMarkdownExtensions = [...data.fromMarkdownExtensions, { transforms: [(tree: Root) => {
+        if (ran) return;
+        ran = true;
+        transform(tree);
+      }] }];
+      return processor;
+    };
+    const messages = (file: VFile) => file.messages.map(m => [m.reason, m.line, m.column]);
+
+    it('limits another parse that the extension starts', () => {
+      const plain = '> b\n\n- c\n\n:::note\nd\n:::', deep = nested('- ', '', MAX + 1), trees: Root[] = [];
+      const outer = new VFile(`> a\n\n${deep}`), inner = new VFile(deep);
+      const processor = extended(() => { trees.push(processor.parse(plain), processor.parse(inner)); });
+      trees.push(processor.parse(outer), processor.parse(plain));
+      const expected = createProcessor().parse(plain);
+      expect([trees[0], trees[3]]).toEqual([expected, expected]);
+      expect([messages(outer), messages(inner)]).toEqual([[[MARKDOWN_TOO_DEEP, 3, 2 * MAX + 1]], [[MARKDOWN_TOO_DEEP, 1, 2 * MAX + 1]]]);
+    });
+
+    it('takes one that is added after a parse', () => {
+      const processor = createProcessor().freeze(), data = processor.data() as { fromMarkdownExtensions: unknown[] };
+      processor.parse('- a');
+      data.fromMarkdownExtensions = [...data.fromMarkdownExtensions, { transforms: [(tree: Root) => { tree.children.length = 0; }] }];
+      expect(processor.parse('- a').children).toEqual([]);
+    });
+
+    it('gives it a tree within the limit, so that it can recurse into it', () => {
+      const depth = (node: Nodes): number => ('children' in node ? Math.max(0, ...node.children.map(depth)) + (node.type === 'emphasis' ? 1 : 0) : 0);
+      let seen: number | undefined;
+      extended(tree => { seen = depth(tree); }).parse(nested('*a ', ' a*', MAX + 5));
+      expect(seen).toBe(MAX);
+    });
   });
 
   it.each([

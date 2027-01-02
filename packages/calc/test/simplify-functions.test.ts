@@ -75,7 +75,7 @@ describe('the argument a call must pass', () => {
 
   it('is left out when the body never reads the parameter', () => {
     expect(neededArgument(fn('f'), 1, ref('k'))).toBeUndefined();
-    expect(unreadArgument(ref('k'))).toEqual({ kind: 'num', value: 0, span, steps: 0 });
+    expect(unreadArgument(ref('k'))).toEqual({ kind: 'num', value: 0, span, steps: 0, unread: true });
   });
 
   it('is a record literal with only the fields read', () => {

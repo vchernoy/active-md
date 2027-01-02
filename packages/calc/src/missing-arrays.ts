@@ -1,7 +1,9 @@
 import { narrow } from './missing-conditions.js';
+import { unknownCutter } from './missing-open.js';
 import type { Analysis, Rule } from './missing-rule.js';
 import { inside, type Place } from './missing-scope.js';
-import { elementOf, PRESENT, type Missing } from './missing-values.js';
+import { depthOf, elementOf, PRESENT, type Missing } from './missing-values.js';
+import type { Type } from './shapes.js';
 import type { Expr } from './types.js';
 
 /** What arrays hold, made by a literal, a `for` or a `scan`, and what is read from them by an index or a `fold`. */
@@ -35,20 +37,22 @@ export const analyseLoop: Rule<'loop'> = (e, at, cx) => {
   return e.mode === 'scan' ? cx.values.arrayOf(step) : state;
 };
 
-/** How often the steps of a loop with an open state are followed. */
-const OPEN_ROUNDS = 4;
+/** How many arrays and records deep the steps of a loop are followed in a part of the state without a known type. */
+const OPEN_DEPTH = 6;
 
 /**
  * What the state of a loop can be after any number of steps, and after one or more. Each round adds at least one place that
- * can be missing and a type has finitely many, so this ends; the rounds are charged like any other work. An `open` state
- * has no known type, as `first` or `body` has an error, and each round could nest it deeper. It gets a few rounds, as a step can
- * have a problem with what an earlier one gives.
+ * can be missing and a type has finitely many, so this ends; the rounds are charged like any other work. `open` is the
+ * state's type where that or a step's isn't fully known, as `first` or `body` has an error: each round could nest an
+ * unknown part deeper. There only places up to a fixed depth count, or to that of the first step, which are finitely many too.
  */
-export function steadyState(first: Missing, body: Expr, scope: (state: Missing) => Place, { value, values }: Pick<Analysis, 'value' | 'values'>, open = false): { state: Missing; step: Missing } {
-  for (let state = first, round = 1; ; round++) {
+export function steadyState(first: Missing, body: Expr, scope: (state: Missing) => Place, { value, values }: Pick<Analysis, 'value' | 'values'>, open?: Type): { state: Missing; step: Missing } {
+  let cut: ReturnType<typeof unknownCutter> | undefined;
+  for (let state = first; ;) {
     const step = value(body, scope(state));
-    const next = values.join(state, step);
-    if (next === state || (open && round === OPEN_ROUNDS)) return { state: next, step };
+    cut ??= unknownCutter(Math.max(OPEN_DEPTH, depthOf(step)), values);
+    const next = values.join(state, open === undefined ? step : cut(step, open));
+    if (next === state) return { state, step };
     state = next;
   }
 }

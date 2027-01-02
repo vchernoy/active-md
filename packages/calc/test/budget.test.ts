@@ -76,15 +76,15 @@ describe('the cost of a part of a pass', () => {
   const measuring = (max = 100, nesting = 10) => new Budget(max, nesting, false, false, { } as never);
   const nest = (budget: Budget, levels: number, steps: number) => { for (let i = 0; i < levels; i++) budget.enter(); budget.step(steps); for (let i = 0; i < levels; i++) budget.leave(); };
 
-  it('is its steps, its work and how deep it nests from where it starts, also with one part inside another', () => {
+  it('is its steps, its work and how deep it nests from where it starts, without the nesting of a part inside it', () => {
     const budget = measuring();
     budget.enter();
     nest(budget, 7, 1);
     const outer = budget.mark();
     nest(budget, 6, 3);
     const inner = budget.mark();
-    nest(budget, 4, 5);
-    expect(budget.since(inner)).toEqual({ steps: 5, work: 5, peakDepth: 4 });
+    nest(budget, 8, 5);
+    expect(budget.since(inner)).toEqual({ steps: 5, work: 5, peakDepth: 8 });
     budget.step(10, 1);
     expect(budget.since(outer)).toEqual({ steps: 18, work: 9, peakDepth: 6 });
   });
@@ -94,12 +94,20 @@ describe('the cost of a part of a pass', () => {
     const budget = measuring(50, 4), mark = budget.mark();
     expect(budget.fits(cost)).toBe(true);
     budget.charge(cost);
-    expect(budget.since(mark)).toEqual(cost);
+    expect(budget.since(mark)).toEqual({ ...cost, peakDepth: 0 });
     budget.charge(cost);
     expect(budget.fits(cost)).toBe(false);
     const deep = measuring(50, 4);
     deep.enter(); deep.enter();
     expect(deep.fits(cost)).toBe(false);
     withinPage({ ...page, maxPageSteps: 4 }, () => expect(measuring().fits(cost)).toBe(false));
+  });
+
+  it('counts for nothing where the pass has paid for it', () => {
+    withinPage({ ...page, maxPageSteps: 4 }, () => {
+      const budget = measuring(50, 4), { pass } = budget, prepaid = budget.prepaid();
+      nest(prepaid, 1000, 1000);
+      expect([prepaid.pass, budget.own(), budget.remaining()]).toEqual([pass, 50, 4]);
+    });
   });
 });

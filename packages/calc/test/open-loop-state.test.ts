@@ -51,6 +51,34 @@ describe('a loop that reads a broken value as its state (#929)', () => {
     }
   });
 
+  it('keeps what can be missing in a part with a known type, however deep', () => {
+    const nest = (value: string, depth = 30) => '['.repeat(depth) + value + ']'.repeat(depth), deep = `deep${'[0]'.repeat(30)}`;
+    const found = (first: string, next: (x: string) => string) => {
+      const { problems } = createSession(document(first)).compileRows({ from: 'k', next: next('row'), cells: [`row.${deep} + 1`] });
+      expect(problems.map(({ part }) => part), first).toEqual([0]);
+      for (const loop of ['fold', 'scan']) {
+        const end = loop === 'scan' ? '[0]' : '';
+        expect(messages(first, `v = ${loop} x = k for y in [1, 2] do ${next('x')}`, `t = v${end}.${deep}`, 'u = if t then 1 else 2'), `${loop} ${first}`).toEqual([expect.stringContaining('6: "t" can be missing')]);
+      }
+    };
+    // From the first step on, or only after some: then the type of the state tells that it isn't growth.
+    found(`k = { bad: b, deep: ${nest('0')} }`, x => `{ bad: ${x}.bad, deep: ${nest('none')} }`);
+    found(`k = { bad: b, a: none, c: 0, d: 0, deep: ${nest('0')} }`, x => `{ bad: ${x}.bad, a: ${x}.a, c: ${x}.a, d: ${x}.c, deep: ${nest(`${x}.d`)} }`);
+    // Here only the step knows the type.
+    found('k = b', x => `{ bad: ${x}.bad, a: none, c: ${x}.a, d: ${x}.c, deep: ${nest(`${x}.d + 1`)} }`);
+    // And here the step knows the type of the part that `b` leaves unknown.
+    found('k = { deep: b, a: none, c: 0, d: 0 }', x => `{ deep: ${nest(`${x}.d`)}, a: ${x}.a, c: ${x}.a, d: ${x}.c }`);
+    // Nothing knows it, but it is there after one step.
+    for (const step of [`fold s = b for i in [1] do { deep: ${nest('z')} }`, 'h(x)']) {
+      expect(messages(`fn h(r) r with { deep: ${nest('z')} }`, `v = fold x = b for y in [1, 2] do ${step}`, `t = v.${deep}`, 'u = if t then 1 else 2'), step).toEqual([expect.stringContaining('6: "t" can be missing')]);
+    }
+  });
+
+  it('follows a part without a known type too, to some depth', () => {
+    const step = (d: string) => `fold s = b for i in [1] do { a: z, c: x.a, d: ${d} }`;
+    expect(messages(`v = fold x = b for y in [1, 2, 3] do ${step('{ p: { q: [x.c] } }')}`, 't = v.d.p.q[0]', 'u = if t then 1 else 2')).toEqual([expect.stringContaining('5: "t" can be missing')]);
+  });
+
   it('ends when its steps give values of different kinds, and when each holds the state many times', () => {
     expect(messages('v = fold x = b for y in [1, 2] do { a: if y > 1 then { p: x.a, q: 1 } else x.b, b: z }', 'u = if z then 1 else 2')).toEqual(['4: "z" can be missing, and a condition needs a number']);
     expect(messages('v = fold x = b for y in [1, 2] do { a: x.c, b: x, c: [if y > 1 then z else x.b], d: x }', 'u = if z then 1 else 2')).toEqual(['4: "z" can be missing, and a condition needs a number']);

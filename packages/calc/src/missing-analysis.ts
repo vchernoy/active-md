@@ -10,6 +10,7 @@ import type { Analysis, Rule } from './missing-rule.js';
 import { inside, Names, type Place } from './missing-scope.js';
 import { DOCUMENT_STEPS, EXPRESSION_STEPS, ranOut, Steps } from './missing-steps.js';
 import { elementOf, fieldOf, MISSING, PRESENT, UNSURE, Values, type Missing } from './missing-values.js';
+import type { Type } from './shapes.js';
 import type { Diagnostic, Expr, Span, UserFunction } from './types.js';
 
 /** Which rule analyses each kind of expression. */
@@ -109,7 +110,7 @@ export class MissingAnalysis {
     return { value, diagnostics };
   }
   /** What a value that starts as `first` can be after any number of steps of `next`, which reads it as `name`. `open`: see `steadyState`. */
-  steady(first: Missing, next: Expr, name: string, open = false): Checked {
+  steady(first: Missing, next: Expr, name: string, open?: Type): Checked {
     let value = UNSURE;
     const diagnostics = this.host(next.span, at => { value = steadyState(first, next, state => inside(at, new Map([[name, state]])), this.cx, open).state; });
     return { value, diagnostics };

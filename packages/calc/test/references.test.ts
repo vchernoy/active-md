@@ -32,7 +32,7 @@ describe('what an expression reads', () => {
     expect(collect('{ a = b; b = 1; a }').problems).toEqual(['"b" is used before its definition in this block']);
     expect(collect('{ a = 1; a = 2; a }').problems).toEqual(['"a" is already defined in this block']);
     expect(collect('{ a = 1; { b = a; a = 2; b } }').problems).toEqual(['"a" is used before its definition in this block']);
-    expect(collect('{ f = 1; f(f) }').problems).toEqual(['"f" is a number here, not a function']);
+    expect(collect('{ f = 1; f(f) }').problems).toEqual(['"f" is a local name here, not a function']);
   });
 
   it('warns about a local that nothing reads, once, and not after a redefinition', () => {

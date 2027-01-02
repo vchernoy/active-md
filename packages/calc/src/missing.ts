@@ -1,5 +1,5 @@
 import { isStackOverflow } from './evaluation-error.js';
-import { authored, calleeName, fullName, UNREAD } from './internal-names.js';
+import { authored, callName, fullName, UNREAD } from './internal-names.js';
 import type { Diagnostic, Expr, Program, Span, UserFunction } from './types.js';
 
 /**
@@ -77,9 +77,6 @@ function nameOf(e: Expr): string | undefined {
   const of = nameOf(e.of);
   return of && (e.kind === 'field' ? `${of}.${e.name}` : `${of}[…]`);
 }
-/** The function of a call as it was written: an instance of a module by its own name. */
-const callName = (e: Extract<Expr, { kind: 'call' }>): string =>
-  (!e.authored && e.qualifier && !e.fn.startsWith(`${e.qualifier}.`) ? e.qualifier : calleeName(e));
 /** The first place in a value that can be missing: `''` for itself, `.a`, `[…].b`. */
 function firstPath(v: Missing): string {
   if (v.k === 'arr') return `[…]${firstPath(v.of)}`;

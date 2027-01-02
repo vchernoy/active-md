@@ -17,13 +17,13 @@ export class LengthReports {
     if (site) {
       const found = this.plain.get(position);
       if (found) return again(found);
-      message = `in ${ownName(site.fn)}(…): ${message}`;
       span = site.span;
     }
-    const key = `${span.block}:${span.start}:${span.end}:${message}`;
+    // Two calls inside that one can write the same function differently: `i.at` in the document, `at` in its module.
+    const key = `${span.block}:${span.start}:${span.end}:${site ? ownName(site.fn) : ''}:${message}`;
     const found = this.reported.get(key);
     if (found) return again(found);
-    const diagnostic: Diagnostic = { severity, message, span, ...(owner ? { name: owner } : {}) };
+    const diagnostic: Diagnostic = { severity, message: site ? `in ${site.callee}(…): ${message}` : message, span, ...(owner ? { name: owner } : {}) };
     this.reported.set(key, diagnostic);
     if (!site) this.plain.set(position, diagnostic);
     this.diagnostics.push(diagnostic);

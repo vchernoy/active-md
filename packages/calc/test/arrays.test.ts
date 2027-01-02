@@ -253,6 +253,10 @@ describe('arrays: for bodies (#396)', () => {
     }
   });
 
+  it('names an element without a name in that warning as it is written', () => {
+    expect(program('xs = [1, 2]\nv = len(for _ in xs if 1 do 2)').diagnostics.map(d => d.message)).toEqual(['write "then" here: for _ in … if condition then value; "if … do" is the older form']);
+  });
+
   it('keeps the 0.23.0 filter "if c do e", with a warning that suggests then', () => {
     const p = program('arr = [-5, 50, 150, 3]\nv = len(for x in arr if x > 0 do x)');
     expect(p.diagnostics).toEqual([expect.objectContaining({ severity: 'warning', message: 'write "then" here: for x in … if condition then value; "if … do" is the older form', span: expect.objectContaining({ line: 2, column: 31 }) })]);

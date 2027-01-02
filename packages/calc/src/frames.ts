@@ -1,6 +1,6 @@
 /** The names that an expression sees at run time besides the document's, and the function that an error in one of them belongs to. */
 import { EvalError } from './evaluation-error.js';
-import { calleeName } from './internal-names.js';
+import { callName } from './internal-names.js';
 import type { Expr, ExprOf, Span, UserFunction } from './types.js';
 import type { Value } from './values.js';
 
@@ -40,7 +40,7 @@ export function inFrame(e: unknown, frame: Frame | undefined): unknown {
  */
 export function inFunction(e: unknown, fn: UserFunction, expr: ExprOf<'call'>): unknown {
   if (e instanceof EvalError && !e.inFunction && within(e.result.span, fn.span))
-    return new EvalError({ ...e.result, message: `${e.result.message} (in ${calleeName(expr)}${expr.site === undefined ? '' : typeof expr.site === 'string' ? `, called in module ${expr.site}` : `, called on line ${expr.site}`})` }, true);
+    return new EvalError({ ...e.result, message: `${e.result.message} (in ${callName(expr)}${expr.site === undefined ? '' : typeof expr.site === 'string' ? `, called in module ${expr.site}` : `, called on line ${expr.site}`})` }, true);
   return e;
 }
 

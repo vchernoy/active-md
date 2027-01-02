@@ -22,6 +22,8 @@ All packages share one version.
 
 - Calc internal (#849): split `createSession`. The input values, transactions, the graph of definitions, pass budgets, batches, computed arrays, action checks and the compiling of expressions and row generators are modules with small interfaces and direct tests. Results, change sets, messages and step budgets stay the same.
 
+- Calc (#875): four messages are right now. The advice to write `then` in a loop says `for _` as written, not `for { … }`. A value of a calculator is no longer "not used" when a helper with an error reads it. Calling a parameter or a local gives `"sum" is a local name here, not a function`, in a module too, where it was `unknown function`, and for an array too, where it was "a number". A problem in a function names it as the call is written: `in cheap.fee(…)`, not `in fee(…)`. An argument that the function doesn't read is no longer shown as 0, as in `fix(0)[7]` for `fix(9)[7]`.
+
 - Calc (#869): messages name the private functions, values and inputs of a module as its author wrote them: `division by zero (in inverse, called on line 4)`, where it said `(in @0:inverse, …)`, and `"parts"` for `"$parts"`. A helper of a calculator is named as the call writes it (`cheap.fee`). What a document can have too keeps its module or instance: `depends on an error in cheap.qty` for `cheap::qty`, and `rates.base` for the `base` of a library. `UserFunction.params` lists the inputs of a module the same way (`price`, not `$price`). The keys of a program stay as they are.
 
 - Calc internal (#854): split `parser.ts`. Each kind of statement, expressions, loops, blocks, modules, error recovery, name and call checks, record resolution, input metadata, assertions and host expressions are modules with small interfaces and direct tests; `parse` composes them. Programs, diagnostics (text, order and positions), limits and step counts stay the same.
@@ -57,6 +59,8 @@ All packages share one version.
 - Remark (#872): a mistake in a `::point` or `::range` of a number line, or in one `::option` of a select, radio or checkbox group, is reported at that line instead of the first line of the chart or control; the page shows the same message in the same place. That includes a repeated value, one outside the input's range, domain or constraint, and the warning about two spellings of the same text. With `options=` these are at the `::option` template, and problems with the array at the control. Mistakes about the whole chart or control, such as a missing default, stay at its first line.
 
 - Runtime internal (#775): split `mountPage`. Reading the document, control values, choice domains, messages, keeping controls in step, action buttons, number boxes, browser-restored values and the formula queue have modules with their own interfaces; `mount` composes them, and `index.ts` only exports. No change in behavior or in the public API.
+
+- Runtime internal (#899): split `highlightViewport`, which colors the code blocks of a long document near the viewport. The blocks that wait, the limits of a document, when a burst starts, one burst with its worker, one reply, one message to the worker and the pass for short documents are modules with small interfaces and direct tests. What is sent to the worker and when, the limits, the page and the public API stay the same.
 
 - Remark internal (#775): isolate directive dispatch with explicit prepared renderer contexts, preserving quiz/action ordering, family traversal, mark rendering and source-recovery indexes.
 

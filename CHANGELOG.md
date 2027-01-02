@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc (#925): near a limit on steps or nesting, an expression gives the same in a session that has evaluated others as in a new one. After `g.p[0]`, `g.p[0] + g.q[0]` could fail with “too many steps”, as the fold that gives both arrays ran again for the second one. An array that an earlier expression had read could also be charged steps that only its simplified form takes. In the other direction, an expression no longer gets past a limit only because of what was evaluated before it. What a new session gives doesn't change. An array made of two others that read the same array is now kept between expressions, not worked out for each.
+
 - Docs (#953): when literal TeX groups with quotes can look like Calc placeholders, separate the two opening braces with a space, for example `{ {("A} \over {B") = 1}}`. This preserves the math without changing valid Calc string expressions or their diagnostics.
 
 - Math: the check for commands that a formula can't use, such as `\def` and `\message`, reads `%` and `\verb` as KaTeX does: a `\verb` that doesn't close on its line is no literal text, and neither is a `%` with an accent. KaTeX reads `%` as a character in some arguments of `\url`, `\href`, `\includegraphics`, `\htmlClass`, `\htmlId`, `\htmlStyle` and `\htmlData`, so after one of these the check reads on after every `%`, and such a command can't be named in a comment there any more. The nesting limit counts what follows such a `%` too, and a live value there gets the parentheses it needs, as in `\href{a%20b}{y} {{x}}^2`.

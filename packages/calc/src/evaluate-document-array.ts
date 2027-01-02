@@ -9,20 +9,21 @@ import type { Value } from './values.js';
  * It is evaluated in document scope, never in the frame of the code reading it.
  */
 export function evalArrayRef(expr: ExprOf<'arrayRef'>, cx: Evaluation): Value {
-  if (!expr.cell.expr) throw dependsOnError(readName(expr), expr.span);
+  const array = expr.cell.expr;
+  if (!array) throw dependsOnError(readName(expr), expr.span);
   const { pass } = cx.budget;
-  if (pass.failedArrays) return metadataArray(expr.name, expr.cell.expr, cx, pass.failedArrays);
+  if (pass.failedArrays) return metadataArray(expr.name, array, cx, pass.failedArrays);
   const done = pass.arrays.get(expr.name);
   if (done !== undefined) {
-    pass.reuse?.again(expr.name);
+    pass.reuse?.again(array);
     return done;
   }
-  const stored = pass.reuse?.take(expr.name, cx.budget);
+  const stored = pass.reuse?.take(array, cx.budget);
   if (stored !== undefined) return pass.array(expr.name, stored);
-  const build = pass.reuse?.start(expr.name, cx.budget);
+  const build = pass.reuse?.start(array, cx.budget);
   let value: Value;
   try {
-    value = cx.evaluate(expr.cell.expr);
+    value = cx.evaluate(array);
   } catch (error) {
     if (build) pass.reuse!.fail(build, cx.budget);
     throw error;

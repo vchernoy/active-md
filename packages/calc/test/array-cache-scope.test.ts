@@ -1,7 +1,8 @@
-import { expect, it } from 'vitest';
-import { DEFAULT_LIMITS, createSession, evaluateExpr, parse, withinPage, type Expr, type Program, type Result } from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_LIMITS, createSession, evaluateExpr, parse, withinPage, type Expr, type Limits, type Program, type Result } from '../src/index.js';
 import { Budget } from '../src/budget.js';
 import { DocumentArrayStore } from '../src/document-array-store.js';
+import { children } from '../src/expr-children.js';
 
 // Error guards inspect result kinds too; count numeric value reads, not metadata lookups.
 const source = 'input filing = 1 in 1..2\nxs = if filing == 1 then [10, 20] else [30, 40]\n';
@@ -9,6 +10,14 @@ function expression(program: Program, name: string): Expr {
   const definition = program.definitions.find(definition => definition.name === name);
   if (definition?.kind !== 'value') throw new Error('Expected a scalar reader');
   return definition.expr;
+}
+/** Whether the store keeps the array `name`, simplified or as written, for the definition `reader`, which reads it itself or through other arrays. */
+function keeps(store: DocumentArrayStore, program: Program, name: string, reader: string): boolean {
+  const find = (e: Expr): Expr | undefined => e.kind !== 'arrayRef' ? children(e).map(find).find(found => found)
+    : e.name === name ? e.cell.expr : find(e.cell.expr!);
+  const simplified = expression(program, reader), arrays = [simplified, simplified.source!].map(find);
+  if (!arrays.every(found => found)) throw new Error(`Expected ${reader} to read ${name}`);
+  return arrays.some(array => store.has(array!));
 }
 
 it('reads a conditional document array once inside a loop calling a function (#481)', () => {
@@ -194,6 +203,40 @@ it('gives an expression the same value whatever was evaluated before it, near th
   }
 });
 
+describe('near a limit, an expression gives the same in a new session and in a used one (#925)', () => {
+  /** What `expression` gives after each list of other expressions, in sessions of their own. */
+  const after = (text: string, limits: Limits, expression: string, used: readonly (readonly string[])[]): (number | string)[] => used.map(before => {
+    const session = createSession(parse([{ id: 'main', text }], limits), limits);
+    for (const other of before) expect(session.compile(other).evaluate().kind).toBe('value');
+    const result = session.compile(expression).evaluate();
+    return result.kind === 'value' ? result.value : result.message;
+  });
+  const fold = 'input k = 1\ng = fold s = { p: [k], q: [k] } for i in range(0, 90) do { p: s.q, q: [k, sum(for j in range(0, 12) do j)] }';
+
+  it('where one fold gives two of its arrays: it is paid for once', () => {
+    const used = [[], ['g.p[0]'], ['g.q[0]'], ['g.p[0]', 'g.q[0]'], ['g.p[0] + g.q[0]']];
+    expect(after(fold, { ...DEFAULT_LIMITS, maxSteps: 6500 }, 'g.p[0] + g.q[0]', used)).toEqual(used.map(() => 2));
+  });
+
+  it('where an array was read after another of its fold: it still costs the fold', () => {
+    const tooMany = 'the calculation took too many steps (limit 6350)', more = 'g.q[0] + sum(for i in range(0, 50) do i)';
+    expect(after(fold, { ...DEFAULT_LIMITS, maxSteps: 6350 }, more, [[], ['g.p[0] + g.q[0]']])).toEqual([tooMany, tooMany]);
+  });
+
+  it('where an array as written takes fewer steps than the simplified one: a folded constant is charged the most it could take', () => {
+    const text = 'input k = 1\na = for x in [k, 2, 3] do x + sum(for i in range(0, 3) do i)';
+    const long = 'a[0] + sum(for i in range(0, 900) do sum(for j in [k, 2, 3] do j))';
+    expect(after(text, { ...DEFAULT_LIMITS, maxSteps: 130_000 }, long, [[], ['a[0]']])).toEqual([5413, 5413]);
+  });
+
+  it('where an array as written nests deeper than the simplified one', () => {
+    const text = 'input k = 1\nfn id(x) x\nfn w(x) id(x + 1)\na0 = [k]\na1 = for x in a0 do x + w(w(1))';
+    const limits = { ...DEFAULT_LIMITS, maxDepth: 5 }, tooDeep = 'the calculation is nested too deeply (limit 25)';
+    expect(after(text, limits, 'id(id(a1[0]))', [[], ['a1[0]']])).toEqual([4, 4]);
+    expect(after(text, limits, 'id(id(id(a1[0])))', [[], ['a1[0]']])).toEqual([tooDeep, tooDeep]);
+  });
+});
+
 it('respects the element cap and avoids caching arrays of lazy records (#481)', () => {
   const plain = parse([{
     id: 'cap',
@@ -205,7 +248,7 @@ it('respects the element cap and avoids caching arrays of lazy records (#481)', 
   const tinyStore = new DocumentArrayStore(3);
   expect(evaluateExpr(expression(plain, 'v'), lookupPlain, new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, tinyStore))).toEqual({ kind: 'value', value: 3 });
   expect(evaluateExpr(expression(plain, 'v'), lookupPlain, new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, tinyStore))).toEqual({ kind: 'value', value: 3 });
-  expect(tinyStore.has('xs')).toBe(false);
+  expect(keeps(tinyStore, plain, 'xs', 'v')).toBe(false);
   // k is read 4 times per uncached build of xs; two evaluations = 8 reads.
   expect(reads).toBe(8);
 
@@ -220,7 +263,7 @@ it('respects the element cap and avoids caching arrays of lazy records (#481)', 
   const b2 = new Budget(500, DEFAULT_LIMITS.maxDepth * 5, false, false, recStore);
   const r1 = evaluateExpr(expression(records, 'v'), lookupRec, b1);
   const r2 = evaluateExpr(expression(records, 'v'), lookupRec, b2);
-  expect(recStore.has('rs')).toBe(false);
+  expect(keeps(recStore, records, 'rs', 'v')).toBe(false);
   expect(r2).toEqual(r1);
   expect(b2.own()).toBe(b1.own());
 });
@@ -338,8 +381,8 @@ it('does not cache a plain array that depends on an uncached record array (#481)
   const b2 = new Budget(500, DEFAULT_LIMITS.maxDepth * 5, false, false, store);
   const r1 = evaluateExpr(expression(program, 'v'), lookup, b1);
   const r2 = evaluateExpr(expression(program, 'v'), lookup, b2);
-  expect(store.has('recs')).toBe(false);
-  expect(store.has('outer')).toBe(false);
+  expect(keeps(store, program, 'recs', 'v')).toBe(false);
+  expect(keeps(store, program, 'outer', 'v')).toBe(false);
   expect(r2).toEqual(r1);
   expect(b2.own()).toBe(b1.own());
 });
@@ -400,12 +443,12 @@ it('caps cached string bytes in DocumentArrayStore while keeping results identic
 
   const b1 = new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, store);
   expect(evaluateExpr(expression(program, 'rSmall'), lookup, b1)).toEqual({ kind: 'value', value: 1 });
-  expect(store.has('small')).toBe(true);
+  expect(keeps(store, program, 'small', 'rSmall')).toBe(true);
   expect(store.remainingBytes()).toBe(8);
 
   const b2 = new Budget(DEFAULT_LIMITS.maxSteps, DEFAULT_LIMITS.maxDepth * 5, false, false, store);
   expect(evaluateExpr(expression(program, 'rBig'), lookup, b2)).toEqual({ kind: 'value', value: 1 });
-  expect(store.has('big')).toBe(false);
+  expect(keeps(store, program, 'big', 'rBig')).toBe(false);
   expect(store.remainingBytes()).toBe(8);
 
   store.clear();

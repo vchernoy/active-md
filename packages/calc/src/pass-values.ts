@@ -28,7 +28,7 @@ export class PassValues {
 
   constructor(metadata: boolean, store: DocumentArrayStore | undefined) {
     if (metadata) this.failedArrays = new Map();
-    if (store) this.reuse = new ArrayReuse(store, this.arrays);
+    if (store) this.reuse = new ArrayReuse(store);
   }
 
   /** Remembers the value of a call at document level, and gives it back. */

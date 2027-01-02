@@ -11,13 +11,7 @@ import { array, items, type Value } from './values.js';
  * the type checker keeps it the same type at every step.
  */
 export function evalLoop(expr: ExprOf<'loop'>, cx: Evaluation, frame: Frame | undefined): Value {
-  // A record fold read in document scope is the same value for every field read from it (#514 review).
-  if (expr.shared && !frame) {
-    const { loops } = cx.budget.pass;
-    let v = loops.get(expr.shared);
-    if (v === undefined) { const { shared: _, ...own } = expr; loops.set(expr.shared, v = cx.evaluate(own)); }
-    return v;
-  }
+  if (expr.shared && !frame) return sharedLoop(expr, expr.shared, cx);
   const stateOf = createLoopState(expr.mode, cx);
   let state = stateOf(cx.evaluate(expr.init, frame), expr.init);
   // Elements are numbers, records (CALC-NESTED milestone 4a) or arrays (4c); a record element's fields stay lazy, as in `for`.
@@ -31,4 +25,22 @@ export function evalLoop(expr: ExprOf<'loop'>, cx: Evaluation, frame: Frame | un
     if (expr.mode === 'scan') out.push(state);
   }
   return expr.mode === 'scan' ? array(out, expr) : state;
+}
+
+/** A record fold read in document scope: the same value for every field read from it (#514 review), run once in a pass. `key`: what its readers share. */
+function sharedLoop(expr: ExprOf<'loop'>, key: object, cx: Evaluation): Value {
+  const { loops, reuse } = cx.budget.pass;
+  const done = loops.get(key);
+  if (done !== undefined) {
+    reuse?.again(key);
+    return done;
+  }
+  let state = reuse?.free(key);
+  if (state === undefined) {
+    const { shared: _, ...own } = expr;
+    state = cx.evaluate(own);
+    reuse?.ran(key, state);
+  }
+  loops.set(key, state);
+  return state;
 }

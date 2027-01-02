@@ -28,7 +28,7 @@ function pass(store: DocumentArrayStore, arrays: Record<string, readonly string[
     done.set(name, value);
     return value;
   };
-  return { read, evaluated, took: () => max - budget.own() };
+  return { read, evaluated, took: () => max - budget.own(), budget, reuse };
 }
 
 const chain = { a: [], b: ['a'], c: ['b'], d: ['b', 'a'] };
@@ -72,6 +72,31 @@ describe('arrays of one pass in the next', () => {
     const short = pass(store, chain, 25);
     expect(() => short.read('c')).toThrow('too many steps (limit 25)');
     expect(() => pass(store, chain, 1000, 2).read('c')).toThrow('nested too deeply (limit 2)');
+  });
+
+  it('are free once an array that reads them is taken, also where evaluating them would not fit any more (#894)', () => {
+    const store = new DocumentArrayStore();
+    for (const expected of [['a', 'b', 'c'], []]) {
+      const { read, evaluated, took, budget } = pass(store, chain, 1000, 4);
+      read('c');
+      for (let i = 0; i < 4; i++) budget.enter();
+      expect(read('b')).toEqual(list('b')); // it nests two levels, and none is left
+      expect([evaluated, took()]).toEqual([expected, 30]);
+    }
+  });
+
+  it('add no nesting to an array that reads them deeper than the one that paid for them', () => {
+    const store = new DocumentArrayStore();
+    pass(store, chain).read('c');
+    for (const to of [new DocumentArrayStore(), store]) {
+      const { read, budget, reuse } = pass(to, chain), build = reuse.start('x', budget);
+      read('c');
+      for (let i = 0; i < 2; i++) budget.enter();
+      read('b');
+      for (let i = 0; i < 2; i++) budget.leave();
+      reuse.finish(build, list('x'), budget);
+      expect(to.get('x')).toMatchObject({ steps: 30, peakDepth: 3 });
+    }
   });
 });
 

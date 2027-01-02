@@ -92,7 +92,7 @@ async function setMode(next: Mode, focus = true): Promise<void> {
   }
 }
 
-/** The editor has another text: nothing of the old one may count for it. */
+/** The editor has another text by now: nothing of the old one may count for it, and the draft is what the editor holds. */
 function textChanged(): void {
   view.discard();
   savedInputs.restart();
@@ -114,7 +114,10 @@ function replaceText(text: string): void {
   say('Example loaded.');
 }
 
-/** A shared document takes the place of the text in the editor, and nothing of it is saved until the reader edits it. */
+/**
+ * A shared document takes the place of the text in the editor, and nothing of it is saved until the reader edits it.
+ * `openDocument` chooses the mode right after this, which ends what was running for the old text.
+ */
 function takeLink(link: SharedDocument | undefined): void {
   highlight.allow(link === undefined);
   if (!link) return;

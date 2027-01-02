@@ -32,7 +32,10 @@ function start(content = text) {
     control.dispatchEvent(new Event('input'));
   };
   const output = () => doc.querySelector('output')?.textContent;
-  return { source, doc, state, button, turns, progress, offered, saved, savedInputs, highlight, asked, answer, view, set, output, active: () => !doc.inert && !button.disabled };
+  return { source, doc, state, button, turns, progress, offered, saved, savedInputs, highlight, asked, answer, view, set, output, active: () => {
+    expect(!!doc.inert).toBe(button.disabled);
+    return !button.disabled;
+  } };
 }
 
 it('shows the text as a page that works', async () => {
@@ -126,6 +129,20 @@ it.each<[string, (page: ReturnType<typeof start>) => void]>([
   change(page);
   await page.answer();
   expect([page.view.page(), page.doc.childNodes.length, page.state.textContent, page.offered]).toEqual([undefined, 0, 'Rendering…', []]);
+});
+
+it('stops what runs in a page when it ends', async () => {
+  const disconnect = vi.fn();
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect = disconnect; });
+  const { answer, view } = start();
+  for (const end of [view.leave, view.discard, view.show]) {
+    void view.show();
+    await answer();
+    const destroy = vi.spyOn(view.page()!.mounted, 'destroy');
+    disconnect.mockClear();
+    void end();
+    expect([destroy.mock.calls.length, disconnect.mock.calls.length]).toEqual([1, 1]);
+  }
 });
 
 it('drops a cancelled answer', async () => {

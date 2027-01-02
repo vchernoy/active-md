@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { inputLines } from '../src/reader-inputs';
+import { inputLines } from '../src/reader-text-inputs';
 import { reading } from './reading-fixture';
 
 type Options = Parameters<typeof reading>[1] & { hasQuiz?: boolean; hidden?: string[] };

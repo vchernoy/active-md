@@ -1,10 +1,10 @@
 import { readPage, type Page, type PageReading } from './page-reading';
-import { chartBlocks } from './reader-charts';
-import { conditionLines } from './reader-conditions';
-import { inputLines } from './reader-inputs';
-import { valueLines } from './reader-values';
+import { chartBlocks } from './reader-text-charts';
+import { conditionLines } from './reader-text-conditions';
+import { inputLines } from './reader-text-inputs';
+import { valueLines } from './reader-text-values';
 
-export { MAX_COPIED_ROWS } from './reader-charts';
+export { MAX_COPIED_ROWS } from './reader-text-charts';
 
 /**
  * What the reader sees on a mounted page, as plain text for an AI chat (#639): the title, every input, every visible

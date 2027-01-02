@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { conditionLines } from '../src/reader-conditions';
+import { conditionLines } from '../src/reader-text-conditions';
 import { reading } from './reading-fixture';
 
 function lines(html: string) {

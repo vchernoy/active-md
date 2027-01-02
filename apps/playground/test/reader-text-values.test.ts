@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { valueLines } from '../src/reader-values';
+import { valueLines } from '../src/reader-text-values';
 import { reading } from './reading-fixture';
 
 function lines(html: string, results: Record<string, number | null> = {}, locale = 'en-US') {

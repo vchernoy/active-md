@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { chartBlocks, MAX_COPIED_ROWS } from '../src/reader-charts';
+import { chartBlocks, MAX_COPIED_ROWS } from '../src/reader-text-charts';
 import { reading } from './reading-fixture';
 
 function blocks(html: string, results: Record<string, number | null> = {}) {

@@ -72,6 +72,18 @@ it.each([false, true])('shares the expression budget with live chart labels (cha
   expect(result.messages[0]!.message.startsWith(chartFirst ? 'control label:' : 'chart label:')).toBe(true);
 });
 
+it('names the label of a chart as one, also when it has no live value (#912)', () => {
+  const problem = (chart: string) => renderActive(calc + chart).messages.map(message => message.message);
+  const message = 'chart label: unknown name "nope"';
+  expect(problem(':::bars[T {{nope}}]\n::bar[A]{value=1}\n:::')).toEqual([message]);
+  expect(problem(':::pie[T]\n::slice[A {{nope}}]{value=1}\n:::')).toEqual([message]);
+  expect(problem(':::bars[T]\n::bar[A]\n::segment[S {{nope}}]{value=1}\n:::')).toEqual([message]);
+  const generated = (label: string) => problem(`:::bars[T]{rows=range(1,3) limit=3}\n::bar[{{row}}]\n::segment[${label}]{value=row}\n:::`);
+  expect(generated('A {{nope}}')).toEqual([message]);
+  expect(generated('A {{test}}')).toEqual(['chart label: interpolation depends on a Calc input. This label uses constants. Use :value beside the chart to show a live result']);
+  expect(problem('::edit[A {{test}}]{input=test}')).toEqual(['control label: interpolation depends on a Calc input. Control labels use constants. Use :value beside the control to show a live result']);
+});
+
 it('reports option-expression errors at the option and preserves option-value validation', () => {
   const invalidLabel = renderActive(calc + ':::radio[Plan]{input=plan}\n::option[{{test}}]{value=base}\n:::');
   expect(invalidLabel.messages[0]).toMatchObject({ line: 10, column: 1, message: expect.stringContaining('depends on a Calc input') });

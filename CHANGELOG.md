@@ -32,7 +32,7 @@ All packages share one version.
 
 - Calc internal (#880): split `evaluate.ts`. The steps of a pass and of a page, the errors of evaluation, values, frames, arrays kept for the next pass, each kind of expression, values from and for a host, the check of values that a host sets, and generated rows are modules with direct tests. Results, messages, positions, limits and step counts stay the same.
 
-- Calc (#894): an expression gives the same result whatever was evaluated before it. Near the limit on nesting, an array that a session already had could make a later expression fail with “nested too deeply” or “too many steps” where a fresh session gives a value.
+- Calc (#894): near the limit on nesting, an array that a session already had could make a later expression fail with “nested too deeply” or “too many steps” where a fresh session gives a value. Now an array that another one has paid for is free wherever it is read.
 
 - Calc (#855): when one `in` under a `not` stands inside another, each gets its own warning. For `not ([not ([1] in [[1, 2]])] in [[1, 2]])` both say "always 1" at their `not`; the outer one said "always 0".
 

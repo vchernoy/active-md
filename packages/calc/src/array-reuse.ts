@@ -16,7 +16,7 @@ export type ArrayBuild = {
  * One pass's use of a session's store of document arrays (#481). An array is taken from the store only where the pass
  * ends up with the steps that evaluating it would have left, and where the nesting it needs fits. The arrays that it
  * reads are free from then on, wherever they are read, as they are once a pass has evaluated them (#894). So the limits
- * on steps and on nesting stop a pass with the store exactly where they stop one without. `done`: the arrays that the
+ * on steps and on nesting stop a pass with the store where they stop one without. #925 has two exceptions. `done`: the arrays that the
  * pass has a value for.
  */
 export class ArrayReuse {

@@ -1,13 +1,15 @@
 import type { ContainerDirective } from 'mdast-util-directive';
-import type { ChartTitleFn, NodePosition, RowsDirectiveContext } from './directive-context.js';
+import type { ChartTitleFn, NodePosition } from './directive-context.js';
 import { generatedLine } from './generated-line.js';
-import { rowCapacity } from './generated-rows.js';
+import { rowCapacity, rowsSpec } from './generated-rows.js';
+import { chainProblem } from './generator-problems.js';
 import { lineCells } from './line-cells.js';
 import { lineFigure, type LineFigureContext } from './line-figure.js';
 import { readLineOptions, type LineOptionsContext } from './line-options.js';
 import { lineCellProblem, lineRowProblem } from './line-problems.js';
 import { lineTemplate, readSeriesList, type SeriesContext } from './line-series.js';
 import type { PageLimit } from './page-limit.js';
+import type { RowsDirectiveContext } from './shown-rows.js';
 
 /** What `:::line` needs. Its data table counts with the page's generated tables. */
 export type LineContext = RowsDirectiveContext & LineOptionsContext & SeriesContext & LineFigureContext & {
@@ -35,8 +37,8 @@ export function renderLine(node: ContainerDirective, ctx: LineContext): void {
   if ('problem' in series) return fail(series.problem, series.where);
 
   const template = lineTemplate(options.x, series);
-  const rows = ctx.session.compileRows({ ...ctx.rowsSpec(gen, lineCells(template)), missing: true });
-  const chain = ctx.chainProblem(rows);
+  const rows = ctx.session.compileRows({ ...rowsSpec(gen, lineCells(template)), missing: true });
+  const chain = chainProblem(rows);
   if (chain) return fail(`${name}: ${chain}`);
   const problem = lineCellProblem(rows, options, series);
   if (problem) return fail(`${name}, ${problem.problem}`, problem.where);

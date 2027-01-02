@@ -1,4 +1,4 @@
-import type { RowsEnd } from '@vchernoy/calc';
+import type { RowsEnd, RowsSpec } from '@vchernoy/calc';
 
 /** The largest `limit`: rows one generator may make. */
 export const MAX_ROWS = 200;
@@ -14,6 +14,11 @@ export type Generator = RowsSource & { until?: string; limit: number; every: num
 /** The source part of a calc `RowsSpec`, without undefined keys. */
 export function rowsSource(g: RowsSource): RowsSource {
   return g.rows !== undefined ? { ...(g.from !== undefined ? { from: g.from } : {}), rows: g.rows } : { from: g.from, next: g.next };
+}
+
+/** The calc spec of a generator with these cells. */
+export function rowsSpec(g: Generator, cells: readonly string[]): RowsSpec {
+  return { ...rowsSource(g), ...(g.until !== undefined ? { until: g.until } : {}), cells };
 }
 
 /** The most rows `every` can show out of `limit`: rows 0, every, 2·every, …, plus the last. A constant, for budgets. */

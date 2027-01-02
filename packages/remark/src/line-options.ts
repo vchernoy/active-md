@@ -1,6 +1,7 @@
 import type { Format } from '@vchernoy/calc';
-import type { ConstantControlValueFn, FormatAttrFn, RowsDirectiveContext } from './directive-context.js';
+import type { ConstantControlValueFn, FormatAttrFn } from './directive-context.js';
 import { GENERATOR_KEYS, type Generator } from './generated-rows.js';
+import { readGenerator } from './generator-attributes.js';
 
 type Attributes = Record<string, string | null | undefined>;
 
@@ -16,14 +17,14 @@ export type LineChartOptions = {
   x?: string;
   xlabel?: string;
 };
-export type LineOptionsContext = Pick<RowsDirectiveContext, 'generatorOf'> & { formatAttribute: FormatAttrFn; constantControlValue: ConstantControlValueFn };
+export type LineOptionsContext = { formatAttribute: FormatAttrFn; constantControlValue: ConstantControlValueFn };
 
 const OPTIONS: readonly string[] = [...GENERATOR_KEYS, 'format', 'min', 'max', 'x', 'xformat', 'xlabel'];
 
 /** Reads them, or says what is wrong with them. */
 export function readLineOptions(attrs: Attributes, ctx: LineOptionsContext): LineChartOptions | string {
   if (Object.keys(attrs).some(key => !OPTIONS.includes(key))) return 'line accepts only from, next, rows, until, limit, every, format, min, max, x, xformat and xlabel';
-  const gen = ctx.generatorOf(attrs, 'line chart');
+  const gen = readGenerator(attrs, 'line chart', ctx.constantControlValue);
   if (typeof gen === 'string') return gen;
   const format = ctx.formatAttribute(attrs.format);
   if (typeof format === 'string') return format;

@@ -1,7 +1,7 @@
 import type { Element, ElementContent } from 'hast';
-import type { RowsDirectiveContext } from './directive-context.js';
 import type { GeneratedTable } from './generated-table.js';
-import { element, text } from './hast-nodes.js';
+import { rowProperties } from './generator-attributes.js';
+import { element, fromPiece, text } from './hast-nodes.js';
 import type { Column } from './table-columns.js';
 import type { TableOptions } from './table-options.js';
 
@@ -17,7 +17,7 @@ export type TableView = {
 type TableData = { hName: 'div'; hProperties: Element['properties']; hChildren: ElementContent[] };
 
 /** The box of a generated table. It carries the expressions, from which the runtime makes the rows again. */
-export function tableFigure({ title, spec, options: { gen, hiddenCaption, sort }, columns, built }: TableView, { rowProperties, toHast }: Pick<RowsDirectiveContext, 'rowProperties' | 'toHast'>): TableData {
+export function tableFigure({ title, spec, options: { gen, hiddenCaption, sort }, columns, built }: TableView): TableData {
   return {
     hName: 'div',
     hProperties: {
@@ -30,7 +30,7 @@ export function tableFigure({ title, spec, options: { gen, hiddenCaption, sort }
         element('table', {}, [
           element('caption', { className: ['active-chart-title', ...(hiddenCaption ? ['active-visually-hidden'] : [])] }, [text(title)]),
           element('thead', {}, [element('tr', {}, columns.map(headerCell))]),
-          element('tbody', {}, (built?.rows ?? []).map(toHast)),
+          element('tbody', {}, (built?.rows ?? []).map(fromPiece)),
         ]),
       ]),
       element('p', { className: ['active-chart-status'], hidden: !built?.status }, [text(built?.status ?? '')]),

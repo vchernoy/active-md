@@ -14,6 +14,8 @@ All packages share one version.
 
 - Calc internal (#854): split `records.ts`. The types of values, how they match, their sizes, names and limits, records kept apart until a field is read, the names in scope, the reports, and the rules for each kind of expression (calls, comparisons, `if`, arrays, loops, records, `with`, blocks) are modules with small interfaces and direct tests. Results, messages and limits stay the same.
 
+- Remark internal (#935): split `checkWhenControls`. Which conditions can hide an input, which inputs an expression depends on, the cycles between conditions, and the steps that all of them share are modules with direct tests. Messages, their order and the limit stay the same.
+
 - Calc (#842): `UserFunction.params` in the host API lists only the authored arity (a name, `_` for a placeholder, `{ … }` for a record pattern); the hidden `#param`/`#skip:…` names move to a new `binders` list used internally for lowering and evaluation.
 
 - Calc (#858): the name of a function in an array (`xs = [1, f]`) is reported when the document is parsed, `"f" is a function; call it as f(…)`, also when nothing reads the array. So a document that got a result without that element now has an error, as a value already did: `if 1 > 0 then [1] else [f]`, or `[1, e]` with an own function `e`, where the array took the constant 2.718…. Messages about a loop over `_` say `for _`, and a helper of a module `takes 1 argument`, not `1 arguments`.

@@ -1,92 +1,52 @@
 import { DEFAULT_LIMITS, type Program } from '@vchernoy/calc';
+import { findCycles } from './when-cycles.js';
+import { hidingConditions, type ControlCheck } from './when-gates.js';
+import { inputDependencies, inputNames } from './when-inputs.js';
+import { StepsExhausted, WhenSteps } from './when-steps.js';
 
+/** A condition: of a :::when, or of the input `disabledInput`, whose control it disables. `deps`: the names it reads. */
 export type WhenCheck = { expression: string; disabledInput?: string; deps: ReadonlySet<string> };
-export type ControlCheck = { name: string; ancestors: readonly number[] };
 export type WhenProblem = { index: number; severity: 'error' | 'warning'; message: string };
 
-/** Static reachability only, with a shared budget and cached definition/expression closures. */
+/**
+ * Conditions that can take a control away for good, as it is the only way to change them back. Only what depends on what is
+ * looked at, not the values. `controls`: those of the document, with the conditions around them, which are places in `blocks`.
+ */
 export function checkWhenControls(program: Program, blocks: readonly WhenCheck[], controls: readonly ControlCheck[], maxSteps = DEFAULT_LIMITS.maxSteps): WhenProblem[] {
   if (!blocks.length || !controls.length) return [];
-  let used = 0, index = 0;
-  const exhausted = new Error('analysis budget');
-  const step = () => { if (++used > maxSteps) throw exhausted; };
   try {
-    const problems: WhenProblem[] = [];
-    // Array inputs (#86) have checkbox controls too; they are not definitions, so they start their own closures.
-    const arrayInputs = (program.arrayInputs ?? []).map(i => i.name);
-    const inputs = new Set([...program.inputs.map(i => i.name), ...(program.textInputs ?? []).map(i => i.name), ...arrayInputs]);
-    // A gate blocks an input only when it encloses every control of that input.
-    const blockers = new Map<string, Set<number>>();
-    for (const control of controls) {
-      step();
-      if (!inputs.has(control.name)) continue;
-      const prior = blockers.get(control.name);
-      const gates = new Set<number>();
-      for (const id of control.ancestors) { step(); if (!prior || prior.has(id)) gates.add(id); }
-      blockers.set(control.name, gates);
-    }
-    if (![...blockers.values()].some(gates => gates.size) && !blocks.some(block => block.disabledInput)) return [];
-    // Definitions are in topological order. Reuse each closure instead of walking
-    // the same chain separately for every condition in an untrusted document.
-    const closures = new Map<string, Set<string>>();
-    for (const name of arrayInputs) { step(); closures.set(name, new Set([name])); }
-    for (const def of program.definitions) {
-      step();
-      const found = new Set<string>();
-      if (def.kind === 'input') found.add(def.name);
-      for (const dep of def.deps) {
-        step();
-        for (const name of closures.get(dep) ?? []) { step(); found.add(name); }
-      }
-      closures.set(def.name, found);
-    }
-    const expressions = new Map<string, Set<string>>();
-    const graph: Set<number>[] = [];
-    for (index = 0; index < blocks.length; index++) {
-      step();
-      const block = blocks[index]!;
-      const refs: string[] = [];
-      for (const ref of block.deps) { step(); refs.push(ref); }
-      const key = JSON.stringify(refs);
-      let deps = expressions.get(key);
-      if (!deps) {
-        deps = new Set();
-        for (const ref of refs) for (const name of closures.get(ref) ?? []) { step(); deps.add(name); }
-        expressions.set(key, deps);
-      }
-      const edges = new Set<number>();
-      for (const name of deps) {
-        step();
-        const gates = blockers.get(name);
-        if (block.disabledInput === name) problems.push({ index, severity: 'error', message: `disabled condition for ${name} depends on its own input (including dependencies through definitions)` });
-        else if (gates?.has(index)) problems.push({ index, severity: 'error', message: `${name} can hide its own only control: :::when[${block.expression}] depends on ${name} (including dependencies through definitions)` });
-        for (const gate of gates ?? []) { step(); if (gate !== index) edges.add(gate); }
-      }
-      graph.push(edges);
-    }
-    // Iterative DFS; a cycle is a warning, not proof of a dead end.
-    const color = new Uint8Array(blocks.length);
-    for (let start = 0; start < blocks.length; start++) {
-      step(); index = start;
-      if (color[start]) continue;
-      color[start] = 1;
-      const stack = [{ index: start, edges: graph[start]!.values() }];
-      while (stack.length) {
-        step();
-        const top = stack[stack.length - 1]!;
-        index = top.index;
-        const next = top.edges.next();
-        if (next.done) { color[top.index] = 2; stack.pop(); continue; }
-        if (color[next.value] === 1) problems.push({ index, severity: 'warning', message: 'cycle between control conditions and their inputs; some controls may become inaccessible' });
-        else if (!color[next.value]) {
-          color[next.value] = 1;
-          stack.push({ index: next.value, edges: graph[next.value]!.values() });
-        }
-      }
-    }
-    return problems;
+    return findProblems(program, blocks, controls, new WhenSteps(maxSteps));
   } catch (error) {
-    if (error !== exhausted) throw error;
-    return [{ index: Math.min(index, blocks.length - 1), severity: 'error', message: `conditional control analysis took too many steps (limit ${maxSteps})` }];
+    if (!(error instanceof StepsExhausted)) throw error;
+    return [{ index: error.at, severity: 'error', message: `conditional control analysis took too many steps (limit ${maxSteps})` }];
   }
+}
+
+function findProblems(program: Program, blocks: readonly WhenCheck[], controls: readonly ControlCheck[], steps: WhenSteps): WhenProblem[] {
+  const hiding = hidingConditions(controls, inputNames(program), steps);
+  if (![...hiding.values()].some(conditions => conditions.size) && !blocks.some(block => block.disabledInput)) return [];
+  const inputsOf = inputDependencies(program, steps);
+  const problems: WhenProblem[] = [];
+  const graph = blocks.map((block, index) => {
+    steps.moveTo(index);
+    steps.take();
+    const hiders = new Set<number>();
+    for (const name of inputsOf(block.deps)) {
+      steps.take();
+      const conditions = hiding.get(name);
+      const message = deadEnd(block, name, conditions?.has(index) ?? false);
+      if (message) problems.push({ index, severity: 'error', message });
+      for (const condition of conditions ?? []) { steps.take(); if (condition !== index) hiders.add(condition); }
+    }
+    return hiders;
+  });
+  // A cycle is a warning: it doesn't prove that the reader can get stuck.
+  for (const index of findCycles(graph, steps)) problems.push({ index, severity: 'warning', message: 'cycle between control conditions and their inputs; some controls may become inaccessible' });
+  return problems;
+}
+
+/** Why a condition that depends on the input `name` can take away its control; `hides`: the condition is around all of them. */
+function deadEnd({ expression, disabledInput }: WhenCheck, name: string, hides: boolean): string | undefined {
+  if (disabledInput === name) return `disabled condition for ${name} depends on its own input (including dependencies through definitions)`;
+  return hides ? `${name} can hide its own only control: :::when[${expression}] depends on ${name} (including dependencies through definitions)` : undefined;
 }

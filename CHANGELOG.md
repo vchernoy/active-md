@@ -2,6 +2,12 @@
 
 All packages share one version.
 
+## Unreleased
+
+- Calc (#964, #959): where the types don't know the fields of a record, `with` and `with new` give the right value or an error, never a wrong number. With `rows = []` and `v = for r in rows do { pos: r.pos }`, the new `a` was dropped in `(if len(v) == 0 then p else v[0].pos) with { a: 2 }`, and also in `p with { a: 2 }` after a comparison of `p` with a value that has an error. Such a document could also fail to parse, with `Cannot read properties of undefined (reading 'expr')`. Now evaluation checks these fields, as the types can't: `with` on a field that the record doesn't have and `with new` on one that it has are errors.
+
+- Calc (#949): in a function, `with` or `with new` on a part of a value that has an error gives no second error. With `b = w`, only `unknown name "w"` is reported for `b.d with new { c: p }`, `b[1] with new { c: p }` and `{ a: p } with b.d`, for the same with a call of a function that reads `b`, and for a parameter beside such a part, as in `(if p > 1 then b.d else p) with new { c: 1 }`. The second error also hid the other mistakes of the function, such as a wrong name. This was in 0.47.0 in another form and taken back in 0.47.1.
+
 ## 0.47.1 (2027-01-02)
 
 - Calc (#964, #965): takes back two changes of 0.47.0, as both did harm in documents without a mistake. In these two places Calc works as in 0.46.0 again.

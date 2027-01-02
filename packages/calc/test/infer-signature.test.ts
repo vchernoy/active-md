@@ -41,6 +41,20 @@ describe('instantiate', () => {
   });
 });
 
+describe('a type that an error leaves open (#949)', () => {
+  it('is marked in the signature, and in each copy of it', () => {
+    const store = new TypeStore(), x = store.fresh(), unknown = store.unknown();
+    store.needsOf(unknown).set('a', x);
+    const sig = createSignature(store, [x], unknown, []);
+    expect(sig).toMatchObject({ params: [{ k: 'var', id: 0 }], result: { k: 'var', id: 1, byError: true } });
+    expect(sig.params[0]).not.toHaveProperty('byError');
+    const call = new TypeStore(), copy = instantiate(call, sig);
+    expect([copy.params[0]!, copy.result].map(t => call.isByError(t))).toEqual([false, true]);
+    // What the body needs of it is still checked at the call.
+    expect(unify(call, copy.result, NUM)).toBe('is a number, but a record with "a" is needed');
+  });
+});
+
 describe('callConstraints', () => {
   it('reports min or max of a value that is no number, at the argument that has it', () => {
     const problems = (argument: Term) => {

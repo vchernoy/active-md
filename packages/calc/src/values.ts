@@ -21,8 +21,9 @@ export type Cell = { expr: Expr; frame: Frame | undefined; value?: Value; failed
 /**
  * A record at run time (#316). Records exist only inside one evaluation; bindings expose scalar leaves.
  * `names`: every field, in written order (the base's first, then fields `with new` added); used by `==` (#327).
+ * `has`: whether a derived record has the field, without reading the right side that gives it (#964).
  */
-export type RecordValue = { cell(name: string): Cell | undefined; names(): string[] };
+export type RecordValue = { cell(name: string): Cell | undefined; names(): string[]; has?(name: string): boolean };
 /**
  * An array (#376), computed in full when it is made: numbers, strings, records (#507), whose fields stay
  * lazy as in any record, or arrays (CALC-NESTED milestone 4c).

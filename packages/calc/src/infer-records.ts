@@ -2,9 +2,8 @@ import { describe } from './expr-facts.js';
 import { fieldHint } from './field-hint.js';
 import { named } from './infer-operands.js';
 import { show, type RecordTerm, type Term } from './infer-types.js';
-import { occurs, unify } from './infer-unify.js';
+import { occurs, shareError, unify } from './infer-unify.js';
 import type { Inference, Walked } from './inference.js';
-import { unknownDerive } from './record-form.js';
 import { builtField } from './record-value.js';
 import { fieldList } from './type-names.js';
 import type { ExprOf, Span } from './types.js';
@@ -34,8 +33,11 @@ export function inferField(e: ExprOf<'field'>, { store, walk, fail }: Inference)
     }
   } else if (t.k === 'var') {
     const needs = store.needsOf(t);
-    type = needs.get(e.name) ?? store.fresh();
-    needs.set(e.name, type);
+    type = needs.get(e.name);
+    if (!type) {
+      needs.set(e.name, type = store.fresh());
+      shareError(store, t, type);
+    }
   } else if (t.k === 'arr') {
     const rows = describe(e.of) ?? 'rows';
     return broken(e.of.span, store.prune(t.of).k === 'rec'
@@ -53,6 +55,9 @@ export function inferWith(e: With, cx: Inference): Walked {
   const base = walk(e.base), rec = walk(e.rec);
   const out: With = { ...e, base: base.e, rec: rec.e };
   const broken = (): Walked => ({ t: store.unknown(), e: out });
+  // The fields of a side aren't known, but only because of an error, which is reported, or an empty list. Such a side can
+  // still have a value, so evaluation does the `with` and checks the fields (#964).
+  const unknown = (): Walked => ({ t: store.unknown(), e: { ...out, unknown: true } });
   const op = e.add ? 'with new' : 'with';
   const r = store.prune(rec.t), b = store.prune(base.t);
   const sides = [[e.rec, r], [e.base, b]] as const;
@@ -62,12 +67,14 @@ export function inferWith(e: With, cx: Inference): Walked {
     fail(side.span, `${named(side)} is ${t.k === 'arr' ? 'an array' : show(store, t)}, not a record; ${op} needs a record on each side`);
     return broken();
   }
-  if (store.isLoose(r) || store.isLoose(b)) return { t: store.unknown(), e: unknownDerive(base.e, rec.e, store.isLoose(b), e.span) };
+  if (r.k === 'rec') out.names = [...r.fields.keys()];
+  if (store.isLoose(b)) return unknown();
   if (r.k !== 'rec') {
+    if (store.isByError(r)) return unknown();
     fail(e.rec.span, `${op} needs all the fields of ${named(e.rec)} to be known here`);
     return broken();
   }
-  out.names = [...r.fields.keys()];
+  if (e.add && store.isByError(b)) return unknown();
   notes.derives(out, b);
   const t = e.add ? extended(e, b, r, cx) : replaced(e, base.t, r, cx);
   return t ? { t, e: out } : broken();
@@ -103,6 +110,7 @@ function replaced(e: With, base: Term, rec: RecordTerm, { store, fail }: Inferen
       if (!old) {
         // `r with { x: r }` would need a record whose field holds the whole record.
         if (occurs(store, b.id, t)) { fail(writtenAt(e, name), `"${name}" can't be set to a value that contains the record itself`); return undefined; }
+        shareError(store, b, t);
         needs.set(name, t);
         continue;
       }

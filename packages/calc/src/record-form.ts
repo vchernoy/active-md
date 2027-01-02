@@ -63,16 +63,6 @@ export function within(defs: LocalDefinition[], r: Resolved, span?: Span): Resol
 export const unreadLocals = (exprs: readonly Expr[], first = 0): LocalDefinition[] =>
   exprs.map((expr, i) => ({ name: `${UNREAD}${first + i}`, nameSpan: expr.span, expr, span: expr.span }));
 
-/** Preserve both sides of a `with` for source checking, but evaluate the side whose type is unknown from an error (#331). */
-export function unknownDerive(base: Expr, rec: Expr, baseUnknown: boolean, span: Span): Expr {
-  const other = baseUnknown ? rec : base;
-  return {
-    kind: 'block', span,
-    defs: [{ name: `${UNREAD}derive`, nameSpan: other.span, expr: other, span: other.span }],
-    result: baseUnknown ? base : rec,
-  };
-}
-
 /**
  * The whole value as one expression: a number's own expression, or a record as one record
  * expression rather than one per numeric field, so a record with exponentially many fields costs

@@ -35,17 +35,41 @@ export function evalWith(expr: ExprOf<'with'>, cx: Evaluation, frame: Frame | un
     };
   };
   const base = side(expr.base), rec = side(expr.rec);
-  const names = expr.names ? new Set(expr.names) : undefined;
+  // Where the types don't know the fields, the base is read first, for its error.
+  let inBase = expr.unknown ? fieldTest(base()) : undefined;
+  const names = new Set(expr.names ?? rec().names());
+  if (inBase) checkFields(expr, inBase, names, cx);
+  const has = (name: string): boolean => names.has(name) || (inBase ??= fieldTest(base()))(name);
   return {
-    cell: name => (names ? (names.has(name) ? rec().cell(name) : base().cell(name)) : rec().cell(name) ?? base().cell(name)),
+    // One side is asked, never both: a chain such as `u = t with t; w = u with u` would double the work at each level.
+    cell: name => (names.has(name) ? rec() : base()).cell(name),
+    // `with` replaces fields that the base has too, so a base that was read is asked alone: a long chain is quick to go through.
+    has: expr.add ? has : inBase ?? (name => (inBase ?? has)(name)),
     // The fields are known from the types unless the base is an open parameter: then ask the base.
     names: () => {
       if (expr.all) return [...expr.all];
       const all = base().names();
-      for (const n of names ?? rec().names()) if (!all.includes(n)) all.push(n);
+      // `with` gives the base no other field, and `with new` only others: the types or `checkFields` made sure.
+      if (expr.add) for (const name of names) all.push(name);
       return all;
     },
   };
+}
+
+/** Tells whether `r` has a field. */
+const fieldTest = (r: RecordValue): ((name: string) => boolean) => r.has ?? (name => !!r.cell(name));
+
+/**
+ * `names` are the right side's fields: `with` replaces fields of the base, and `with new` adds others. The types check
+ * this where they know the fields. Here each name costs a step, as the work depends on the values (§4.10).
+ */
+function checkFields({ add, rec }: ExprOf<'with'>, inBase: (name: string) => boolean, names: ReadonlySet<string>, cx: Evaluation): void {
+  cx.budget.step(names.size);
+  for (const name of names) {
+    const old = inBase(name);
+    if (add && old) throw failure(`the record already has "${name}"; use with to replace it`, rec.span);
+    if (!add && !old) throw failure(`the record has no field "${name}". Use with new to add a field`, rec.span);
+  }
 }
 
 export function evalField(expr: ExprOf<'field'>, cx: Evaluation, frame: Frame | undefined): Value {

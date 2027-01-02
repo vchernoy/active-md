@@ -45,8 +45,10 @@ export type Expr = Preparation & (
    * `new`). `names`: the right side's fields, known from its type, so that each side is evaluated
    * only when a field it supplies is read. `all`: every field of the result, in order, when the
    * base's fields are known too (not an open parameter), so `==` needn't evaluate the base (#328).
+   * `unknown`: the types don't know the fields of a side and say nothing about it, as it has an error or is a part of an
+   * empty list's records. Evaluation reads the base first, for its error; if it has a value, the fields are checked then (#964).
    */
-  | { kind: 'with'; base: Expr; rec: Expr; add: boolean; opSpan: Span; span: Span; names?: readonly string[]; all?: readonly string[] }
+  | { kind: 'with'; base: Expr; rec: Expr; add: boolean; opSpan: Span; span: Span; names?: readonly string[]; all?: readonly string[]; unknown?: true }
   /** `[a, b, c]` (#376): an array of numbers or of records (#507), computed when it is read. */
   | { kind: 'array'; items: Expr[]; span: Span }
   /**
@@ -132,7 +134,8 @@ export type SigType =
   /** An array (#406) of elements of type `of`: numbers, records (CALC-NESTED milestone 1, #507) or arrays (milestone 4c). */
   | { k: 'arr'; of: SigType }
   | { k: 'rec'; fields: ReadonlyMap<string, SigType> }
-  | { k: 'var'; id: number; needs: ReadonlyMap<string, SigType> };
+  /** `byError`: open only because of an error in the function's body, or an empty list there (#949). */
+  | { k: 'var'; id: number; needs: ReadonlyMap<string, SigType>; byError?: true };
 
 /** A function's inferred signature (#316): checked at every call with fresh copies of its vars. */
 /**

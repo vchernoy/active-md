@@ -281,6 +281,18 @@ fn dist({ x, y }) sqrt(x^2 + y^2)       // a parameter pattern (#809): dist(p) i
 An error is reported once, where it is. A value that depends on a name with an error has an
 unknown type, so reading its fields, deriving from it or using it as an `if` branch adds no
 diagnostic of its own. Evaluation reports "depends on an error in …" instead (#331, #334).
+In a function, the same holds for a part of such a value (`b.d`, `b[0]`), for a call that gives one,
+and for a parameter whose type is made one with theirs, as in `if c then b.d else p`: their fields
+would be known without that error, so `with` and `with new`, which need all the fields there, add no
+diagnostic either (#949). Without such a tie, `p with new { … }` keeps its diagnostic.
+
+A field that is built from an empty list has no known type either, and no error: `pos` in
+`for r in rows do { pos: r.pos }`, when `rows` is `[]`. So an unknown type is no proof of an error,
+and a value of one can exist, as in `(if len(rows) == 0 then p else rows[0].pos) with { a: 2 }` or
+`p with { a: 2 }` after `p == b`. There evaluation does the `with` and checks what the types could
+not (#964): every field of the right side must be in the base for `with`, and none for `with new`.
+This reads the base, and the right side if its fields aren't known, so an error there is the result.
+Each field of the right side takes a step there (DESIGN §4.10). Other `with`s take none for their fields.
 
 All positioned:
 

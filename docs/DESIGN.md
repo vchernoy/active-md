@@ -1003,9 +1003,9 @@ most twice `maxSteps` steps.
 | Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
 | Shapes in one drawing | 600 | `visuals.ts` |
 | Nesting of the Markdown: quotes, list items, footnotes, `:::` containers, emphasis, links and directive labels, counted together | 50 | `nesting-limit.ts` (`MAX_MARKDOWN_DEPTH`; deeper markers are shown as text with an error, #670) |
-| Nesting of groups in a formula | 100 | `tex.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
-| Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex.ts` (refused before KaTeX on the server and live, #405) |
-| Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
+| Nesting of groups in a formula | 100 | `tex-depth.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
+| Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex-commands.ts` (refused before KaTeX on the server and live, #405) |
+| Macro definitions in a formula (`\def`, `\newcommand` …) | none | `tex-commands.ts` (`TEX_MACRO_COMMANDS`; such formulas are shown as source with an error, #250) |
 | Source characters of one interpolated label | 4,096, or the host's smaller `maxSourceLength` | `control-labels.ts`, `chart-labels.ts` |
 | Rows of `:::controls` / `:::checkboxes` | 1–256 | `control-group-directives.ts` |
 | Options in one checkbox group; list-box `size` | 1–256; 1–256 | `choice-options.ts`; `choice-attributes.ts` (`MAX_SIZE`) |
@@ -2064,7 +2064,7 @@ its source in KaTeX's error style ("macro definitions aren't supported in Active
 positioned error naming the command when the formula is visible. A macro can build nesting or work that the source
 doesn't show, so the depth limit could not bound it. Whole command names are matched as KaTeX reads them (letters
 and `@`), skipping `%` comments and `\verb` text, so `\definecolor` or `\letter` are not affected (`texMacro` in
-`tex.ts`). The server render and live updates share the check through `renderKatex`.
+`tex-commands.ts`). The server render and live updates share the check through `renderKatex`.
 
 ### Calc blocks
 

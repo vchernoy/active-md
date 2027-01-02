@@ -52,6 +52,8 @@ All packages share one version.
 
 - Remark (#877): a problem that is found while a line without a position is evaluated, such as a division by zero in a `::bar` that a plugin added, is reported at the chart instead of nowhere. The same holds for the lines of line charts, flowcharts, number lines and tables and for the options of a control.
 
+- Remark internal (#933): split `tex.ts`. Finding `{{…}}`, the shape of its braces, reading the source of a formula, numbers as TeX, text mode, parentheses, values in a formula, the nesting depth, forbidden commands and the KaTeX settings are modules with one job each and direct tests. Labels of charts, flowcharts, controls and quizzes no longer load anything about TeX to find placeholders. Formulas, labels, messages, limits and public exports stay the same.
+
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
 
 - Remark internal (#883): split `warnUnquotedAttributes`. The walk of the document, attribute blocks in a text, problems in a block, failed `:::when` lines, the words of a hint, places in the source and the limit of 50 hints are modules with small interfaces and direct tests. Hints, their places and their order are the same.

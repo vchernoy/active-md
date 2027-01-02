@@ -140,7 +140,7 @@ export type SigType =
  * signatures stay readable. `numbers`: ids of variables passed alone to `min` or
  * `max`: a number, or an array that holds numbers.
  */
-export type Signature = { params: readonly SigType[]; result: SigType; elements?: readonly number[]; numbers?: readonly number[] };
+export type Signature = { params: readonly SigType[]; result: SigType; elements?: readonly number[]; numbers?: readonly number[]; loose?: readonly number[] };
 
 export type UserFunction = {
   name: string;

@@ -33,6 +33,7 @@ export function inferField(e: ExprOf<'field'>, { store, walk, fail }: Inference)
       return broken(e.nameSpan, `${label ? `"${label}"` : 'the record'} has no field "${e.name}"${fieldHint(t.fields.keys(), e.name)} It has ${fieldList(new Map([...t.fields.keys()].map(k => [k, 'number' as const])))}`);
     }
   } else if (t.k === 'var') {
+    if (store.isLoose(t)) return { t: store.unknown(), e: builtField(of.e, e.name) ?? { ...e, of: of.e } };
     const needs = store.needsOf(t);
     type = needs.get(e.name) ?? store.fresh();
     needs.set(e.name, type);

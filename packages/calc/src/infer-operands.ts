@@ -34,6 +34,7 @@ export function createOperands(store: TypeStore, fail: Fail): Operands {
     array(w, at, need) {
       const t = store.prune(w.t);
       if (t.k === 'arr') return { e: w.e, of: t.of };
+      if (t.k === 'var' && store.isLoose(t)) return { e: w.e, of: store.unknown() };
       if (t.k !== 'var') {
         fail(at.span, `${need}; ${named(at)} is ${t.k === 'rec' ? 'a record' : show(store, t)}`);
         return { e: w.e, of: store.unknown() };

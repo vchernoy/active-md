@@ -212,6 +212,25 @@ describe('2. functions', () => {
     const p = program('bad = { q: 1 } + 1\nfn f(s) { s with bad }\nfn g() { bad with { a: 1 } }');
     expect(errors(p.diagnostics).map(d => d.name)).toEqual(['bad']);
   });
+
+  it('a part of a broken value on either side of with or with new reports nothing more (#949)', () => {
+    for (const text of [
+      'b = w\nfn f(p) b.d with new { c: p }',
+      'b = w\nfn f(p) b.d.e with new { c: p }',
+      'b = w\nfn f(p) b[1] with new { c: p }',
+      'b = w\nfn f(p) (b.d)[1] with new { c: p }',
+      'b = w\nfn f(p) { a: p } with new { c: b.d }',
+      'b = w\nfn f(p) p with { c: b.d }',
+      'fn g(x) w\nfn f(p) g(1) with new { a: p }',
+      'fn g(x) { a: x, y: w }\nfn f(p) g(1).y with new { c: p }',
+    ]) {
+      expect(errors(program(text).diagnostics).map(d => d.message), text).toEqual(['unknown name "w"']);
+    }
+    expect(errors(program('b = w\nfn f(p) p with new { c: b.d }').diagnostics).map(d => d.message)).toEqual([
+      'unknown name "w"',
+      'with new needs all the fields of "p" to be known here; it is a parameter, or comes from one, whose other fields depend on the call',
+    ]);
+  });
 });
 
 describe('3. evaluation', () => {

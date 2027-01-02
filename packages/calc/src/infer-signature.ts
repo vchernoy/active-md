@@ -15,33 +15,35 @@ import type { Signature, SigType } from './types.js';
 export function createSignature(store: TypeStore, params: readonly Term[], result: Term, numbers: Iterable<number>): Signature {
   const ids = new Map<number, number>();
   const memo = new Map<Term, SigType>();
-  const types = { params: params.map(p => toSig(store, p, ids, memo)), result: toSig(store, result, ids, memo) };
+  const loose = new Set<number>();
+  const types = { params: params.map(p => toSig(store, p, ids, memo, loose)), result: toSig(store, result, ids, memo, loose) };
   // Only variables the signature shows can be constrained at a call.
   const shown = [...numbers].flatMap(v => (ids.has(v) ? [ids.get(v)!] : []));
-  return { ...types, ...(shown.length ? { numbers: shown } : {}) };
+  return { ...types, ...(shown.length ? { numbers: shown } : {}), ...(loose.size ? { loose: [...loose] } : {}) };
 }
 
 /** A store type as a signature type, with variables numbered from 0 in order of appearance. */
-function toSig(store: TypeStore, t: Term, ids: Map<number, number>, memo: Map<Term, SigType>, depth = 0): SigType {
+function toSig(store: TypeStore, t: Term, ids: Map<number, number>, memo: Map<Term, SigType>, loose: Set<number>, depth = 0): SigType {
   if (depth > MAX_TYPE_DEPTH || memo.size > MAX_TYPE_PARTS) tooLarge();
   t = store.prune(t);
   const done = memo.get(t);
   if (done) return done;
   if (t.k === 'num' || t.k === 'str') return t;
-  if (t.k === 'arr') return { k: 'arr', of: toSig(store, t.of, ids, memo, depth + 1) };
+  if (t.k === 'arr') return { k: 'arr', of: toSig(store, t.of, ids, memo, loose, depth + 1) };
   if (t.k === 'rec') {
     const fields = new Map<string, SigType>();
     const out: SigType = { k: 'rec', fields };
     memo.set(t, out);
-    for (const [name, f] of t.fields) fields.set(name, toSig(store, f, ids, memo, depth + 1));
+    for (const [name, f] of t.fields) fields.set(name, toSig(store, f, ids, memo, loose, depth + 1));
     return out;
   }
   let id = ids.get(t.id);
   if (id === undefined) ids.set(t.id, id = ids.size);
+  if (store.isLoose(t)) loose.add(id);
   const needs = new Map<string, SigType>();
   const out: SigType = { k: 'var', id, needs };
   memo.set(t, out);
-  for (const [name, n] of store.needed(t) ?? []) needs.set(name, toSig(store, n, ids, memo, depth + 1));
+  for (const [name, n] of store.needed(t) ?? []) needs.set(name, toSig(store, n, ids, memo, loose, depth + 1));
   return out;
 }
 
@@ -52,6 +54,7 @@ export type CallCopy = { params: readonly Term[]; result: Term; vars: ReadonlyMa
 export function instantiate(store: TypeStore, sig: Signature): CallCopy {
   const vars = new Map<number, VarTerm>();
   const memo = new Map<SigType, Term>();
+  const loose = sig.loose ? new Set(sig.loose) : undefined;
   const go = (s: SigType): Term => {
     const done = memo.get(s);
     if (done) return done;
@@ -67,7 +70,7 @@ export function instantiate(store: TypeStore, sig: Signature): CallCopy {
     }
     let v = vars.get(s.id);
     if (!v) {
-      vars.set(s.id, v = store.fresh());
+      vars.set(s.id, v = loose?.has(s.id) ? store.unknown() : store.fresh());
       memo.set(s, v);
       const needs = store.needsOf(v);
       for (const [name, n] of s.needs) needs.set(name, go(n));

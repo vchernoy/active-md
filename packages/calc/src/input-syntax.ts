@@ -1,6 +1,7 @@
 /** Reads an input statement: `input x = 5`, with a range, a domain or a constraint after `in`. */
+import { parseConstraint, startsConstraint } from './constraint-syntax.js';
 import type { ExprParser } from './expression-parser.js';
-import { parseConstraint, startsConstraint, type WrittenConstraint } from './input-constraints.js';
+import type { WrittenConstraint } from './input-constraints.js';
 import { COMPARISONS } from './operators.js';
 import { checkName, join, ParseError } from './parse-error.js';
 import type { StatementOf } from './statement.js';
@@ -34,7 +35,7 @@ function parseBounds(p: ExprParser, def: Expr, declared: ReadonlySet<string>, in
   const token = p.peek();
   // Preserve domains and range expressions referencing a prior binding named string.
   const scalarShape = token.t === 'name' && (token.value === 'string' || (inModule && token.value === 'number')) && !declared.has(token.value);
-  if (scalarShape || startsConstraint(p, def.kind === 'record')) return { constraint: parseConstraint(p, ParseError, declared, inModule) };
+  if (scalarShape || startsConstraint(p, def.kind === 'record')) return { constraint: parseConstraint(p, declared, inModule) };
   const min = p.expr();
   p.continueIf(t => isOp(t, '..'));
   // `in a..b` is a range; `in [10, 15, 20]` or `in name` without `..` is a finite domain (#566).

@@ -2,7 +2,8 @@
  * One step through the source of a formula; the next one starts at `end`.
  * - `comment`: from a `%` to the end of the line, and `verbatim`: a `\verb` with its text. Both are literal text, to
  *   the end of the formula if nothing ends them.
- * - `command`: `text` is its name, without the backslash. An escaped character, such as `\{`, is a command too.
+ * - `command`: `text` is its name, without the backslash. An escaped character, such as `\{`, is a command too. A name
+ *   ends before an `@`, which KaTeX takes as a letter: `\df@tag` gives `df`.
  * - `character`: `text` is any other character.
  */
 export type TexPiece = { kind: 'comment' | 'verbatim' | 'command' | 'character'; text: string; end: number };

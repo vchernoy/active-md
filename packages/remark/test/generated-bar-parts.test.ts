@@ -204,6 +204,17 @@ describe('the messages of a generated chart', () => {
     expect(messages(':::bars[C]{rows=ys limit=5}', '::bar[Y]', '::segment[A]{value="1 / (row.v - 2)"}', ':::')).toEqual(['6: bars "C", segment "A" (row 2): division by zero']);
   });
 
+  it('count what a chart can show, also in a hidden part of the page, where only the limit is reported', () => {
+    const chart = (title: string) => [`:::bars[${title}]{rows=xs limit=200 every=2}`, '::bar[Y]', ...Array.from({ length: 8 }, (_, i) => `::segment[S${i}]{value=row}`), ':::'];
+    const hidden = (title: string) => ['::::when[z]', ...chart(title), '::::'];
+    const limit = (...charts: string[][]) => messages('```calc', 'input z = 0', 'xs = range(1, 200)', '```', ...charts.flat());
+    // 101 rows of 8 segments in each chart, and 2,000 in a document.
+    const message = 'document exceeds 2000 bars and segments in total (this generated chart can show 808)';
+    expect(limit(hidden('{{1 / z}}'), chart('B'))).toEqual([]);
+    expect(limit(hidden('{{1 / z}}'), chart('B'), chart('C'))).toEqual([`32: ${message}`]);
+    expect(limit(chart('A'), chart('B'), hidden('C'))).toEqual([`31: ${message}`]);
+  });
+
   it('warn about a row of the document, which the chart hides', () => {
     expect(messages('```calc', 'row = 1', '```', ':::bars[C]{rows=ys limit=5}', '::bar[Y]{value=row.v}', ':::')).toEqual([expect.stringMatching(/^7: the document defines "row", but inside this chart's next, until and values row is the current row/)]);
   });

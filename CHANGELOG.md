@@ -4,6 +4,8 @@ All packages share one version.
 
 ## Unreleased
 
+- Calc (#950): a number that can be missing is found again in a loop or in generated rows with an unknown field. When one field of the first value read a value with an error, the steps were followed only four times, so a missing number that needs more steps to reach a field was not reported there. Now they are followed until nothing changes. Only a part of the value whose type is unknown is followed to a fixed depth, as each step could nest it deeper.
+
 - Remark (#912): better messages. Two different controls that share an input and don't agree are both named, and a control that isn't shown gets no note about values it doesn't offer. A failed `:::when` in a list item or a footnote is no longer called misplaced too, nor is an escaped `\::::when[x]` or an indented opener at the start of its line, and `:::when{x}` in the middle of a line gets a hint. Columns are right after an escape. A problem in the constant label of a chart starts with `chart label:`.
 
 - Remark (#867): invalid options, labels, values and show conditions of plain bar and pie items report the item’s source line, rather than the chart opening; the chart still displays the same inline error. A child that is no `::bar` or `::slice` is reported at its own line too, and a line without a position, as a plugin makes it, at the chart.

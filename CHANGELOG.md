@@ -62,6 +62,8 @@ All packages share one version.
 
 - Runtime internal (#775): split `mountPage`. Reading the document, control values, choice domains, messages, keeping controls in step, action buttons, number boxes, browser-restored values and the formula queue have modules with their own interfaces; `mount` composes them, and `index.ts` only exports. No change in behavior or in the public API.
 
+- Runtime internal (#899): split `highlightViewport`, which colors the code blocks of a long document near the viewport. The blocks that wait, the limits of a document, when a burst starts, one burst with its worker, one reply, one message to the worker and the pass for short documents are modules with small interfaces and direct tests. What is sent to the worker and when, the limits, the page and the public API stay the same.
+
 - Remark internal (#775): isolate directive dispatch with explicit prepared renderer contexts, preserving quiz/action ordering, family traversal, mark rendering and source-recovery indexes.
 
 - Remark internal (#775): split the rest of `activeTransform`, which is now a list of phases. Reading the host's modules, indexing the document, taking out Calc blocks, parsing, the checks of questions, seeds and answers, conditions, the contexts of controls and charts, the render walk, dead ends and publishing a quiz are modules with their own interfaces and tests. No change in output, messages or the public API.
@@ -79,6 +81,8 @@ All packages share one version.
 - Remark internal (#775): isolate live/repeated chart-label rendering, retaining shared budgets, hidden-state evaluation, label identity and diagnostic source positions.
 
 - Remark internal (#892): split `createChartLabelRenderers`. Reading a chart title or item label into text, `{{…}}` and `:value`, checking one expression, the span of a live value with the copy for a second place, and putting the label together are modules with small interfaces and direct tests; only the composition reports. Quiz checks find the `:value` directives of a label with the same module. Charts, messages, their places and order, limits and step counts are the same.
+
+- Remark internal (#910): split `renderGeneratedBars`. The lines of a generated bar chart, the label of a row, the template with its value or segments, the line that a problem belongs to, and the figure are modules with small interfaces and direct tests, as for written bar charts. Messages and markup are the same.
 
 - Remark internal (#775): split `renderBars` and `renderFlow`. The options of a chart, the options of its lines, the legend of stacked bars, plain bars, stacked bars, and the labels, graph and figure of a flowchart are modules with their own interfaces and tests. Written and generated bar charts read their options with the same code, and so do the lines of pies and bar charts. No change in output, messages or the public API.
 

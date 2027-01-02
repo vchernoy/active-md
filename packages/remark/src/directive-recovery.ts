@@ -2,8 +2,8 @@ import type { Paragraph, Parent, RootContent } from 'mdast';
 import type { VFile } from 'vfile';
 import type { Conditions } from './conditions.js';
 import type { AtFn, Directive, ReportFn } from './directive-context.js';
-import { warnUnknownDirective } from './directive-warnings.js';
 import { labelSource, sourceOf } from './plugin-helpers.js';
+import { warnUnknownDirective } from './unknown-directives.js';
 
 const ELSE_NAMES = new Set(['else', 'elif', 'elseif', 'otherwise']);
 

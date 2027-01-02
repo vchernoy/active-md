@@ -68,6 +68,40 @@ describe('unify', () => {
     expect(unify(store, s, r)).toBe('would have to contain itself');
   });
 
+  it('keeps why a type is open, for the other side and for all its parts (#949)', () => {
+    const store = new TypeStore();
+    const needing = (type: Term) => { const v = store.fresh(); store.needsOf(v).set('a', type); return v; };
+    const openFor = (t: Term) => [store.isOpenFor('error', t), store.isOpenFor('parameter', t)];
+    // Whichever side it is on, and in what a variable needs, in records and in arrays.
+    const [needed, field, element] = [store.fresh(), store.fresh(), store.fresh()];
+    expect(unify(store, store.unknown(), needing(needed))).toBeUndefined();
+    expect(unify(store, rec({ x: field }), store.unknown())).toBeUndefined();
+    expect(unify(store, store.unknown(), arr(element))).toBeUndefined();
+    expect([needed, field, element].map(openFor)).toEqual([[true, false], [true, false], [true, false]]);
+    const parameter = store.fresh(), part = store.fresh();
+    store.openFor('parameter', parameter);
+    expect(unify(store, needing(part), parameter)).toBeUndefined();
+    expect(openFor(part)).toEqual([false, true]);
+    expect(unify(store, needed, part)).toBeUndefined();
+    expect([needed, part, store.fresh(), NUM].map(openFor)).toEqual([[true, true], [true, true], [false, false], [false, false]]);
+  });
+
+  it('does not copy open reasons when binding fails (#949)', () => {
+    const store = new TypeStore();
+    const broken = store.unknown();
+    const otherField = store.fresh();
+    store.needsOf(broken).set('a', NUM);
+    expect(unify(store, broken, rec({ b: otherField }))).toBe('has no field "a"');
+    expect(store.isOpenFor('error', otherField)).toBe(false);
+    const param = store.fresh();
+    store.openFor('parameter', param);
+    store.needsOf(param).set('a', NUM);
+    expect(unify(store, param, arr(store.fresh()))).toContain('is an array');
+    const elem = store.fresh();
+    expect(unify(store, broken, arr(elem))).toContain('is an array');
+    expect(store.isOpenFor('error', elem)).toBe(false);
+  });
+
   it('compares a shared part once', () => {
     const store = new TypeStore();
     // 2^60 parts when written out.

@@ -101,6 +101,14 @@ describe('an array whose reference has its expression', () => {
     expect(analysed()).toEqual(['ys']);
   });
 
+  it('is not remembered when the budget ran out', () => {
+    const { referred, analysed } = reading({}, 1);
+    expect([referred('xs', neg(num(1))), referred('xs', neg(num(1)))]).toEqual([undefined, undefined]);
+    expect(analysed()).toEqual(['xs']);
+    const roomy = reading({});
+    expect([roomy.referred('xs', neg(ref('xs'))), roomy.referred('xs', num(1))]).toEqual([undefined, undefined]);
+  });
+
   it('is put off too when it is read too deep', () => {
     const work = new Work(1000), root: Place = { env: Env.of([], work), guards: EMPTY, depth: 0, fns: new Set() };
     let live = 0, deepest = 0;

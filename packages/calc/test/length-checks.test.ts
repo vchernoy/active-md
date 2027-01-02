@@ -96,6 +96,10 @@ describe('what has something to check', () => {
   });
 });
 
+it('has nothing to check in any of many arrays', () => {
+  expect(Array.from({ length: 300 }, () => expression('[k, 2]')).some(hasCheck)).toBe(false);
+});
+
 describe('the problems found', () => {
   const span = (start: number) => ({ block: 'b', start, end: start + 1, line: 1, column: start + 1 });
   const inCall: Place = { ...at(), site: { span: span(50), fn: '@0:lib::avg', callee: 'cheap.avg' }, owner: 'v' };

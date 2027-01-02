@@ -24,7 +24,7 @@ export class Functions {
     this.calls = kept.table();
   }
 
-  /** Where the body has problems with every argument present. The first time it is asked, `problems` is told of them. */
+  /** Where the body has problems with every argument present. The first time it is asked, `problems`, which must be empty, is told of them. */
   own(fn: UserFunction, problems: Problems): ReadonlySet<string> {
     let own = this.owns.get(fn);
     if (!own) {

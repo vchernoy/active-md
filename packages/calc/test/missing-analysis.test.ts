@@ -41,6 +41,8 @@ describe('definitions of a document', () => {
     // A host's expression still has steps of its own.
     expect(messages(a.expression(ref('n'), { need: 'a value is needed here' }).diagnostics)).toEqual([`calc can't tell whether "n" can be missing, and a value is needed here`]);
     expect(a.expression(call('isNone', ref('n')))).toEqual({ value: PRESENT, diagnostics: [] });
+    const merged = (base: Expr, rec: Expr) => a.expression({ kind: 'with', base, rec, add: false, opSpan: at(0), span: at(0) }).value;
+    expect([merged(ref('n'), record({ a: num(1) })), merged(record({ a: num(1) }), ref('n'))]).toEqual([UNSURE, UNSURE]);
   });
 });
 

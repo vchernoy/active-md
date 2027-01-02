@@ -43,7 +43,7 @@ describe('what can be missing in', () => {
     // Both branches count, whatever the condition is.
     ['if 1 then n else none', '?'], ['if(n, 1, n > 1, x, 3)', '?'], ['if isNone(x) then 0 else x', '-'], ['if n then { a: 1, b: x } else r', '{ a: ?, b: ? }'],
     // Blocks.
-    ['{ t = x; t + 1 }', '?'], ['{ t = x; u = 1; u }', '-'], ['{ x = 1; x }', '-'],
+    ['{ t = x; t + 1 }', '?'], ['{ t = x; u = 1; u }', '-'], ['{ x = 1; x }', '-'], ['{ t = x; u = t; u }', '?'], ['{ { a, b } = r; a }', '?'], ['{ { a, b } = r; b }', '-'],
     // Records.
     ['r.a', '?'], ['r.b', '-'], ['{ a: n, b: { c: x, d: 1 } }', '{ b.c: ? }'], ['r with { a: 1 }', '-'], ['r with { b: x }', '{ a: ?, b: ? }'], ['{ a: 1, b: 2 } with r', '{ a: ? }'], ['(same(r) with { a: n }).a', '-'],
     // Arrays.
@@ -71,6 +71,8 @@ describe('the decision of', () => {
     ['for i in xs if i then 1', '"i" can be missing, and a condition needs a number'],
     ['range(x, 3)', `${X} range needs numbers`],
     ['{ t = text(x, "int"); len([1]) }', `${X} text needs a number`],
+    ['{ { a } = { a: if x then 1 else 2 }; a }', `${X} a condition needs a number`],
+    ['{ t = x; u = t; u > 1 }', `"u" can be missing, and ">" can't compare a missing number`],
     ['sum(xs)', 'an element of "xs" can be missing, and sum needs numbers'],
     ['max([x, 1])', 'an element of this array can be missing, and max needs numbers'],
     ['big(x)', 'in big(…): "v" can be missing, and ">" can\'t compare a missing number'],
@@ -83,6 +85,10 @@ describe('the decision of', () => {
     ['the right side of and', 'not isNone(x) and x > 1'], ['the right side of or', 'isNone(x) or x > 1'], ['a later branch', 'if(isNone(x), 1, x > 1, 2, 3)'],
     ['a filter', 'for i in xs if not isNone(i) and i > 1 then i'], ['the body of a filtered loop', 'for i in xs if not isNone(i) then i > 1'],
   ])('a number that was tested is accepted in %s', (_where, source) => { expect(analyse(source).problems).toEqual([]); });
+
+  it('a field that nothing reads is not made', () => {
+    expect(analyse('{ a: 1, b: x > 1 }.a').problems).toEqual([]);
+  });
 
   it('both sides of a comparison are told, the left one first', () => {
     expect(analyse('x == r.a').problems).toEqual([`${X} "==" can't compare a missing number`, `"r.a" can be missing because "x" can be missing, and "==" can't compare a missing number`]);

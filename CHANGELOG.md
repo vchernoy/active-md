@@ -54,6 +54,8 @@ All packages share one version.
 
 - Isolate synthetic renderer browser fixtures from Playground startup and fail their tests on uncaught browser errors (#834).
 
+- Quizzes internal (#934): split `validateQuizGroups` and `inspectQuizManifest`. The forms of quiz directives, the walk that knows the enclosing `:::when` blocks, the tally of a question, the group that waits for its submit, the reader of untrusted values, the limits of a whole manifest and its schema are modules with one job each and direct tests. Messages, their order, limits and the result of every manifest stay the same.
+
 - Remark internal (#883): split `warnUnquotedAttributes`. The walk of the document, attribute blocks in a text, problems in a block, failed `:::when` lines, the words of a hint, places in the source and the limit of 50 hints are modules with small interfaces and direct tests. Hints, their places and their order are the same.
 
 - Remark (#885): the hint about a `:::when` that failed to parse no longer comes where no block can start, in the label of a container and after the checkbox of a task. The hint about a block directive in the middle of a line, which stays there, also knows fences of four and more colons. It tells to move a string comparison to Calc only if the quote is in the condition, not if it comes later in the line, as in `:::when[x] *y* ::z{a=1"b}`. Hints have the right line in a document whose lines end with CR only.

@@ -2,17 +2,17 @@ import type { CompiledRows, ScalarResult } from '@vchernoy/calc';
 import type { ContainerDirective } from 'mdast-util-directive';
 import { BARS_OPTIONS, barsOptionProperties, readBarsOptions } from './bar-options.js';
 import type { ChartProblem } from './chart-items.js';
-import { MAX_BAR_ITEMS } from './chart.js';
 import type { CaptionFn, ChartTitleFn, ConstantControlValueFn, NodePosition, RowsDirectiveContext } from './directive-context.js';
 import { generatedBarsFigure } from './generated-bar-figure.js';
 import { partOfCell, partOfProblem } from './generated-bar-places.js';
 import { readBarsTemplate, templateLines, type BarsTemplateContext } from './generated-bar-template.js';
 import { GENERATOR_KEYS, barsCells, barsLabelCells, barsMissingCells, generatedBars, rowCapacity, type BarsTemplate, type StringOutput } from './generator.js';
+import type { PageLimit } from './page-limit.js';
 import type { BarLines } from './stacked-bars.js';
 
 /** Document-owned counters and string output are shared with every other renderer. */
 export type GeneratedBarsContext = RowsDirectiveContext & BarsTemplateContext & {
-  barItems: number;
+  barItems: PageLimit;
   textOutput: StringOutput;
   constantControlValue: ConstantControlValueFn;
   chartTitle: ChartTitleFn;
@@ -26,12 +26,7 @@ export type GeneratedBarsContext = RowsDirectiveContext & BarsTemplateContext & 
  */
 export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBarsContext): void {
   const attrs = node.attributes ?? {};
-  const shown = ctx.isVisible(node);
-  const fail = (message: string, where: NodePosition = node) => {
-    if (shown) ctx.report({ message, severity: 'error' }, ctx.at(where));
-    node.data = { hName: 'span', hProperties: { className: ['active-error'], role: 'note' }, hChildren: [{ type: 'text', value: `⚠ ${message}` }] };
-    node.children = [];
-  };
+  const fail = (message: string, where?: NodePosition) => ctx.failBlock(node, message, where);
   if (Object.keys(attrs).some(key => ![...GENERATOR_KEYS, ...BARS_OPTIONS].includes(key))) return fail('a generated bars chart accepts only from, next, rows, until, limit, every, labels, format, max, direction and stack');
   const gen = ctx.generatorOf(attrs, 'bars chart');
   if (typeof gen === 'string') return fail(gen);
@@ -39,7 +34,7 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
   if ('problem' in lines) return fail(lines.problem, lines.where);
   const options = readBarsOptions(attrs, lines.segments.length > 0, 'the ::bar line', ctx.constantControlValue);
   if (typeof options === 'string') return fail(options);
-  const title = ctx.chartTitle(node, shown);
+  const title = ctx.chartTitle(node, ctx.isVisible(node));
   if (!title.content.length) return fail('bars needs a nonempty bracket title, e.g. :::bars[Monthly costs]');
   // The title in messages is a live title's source (#392); the list's aria-label has its current text.
   const name = `bars "${title.name}"`;
@@ -53,22 +48,12 @@ export function renderGeneratedBars(node: ContainerDirective, ctx: GeneratedBars
   if (chain) return fail(`${name}: ${chain}`);
   const problem = cellProblem(rows, template, lines);
   if (problem) return fail(`${name}, ${problem.problem}`, problem.where);
-  const cost = capacity * (template.segments?.length ?? 1);
-  if (ctx.barItems + cost > MAX_BAR_ITEMS) {
-    const message = `document exceeds ${MAX_BAR_ITEMS} bars and segments in total (this generated chart can show ${cost})`;
-    if (!shown) ctx.report({ message, severity: 'error' }, ctx.at(node));
-    return fail(message);
-  }
-  ctx.barItems += cost;
-  ctx.warnRowShadow(node, 'chart');
+  const tooMany = ctx.barItems.take(capacity * (template.segments?.length ?? 1), 'generated chart');
+  if (tooMany) return ctx.overLimit(node, tooMany);
 
-  const result = shown ? rows.evaluate(gen.limit, gen.every) : undefined;
-  const hasUntil = gen.until !== undefined;
-  const built = result && generatedBars(template, result, { ...options, locale: ctx.locale, limit: gen.limit, hasUntil }, ctx.textOutput);
-  if (result) {
-    ctx.reportRows(node, name, result, gen.limit, hasUntil);
-    ctx.reportRowsLength(node, name, rows, gen);
-  }
+  ctx.warnRowShadow(node, 'chart');
+  const result = ctx.showRows(node, name, rows, gen);
+  const built = result && generatedBars(template, result, { ...options, locale: ctx.locale, limit: gen.limit, hasUntil: gen.until !== undefined }, ctx.textOutput);
   if (built?.problem) {
     const { what, where } = partOfProblem(template, lines, built.problem);
     ctx.report({ message: `${name}, ${what} (row ${built.problem.row + 1}): ${built.problem.message}`, severity: 'error' }, ctx.at(where));

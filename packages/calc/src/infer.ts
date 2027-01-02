@@ -48,7 +48,7 @@ export function inferFunction(name: string, at: Span, params: readonly string[],
   const walk = createWalk({ store, scopes, operands, pending, notes, fail, doc, sigs, arrays });
   try {
     // Keep conversion of nested parameter types inside the usual type budget.
-    const types = params.map((_, i) => (i < declaredParams.length ? fromType(store, declaredParams[i]!) : store.fresh()));
+    const types = params.map((_, i) => (i < declaredParams.length ? fromType(store, declaredParams[i]!) : store.openFor('parameter', store.fresh())));
     scopes.enter(params.map((param, i) => [param, types[i]!] as const));
     const result = walk(body);
     const numbers = pending.run();

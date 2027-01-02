@@ -1,8 +1,8 @@
 /** Makes two types one: what the constraints of Hindley–Milner inference come down to (#316). */
-import { MAX_TYPE_DEPTH, show, tooLarge, type RecordTerm, type Term, type TypeStore, type VarTerm } from './infer-types.js';
+import { MAX_TYPE_DEPTH, OPEN_REASONS, show, tooLarge, type RecordTerm, type Term, type TypeStore, type VarTerm } from './infer-types.js';
 
-/** Whether variable `id` occurs in `t`, including the fields other variables need. Iterative: types can be deep. */
-export function occurs(store: TypeStore, id: number, t: Term): boolean {
+/** The open variables in `t`, including those in the fields other variables need. Iterative: types can be deep. */
+function* openVariables(store: TypeStore, t: Term): Generator<VarTerm> {
   const seen = new Set<Term>();
   const stack = [t];
   while (stack.length) {
@@ -10,12 +10,23 @@ export function occurs(store: TypeStore, id: number, t: Term): boolean {
     if (seen.has(u)) continue;
     seen.add(u);
     if (u.k === 'var') {
-      if (u.id === id) return true;
+      yield u;
       stack.push(...(store.needed(u)?.values() ?? []));
     } else if (u.k === 'rec') stack.push(...u.fields.values());
     else if (u.k === 'arr') stack.push(u.of);
   }
+}
+
+/** Whether variable `id` occurs in `t`. */
+export function occurs(store: TypeStore, id: number, t: Term): boolean {
+  for (const v of openVariables(store, t)) if (v.id === id) return true;
   return false;
+}
+
+/** What is open in `part`, a part of the type `whole` or the same type, is open for the reasons that `whole` is (#949). */
+export function shareReasons(store: TypeStore, whole: Term, part: Term): void {
+  for (const reason of OPEN_REASONS)
+    if (store.isOpenFor(reason, whole) && !store.isOpenFor(reason, part)) for (const v of openVariables(store, part)) store.openFor(reason, v);
 }
 
 /**
@@ -63,6 +74,8 @@ function idOf(o: object): number {
 function bind(store: TypeStore, v: VarTerm, t: Term, flipped: boolean, seen: Set<string>, depth: number): string | undefined {
   const needs = store.needed(v);
   if (occurs(store, v.id, t)) return 'would have to contain itself';
+  shareReasons(store, v, t);
+  shareReasons(store, t, v);
   if (t.k === 'num' || t.k === 'str' || t.k === 'arr') {
     if (needs?.size) return flipped ? `is used as ${show(store, v)}, but ${show(store, t)} is needed` : `is ${show(store, t)}, but ${show(store, v)} is needed`;
     store.bind(v, t);

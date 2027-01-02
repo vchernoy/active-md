@@ -68,6 +68,24 @@ describe('unify', () => {
     expect(unify(store, s, r)).toBe('would have to contain itself');
   });
 
+  it('keeps why a type is open, for the other side and for all its parts (#949)', () => {
+    const store = new TypeStore();
+    const needing = (type: Term) => { const v = store.fresh(); store.needsOf(v).set('a', type); return v; };
+    const openFor = (t: Term) => [store.isOpenFor('error', t), store.isOpenFor('parameter', t)];
+    // Whichever side it is on, and in what a variable needs, in records and in arrays.
+    const [needed, field, element] = [store.fresh(), store.fresh(), store.fresh()];
+    expect(unify(store, store.unknown(), needing(needed))).toBeUndefined();
+    expect(unify(store, rec({ x: field }), store.unknown())).toBeUndefined();
+    expect(unify(store, store.unknown(), arr(element))).toBeUndefined();
+    expect([needed, field, element].map(openFor)).toEqual([[true, false], [true, false], [true, false]]);
+    const parameter = store.fresh(), part = store.fresh();
+    store.openFor('parameter', parameter);
+    expect(unify(store, needing(part), parameter)).toBeUndefined();
+    expect(openFor(part)).toEqual([false, true]);
+    expect(unify(store, needed, part)).toBeUndefined();
+    expect([needed, part, store.fresh(), NUM].map(openFor)).toEqual([[true, true], [true, true], [false, false], [false, false]]);
+  });
+
   it('compares a shared part once', () => {
     const store = new TypeStore();
     // 2^60 parts when written out.

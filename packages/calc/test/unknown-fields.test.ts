@@ -150,3 +150,66 @@ describe('a value whose type is partly unknown, because it reads a name with an 
     }
   });
 });
+
+describe('a function that reads a part of a value with an error (#949)', () => {
+  it.each([
+    ['a field', 'fn f(p) b.d with new { c: p }'],
+    ['an element', 'fn f(p) b[1] with new { c: p }'],
+    ['a field of an element', 'fn f(p) b[1].d[0] with new { c: p }'],
+    ['a field of a field with an error', 'k = { c: b }', 'fn f(p) k.c.d with new { c: p }'],
+    ['a local', 'fn f(p) { t = b.d; t with new { c: p } }'],
+    ['a name of a pattern', 'fn f(p) { { x } = b.d; x with new { c: p } }'],
+    ['the elements in a loop', 'fn f(p) for x in b do x with new { c: p }'],
+    ['the state of a loop', 'fn f(p) fold s = b.d for x in [1] do s with new { c: p }'],
+    ['a part chosen by if', 'fn f(p) (if p > 1 then b.d else b[0]) with new { c: p }'],
+    ['an element of an array of parts', 'fn f(p) [b.d, b[0]][1] with new { c: p }'],
+    ['an element of an array that leaves some out', 'fn f(p) (for x in [1, 2] do if x > p then b.d)[0] with new { c: p }'],
+    ['with and with new before it', 'fn f(p) b.d with { a: 1 } with new { c: p } with new { d: p }'],
+    ['a call of a function that gives such a value', 'fn g(_) b', 'fn f(p) g(1) with new { c: p }'],
+    ['a call of a function that gives a part of it', 'fn g(_) b.d', 'fn f(p) g(1).e with new { c: p }'],
+    ['a field of a call', 'fn g(_) { a: b, d: [b.d] }', 'fn f(p) { x: g(1).a with new { c: p }, y: g(1).d[0] with new { c: p } }'],
+    ['what a function takes of a field', 'fn g(r) r.d', 'fn f(p) g(b) with new { c: p }'],
+    ['what a function takes of an element', 'fn g(r) r[0].d', 'fn f(p) g(b.e) with new { c: p }'],
+    ['the right side', 'fn g(_) b', 'fn f(p) [{ a: p } with b.d, { a: p } with b[0], { a: p } with g(1), { a: p } with new b.d]'],
+  ])('has only the error of that value: %s', (_what, ...lines) => {
+    expect(messages(...lines)).toEqual([]);
+  });
+
+  it.each([
+    ['a parameter', 'fn f(p) p with new { c: b.d }', '"p"'],
+    ['a part of one', 'fn f(p) p.d with new { c: b.d }', '"p.d"'],
+    ['one that is compared with the value', 'fn f(p) { t = b.d == p; p with new { c: t } }', '"p"'],
+    ['a part of such a one', 'fn f(p) { t = b.d == p; p.d with new { c: t } }', '"p.d"'],
+    ['one that is compared with an array of parts', 'fn f(p) { t = [b.d] == [p]; p with new { c: t } }', '"p"'],
+    ['one beside the value', 'fn f(p) (if n > 1 then b.d else p) with new { c: 1 }', 'this value'],
+    ['a field that with sets to the value', 'fn f(p) { r = p with { c: b.d }; r.c with new { a: 1 } }', '"r.c"'],
+    ['a parameter through a call', 'fn g(x, y) if x == y then x else y', 'fn f(p) g(b.d, p) with new { c: 1 }', '"g(…)"'],
+    ['the right side', 'fn f(p) b.d with new p', '"p"'],
+    ['the right side of with', 'fn f(p) b.d with p', '"p"'],
+    ['an element of []', 'fn f(p) [[][0] with new { c: p }, b.d]', 'this value'],
+  ])('still says that all the fields are needed where they depend on the call: %s', (_what, ...lines) => {
+    const named = lines.pop()!;
+    expect(messages(...lines)).toEqual([expect.stringMatching(/: with (new )?needs all the fields of /)]);
+    expect(messages(...lines)[0]).toContain(`needs all the fields of ${named} to be known here`);
+  });
+
+  it('still has the other errors, and those that the second message hid', () => {
+    expect(messages('fn f(p) (b.d with { c: "s" }).c + p')).toEqual([expect.stringContaining('3: a number is needed here; this is a string')]);
+    expect(messages('fn f(p) { t = b.d; u = t.a + p; t with { a: join("s", text(u, "plain")) } }')).toEqual([expect.stringContaining('3: with can\'t change the type of "a"')]);
+    expect(messages('fn f(p) (if p > 1 then b.d else { a: 1 }) with new { a: p }')).toEqual(['3: the record already has "a"; use with to replace it']);
+    expect(messages('fn f(p) b.d with new { c: p + q }')).toEqual(['3: unknown name "q"']);
+    expect(messages('fn f(p) q.d with new { c: p }')).toEqual(['3: unknown name "q"']);
+    expect(messages('fn g(_) q', 'fn f(p) g(1) with new { c: p }')).toEqual(['3: unknown name "q"']);
+  });
+
+  it('gives that error where it is called, and the values that do not need it', () => {
+    const session = createSession(document('fn f(p) b.d with new { c: p }', 'v = f(1)', 'fn g(p) (if p.a > 5 then p else b.d) with { a: 2 }', 'u = g({ a: 9 }).a', 'fn h(p) { a: p } with b.d', 't = h(1)'));
+    expect(session.get('v')).toMatchObject({ kind: 'error', message: 'depends on an error in b (in f, called on line 4)' });
+    expect(session.get('t')).toMatchObject({ kind: 'error', message: 'depends on an error in b (in h, called on line 8)' });
+    expect(session.get('u')).toEqual({ kind: 'value', value: 2 });
+  });
+
+  it('does not make the steps of a loop grow without end', () => {
+    expect(messages('z = none', 'fn g(m) fold x = b.d for y in [1, 2] do { a: m, c: x with new { a: 1 } }', 'v = g(z)', 'u = if z then 1 else 2')).toEqual([expect.stringContaining('6: "z" can be missing')]);
+  });
+});

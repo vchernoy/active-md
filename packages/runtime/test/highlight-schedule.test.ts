@@ -68,14 +68,32 @@ it('starts one burst, or none after the end, when looking for a block brings a r
   const once = scheduled();
   once.plan.review();
   once.page.onNext = () => { once.plan.review(); };
-  vi.advanceTimersByTime(quiet * 3);
+  vi.advanceTimersByTime(quiet);
+  expect(vi.getTimerCount()).toBe(0);
+  vi.advanceTimersByTime(quiet * 2);
   expect(once.bursts).toHaveLength(1);
+  const twice = scheduled();
+  twice.page.onNext = () => { twice.plan.review(); };
+  twice.plan.review();
+  vi.advanceTimersByTime(quiet * 3);
+  expect(twice.bursts).toHaveLength(1);
   const over = scheduled();
   over.plan.review();
   over.page.onNext = () => { over.plan.close(); };
   vi.advanceTimersByTime(quiet * 3);
   expect(over.bursts).toHaveLength(0);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('still starts for a block that came near while it looked for one and found none', () => {
+  const { page, bursts, plan } = scheduled();
+  plan.review();
+  page.onNext = () => { plan.review(); page.next = undefined; };
+  vi.advanceTimersByTime(quiet);
+  expect(bursts).toHaveLength(0);
+  page.next = block;
+  vi.advanceTimersByTime(quiet);
+  expect(bursts).toHaveLength(1);
 });
 
 it('starts nothing in a hidden tab, and stops what runs or waits', () => {

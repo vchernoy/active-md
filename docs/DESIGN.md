@@ -990,18 +990,18 @@ most twice `maxSteps` steps.
 | `when` nesting | 8 | `document-index.ts` (`MAX_WHEN_DEPTH`) |
 | Options in one `select` / `radio` | 1–256 | `choice-options.ts` |
 | Label expressions (`{{…}}` in control, option and flow labels; `{{…}}` and `:value` in chart titles and labels, #240) per document | 256 | `control-labels.ts`, `chart-labels.ts`, `flow-labels.ts`, `generated-bar-label.ts` (one counter, from `document-renderer.ts`) |
-| Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
-| Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart.ts` (`MAX_BAR_ITEMS`) |
+| Pie slices / bars / segments in a stacked bar | 24 / 24 / 8 | `chart-limits.ts` (`MAX_SLICES`, `MAX_BARS`, `MAX_SEGMENTS`) |
+| Bars and segments per document, all bar charts together (a plain bar counts 1, a stacked bar its segments; a generated chart its most shown bars times its segments) | 2,000 | `chart-limits.ts` (`MAX_BAR_ITEMS`) |
 | Rows one generator may make (`limit`) / columns of a generated table | 200 / 12 | `generated-rows.ts` (`MAX_ROWS`), `generated-table.ts` (`MAX_COLUMNS`) |
 | Generated table cells per document (most shown rows × columns of every generated table, plus most shown rows × (series + 1) of every line chart) | 4,000 | `generated-table.ts` (`MAX_TABLE_CELLS`) |
 | Series in one line chart | 1–8 | `line-cells.ts` (`MAX_SERIES`) |
-| Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow.ts` |
-| Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow.ts` |
-| Number-line marks / ticks | 24 / 50 | `visuals.ts` (`MAX_MARKS`, `MAX_TICKS`) |
-| Number-line ticks and marks per document, all number lines together | 2,000 | `visuals.ts` (`MAX_NUMBERLINE_ITEMS`) |
-| Grid cells (`total`) / columns | 400 / 20 | `visuals.ts` (`MAX_GRID`), `visual-directives.ts` |
-| Grid cells per document, all grids together | 2,000 | `visuals.ts` (`MAX_GRID_CELLS`) |
-| Shapes in one drawing | 600 | `visuals.ts` |
+| Flowchart nodes / edges / layers / nodes per layer | 40 / 80 / 12 / 8 | `flow-syntax.ts` |
+| Flow label length / `{{…}}` per flow label | 80 characters / 4 | `flow-syntax.ts` |
+| Number-line marks / ticks | 24 / 50 | `numberline-drawing.ts` (`MAX_MARKS`), `numberline-ticks.ts` (`MAX_TICKS`) |
+| Number-line ticks and marks per document, all number lines together | 2,000 | `numberline-drawing.ts` (`MAX_NUMBERLINE_ITEMS`) |
+| Grid cells (`total`) / columns | 400 / 20 | `grid-cells.ts` (`MAX_GRID`), `visual-directives.ts` |
+| Grid cells per document, all grids together | 2,000 | `grid-cells.ts` (`MAX_GRID_CELLS`) |
+| Shapes in one drawing | 600 | `drawing.ts` |
 | Nesting of the Markdown: quotes, list items, footnotes, `:::` containers, emphasis, links and directive labels, counted together | 50 | `nesting-limit.ts` (`MAX_MARKDOWN_DEPTH`; deeper markers are shown as text with an error, #670) |
 | Nesting of groups in a formula | 100 | `tex-depth.ts` (`MAX_TEX_DEPTH`; deeper formulas are shown as source with an error) |
 | Console-writing TeX commands (`\message`, `\errmessage`, `\show`) | none | `tex-commands.ts` (refused before KaTeX on the server and live, #405) |
@@ -1995,7 +1995,7 @@ and every visual has a text alternative that carries the same data.
   the third side follows from the law of cosines, and a right angle gets its mark. `labels` names the sides
   (1–8 letters, digits or spaces each, checked at render). A text line ("a = 3, b = 4, c = 5, angle 90°") is the
   text alternative; a size ≤ 0 or an angle outside (0, 180) shows the problem there and draws nothing.
-- **Drawing:** number lines and shapes share one layout format (`visuals.ts`): primitives (`line`, `rect`,
+- **Drawing:** number lines and shapes share one layout format (`drawing.ts`): primitives (`line`, `rect`,
   `circle`, `polygon`, `text`) with numeric geometry, fixed `active-…` classes and text that is a formatted number
   or a validated name. The server stores it as JSON in `data-active-svg`; after sanitizing, `rehypeActivePies`
   parses it, checks it strictly (`isDrawing`: known tags and attributes, finite numbers, class and text patterns,
